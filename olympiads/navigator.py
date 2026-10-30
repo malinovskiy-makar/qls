@@ -339,7 +339,9 @@ def _cell(variants, grades, colspan, attempts, label=True):
         'key': 'c{}'.format(min(v.pk for v in variants)) if variants else '',
         'grades': list(grades),
         'colspan': colspan,
-        'grades_label': grades_text(list(grades)) if label else '',
+        # Подпись класса — только у общего варианта на несколько классов
+        # («10–11 классы»); во вкладке «11 класс» клетка «11 класс» не пишет (У9).
+        'grades_label': grades_text(list(grades)) if label and len(grades) > 1 else '',
         'tours': tours,
         'tasks': tasks,
         'tasks_label': tasks_label(tasks) if variants else '',
@@ -594,14 +596,18 @@ def home_rows(user=None, today=None):
         nearest = row['nearest']
         row['nearest_what'] = ''
         row['nearest_when'] = ''
+        row['nearest_label'] = ''
         if nearest is not None:
-            # Когда: подтверждённая дата, иначе месяц-ориентир, иначе ориентир (У8).
-            row['nearest_when'] = (nearest.display_date if nearest.is_confirmed
+            # Когда — коротко (У9): дата «24 сентября», месяц-ориентир «обычно
+            # в ноябре» или статус «ждём» / «оценка»; длинный текст ориентира
+            # в столбец не идёт.
+            row['nearest_when'] = (event_date_label(nearest) if nearest.is_confirmed
                                    else months_phrase(nearest.approx_text, prepositional=True)
-                                   or nearest.approx_text)
+                                   or STATUS_SHORT.get(nearest.date_status, ('', 'ждём'))[1])
             row['nearest_what'] = (stage_short(nearest.stage).lower()
                                    if nearest.stage else
                                    nearest.chip_label.lower())
+            row['nearest_label'] = '{} · {}'.format(row['nearest_what'], row['nearest_when'])
     rows.sort(key=lambda r: (r['section'] != 'main',
                              -r['olympiad'].manual_rank,
                              r['olympiad'].name_short))
@@ -1027,6 +1033,8 @@ def home_continue(user):
 CAL_MONTHS = (8, 9, 10, 11, 12, 1, 2, 3, 4, 5)
 CAL_MONTH_SHORT = {1: 'Янв', 2: 'Фев', 3: 'Мар', 4: 'Апр', 5: 'Май',
                    8: 'Авг', 9: 'Сен', 10: 'Окт', 11: 'Ноя', 12: 'Дек'}
+CAL_MONTH_FULL = {1: 'Январь', 2: 'Февраль', 3: 'Март', 4: 'Апрель', 5: 'Май',
+                  8: 'Август', 9: 'Сентябрь', 10: 'Октябрь', 11: 'Ноябрь', 12: 'Декабрь'}
 _MONTH_STEMS = ('январ', 'феврал', 'март', 'апрел', 'ма[йя]', 'июн', 'июл',
                 'август', 'сентябр', 'октябр', 'ноябр', 'декабр')
 
@@ -1128,6 +1136,16 @@ def _short_day(day):
     return '{} {}'.format(day.day, MONTHS_GENITIVE[day.month - 1][:3])
 
 
+def _by_month(bars):
+    """Телефон (У9): события дорожки по месяцам — [{'month', 'bars'}] по порядку."""
+    out = []
+    for bar in sorted(bars, key=lambda b: b['start']):
+        if not out or out[-1]['month'] != bar['month']:
+            out.append({'month': bar['month'], 'bars': []})
+        out[-1]['bars'].append(bar)
+    return out
+
+
 def calendar_season(year=None, today=None, user=None, only_mine=False):
     """Сезон полосами: дорожка на олимпиаду, полоса на событие.
 
@@ -1208,7 +1226,9 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
                          'point': start == end,
                          'word': 'Регистрация' if len(events_in) == 2
                          else _event_word(event),
-                         'sub': sub, 'inline': kind != 'ok'})
+                         'sub': sub, 'inline': kind != 'ok',
+                         # Телефон (У9): список по месяцам вместо полос.
+                         'start': start, 'month': CAL_MONTH_FULL.get(start.month, '')})
         lanes.append({
             'olympiad': olympiad,
             'sub': ('{} {}'.format(len(olympiad.stages.all()),
@@ -1221,6 +1241,7 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
             'bars': bars,
             'undated': undated,
             'followed': olympiad.pk in followed,
+            'months': _by_month(bars),
         })
 
     today_pct = _pct(today, lo, hi) if lo <= today < hi else None

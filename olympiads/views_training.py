@@ -209,8 +209,10 @@ def training_take(request, slug, pk):
     drafts = engine.drafts_map(attempt)
     package = {i.problem_id: i for i in engine.package_items(variant)}
     results = {r.problem_id: r for r in attempt.results.all()}
-    checks = {c.problem_id: c for c in attempt.checks.all()}
     from . import ai_check
+    # У9: флаг ИИ выключен — прежних проверок на экране нет вовсе (ни балла
+    # ИИ, ни «Оспорить оценку»): после сдачи — разбор и критерии жюри.
+    checks = {c.problem_id: c for c in attempt.checks.all()} if ai_check.enabled() else {}
     sheets = {}
     for sheet in uploads.sheets(attempt):
         sheets.setdefault(sheet.problem_id, []).append(sheet)
@@ -306,7 +308,7 @@ def training_take(request, slug, pk):
         'max_sheets': uploads.MAX_SHEETS,
         'ai_on': ai_check.enabled(),
         'dispute': _dispute_context(request, attempt, checks),
-        'chat_on': _chat_available(),
+        'chat_on': _chat_available() and ai_check.enabled(),
         'current_str': str(current),
     })
     return render(request, 'olympiads/training_take.html', context)
@@ -741,7 +743,8 @@ def training_result(request, slug, pk):
 
     info = navigator.tour_info(variant)
     package = {i.problem_id: i for i in engine.package_items(variant)}
-    checks = {c.problem_id: c for c in attempt.checks.all()}
+    checks = ({c.problem_id: c for c in attempt.checks.all()}
+              if ai_check.enabled() else {})   # У9: флаг выключен — проверок ИИ на экране нет
     stats = navigator.others_stats(variant, user, attempt.score) if attempt.with_timer else None
     sheet_problems = set(attempt.uploads.values_list('problem_id', flat=True))
     results = {r.problem_id: r for r in attempt.results.all()}
@@ -750,7 +753,8 @@ def training_result(request, slug, pk):
         check = checks.get(row['problem'].pk)
         row['status'] = item_status(results.get(row['problem'].pk), check,
                                     row['answered'] or row['problem'].pk in sheet_problems,
-                                    row['max_score'])
+                                    row['max_score'],
+                                    waiting_word='ждёт проверки' if ai_check.enabled() else 'сдано')
         row['number_label'] = (pos.number if pos else '') or str(row['number'])
         row['check'] = check
         row['check_parts'] = ai_check.by_part(check) if check else []
@@ -788,7 +792,8 @@ def training_result(request, slug, pk):
         'both': both,
         'solutions_pdf': info['pdfs']['solutions'],
         'dispute': open_dispute,
-        'chat_on': _chat_available(),
+        'chat_on': _chat_available() and ai_check.enabled(),
+        'ai_on': ai_check.enabled(),
     })
     return render(request, 'olympiads/training_result.html', context)
 

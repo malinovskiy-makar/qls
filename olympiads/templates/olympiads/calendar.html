@@ -60,6 +60,19 @@
         <div class="om-cal__todayrow">{% if season.today_pct is not None %}<span class="om-today-l" style="left: {{ season.today_pct|stringformat:'s' }}%;">{{ season.today_label }}</span>{% endif %}</div>
       </div>
       </div>
+      {# У9: телефон (до 720 px) — список событий по олимпиадам и месяцам вместо полос. #}
+      <div class="om-cal-list">
+        {% for lane in season.lanes %}
+        <section class="om-cal-li">
+          <div class="om-cal-li__hd"><a href="{% url 'olympiads:detail' lane.olympiad.slug %}">{{ lane.olympiad.name_short }}</a>{% if lane.sub %}<span class="meta">{{ lane.sub }}</span>{% endif %}</div>
+          {% for m in lane.months %}
+          <div class="om-cal-li__m"><span class="om-cal-li__mn meta">{{ m.month }}</span><div class="om-grow">{% for bar in m.bars %}<div class="om-cal-li__e{% if bar.past %} om-bl--past{% endif %}"><i class="om-cal-li__dot om-cal-li__dot--{{ bar.kind }}"></i><span><b>{{ bar.word }}</b> · {{ bar.sub }}</span></div>{% endfor %}</div></div>
+          {% endfor %}
+          {% if lane.undated %}<div class="meta om-cal-li__u">без даты: {% for u in lane.undated %}{{ u.word|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+          {% if not lane.bars and not lane.undated %}<div class="meta om-cal-li__u">пока без дат</div>{% endif %}
+        </section>
+        {% endfor %}
+      </div>
       {% else %}
       <div class="om-pad"><div class="om-empty__t">{% if only_mine %}В ваших олимпиадах дат сезона пока нет{% else %}Дат сезона пока нет{% endif %}</div></div>
       {% endif %}

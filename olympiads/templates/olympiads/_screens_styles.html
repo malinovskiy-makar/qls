@@ -649,3 +649,39 @@ main.page-wrap:has(.om-with-chat) { max-width: 1240px; }
 .om .om-bl.om-bl--right { text-align: right; }
 /* У8: месяц-ориентир в колонке даты ленты переносится, а не вылезает. */
 .om .om-frow .om-date { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+
+/* У9 (добивка 31.10): на телефоне и на сенсорном экране без мыши блока «С телефона»
+   с QR нет — только «Сфотографировать» и «Из галереи». ⚠️ Стоит В КОНЦЕ: правило
+   `.om .om-qrway { display: flex }` выше той же силы перебивало `.om-desk-only`. */
+@media (max-width: 720px), (hover: none) and (pointer: coarse) {
+  .om .om-qrway { display: none; }
+  .om .om-ways:has(.om-qrway) { grid-template-columns: minmax(0, 1fr); }
+  .om .om-ways .om-desk-only { display: none; }
+  .om .om-ways .om-phone-only { display: inline-flex; }
+}
+
+/* У9: календарь на телефоне — список событий по олимпиадам и месяцам; полосы — с 721 px. */
+.om .om-cal-list { display: none; }
+.om .om-cal-li { padding: 14px 16px; border-top: 1px solid var(--border-soft); }
+.om .om-cal-li:first-child { border-top: 0; }
+.om .om-cal-li__hd { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.om .om-cal-li__hd a { font-weight: 600; font-size: 15px; color: var(--text); text-decoration: none; }
+.om .om-cal-li__m { display: flex; gap: 12px; padding: 4px 0; }
+.om .om-cal-li__mn { flex: 0 0 76px; padding-top: 2px; }
+.om .om-cal-li__e { display: flex; gap: 8px; align-items: baseline; font-size: 14px; line-height: 1.35; padding: 2px 0; }
+.om .om-cal-li__e b { font-weight: 600; }
+.om .om-cal-li__dot { flex: 0 0 10px; height: 10px; border-radius: 50%; transform: translateY(1px); }
+.om .om-cal-li__dot--ok { background: var(--accent); }
+.om .om-cal-li__dot--est { border: 1.5px dashed var(--accent); background: var(--accent-tint); }
+.om .om-cal-li__dot--rule { background: repeating-linear-gradient(135deg, var(--text3) 0 2px, transparent 2px 4px); border: 1px solid var(--text3); }
+.om .om-cal-li__u { margin-top: 6px; }
+@media (max-width: 720px) {
+  .om .om-cal-scroll { display: none; }
+  .om .om-cal-list { display: block; }
+}
+/* У9: у этапа рядом со статусом — ориентир словами («обычно март–апрель · ждём
+   объявления»); на телефоне строка статуса переносится под название, а не вылезает. */
+@media (max-width: 720px) {
+  .om .om-step__hd { flex-wrap: wrap; row-gap: 4px; }
+  .om .om-step__hd .ol-status { white-space: normal; }
+}
