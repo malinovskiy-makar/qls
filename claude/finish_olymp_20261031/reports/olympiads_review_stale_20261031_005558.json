@@ -1,0 +1,10 @@
+{
+ "applied": true,
+ "snapshot": "",
+ "rule": "stale",
+ "flagged_before": 2325,
+ "flagged_after": 2325,
+ "edits": [],
+ "rejected": [],
+ "item_edits": []
+}

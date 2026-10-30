@@ -276,7 +276,7 @@ class ReviewRulesTests(DayMixin, TestCase):
         # На странице внутри задачи есть фраза, которой у нас нет — потеря: не снимаем.
         lost = self.add(text)
         lost_item = self.flag(lost, 'числа не сверены со страницей')
-        page = text.replace('Найдите', 'При этом цена 7 рублей. Найдите')
+        page = text.replace('постоянных и', 'постоянных, при этом цена 7 рублей, и')
         with mock.patch('olympiads.pdf_text.item_text', return_value=page):
             self.run_cmd('--rule', 'verify', '--apply')
         lost_item.refresh_from_db()
@@ -366,3 +366,45 @@ class ReviewRulesTests(DayMixin, TestCase):
         bad = dict(good, key=['в'])
         self.assertEqual(fr.check_key(bad, It, problem, parts, pdf, problem['statement']),
                          'в колонке задания другой ключ')
+
+    def test_solution_copy_cut_marks_go_to_key(self):
+        statement = 'Почему комиссия ниже?'
+        solution = ('Почему комиссия ниже?\n\n1. Надёжнее.\n2. **Нет кассира.** (отмечено)\n\n'
+                    'Пояснение: кассир не участвует.')
+        problem = self.add(statement, [('1', 'Надёжнее.', None), ('2', 'Нет кассира.', None)],
+                           solution=solution)
+        item = self.flag(problem, 'решение — копия условия с дописанным текстом')
+        self.run_cmd('--rule', 'solution_copy', '--apply')
+        problem.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(problem.solution, 'Пояснение: кассир не участвует.')
+        self.assertEqual(problem.answer, '2')
+        self.assertEqual(item.quality, 'clean')
+
+    def test_solution_copy_with_unmatched_mark_is_kept(self):
+        statement = 'Почему комиссия ниже?\n\n- Надёжнее.\n- Нет кассира.'
+        solution = 'Почему комиссия ниже?\n\n- Надёжнее.\n- Нет кассира. (отмечено)'
+        problem = self.add(statement, solution=solution)
+        self.flag(problem, 'решение — копия условия с дописанным текстом')
+        self.run_cmd('--rule', 'solution_copy', '--apply')
+        problem.refresh_from_db()
+        self.assertEqual(problem.solution, solution)
+
+    def test_markup_table_separator_and_currency_dollar(self):
+        statement = ('Маркетолог зарабатывает $10 в час, а ассистент - $3 в час. Найдите $x$.\n\n'
+                     '| Товар | Цена |\n| А | 5 |')
+        problem = self.add(statement)
+        item = self.flag(problem, 'таблица под вопросом (нет разделителя)', 'непарный знак доллара в формуле')
+        self.run_cmd('--rule', 'markup', '--apply')
+        problem.refresh_from_db()
+        item.refresh_from_db()
+        self.assertIn('\\$10 в час, а ассистент - \\$3 в час. Найдите $x$.', problem.statement)
+        self.assertIn('| Товар | Цена |\n|---|---|\n| А | 5 |', problem.statement)
+        self.assertEqual(item.quality, 'clean')
+
+    def test_markup_ragged_table_stays_flagged(self):
+        problem = self.add('Таблица\n\n| a | b |\n| 1 | 2 | 3 |')
+        item = self.flag(problem, 'таблица под вопросом (нет разделителя)')
+        self.run_cmd('--rule', 'markup', '--apply')
+        item.refresh_from_db()
+        self.assertEqual(item.quality, 'flagged')

@@ -505,3 +505,231 @@ def rule_editions(ctx):
 
 
 RULES['editions'] = rule_editions
+
+
+# ── solution_copy: решение начинается копией условия ─────────────────────
+
+REASON_COPY = 'решение — копия условия с дописанным текстом'
+COPY_COVER = 0.8           # копия — не меньше этой доли условия (по знакам)
+_LEAD_LABEL = re.compile(r'^\(?[0-9A-Za-zА-Яа-яЁё]{1,2}[).]\s*')
+
+
+def _norm_line(line):
+    text = pf.MARK.sub('', (line or '').replace('**', '')).strip().lstrip('-*•+ \t')
+    return pf.squeeze(_LEAD_LABEL.sub('', text.lstrip('+ '))).lower().rstrip(';.,')
+
+
+def solution_copy_plan(problem, parts):
+    """Правка решения, начало которого — копия условия (и пунктов), или None.
+
+    Копия — самый длинный начальный кусок решения, все строки которого есть в
+    условии или в пунктах, и он покрывает не меньше `COPY_COVER` строк
+    условия. Копия вырезается; что после неё — остаётся решением. Отметки
+    «(отмечено)» в копии — ключ: пишутся в пустые ответы пунктов, если
+    отмеченная строка — текст ровно одного пункта; иначе правки нет.
+    """
+    from problems.answer_check import label_set, normalize_label
+    statement, solution = problem['statement'] or '', problem['solution'] or ''
+    ours = {_norm_line(line) for line in statement.splitlines()} | {
+        _norm_line(p['statement']) for p in parts}
+    ours.discard('')
+    lines = solution.splitlines()
+    cut = 0
+    for n, line in enumerate(lines):
+        norm = _norm_line(line)
+        if norm and norm not in ours:
+            break
+        cut = n + 1
+    copy = lines[:cut]
+    covered = {_norm_line(line) for line in copy} - {''}
+    need = {_norm_line(line) for line in statement.splitlines()} - {''}
+    # Доля условия по знакам: служебная строка «Число» в конце условия копии не мешает.
+    if not copy or not need or (sum(len(x) for x in covered & need)
+                                < COPY_COVER * sum(len(x) for x in need)):
+        return None
+    marked = [_norm_line(line) for line in copy if pf.MARK.search(line)]
+    fields, part_edits = {'solution': '\n'.join(lines[cut:]).strip()}, {}
+    if marked:
+        hits = [[p for p in parts if _norm_line(p['statement']) == m] for m in marked]
+        if not parts or any(len(h) != 1 for h in hits):
+            return None
+        correct = [h[0]['label'] for h in hits]
+        wanted = {normalize_label(label) for label in correct}
+        answer = (problem['answer'] or '').strip()
+        texts = {_norm_line(h[0]['statement']) for h in hits}
+        if answer and label_set(answer, [p['label'] for p in parts]) != wanted and not (
+                len(hits) == 1 and _norm_line(answer) in texts):
+            return None
+        for p in parts:
+            verdict = 'верно' if normalize_label(p['label']) in wanted else 'неверно'
+            own = normalize_label(p['answer'])
+            if own and own != verdict:
+                return None
+            if not own:
+                part_edits[p['id']] = {'answer': verdict}
+        if not answer:
+            fields['answer'] = ', '.join(correct)
+    return {'problem': fields, 'parts': part_edits, 'has_answer': bool(marked)}
+
+
+def rule_solution_copy(ctx):
+    """Вырезать из решения копию условия, оставить дописанное (отметки — в ключ)."""
+    edits = []
+    for pid, problem in sorted(ctx.problems.items()):
+        if REASON_COPY not in ctx.reasons(pid):
+            continue
+        parts = ctx.parts.get(pid, [])
+        plan = solution_copy_plan(problem, parts)
+        if plan is None:
+            ctx.misses[pid] = {'solution_copy': 'копия не найдена или отметку не сопоставить'}
+            continue
+        source = ' '.join(['верно неверно'] + [p['label'] for p in parts])
+        edits.append(dict(plan, id=pid, unflag=[REASON_COPY], source=source,
+                          note='копия условия вырезана из решения'))
+    return edits
+
+
+RULES['solution_copy'] = rule_solution_copy
+
+
+# ── markup: таблицы без разделителя, «$» валюты, текст внутри формулы ────
+
+REASON_TABLE_SEP = 'таблица под вопросом (нет разделителя)'
+REASON_DOLLAR = 'знак доллара ломает формулу'
+REASON_DOLLAR_ODD = 'непарный знак доллара в формуле'
+REASON_TEXT_IN_MATH = 'текст внутри формулы'
+_ROW = re.compile(r'^\s*\|.*\|\s*$')
+_SEP = re.compile(r'^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$')
+_CYR_WORD = re.compile(r'[А-Яа-яЁё]{3,}')
+_TEXT_CMD = re.compile(r'\\(?:text|mathrm|textbf|textit|mbox|operatorname)\s*\{[^{}]*\}')
+
+
+def _cells(line):
+    return line.strip().strip('|').count('|') + 1
+
+
+def fix_tables(text):
+    """Строка-разделитель после первой строки таблицы, где её нет. (новый текст, сколько, неровных)."""
+    lines, out, fixed, ragged, i = (text or '').split('\n'), [], 0, 0, 0
+    while i < len(lines):
+        if not _ROW.match(lines[i]):
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i
+        while j < len(lines) and _ROW.match(lines[j]):
+            j += 1
+        block = lines[i:j]
+        if len(block) >= 2 and not any(_SEP.match(line) for line in block):
+            if len({_cells(line) for line in block}) == 1:
+                block = [block[0], '|' + '---|' * _cells(block[0])] + block[1:]
+                fixed += 1
+            else:
+                ragged += 1
+        out += block
+        i = j
+    return '\n'.join(out), fixed, ragged
+
+
+def tables_without_separator(text):
+    return fix_tables(text)[1] + fix_tables(text)[2]
+
+
+def _spans(text):
+    """Строчные формулы $…$ (без $$ и без экранированных \\$): [(начало, конец)]."""
+    spans, start, i = [], None, 0
+    t = text or ''
+    while i < len(t):
+        if t[i] == '\\' and i + 1 < len(t):
+            i += 2
+            continue
+        if t.startswith('$$', i):
+            end = t.find('$$', i + 2)
+            i = len(t) if end < 0 else end + 2
+            continue
+        if t[i] == '$':
+            if start is None:
+                start = i
+            else:
+                spans.append((start, i))
+                start = None
+        i += 1
+    return spans, start is not None
+
+
+def fix_dollars(text):
+    """«$» валюты («$10 в час, а … $3») → «\\$». (новый текст, сколько экранировано)."""
+    t, fixed = text or '', 0
+    for _ in range(20):
+        spans, _odd = _spans(t)
+        bad = [(a, b) for a, b in spans
+               if re.match(r'\$\d', t[a:a + 2]) and _CYR_WORD.search(_TEXT_CMD.sub('', t[a + 1:b]))]
+        if not bad:
+            break
+        a = bad[0][0]
+        t, fixed = t[:a] + '\\' + t[a:], fixed + 1
+    # Оставшийся без пары «$» перед числом — тоже валюта («… а ассистент — $3 в час»).
+    dangling = _dangling(t)
+    if dangling is not None and re.match(r'\$\d', t[dangling:dangling + 2]):
+        t, fixed = t[:dangling] + '\\' + t[dangling:], fixed + 1
+    return t, fixed
+
+
+def _dangling(text):
+    """Позиция «$» без пары (последнего открывшего) или None."""
+    start, i = None, 0
+    while i < len(text):
+        if text[i] == '\\' and i + 1 < len(text):
+            i += 2
+            continue
+        if text.startswith('$$', i):
+            end = text.find('$$', i + 2)
+            i = len(text) if end < 0 else end + 2
+            continue
+        if text[i] == '$':
+            start = i if start is None else None
+        i += 1
+    return start
+
+
+def math_has_text(text):
+    spans, _odd = _spans(text)
+    return any(_CYR_WORD.search(_TEXT_CMD.sub('', text[a + 1:b])) for a, b in spans)
+
+
+def rule_markup(ctx):
+    """Механика разметки: только там, где после правки детектор молчит."""
+    want = {REASON_TABLE_SEP, REASON_DOLLAR, REASON_DOLLAR_ODD, REASON_TEXT_IN_MATH}
+    edits = []
+    for pid, problem in sorted(ctx.problems.items()):
+        have = ctx.reasons(pid) & want
+        if not have:
+            continue
+        parts = ctx.parts.get(pid, [])
+        fields, part_edits = {}, {}
+        texts = [('p', f, problem[f] or '') for f in ('statement', 'solution')] + [
+            (p['id'], f, p[f] or '') for p in parts for f in ('statement', 'solution')]
+        after = []
+        for owner, field, text in texts:
+            new, _n, _r = fix_tables(text)
+            new, _d = fix_dollars(new)
+            after.append(new)
+            if new != text:
+                if owner == 'p':
+                    fields[field] = new
+                else:
+                    part_edits.setdefault(owner, {})[field] = new
+        off = []
+        if REASON_TABLE_SEP in have and not any(tables_without_separator(t) for t in after):
+            off.append(REASON_TABLE_SEP)
+        if not any(_spans(t)[1] for t in after) and not any(math_has_text(t) for t in after):
+            off += [r for r in (REASON_DOLLAR, REASON_DOLLAR_ODD, REASON_TEXT_IN_MATH) if r in have]
+        if off:
+            edits.append({'id': pid, 'problem': fields, 'parts': part_edits, 'unflag': off,
+                          'note': 'разметка'})
+        else:
+            ctx.misses[pid] = {'markup': 'после правки детектор не молчит'}
+    return edits
+
+
+RULES['markup'] = rule_markup

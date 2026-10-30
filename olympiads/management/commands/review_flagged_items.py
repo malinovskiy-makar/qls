@@ -111,6 +111,10 @@ class Command(BaseCommand):
                         ProblemPart.objects.filter(pk=copy, problem_id=e['id']).delete()
                     if e.get('has_answer'):
                         Item.objects.filter(problem_id=e['id']).update(has_answer=True)
+                    # Решение было копией условия и опустело — честно «без решения».
+                    if 'solution' in fields and not fields['solution'].strip() and not (
+                            ProblemPart.objects.filter(problem_id=e['id']).exclude(solution='').exists()):
+                        Item.objects.filter(problem_id=e['id']).update(has_solution=False)
                 bf.apply_flag_edits(items, now)
                 if bf.old_digest() != digest:
                     raise CommandError('ИНВАРИАНТ: изменилась прежняя задача банка; откат.')
