@@ -1,7 +1,32 @@
 """Общие заготовки тестов ВП: полный вариант из 44 заданий по формату 1 тура."""
 from decimal import Decimal
 
+from unittest import mock
+
+from vp import config
 from vp.models import VPAnswer, VPAttempt, VPItem, VPVariant
+
+
+def tour1_screens(cls):
+    """Класс тестов экранов 1 ТУРА: на время каждого теста (вместе с `setUp`) 1 тур —
+    текущий и видимый, как было до 25.10.2026.
+
+    С 25.10.2026 раздел показывает 2 тур, а 1 тур скрыт до архива (`vp.config`). Эти
+    тесты строят варианты 1 тура (`make_published`) и проверяют его экраны: поведение
+    они сторожат то же, и экраны 1 тура вернутся архивом одной настройкой. Обычный
+    `mock.patch` на класс не годится: он не действует в `setUp`, а там тесты уже
+    заводят попытку через `views.start`.
+    """
+    original = cls.setUp
+
+    def setUp(self):
+        patcher = mock.patch.multiple(config, CURRENT_TOUR=1, VISIBLE_TOURS=(1,))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        original(self)
+
+    cls.setUp = setUp
+    return cls
 
 # (номера, блок, вид, баллы) — структура 1 тура 9–10 классов: сумма 100.
 STRUCTURE = [
@@ -98,3 +123,32 @@ def at(moment):
     """
     from unittest import mock
     return mock.patch('django.utils.timezone.now', return_value=moment)
+
+
+# ---------------------------------------------------------------- 2 тур
+
+def load_demo(band='10', publish=True):
+    """Демоверсия 2 тура из `data/vp/` в тестовую базу тем же загрузчиком, что и `import_vp`."""
+    import pathlib
+
+    import yaml
+
+    from vp import loader
+
+    path = (pathlib.Path(__file__).resolve().parents[2] / 'data' / 'vp'
+            / f'vp-2tur-2026-demo-{band}.yaml')
+    parsed = loader.normalize(yaml.safe_load(path.read_text(encoding='utf-8')))
+    assert not parsed.errors, parsed.errors
+    loader.write_variant(parsed, publish=publish)
+    return VPVariant.objects.get(slug=parsed.variant['slug'])
+
+
+def perfect_raw(item):
+    """Верный ответ на задание любого вида — в том виде, в каком его шлёт страница."""
+    if item.kind in ('short_text', 'number'):
+        return item.answer
+    if item.kind == 'single':
+        return item.correct[0]
+    if item.kind == 'multi':
+        return list(item.correct)
+    return {key: int(value) for key, value in item.correct.items()}

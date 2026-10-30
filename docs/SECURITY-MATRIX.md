@@ -1,5 +1,5 @@
 > **Владелец:** Claude Code
-> **Обновлён:** 2026-09-04 (регистрация, профиль, аватар)
+> **Обновлён:** 2026-10-27 (почта: код регистрации, сброс пароля, «Почта», рассылка)
 > **Статус:** актуален
 
 # Карта маршрутов и границ доступа
@@ -69,8 +69,14 @@
 |---|---|---|---|---|---|
 | `/` | `home` | — | — | — | [catalog/views.py:62](../catalog/views.py) |
 | `/login/` | `login` | — | POST: логин/пароль | — | [problems/views_auth.py:8](../problems/views_auth.py) |
-| `/register/` | `register` | — (вошедшего уводит в профиль) | POST: логин, пароль ×2, роль, согласие | — | [problems/views_auth.py](../problems/views_auth.py) `RegisterView` |
+| `/register/` | `register` | — (вошедшего уводит в профиль) | POST: логин, пароль ×2, роль, согласие; при `MAIL_ENABLED` ещё почта и галочка рассылки — аккаунт НЕ создаётся, анкета с хешем пароля в сессию | — | [problems/views_auth.py](../problems/views_auth.py) `RegisterView` |
+| `/register/confirm/` | `register_confirm` | — (только с анкетой в сессии; без `MAIL_ENABLED` 404) | POST: код или `action=resend` | — (аккаунт создаётся из анкеты сессии) | [problems/views_auth.py](../problems/views_auth.py) `RegisterConfirmView` |
+| `/password/forgot/` | `password_forgot` | — (без `MAIL_ENABLED` 404) | POST: почта; ответ одинаков для любой | — | [problems/views_auth.py](../problems/views_auth.py) `password_forgot` |
+| `/password/forgot/code/` | `password_forgot_code` | — (только с запросом в сессии; без `MAIL_ENABLED` 404) | POST: код, новый пароль ×2 или `action=resend` | ✅ пользователь — только владелец ПОДТВЕРЖДЁННОЙ почты из сессии | [problems/views_auth.py](../problems/views_auth.py) `password_forgot_code` |
 | `/logout/` | `logout` | — | **только POST** (GET → 405) | — | Django |
+| `/auth/<vk\|yandex>/start/` | `social_start` | — (без `SOCIAL_LOGIN_ENABLED` и ключей сервиса 404) | GET `next` (только свой адрес) | — (`state` и `code_verifier` в сессию на 10 мин) | [problems/social/views.py](../problems/social/views.py) `start` |
+| `/auth/<vk\|yandex>/callback/` | `social_callback` | — (как выше); частота — scope `social` | GET `code`, `state`, `device_id`; чужой/устаревший `state` → 400, аккаунтов 0 | ✅ известный uid → его владелец; вошедший → только `request.user`; склейка — только по почте, подтверждённой у сервиса И у нас, не сотрудник | [problems/social/views.py](../problems/social/views.py) `callback` |
+| `/auth/finish/` | `social_finish` | — (только с `social_pending` в сессии, 30 мин); частота — scope `register` | POST: согласие, галочка рассылки; GET `cancel` | — (аккаунт создаётся из данных сервиса в сессии, без токенов) | [problems/social/views.py](../problems/social/views.py) `finish` |
 | `/textbook/` | `textbook` | — | — | — | [catalog/views.py](../catalog/views.py) `textbook` |
 | `/catalog/` | `catalog:problem_list` | — | 10× GET (фильтры, поиск, страница) | — | [catalog/views.py:85](../catalog/views.py) |
 | `/catalog/random/` | `catalog:random_problem` | — | — | — | [catalog/views.py:72](../catalog/views.py) |
@@ -274,6 +280,12 @@ TypeError: Field 'id' expected a number but got
 | `/api/graphs/save/` | `api_graph_save` | `login_required` + POST | POST | ✅ | [problems/views_platform.py:193](../problems/views_platform.py) |
 | `/password/change/` | `password_change` | `login_required` | POST: новый пароль ×2 (`old_password` игнорируется) | ✅ всегда `request.user` | [problems/views_platform.py](../problems/views_platform.py) `password_change` |
 | `/password/change/done/` | `password_change_done` | — | — | — | редирект на `/profile/?tab=security` |
+| `/welcome/`, `/welcome/<шаг>/`, `/welcome/plan/` | `onboarding`, `onboarding_step`, `onboarding_plan` | вход (гость → `/login/?next=`); аккаунт из VK/Яндекса без почты → `/account/email/` | POST: ответы шага (коды проверяются по спискам профиля), название группы | ✅ всегда `request.user`: профиль и группа (`teacher=request.user`); шаг без ответов предыдущих → редирект | [problems/views_onboarding.py](../problems/views_onboarding.py) |
+| `/welcome/build/` | `onboarding_build` | вход; онбординг не пройден → `/welcome/` | — (только GET; `?to=` — свой адрес, `is_safe`) | ✅ `request.user` | [problems/views_onboarding.py](../problems/views_onboarding.py) |
+| `/welcome/api/cities/`, `/welcome/api/schools/` | `onboarding_cities`, `onboarding_schools` | вход (гость → 403 JSON); 120 запросов в минуту на человека (429) | — (только GET; `q` до 60/80 знаков, `city` до 120) | ✅ школы: справочник `School` + названия, введённые ≥ 3 ДРУГИХ людей города (спрашивающий не считается) | [problems/school_search.py](../problems/school_search.py) |
+| `/account/email/` | `account_email` | вход (гость → `/login/?next=`); без `MAIL_ENABLED` 404 | GET `next`, `src`; POST: почта, галочка рассылки, код, `action` | ✅ всегда `request.user`; почта пишется только после кода | [problems/views_auth.py](../problems/views_auth.py) `account_email` |
+| `/legal/mail/grant/` | `legal:mail_grant` | `login_required` + POST; без `MAIL_ENABLED` 404 | — | ✅ всегда `request.user`; без подтверждённой почты → «Почта» | [legal/views.py](../legal/views.py) `mail_grant` |
+| `/legal/mail/revoke/` | `legal:mail_revoke` | `login_required` + POST; без `MAIL_ENABLED` 404 | — | ✅ всегда `request.user`; только отметка отзыва | [legal/views.py](../legal/views.py) `mail_revoke` |
 
 ### ⚠️ Обратная связь: единственный маршрут БЕЗ проверки входа
 
@@ -367,6 +379,21 @@ TypeError: Field 'id' expected a number but got
 На проде отключён (нет TeX), но код есть. Первоочередной пункт аудита.
 
 ---
+
+## Тренажёр ВП: стена 2 тура (29.10.2026, ADR 0168)
+
+Устройство — [VP.md](VP.md), «Стена 2 тура». Все маршруты ДО `<slug:slug>/` в `vp/urls.py`.
+Вариант везде берётся через `_variant_or_404` (скрытый тур — 404, как у интро).
+⚠️ **Ни один маршрут не открывает сессию по Telegram**: привязка — не вход.
+
+| Путь | Имя | Роль | Клиент | Владелец | Файл |
+|---|---|---|---|---|---|
+| `/vp/wall/email/<slug>/` | `vp:wall_email` | вход (гость → `/login/`); `require_POST`; без `MAIL_ENABLED` 404 | POST: `action` (`send`/`confirm`/`resend`/`change`/`use`), почта, код, галочка | ✅ `request.user`; почта из сессии | [vp/views_wall.py](../vp/views_wall.py) `wall_email` |
+| `/vp/wall/tg/<slug>/` | `vp:wall_tg` | вход; `require_POST`; путь Telegram включён | — | ✅ код выдаётся только `request.user`; в базе отпечаток | [vp/views_wall.py](../vp/views_wall.py) `wall_tg` |
+| `/vp/wall/check/<slug>/` | `vp:wall_check` | вход; `require_POST`; раз в 5 с | — | ✅ привязка `request.user` | [vp/views_wall.py](../vp/views_wall.py) `wall_check` |
+| `/vp/wall/state/` | `vp:wall_state` | вход (гость 403); `require_GET`, `never_cache` | GET: `v` — слаг | ✅ `request.user` | [vp/views_wall.py](../vp/views_wall.py) `wall_state` |
+| `/vp/wall/survey/<slug>/` | `vp:wall_survey` | вход; `require_POST` | POST: три ответа анкеты, `with_timer` | ✅ `request.user` | [vp/views_wall.py](../vp/views_wall.py) `wall_survey` |
+| `/vp/tg/hook/` | `vp:tg_hook` | ⚠️ `csrf_exempt`; заголовок `X-Telegram-Bot-Api-Secret-Token` (`compare_digest` по байтам); пустой секрет — всегда 403 | POST JSON ≤ 64 КБ, повтор `update_id` за сутки игнорируется | ⚠️ по коду привязки из `/start <код>` — код одноразовый, 30 минут | [vp/views_wall.py](../vp/views_wall.py) `tg_hook` |
 
 ## Админка
 

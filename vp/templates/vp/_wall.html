@@ -1,0 +1,189 @@
+{% load static %}
+{% comment %}
+Окно стены 2 тура (docs/VP.md, «Стена 2 тура»; макеты claude/mockups/vp_wall_20261028/).
+
+⚠️ ЭКРАН ВЫБИРАЕТ СЕРВЕР (`vp.views_wall.wall_window`), окно работает и без JS:
+при `?wall=…` оно отрисовано открытым (`open`) и стоит блоком на странице; скрипт
+`vp/js/wall.js` только делает его модальным. Каждое действие — обычная форма POST.
+
+⚠️ `ym-hide-content` на почте и нике, `ym-disable-keys` на полях: Вебвизор Метрики
+не должен записывать ни того, ни другого (docs/SECURITY.md).
+{% endcomment %}
+<dialog class="vp-gate vp-wall" id="vp-wall" aria-labelledby="vp-wall-h"
+        data-screen="{{ wall.screen }}" data-variant="{{ variant.slug }}"{% if wall.screen == 'nosub' %} data-poll="{{ wall.urls.state }}" data-poll-ok-only{% endif %}{% if wall.open %} data-open open{% endif %}>
+  <a class="vp-gate-x" href="{% url 'vp:intro' variant.slug %}" data-close aria-label="Закрыть">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </a>
+  <div class="vp-wall-eyebrow">{{ wall.eyebrow }}</div>
+  <ol class="vp-wall-steps" aria-label="Шаги">
+    <li class="{% if wall.step == 'contact' %}is-now{% else %}is-done{% endif %}">
+      {% if wall.step == 'contact' %}<span class="vp-wall-n">1</span>{% else %}<span class="vp-wall-n is-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></span>{% endif %}Контакт
+    </li>
+    <li class="{% if wall.step == 'survey' %}is-now{% endif %}"><span class="vp-wall-n">2</span>Три вопроса</li>
+    <li><span class="vp-wall-n">3</span>Вариант</li>
+  </ol>
+
+  {% if wall.screen == 'closed' %}
+  <h2 id="vp-wall-h">Вход в варианты временно закрыт</h2>
+  <p>Вход в варианты временно закрыт. Попробуйте через час.</p>
+
+  {% elif wall.screen == 'survey' %}
+  {# 06: анкета. Все три ответа обязательны; класс выбран заранее, два других — нет. #}
+  <h2 id="vp-wall-h">{{ wall.survey.title }}</h2>
+  {% if wall.note and wall.note.text %}<div class="vp-wall-alert" role="alert">{{ wall.note.text }}</div>{% endif %}
+  <form method="post" action="{{ wall.urls.survey }}" class="vp-wall-form">
+    {% csrf_token %}
+    <input type="hidden" name="with_timer" value="{% if wall.with_timer %}1{% else %}0{% endif %}">
+    {% if wall.survey.ask_grade %}<fieldset class="vp-wall-q">
+      <legend>В каком вы классе?</legend>
+      <div class="vp-wall-seg">
+        {% for code, label in wall.survey.grades %}
+        <label class="vp-wall-choice"><input type="radio" name="grade" value="{{ code }}" required{% if code == wall.survey.grade %} checked{% endif %}><span>{{ label }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>{% endif %}
+    <fieldset class="vp-wall-q">
+      <legend>Вы прошли во 2 тур?</legend>
+      <div class="vp-wall-tiles">
+        {% for code, label in wall.survey.statuses %}
+        <label class="vp-wall-choice"><input type="radio" name="tour2_status" value="{{ code }}" required{% if code == wall.survey.status %} checked{% endif %}><span>{{ label }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% if wall.survey.ask_source %}<fieldset class="vp-wall-q">
+      <legend>Откуда узнали о тренажёре?</legend>
+      <div class="vp-wall-pills">
+        {% for code, label in wall.survey.sources %}
+        <label class="vp-wall-choice"><input type="radio" name="source" value="{{ code }}" required{% if code == wall.survey.source %} checked{% endif %}><span>{{ label }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>{% endif %}
+    <p class="vp-gate-fine">* Instagram принадлежит компании Meta, которая признана экстремистской организацией и запрещена в России.</p>
+    <button type="submit" class="vp-btn vp-btn--lg vp-wall-main">Начать вариант</button>
+    <p class="vp-wall-meta">{% if wall.with_timer %}Таймер на {{ wall.minutes_word }} запустится сразу. {% endif %}Анкету спрашиваем один раз.</p>
+  </form>
+
+  {% elif wall.screen == 'email' %}
+  {# 04: почта и код — путь для тех, у кого Telegram не открывается. #}
+  <h2 id="vp-wall-h">Подтвердите почту</h2>
+  <p>Если Telegram не работает, вариант откроет почта. Пришлём на неё код из шести цифр.</p>
+  {% if wall.note and wall.note.text %}<div class="vp-wall-alert{% if wall.note.kind == 'info' %} is-info{% endif %}" role="alert">{{ wall.note.text }}</div>{% endif %}
+  <form method="post" action="{% url 'vp:wall_email' variant.slug %}" class="vp-wall-form">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="send">
+    <label class="vp-wall-label" for="vp-wall-email">Электронная почта</label>
+    <input class="vp-wall-input ym-disable-keys" type="email" name="email" id="vp-wall-email"
+           placeholder="name@example.ru" autocomplete="email" inputmode="email" required
+           value="{{ wall.prefill_email }}">
+    <label class="vp-wall-check">
+      <input type="checkbox" name="mail_consent"{% if wall.prefill_consent %} checked{% endif %}>
+      <span>{% include 'legal/_mail_label.html' %}</span>
+    </label>
+    <button type="submit" class="vp-btn vp-btn--lg vp-wall-main">Отправить код</button>
+  </form>
+  {% if wall.paths.tg %}<p class="vp-wall-alt">Telegram всё-таки работает? <a class="vp-link" href="{{ wall.urls.tg_screen }}">Подключить Telegram</a></p>{% endif %}
+  <p class="vp-gate-fine">Галочка – по желанию: без неё на почту приходят только коды. Как мы обращаемся с почтой – в <a class="vp-link" href="{% url 'legal:document' 'privacy' %}" target="_blank" rel="noopener">Политике обработки персональных данных</a>.</p>
+
+  {% elif wall.screen == 'known' %}
+  {# 04b: почта уже подтверждена — один клик, без кода. #}
+  <h2 id="vp-wall-h">Продолжить с почтой</h2>
+  {% if wall.note and wall.note.text %}<div class="vp-wall-alert{% if wall.note.kind == 'info' %} is-info{% endif %}" role="alert">{{ wall.note.text }}</div>{% endif %}
+  <div class="vp-wall-ok">
+    <b>Почта уже подтверждена</b>
+    <span><span class="ym-hide-content">{{ wall.email }}</span> – код вводить не нужно.</span>
+  </div>
+  <form method="post" action="{% url 'vp:wall_email' variant.slug %}" class="vp-wall-form">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="use">
+    {% if wall.wants_mail %}
+    <p class="vp-wall-quiet">Письма о тренажёрах уже приходят на эту почту.</p>
+    {% else %}
+    <label class="vp-wall-check">
+      <input type="checkbox" name="mail_consent">
+      <span>{% include 'legal/_mail_label.html' %}</span>
+    </label>
+    {% endif %}
+    <button type="submit" class="vp-btn vp-btn--lg vp-wall-main">Продолжить с этой почтой</button>
+  </form>
+  <p class="vp-wall-alt vp-wall-alt--split">
+    <a class="vp-link" href="{{ wall.urls.other_email }}">Другая почта</a>
+    {% if wall.paths.tg %}<span>Telegram работает? <a class="vp-link" href="{{ wall.urls.tg_screen }}">Подключить</a></span>{% endif %}
+  </p>
+  {% if not wall.wants_mail %}<p class="vp-gate-fine">Галочка – по желанию: без неё на почту приходят только коды.</p>{% endif %}
+
+  {% elif wall.screen == 'code' %}
+  {# 05: код из письма — одно поле; «123 456» = «123456» (check_code). #}
+  <h2 id="vp-wall-h">Введите код из письма</h2>
+  <form method="post" action="{% url 'vp:wall_email' variant.slug %}" class="vp-wall-sent">
+    {% csrf_token %}<input type="hidden" name="action" value="change">
+    Отправили код на <b class="ym-hide-content">{{ wall.pending_email }}</b>. <button type="submit" class="vp-wall-linkbtn">Изменить</button>
+  </form>
+  <form method="post" action="{% url 'vp:wall_email' variant.slug %}" class="vp-wall-form">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="confirm">
+    <label class="vp-wall-label" for="vp-wall-code">Код из письма</label>
+    <input class="vp-wall-input vp-wall-code ym-disable-keys" type="text" name="code" id="vp-wall-code"
+           inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
+    {% if wall.note and wall.note.text %}<div class="vp-wall-alert{% if wall.note.kind == 'info' %} is-info{% endif %}" role="alert">{{ wall.note.text }}</div>{% endif %}
+    <button type="submit" class="vp-btn vp-btn--lg vp-wall-main">Подтвердить</button>
+  </form>
+  <form method="post" action="{% url 'vp:wall_email' variant.slug %}" class="vp-wall-resend">
+    {% csrf_token %}
+    {% include 'registration/_resend_button.html' with wait=wall.resend_wait btn_class='vp-wall-linkbtn' %}
+  </form>
+  <p class="vp-gate-fine">Письма нет? Загляните в «Спам».</p>
+
+  {% elif wall.screen == 'nosub' %}
+  {# 03: бот видит аккаунт, подписки нет (или Telegram не ответил). Опрос – только до подтверждённой подписки (`data-poll-ok-only` на окне): с «подписки нет» он ходил бы по кругу. #}
+  <h2 id="vp-wall-h">Осталось подписаться на канал</h2>
+  {% if wall.tg == 'error' %}
+  <div class="vp-wall-alert" role="alert">Не получилось проверить подписку – Telegram не ответил. Попробуйте через минуту.</div>
+  {% else %}
+  <div class="vp-wall-warn">
+    <b>Бот видит ваш аккаунт, но подписки нет</b>
+    <span>{% if wall.tg_username %}Аккаунт <b class="ym-hide-content">@{{ wall.tg_username }}</b> ещё не подписан на @{{ wall.channel }}.{% else %}Ваш аккаунт Telegram ещё не подписан на @{{ wall.channel }}.{% endif %}</span>
+  </div>
+  {% endif %}
+  <a class="vp-btn vp-btn--lg vp-wall-main" href="{{ wall.channel_url }}" target="_blank" rel="noopener">Подписаться на @{{ wall.channel }}</a>
+  <form method="post" action="{{ wall.urls.check }}">{% csrf_token %}<button type="submit" class="vp-btn vp-btn--plain vp-wall-main">Я подписался – проверить</button></form>
+  <form method="post" action="{{ wall.urls.tg }}" target="_blank" class="vp-wall-alt">
+    {% csrf_token %}Не тот аккаунт? <button type="submit" class="vp-wall-linkbtn">Подключить другой Telegram</button>.{% if wall.mail_link %} Или <a class="vp-link" href="{{ wall.urls.email_screen }}">подтвердите почту</a> вместо Telegram.{% endif %}
+  </form>
+
+  {% else %}
+  {# 01: Telegram — главный путь. 02 лежит рядом скрытым: скрипт переключает на него без перезагрузки. #}
+  <section class="vp-wall-screen" data-screen="tg"{% if wall.screen == 'waiting' %} hidden{% endif %}>
+    <h2 id="vp-wall-h">Подключите Telegram, чтобы начать</h2>
+    <p>Тренажёр бесплатный. Взамен просим подписку на наш канал <a class="vp-link" href="{{ wall.channel_url }}" target="_blank" rel="noopener">@{{ wall.channel }}</a>: там разборы задач и всё про «Высшую пробу».</p>
+    <div class="vp-wall-how">
+      <ol>
+        <li>Нажмите кнопку – откроется бот Weconomics.</li>
+        <li>Подпишитесь на канал и нажмите в боте «Старт».</li>
+        <li>Вернитесь сюда – страница обновится сама.</li>
+      </ol>
+      <noscript><p class="vp-wall-quiet">После «Старт» в боте обновите эту страницу.</p></noscript>
+      {% if wall.tg_often %}<div class="vp-wall-alert" role="alert">Слишком много попыток. Попробуйте через {{ wall.tg_often }} мин.</div>{% endif %}
+      <form method="post" action="{{ wall.urls.tg }}" target="_blank" data-tg-open>
+        {% csrf_token %}
+        <button type="submit" class="vp-btn vp-btn--lg vp-wall-main vp-wall-tg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.7 3.05a.5.5 0 0 0-.68.63l2.84 7.62a2 2 0 0 1 0 1.4l-2.84 7.62a.5.5 0 0 0 .68.63l18-8.5a.5.5 0 0 0 0-.9z"/><path d="M6 12h16"/></svg> Подключить Telegram</button>
+      </form>
+    </div>
+    {% if wall.mail_link %}<p class="vp-wall-alt">Telegram не открывается? <a class="vp-link" href="{{ wall.urls.email_screen }}">Подтвердить почтой</a></p>{% endif %}
+    <p class="vp-gate-fine">Мы сохраним ID и ник вашего Telegram, чтобы проверить подписку и чтобы бот мог вам ответить. Telegram – иностранный сервис: из ваших данных мы передаём ему только ID в Telegram. Подробнее – в <a class="vp-link" href="{% url 'legal:document' 'privacy' %}" target="_blank" rel="noopener">Политике обработки персональных данных</a>.</p>
+  </section>
+  <section class="vp-wall-screen" data-screen="waiting" data-poll="{{ wall.urls.state }}"{% if wall.screen != 'waiting' %} hidden{% endif %}>
+    <h2>Бот открылся в Telegram</h2>
+    <div class="vp-wall-wait">
+      <span class="vp-wall-spin" aria-hidden="true"></span>
+      <b>Ждём подтверждения из Telegram</b>
+      <span>Нажмите в боте «Старт». Как только бот проверит подписку, эта страница обновится сама.</span>
+    </div>
+    <form method="post" action="{{ wall.urls.tg }}" target="_blank">{% csrf_token %}<button type="submit" class="vp-btn vp-btn--plain vp-wall-main">Открыть бота ещё раз</button></form>
+    {# t.me в России в браузере может не открываться: tg:// открывает приложение сразу. Без target="_blank" – иначе останется пустая вкладка. #}
+    <form method="post" action="{{ wall.urls.tg }}">{% csrf_token %}<input type="hidden" name="app" value="1"><p class="vp-gate-fine">Не открылось? <button type="submit" class="vp-wall-linkbtn">Открыть в приложении Telegram</button></p></form>
+    <form method="post" action="{{ wall.urls.check }}">{% csrf_token %}<button type="submit" class="vp-btn vp-btn--plain vp-wall-main">Я нажал «Старт» – проверить</button></form>
+    {% if wall.mail_link %}<div class="vp-wall-note">Telegram не открывается или долго грузится? В России он работает с перебоями. <a class="vp-link" href="{{ wall.urls.email_screen }}">Подтвердите почту</a> – это тоже открывает вариант.</div>{% endif %}
+    <p class="vp-gate-fine">Не закрывайте эту вкладку: после подтверждения вы вернётесь сюда, к варианту.</p>
+  </section>
+  {% endif %}
+</dialog>

@@ -20,7 +20,8 @@ from django.urls import reverse
 from catalog.tests.test_no_slop import visible_text
 from vp import landing, views
 from vp.models import VPVariant
-from vp.tests.helpers import make_published
+from vp import config
+from vp.tests.helpers import make_published, tour1_screens
 from vp.tests.test_review import chain_word, make_review_variant, submit
 
 User = get_user_model()
@@ -75,12 +76,14 @@ def set_chain(variant, letters, tail):
         item.save()
 
 
+@tour1_screens
 class LandingBase(TestCase):
     def setUp(self):
         self.variant = make_published('vp-land')
         self.guest = Client()
 
 
+@tour1_screens
 class LandingTests(LandingBase):
     def test_01_guest_opens_the_landing_without_login(self):
         response = self.guest.get(reverse('vp:index'))
@@ -112,23 +115,21 @@ class LandingTests(LandingBase):
         # ⚠️ ПЛИТКИ ФАКТОВ ТОЖЕ ОБЯЗАНЫ ПОСЛЕДОВАТЬ ЗА ДАННЫМИ. Проверять только
         # фразу в окне правил мало: вбитое в плитку число «44» она не ловит —
         # проверка зубастости 22.09.2026 показала это прямо.
+        # Сессия R: плитки заменены строкой состава над полосой долей — те же числа из данных.
         tiles = hero(html)
-        self.assertIn('<b>43</b>', tiles)
-        self.assertIn('<b>25</b>', tiles)
-        self.assertIn('<b>96</b>', tiles)
-        self.assertNotIn('<b>44</b>', tiles)
-        self.assertNotIn('<b>30</b>', tiles)
-        self.assertNotIn('<b>100</b>', tiles)
+        self.assertIn('43 задания · 25 минут · 96 баллов', tiles)
+        self.assertNotIn('44 задания', tiles)
+        self.assertNotIn('30 минут', tiles)
+        self.assertNotIn('100 баллов', tiles)
         self.assertNotIn('44 задания', html)
         self.assertNotIn('100 баллов', html)
 
     def test_facts_tiles_are_computed_from_the_data(self):
         """Плитки зоны «тур»: число, минуты, баллы и дни — из данных, не из шаблона."""
         block = hero(page(self.guest))
-        self.assertIn('<b>44</b><span>задания</span>', block)
-        self.assertIn('<b>30</b><span>минут</span>', block)
-        self.assertIn('<b>100</b><span>баллов</span>', block)
-        self.assertIn('<b>26 и 30 сент.</b><span>дни тура</span>', block)
+        # Сессия R: строка состава над полосой долей и даты в надзаголовке.
+        self.assertIn('44 задания · 30 минут · 100 баллов', block)
+        self.assertIn('26 и 30 сентября 2026', block)
 
     def test_three_zones_are_on_the_page(self):
         """Тур, таблица лучших попыток и полоса «моё» — три зоны экрана."""
@@ -216,22 +217,22 @@ class LandingTests(LandingBase):
         self.assertIn('Чтобы пройти вариант, нужна короткая бесплатная регистрация', html)
 
 
+@tour1_screens
 class TourDatesTests(LandingBase):
     def test_dates_come_from_config_not_from_the_template(self):
         self.assertIn('26 и 30 сентября 2026', page(self.guest))
-        with mock.patch.object(views, 'TOUR_DATES', (date(2027, 10, 3), date(2027, 10, 10))):
+        with mock.patch.dict(config.TOUR_DATES, {1: ('days', (date(2027, 10, 3), date(2027, 10, 10)))}):
             html = page(self.guest)
-        self.assertIn('3 и 10 октября 2027', html)
-        self.assertIn('3 и 10 окт.', html)
+        self.assertIn('3 и 10 октября 2027', html)          # краткой плитки дат больше нет (сессия R)
         self.assertNotIn('сентября', html)
 
     def test_no_dates_no_phrase_and_no_tile(self):
-        with mock.patch.object(views, 'TOUR_DATES', ()):
+        with mock.patch.dict(config.TOUR_DATES, {1: ('days', ())}):
             html = page(self.guest)
         self.assertNotIn('дни тура', html)
         self.assertIn('1 тур появился в отборочном этапе впервые.', rules(html))
-        # Остальные три плитки на месте: дат нет, формат есть.
-        self.assertIn('<b>44</b>', hero(html))
+        # Дат нет, состав варианта на месте.
+        self.assertIn('44 задания', hero(html))
 
     def test_dates_short(self):
         self.assertEqual(landing.dates_short([date(2026, 9, 30), date(2026, 9, 26)]), '26 и 30 сент.')
@@ -251,6 +252,7 @@ class TourDatesTests(LandingBase):
         self.assertEqual(landing.dates_text([]), '')
 
 
+@tour1_screens
 class ClassesTests(LandingBase):
     def eleven(self, points_of_first=None):
         variant = make_published('vp-eleven')
@@ -282,11 +284,14 @@ class ClassesTests(LandingBase):
         self.assertEqual([r[4] for r in table_rows(block) if r[0] == 'snake'], ['60', '61'])
         scoring = section(rules(html), 'vp-r-score', 'vp-r-snake')
         self.assertEqual(scoring.count('или полный балл, или ноль'), 2)
-        # Когда формата два, плиток фактов и общего «44 задания» на странице нет.
-        self.assertNotIn(FACTS, html)
+        # Сессия R: формата два — полоса показывает один класс, его строка подписана им, а
+        # отличие другого — строкой легенды; общего «на всех» числа нет.
+        self.assertIn('9–10 классы: 44 задания · 30 минут · 100 баллов', hero(html))
+        self.assertIn('11 класс: 44 задания, 101 балл', hero(html))
         self.assertIn('Формат различается по классам', rules(html))
 
 
+@tour1_screens
 class DurationTests(LandingBase):
     def test_variants_that_differ_only_in_duration_share_a_table_but_not_the_minutes_claim(self):
         """Длительность в таблице не видна: две одинаковые таблицы были бы шумом. А «за 30 минут» на
@@ -295,12 +300,12 @@ class DurationTests(LandingBase):
         VPVariant.objects.filter(pk=other.pk).update(duration_seconds=1500)
         html = page(self.guest)
         self.assertEqual(rules(html).count('class="vp-table vp-table--blocks"'), 1)
-        self.assertNotIn(FACTS, html)
-        self.assertNotRegex(hero(html), r'\d+ минут')
+        self.assertNotRegex(hero(html), r'\d+ минут')     # длительность разная — минут нет
         VPVariant.objects.filter(pk=other.pk).update(duration_seconds=1800)
         self.assertIn('44 задания, 30 минут, 100 баллов', page(self.guest))
 
 
+@tour1_screens
 class ScoringRulesTests(LandingBase):
     def test_three_rules_ranges_and_penalty_example_follow_the_data(self):
         html = rules(page(self.guest))
@@ -315,6 +320,7 @@ class ScoringRulesTests(LandingBase):
         self.assertIn('верный даёт +3, лишний отнимает 2.', html)
 
 
+@tour1_screens
 class SnakeExampleTests(TestCase):
     def setUp(self):
         self.guest = Client()
@@ -372,6 +378,7 @@ class SnakeExampleTests(TestCase):
                          {'before': 'ликвидность', 'mark': '', 'after': ''})
 
 
+@tour1_screens
 class MenuTests(TestCase):
     def nav(self, client=None):
         response = (client or Client()).get(reverse('vp:index'))
@@ -403,6 +410,7 @@ class MenuTests(TestCase):
         self.assertTrue(variant.is_published)
 
 
+@tour1_screens
 class SeoTests(LandingBase):
     def test_landing_title_answers_the_live_query(self):
         title = TITLE.search(page(self.guest)).group(1)
@@ -478,6 +486,7 @@ class SeoTests(LandingBase):
         self.assertNotIn('Disallow: /vp/\n', text)
 
 
+@tour1_screens
 class PublicResultDoesNotNameTheOwnerTests(TestCase):
     """Пункт 7: тест сессии 2 в исходном смысле (полный вариант — в `test_take`)."""
 

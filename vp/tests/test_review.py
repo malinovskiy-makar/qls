@@ -19,7 +19,7 @@ from django.utils import timezone
 from vp import review, scoring, views
 from vp.loader import chain_letters
 from vp.models import VPAnswer, VPAttempt, VPItem
-from vp.tests.helpers import guest_attempt, make_published
+from vp.tests.helpers import guest_attempt, make_published, tour1_screens
 
 User = get_user_model()
 
@@ -98,6 +98,7 @@ def set_started(attempt, moment):
     VPAttempt.objects.filter(pk=attempt.pk).update(started_at=moment)
 
 
+@tour1_screens
 class ReviewBase(TestCase):
     def setUp(self):
         self.variant = make_review_variant()
@@ -109,6 +110,7 @@ class ReviewBase(TestCase):
 
 # ------------------------------------------------------ арифметика тестов
 
+@tour1_screens
 class ExplainItemTests(ReviewBase):
     def test_03_multi_two_right_and_one_extra(self):
         """3 балла, верных 2 из 5: два верных и один неверный → 3,00 − 1,00 = 2,00."""
@@ -162,6 +164,7 @@ class ExplainItemTests(ReviewBase):
 
 # ------------------------------------------------------------------ змейка
 
+@tour1_screens
 class ChainReviewTests(ReviewBase):
     def wrong_fourth(self):
         answers = right_answers(self.variant)
@@ -233,6 +236,7 @@ class ChainReviewTests(ReviewBase):
         self.assertEqual(attempt.score, D('100') - D('2') - D('2') - D('2') - D('3') - D('1') - D('3'))
 
 
+@tour1_screens
 class TestsReviewTests(ReviewBase):
     def test_answered_rows_carry_marks_and_explanation(self):
         attempt = submit(self.variant, {**right_answers(self.variant), 37: [1, 3, 2]})
@@ -260,6 +264,7 @@ class TestsReviewTests(ReviewBase):
 
 # ------------------------------------------------------------- процентиль
 
+@tour1_screens
 class PercentileTests(ReviewBase):
     def cohort(self, lower, higher, mine=50):
         """Моя попытка + `lower` чужих ниже неё + `higher` выше; все — разные люди."""
@@ -344,6 +349,7 @@ class PercentileTests(ReviewBase):
 
 # --------------------------------------------------- свой и чужой результат
 
+@tour1_screens
 class ResultViewTests(ReviewBase):
     def setUp(self):
         super().setUp()
@@ -372,7 +378,9 @@ class ResultViewTests(ReviewBase):
         self.assertIn('3 × 0/2 − 3 × 3/3 = 0,00 − 3,00 = −3,00 → 0,00', html)   # клэмп
         self.assertIn('Разбор-37', html)
         self.assertIn('Поделиться результатом', html)
-        self.assertEqual(html.count('Дорешать вне зачёта</button>'), 2)   # №9 и №44 пустые
+        # №9 и №44 пустые: у змейки кнопка, в строке таблицы форма сразу открыта (сессия R).
+        self.assertEqual(html.count('Дорешать вне зачёта</button>'), 1)
+        self.assertEqual(html.count('<div class="vp-practice-cap">Дорешать вне зачёта</div>'), 1)
         self.assertIn('На балл не влияет, он уже записан.', html)
 
     def test_blank_items_keep_their_answers_out_of_the_page(self):
@@ -382,7 +390,7 @@ class ResultViewTests(ReviewBase):
 
     def test_09_stranger_sees_the_score_but_not_a_single_answer(self):
         theirs = self.html(Client())
-        self.assertRegex(theirs, r'<b>%s</b><span>из 100</span>' % self.attempt.score.normalize())
+        self.assertRegex(theirs, r'<b>%s</b><span>/ 100</span>' % self.attempt.score.normalize())
         self.assertIn('Участник', theirs)
         for number, item in self.item.items():
             if item.kind == 'short_text':
@@ -403,7 +411,8 @@ class ResultViewTests(ReviewBase):
 
     def test_stranger_gets_no_review_rows_in_the_context(self):
         response = Client().get(self.url)
-        for key in ('chain', 'tests', 'practice_url'):
+        for key in ('chain', 'tests', 'practice_url', 'format_losses', 'status_filters',
+                    'own_attempts', 'place', 'board_url'):
             self.assertNotIn(key, response.context, key)
         self.assertFalse(response.context['is_owner'])
 
@@ -442,14 +451,14 @@ class ResultViewTests(ReviewBase):
         signed_in.force_login(user)
         for html in (self.html(self.owner),
                      signed_in.get(reverse('vp:result', args=[attempt.public_code])).content.decode()):
-            self.assertIn('показывает балл без имени и без ваших ответов', html)
+            self.assertIn('по ссылке видно только балл, без ответов', html)   # текст сессии R
             self.assertNotIn('логин', html)
 
     def test_no_comparison_block_below_twenty_people(self):
         for i in range(10):
             cohort_attempt(self.variant, 10 + i)
         for client in (self.owner, Client()):
-            self.assertNotIn('прошедших этот вариант', self.html(client))
+            self.assertNotIn('Выше, чем у', self.html(client))
 
     def test_comparison_block_with_scale_median_and_size(self):
         for i in range(24):
@@ -457,10 +466,10 @@ class ResultViewTests(ReviewBase):
         html = self.html(self.owner)
         percent = review.percentile(self.attempt)
         self.assertGreater(percent, 0)
-        self.assertIn('Выше, чем у %d%% прошедших этот вариант' % percent, html)
+        self.assertIn('Выше, чем у <b>%d%%</b> из 25 человек' % percent, html)   # текст сессии R
         self.assertIn('vp-cmp-you', html)
         self.assertIn('медиана', html)
-        self.assertIn('По первым попыткам 25 человек', html)
+        self.assertIn('Среди первых попыток', html)
         self.assertIn('Выше, чем у', self.html(Client()))     # чужому — та же полоса, без «вы»
         self.assertNotIn('>вы<', self.html(Client()))
 
@@ -483,6 +492,7 @@ class ResultViewTests(ReviewBase):
 
 # -------------------------------------------------------- перенос на аккаунт
 
+@tour1_screens
 class AdoptGuestAttemptsTests(TestCase):
     def setUp(self):
         self.variant = make_published('vp-adopt')
@@ -548,6 +558,7 @@ class AdoptGuestAttemptsTests(TestCase):
 
 # ------------------------------------------------------ дорешать вне зачёта
 
+@tour1_screens
 class PracticeCheckTests(ReviewBase):
     def setUp(self):
         super().setUp()
@@ -577,7 +588,9 @@ class PracticeCheckTests(ReviewBase):
             with self.subTest(item=item, raw=raw):
                 response = self.ask(item, raw)
                 self.assertEqual(response.status_code, 200, response.content)
-                self.assertEqual(response.json(), {'is_correct': is_correct, 'right': right})
+                # Сессия R: ответ несёт и решение (у тестовых заданий оно пустое).
+                self.assertEqual(response.json(), {'is_correct': is_correct, 'right': right,
+                                                   'solution': ''})
                 self.assertEqual(response['Cache-Control'], 'no-store')
         self.assertEqual(VPAnswer.objects.count(), count)
         self.assertEqual(self.snapshot(), before)

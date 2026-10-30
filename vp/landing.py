@@ -11,13 +11,11 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from vp import blocks, scoring
-from vp.config import BANDS
+from vp import blocks, config, scoring
 from vp.loader import chain_letters
-from vp.models import VPAttempt, VPVariant
+from vp.models import VPAttempt, VPVariant, VPWall
 
 _ZERO = Decimal('0')
-_BAND_LABELS = dict(BANDS)
 
 _MONTHS = ('января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа',
            'сентября', 'октября', 'ноября', 'декабря')
@@ -64,14 +62,53 @@ def dates_short(dates):
     return _join([f'{d.day} {_MONTHS_SHORT[d.month - 1]}' for d in days])
 
 
+def range_text(start, end):
+    """Период тура словами: «с 13 по 22 ноября 2026», «с 30 сентября по 2 октября 2026»."""
+    if (start.year, start.month) == (end.year, end.month):
+        return f'с {start.day} по {end.day} {_MONTHS[end.month - 1]} {end.year}'
+    return f'с {start.day} {_MONTHS[start.month - 1]} по {end.day} {_MONTHS[end.month - 1]} {end.year}'
+
+
+def range_short(start, end):
+    """Период тура в плитку факта: «13–22 нояб.»."""
+    if (start.year, start.month) == (end.year, end.month):
+        return f'{start.day}–{end.day} {_MONTHS_SHORT[end.month - 1]}'
+    return f'{start.day} {_MONTHS_SHORT[start.month - 1]} – {end.day} {_MONTHS_SHORT[end.month - 1]}'
+
+
+def tour_dates(tour=None):
+    """`(даты словами, даты в плитку)` тура из `config.TOUR_DATES`; нет дат — две пустые строки."""
+    kind, days = config.TOUR_DATES.get(config.CURRENT_TOUR if tour is None else tour, ('days', ()))
+    if kind == 'range' and len(days) == 2:
+        return range_text(*days), range_short(*days)
+    return dates_text(days), dates_short(days)
+
+
+def countdown(today=None, tour=None):
+    """Отсчёт до тура по местной дате: «до тура 19 дней», во время тура — «тур идёт», после
+    (и без дат) — `None`. Даты — только `config.TOUR_DATES`."""
+    _, days = config.TOUR_DATES.get(config.CURRENT_TOUR if tour is None else tour, ('days', ()))
+    if not days:
+        return None
+    today = today or timezone.localdate()
+    start, end = min(days), max(days)
+    if today < start:
+        left = (start - today).days
+        return f'до тура {left} {_plural(left, "день", "дня", "дней")}'
+    if today <= end:
+        return 'тур идёт'
+    return None
+
+
 # ---------------------------------------------------------------- формат
 
 def _format_of(variant):
     """Формат одного варианта: блоки таблицы, итоги и то, что нужно для правил баллов."""
     items = list(variant.items.all())
     sections = blocks.sections(items)
-    partial = [s for s in sections if s['block'] in ('multi', 'analytic')]
-    whole = [s for s in sections if s not in partial]
+    partial = [s for s in sections if s['block'] in blocks.SHARE_WITH_PENALTY]
+    shared = [s for s in sections if s['block'] in blocks.SHARE_NO_PENALTY]
+    whole = [s for s in sections if s not in partial and s not in shared]
     sample = next((i for s in partial for i in s['items'] if i.penalty), None)
     rows = [{
         'block': s['block'], 'range': s['range'], 'title': s['titles']['table'],
@@ -84,6 +121,10 @@ def _format_of(variant):
         'minutes': variant.duration_seconds // 60,
         'whole_ranges': blocks.merged_ranges(whole),
         'partial_ranges': blocks.merged_ranges(partial),
+        'share_ranges': blocks.merged_ranges(shared),
+        'number_ranges': blocks.merged_ranges([s for s in sections if s['block'] == 'number']),
+        'partial_phrase': blocks.in_tasks(partial),
+        'share_phrase': blocks.in_tasks(shared),
         'penalty_example': scoring.penalty_example(sample.points) if sample else None,
     }
     # Подпись — ровно то, что таблица и правила показывают. Баллы отдельных заданий внутри
@@ -93,7 +134,7 @@ def _format_of(variant):
     fmt['signature'] = (fmt['count'], fmt['total'],
                         tuple((r['block'], r['range'], r['count'], r['total']) for r in rows),
                         tuple(fmt['whole_ranges']), tuple(fmt['partial_ranges']),
-                        fmt['penalty_example'])
+                        tuple(fmt['share_ranges']), fmt['penalty_example'])
     return fmt
 
 
@@ -112,21 +153,76 @@ def format_groups(published):
         if variant.grade_band not in group['bands']:
             group['bands'].append(variant.grade_band)
     result = list(groups.values())
+    labels = config.all_band_labels()
     for group in result:
-        group['label'] = ' и '.join(_BAND_LABELS.get(b, f'{b} кл.') for b in group['bands'])
+        group['label'] = ' и '.join(labels.get(b, f'{b} кл.') for b in group['bands'])
     return result
 
 
 def facts(groups):
-    """Число заданий, минуты и баллы «в этом году» — только если формат один на всех.
+    """Число заданий, минуты и баллы «в этом году» — только если они общие для всех.
 
-    Разные длительности у вариантов – тоже «не один»: «за 30 минут» тогда было бы
-    правдой не про все.
+    Разные длительности или максимумы у вариантов – «не один формат», плиток нет: «за
+    30 минут» тогда было бы правдой не про все. Число заданий может разниться по
+    классам (2 тур: 17 у 9 класса, 18 у 10–11) — тогда оно пишется диапазоном
+    `count_text` «17–18», а слово согласуется с большим (`count`).
     """
-    if len(groups) != 1 or len(groups[0]['minutes_all']) != 1:
+    if not groups:
         return None
-    group = groups[0]
-    return {'count': group['count'], 'minutes': group['minutes'], 'total': group['total']}
+    minutes = set().union(*(g['minutes_all'] for g in groups))
+    totals = {g['total'] for g in groups}
+    if len(minutes) != 1 or len(totals) != 1:
+        return None
+    counts = sorted({g['count'] for g in groups})
+    return {'count': counts[-1], 'count_text': blocks.number_range(counts[0], counts[-1]),
+            'minutes': next(iter(minutes)), 'total': next(iter(totals))}
+
+
+def _bands_short(bands):
+    """['10', '11'] → «10–11 класс», ['9'] → «9 класс»; не числа — подписи через «и»."""
+    labels = config.all_band_labels()
+    if bands and all(b.isdigit() for b in bands):
+        numbers = sorted(int(b) for b in bands)
+        if len(numbers) == 1:
+            return f'{numbers[0]} класс'
+        if numbers == list(range(numbers[0], numbers[-1] + 1)):
+            return f'{numbers[0]}–{numbers[-1]} класс'
+    return ' и '.join(labels.get(b, f'{b} кл.') for b in bands)
+
+
+def composition(groups, band=None):
+    """Полоса «Из чего состоит вариант» посадочной: блоки ОДНОЙ группы формата (своего класса,
+    иначе той, где больше классов) с долями по баллам; отличие остальных групп — строкой.
+
+    Возвращает `None` без групп или `{label, count, minutes, total, rows, others}`; строка —
+    `block`, `range`, `title`, `count`, `total`, `percent` (доля ширины, из баллов).
+    Все числа — из заданий опубликованных вариантов (`format_groups`).
+    """
+    if not groups:
+        return None
+    main = next((g for g in groups if band in g['bands']), None) or max(
+        groups, key=lambda g: len(g['bands']))
+    whole = main['total'] or 1
+    rows = [dict(r, percent=round(float(r['total']) / float(whole) * 100, 2)) for r in main['rows']]
+    others = []
+    for group in groups:
+        if group is main:
+            continue
+        text = f'{_bands_short(group["bands"])}: {group["count"]} {_plural(group["count"], "задание", "задания", "заданий")}'
+        if group['total'] != main['total']:
+            text += f', {group["total"].normalize():f}'.replace('.', ',') + ' ' + _plural(
+                int(group['total']), 'балл', 'балла', 'баллов')
+        number = next((r for r in group['rows'] if r['block'] == 'number'), None)
+        if number and number['count']:
+            per = number['total'] / number['count']
+            text += f', числа по {per.normalize():f}'.replace('.', ',') + f' {_plural(int(per), "балл", "балла", "баллов")}'
+        others.append(text)
+    # Длительность — только если она у всех вариантов группы одна: «70 минут» иначе была бы
+    # правдой не про все.
+    minutes = main['minutes'] if len(main.get('minutes_all') or {main['minutes']}) == 1 else None
+    return {'label': _bands_short(main['bands']), 'count': main['count'],
+            'minutes': minutes, 'total': main['total'], 'rows': rows, 'others': others,
+            'number_total': next((r['total'] for r in rows if r['block'] == 'number'), None)}
 
 
 # ---------------------------------------------------------------- змейка
@@ -260,6 +356,60 @@ def variant_status(user, variant):
     }
 
 
+def _plural(n, one, few, many):
+    n = abs(int(n)) % 100
+    if 11 <= n <= 14:
+        return many
+    n %= 10
+    return one if n == 1 else few if 2 <= n <= 4 else many
+
+
+def variant_meta(variant, parts=('count', 'minutes'), origin=True):
+    """Строка меты варианта — ОДНА на раздел, без хвоста `author` / `source_note`:
+    интро — `parts=('count', 'points')`: «Демоверсия ВШЭ · 2026/27 · 18 заданий · 100 баллов»;
+    карточка экрана вариантов — `origin=False` (происхождение уже в надзаголовке):
+    «2026/27 · 18 заданий · 70 мин»; «Мои попытки» — `parts=()`: «Демоверсия ВШЭ · 2026/27».
+    Происхождение: демонстрационный — «Демоверсия ВШЭ», иначе подпись вида; учебный год из
+    `year`: 2026 → «2026/27». Числа — из заданий варианта."""
+    from vp.templatetags.vp_extras import points_word
+
+    items = list(variant.items.all()) if parts else []
+    bits = []
+    if origin:
+        bits.append('Демоверсия ВШЭ' if variant.source_kind == VPVariant.SourceKind.DEMO
+                    else variant.get_source_kind_display())
+    if variant.year:
+        bits.append(f'{variant.year}/{(int(variant.year) + 1) % 100:02d}')
+    for part in parts:
+        if part == 'count':
+            bits.append(f'{len(items)} {_plural(len(items), "задание", "задания", "заданий")}')
+        elif part == 'minutes':
+            bits.append(f'{variant.duration_seconds // 60} мин')
+        elif part == 'points':
+            bits.append(points_word(sum((i.points for i in items), _ZERO)))
+    return ' · '.join(bits)
+
+
+def wall_eyebrow(variant):
+    """Надзаголовок окна стены: «Демоверсия 2 тура · 10 класс · 70 минут».
+
+    Часть названия до « – », подпись класса из `config` и длительность словами.
+    Рядом с `variant_meta`: строка меты одна на раздел, и её родня — тоже здесь.
+    """
+    bits = [variant.title.split(' – ')[0]]
+    band = dict(config.bands(variant.tour)).get(variant.grade_band)
+    if band:
+        bits.append(band)
+    bits.append(duration_words(variant))
+    return ' · '.join(bits)
+
+
+def duration_words(variant):
+    """«70 минут»: длительность варианта словами (окно стены, анкета)."""
+    minutes = variant.duration_seconds // 60
+    return f'{minutes} {_plural(minutes, "минута", "минуты", "минут")}'
+
+
 def _dots(user, published):
     """Квадратики «пройдено»: по одному на опубликованный вариант.
 
@@ -282,9 +432,46 @@ def _dots(user, published):
     return dots, done
 
 
+def student_band(request):
+    """Класс ученика для всего раздела — ЕДИНСТВЕННЫЙ источник: код из `config.bands()`
+    или `None`. Посадочная (вкладка таблицы, «моё»), экран вариантов и «что дальше»
+    спрашивают только её.
+
+    Порядок:
+    1. явный выбор в запросе: `?band=` (экран вариантов) или `?board=` (вкладка таблицы
+       без JS) — известный код запоминается в `request.session['vp_band']`;
+    2. `request.session['vp_band']` (туда же пишет `views.remember_band` — вкладка с JS);
+    3. класс из анкеты стены 2 тура (`VPWall.grade`);
+    4. класс последней попытки вошедшего в текущем туре;
+    5. `None`.
+
+    ⚠️ АНКЕТА ИМЕННО ПОСЛЕ СЕССИИ: выше она навсегда перебила бы выбор вкладкой —
+    человек переключил бы класс, а раздел возвращал бы его к ответу из анкеты.
+    """
+    codes = [code for code, _ in config.bands()]
+    for key in ('band', 'board'):
+        asked = request.GET.get(key)
+        if asked in codes:
+            request.session['vp_band'] = asked
+            return asked
+    remembered = request.session.get('vp_band')
+    if remembered in codes:
+        return remembered
+    if request.user.is_authenticated:
+        surveyed = (VPWall.objects.filter(user=request.user)
+                    .values_list('grade', flat=True).first())
+        if surveyed in codes:
+            return surveyed
+        last = (VPAttempt.objects.filter(user=request.user, variant__tour=config.CURRENT_TOUR)
+                .order_by('-started_at', '-id').select_related('variant').first())
+        if last is not None and last.variant.grade_band in codes:
+            return last.variant.grade_band
+    return None
+
+
 def _ordered(published):
     """Опубликованные варианты в порядке страницы выбора: по классам, потом `order`."""
-    order = {code: n for n, (code, _) in enumerate(BANDS)}
+    order = {code: n for n, (code, _) in enumerate(config.bands())}
     return sorted(published, key=lambda v: (order.get(v.grade_band, len(order)), v.order, v.pk))
 
 
@@ -293,6 +480,8 @@ def my_block(request, published):
 
     Гостю полоса не нужна — вернётся `None`, и шаблон покажет приглашение
     зарегистрироваться. Все числа — из попыток этого человека, не из сессии.
+    «Следующий вариант» и «пройдено» — по вариантам СВОЕГО класса (`student_band`);
+    класса нет — по всем.
     """
     from problems import exam_engine
     from vp import board
@@ -300,12 +489,31 @@ def my_block(request, published):
     user = request.user
     if not user.is_authenticated:
         return None
+    band = student_band(request)
     ordered = _ordered(published)
+    if band is not None:
+        ordered = [v for v in ordered if v.grade_band == band]
 
     current = current_attempt_any(request)
     dots, done = _dots(user, ordered)
     untouched = [v for v, dot in zip(ordered, dots) if dot == '']
     best_attempt, place = board.my_best(user)
+
+    # Состояние второй карточки (`step`) по приоритету: начатая работа → в прошлой сданной попытке текущего тура
+    # потеряно на записи → следующий нетронутый вариант своего класса → тренировка записи.
+    from vp import review
+    last = (VPAttempt.objects.filter(user=user, variant__tour=config.CURRENT_TOUR,
+                                     submitted_at__isnull=False)
+            .order_by('-submitted_at', '-id').select_related('variant').first())
+    lost = review.format_losses(last)['points'] if last is not None else _ZERO
+    if current is not None:
+        step = 'continue'
+    elif lost > 0:
+        step = 'drill_loss'
+    elif untouched:
+        step = 'next'
+    else:
+        step = 'drill'
 
     return {
         'current': current,
@@ -324,4 +532,11 @@ def my_block(request, published):
         'done': done,
         'total': len(ordered),
         'all_done': not untouched,
+        'band': band,
+        'band_label': dict(config.bands()).get(band, ''),
+        'best_band_label': (dict(config.bands()).get(best_attempt.variant.grade_band, '')
+                            if best_attempt is not None else ''),
+        'done_percent': round(done / len(ordered) * 100) if ordered else 0,
+        'step': step,
+        'lost': lost,
     }

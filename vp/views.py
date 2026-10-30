@@ -24,10 +24,11 @@ import json
 import logging
 import secrets
 from datetime import timedelta
+from decimal import Decimal
 
 from django.db.models import Q
 from django.db import transaction
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
@@ -38,10 +39,12 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from catalog import seo
-from problems import exam_engine
-from vp import answers, blocks, board, landing, review, scoring, tracking
-from vp.config import BANDS, TOUR_DATES
-from vp.models import VPAnswer, VPAttempt, VPItem, VPVariant
+from problems import email_codes, exam_engine
+from vp import answers, blocks, board, config, landing, review, scoring, tracking, visibility
+from vp import wall
+from vp import drill as drill_rules
+from vp.loader import GAP_MARK
+from vp.models import VPAnswer, VPAttempt, VPItem, VPVariant, VPWall
 from vp.templatetags.vp_extras import grade_label
 
 logger = logging.getLogger(__name__)
@@ -70,11 +73,9 @@ def _is_staff(request):
 
 
 def _variant_or_404(request, slug):
-    """Опубликованный вариант. Черновик видит только персонал — проверить до выпуска."""
-    variants = VPVariant.objects.all()
-    if not _is_staff(request):
-        variants = variants.filter(is_published=True)
-    return get_object_or_404(variants, slug=slug)
+    """Видимый вариант (опубликован, тур виден — `vp/visibility.py`). Черновик и вариант
+    скрытого тура видит только персонал — проверить до выпуска, посмотреть архив."""
+    return get_object_or_404(visibility.variants_for(request), slug=slug)
 
 
 def _remember(request, code):
@@ -216,9 +217,30 @@ def _load_attempt(request, code):
 # --------------------------------------------------------- список и вход
 
 def _published(request=None):
-    """Опубликованные варианты с заданиями. Черновики сюда не попадают никогда:
-    числа страницы не должны меняться от того, кто её открыл."""
-    return list(VPVariant.objects.filter(is_published=True).prefetch_related('items'))
+    """Видимые варианты с заданиями (опубликованные, тур из `config.VISIBLE_TOURS`).
+    Черновики сюда не попадают никогда: числа страницы не должны меняться от того,
+    кто её открыл."""
+    return list(visibility.visible_variants().prefetch_related('items'))
+
+
+def _boards(request):
+    """Таблицы лучших попыток посадочной: одна на тур (1 тур) или по классу (2 тур).
+
+    Открыта вкладка класса ученика (`landing.student_band`: `?board=`, запомненный
+    выбор, класс последней попытки), иначе первая (9 класс).
+    Строки и правило отбора — `vp/board.py`.
+    """
+    tour = config.CURRENT_TOUR
+    active = landing.student_band(request)
+    result = []
+    for band, label in board.tables(tour):
+        found = board.panel(me=request.user, tour=tour, band=band)
+        result.append({'band': band or '', 'label': label, **found})
+    codes = [b['band'] for b in result]
+    chosen = active if active in codes else codes[0] if codes else ''
+    for item in result:
+        item['active'] = item['band'] == chosen
+    return result
 
 
 def _source_links(published):
@@ -248,8 +270,11 @@ def index(request):
     groups = landing.format_groups(published)
     facts = landing.facts(groups)
     snake = landing.snake_example(published)
-    rows, my_row, humans, attempts = board.top(me=request.user)
+    boards = _boards(request)
+    current_board = next((b for b in boards if b['active']), None)
     has_demo = any(v.source_kind == VPVariant.SourceKind.DEMO for v in published)
+    tour_dates, tour_dates_short = landing.tour_dates()
+    band = landing.student_band(request)
 
     # Диапазон номеров змейки — из таблицы блоков, а не из головы.
     snake_row = next((r for g in groups for r in g['rows'] if r['block'] == 'snake'), None)
@@ -261,19 +286,26 @@ def index(request):
     return render(request, 'vp/index.html', {
         'groups': groups,
         'facts': facts,
-        'tour_dates': landing.dates_text(TOUR_DATES),
-        'tour_dates_short': landing.dates_short(TOUR_DATES),
+        'tour': config.CURRENT_TOUR,
+        'tour_dates': tour_dates,
+        'tour_dates_short': tour_dates_short,
+        'number_rule': blocks.NUMBER_RULE,
         'has_snake': snake_row is not None,
         'snake_range': snake_row['range'] if snake_row else '',
         'snake': snake,
         'snake_total': snake_total,
-        'rows': rows, 'my_row': my_row, 'board_humans': humans, 'board_attempts': attempts,
+        'countdown': landing.countdown(),
+        # Примеры пробника — образцы ЗАПИСИ (что ученик мог бы ввести), а не данные варианта.
+        'probe_examples': ('37.5', '1 200', '15%', '3,125', '-4,5', '37,50'),
+        'composition': landing.composition(groups, band),
+        'boards': boards,
+        'board_attempts': current_board['attempts'] if current_board else 0,
         'mine': landing.my_block(request, published),
         'source_links': _source_links(published),
         'register_url': '' if request.user.is_authenticated else f"{reverse('register')}?{guest_next}",
         'login_url': '' if request.user.is_authenticated else f"{reverse('login')}?{guest_next}",
         'vp_events': [tracking.event('vp_landing_open')],
-        **seo.vp_landing_meta(has_demo),
+        **seo.vp_landing_meta(has_demo, config.CURRENT_TOUR),
     })
 
 
@@ -300,20 +332,19 @@ def variants(request):
     варианта. Персонал видит и черновики, с плашкой. Класс выбирается ссылкой
     `?band=`, без JS; неизвестное значение – первый класс, у которого есть варианты.
     """
-    everything = VPVariant.objects.all()
-    if not _is_staff(request):
-        everything = everything.filter(is_published=True)
+    everything = (VPVariant.objects.filter(tour__in=config.VISIBLE_TOURS) if _is_staff(request)
+                  else visibility.visible_variants())
     everything = list(everything.prefetch_related('items'))
     published = [v for v in everything if v.is_published]
 
     bands = []
-    for code, label in BANDS:
+    for code, label in config.bands():
         chosen = sorted((v for v in everything if v.grade_band == code),
                         key=lambda v: (v.order, v.pk))
         if chosen:
             bands.append({'code': code, 'label': label, 'variants': chosen,
                           'count': len(chosen)})
-    chosen_code = request.GET.get('band') or ''
+    chosen_code = landing.student_band(request) or ''
     current = next((b for b in bands if b['code'] == chosen_code), bands[0] if bands else None)
 
     cards = []
@@ -322,6 +353,7 @@ def variants(request):
             'variant': variant,
             'eyebrow': _variant_eyebrow(variant, published),
             'status': landing.variant_status(request.user, variant),
+            'meta': landing.variant_meta(variant, origin=False),
             'count': variant.items.count(),
             'minutes': variant.duration_seconds // 60,
         })
@@ -329,8 +361,73 @@ def variants(request):
     return render(request, 'vp/variants.html', {
         'bands': bands, 'current': current, 'cards': cards,
         'vp_events': [tracking.event('vp_variants_open')],
-        **seo.vp_variants_meta(),
+        'tour': config.CURRENT_TOUR,
+        **seo.vp_variants_meta(config.CURRENT_TOUR),
     })
+
+
+@require_POST
+def remember_band(request):
+    """Вкладка класса на посадочной переключается скриптом без перезагрузки, и `?board=`
+    до сервера не доходит, — поэтому скрипт сообщает выбор сюда. Тело — код класса
+    (или поле `band`). Известный код → `request.session['vp_band']`, 204; иначе 400."""
+    if len(request.body) > 64:
+        return _json({'error': 'too_large'}, status=400)
+    code = request.POST.get('band') or request.body.decode('utf-8', 'replace').strip()
+    if code not in dict(config.bands()):
+        return _json({'error': 'bad_band'}, status=400)
+    request.session['vp_band'] = code
+    return HttpResponse(status=204)
+
+
+# ------------------------------------------------- тренировка записи ответа
+
+#: Тело проверки записи — одно короткое число; больше — мусор.
+MAX_FORMAT_BYTES = 2000
+
+
+def drill(request):
+    """«Тренировка записи ответа» `/vp/format/`: 12 готовых чисел, открыта всем без входа.
+
+    С JS каждая запись проверяется на лету (`format_check`); без JS форма уходит сюда POST-ом
+    («Проверить все»), и сервер рисует вердикты той же `drill.check`.
+    """
+    given = None
+    if request.method == 'POST':
+        given = {i: request.POST.get(f'raw-{i}', '')[:40] for i in range(1, len(drill_rules.DRILL) + 1)}
+    rows = drill_rules.rows(given)
+    band = landing.student_band(request)
+    return render(request, 'vp/drill.html', {
+        'rows': rows, 'total': len(rows),
+        'ok_count': sum(1 for r in rows if r['verdict'] and r['verdict']['ok']),
+        'checked': given is not None,
+        'number_rule': blocks.NUMBER_RULE,
+        'variants_url': reverse('vp:variants') + (f'?band={band}' if band else ''),
+        'check_url': reverse('vp:format_check'),
+        'vp_events': [tracking.event('vp_drill_open')],
+    })
+
+
+@require_POST
+def format_check(request):
+    """Проверка записи на лету, POST JSON: `{"i": 3, "raw": "20"}` — задание тренировки,
+    `{"raw": "37.5"}` — пробник посадочной. Открыта всем, CSRF обязателен, ничего не пишет."""
+    if len(request.body) > MAX_FORMAT_BYTES:
+        return _json({'error': 'too_large'}, status=400)
+    try:
+        body = json.loads(request.body.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return _json({'error': 'bad_json'}, status=400)
+    if not isinstance(body, dict) or not isinstance(body.get('raw', ''), str):
+        return _json({'error': 'bad_body'}, status=400)
+    raw = body.get('raw', '')[:40]
+    number = body.get('i')
+    if number is None:
+        return _json(drill_rules.probe(raw))
+    if isinstance(number, bool) or not isinstance(number, int) \
+            or not 1 <= number <= len(drill_rules.DRILL):
+        return _json({'error': 'bad_item'}, status=400)
+    return _json(drill_rules.check(number, raw))
 
 
 ATTEMPT_FILTERS = (
@@ -389,18 +486,29 @@ def my_attempts(request):
             'answered': _answered_count(attempt),
             'count': attempt.variant.items.count(),
             'seconds': board.spent_seconds(attempt) if attempt.submitted_at else None,
+            # Попытка тура, которого нет в разделе (1 тур скрыт до архива): пометка в строке,
+            # а вместо «в таблице · N-е» — «архив» (таблицы скрытого тура на сайте нет).
+            'tour_label': ('' if attempt.variant.tour == config.CURRENT_TOUR
+                           else f'{attempt.variant.tour} тур'),
+            'meta': landing.variant_meta(attempt.variant, ()),
+            'archived': not visibility.tour_visible(attempt.variant.tour),
             'place': (best_place if best_attempt is not None
                       and attempt.pk == best_attempt.pk else None),
         })
     rows.reverse()
 
+    # Попытка скрытого тура в «В таблице» не считается: таблицы этого тура на сайте нет,
+    # её статус — «архив» (видна только во «Всех»).
+    def _in_filter(row, code):
+        return row['kind'] == code and not (code == 'ranked' and row['archived'])
+
     counts = {'all': len(rows)}
     for code, _ in ATTEMPT_FILTERS[1:]:
-        counts[code] = sum(1 for r in rows if r['kind'] == code)
+        counts[code] = sum(1 for r in rows if _in_filter(r, code))
     chosen = request.GET.get('f') or 'all'
     if chosen not in counts:
         chosen = 'all'
-    shown = rows if chosen == 'all' else [r for r in rows if r['kind'] == chosen]
+    shown = rows if chosen == 'all' else [r for r in rows if _in_filter(r, chosen)]
 
     return render(request, 'vp/my.html', {
         'rows': shown, 'chosen': chosen,
@@ -425,8 +533,9 @@ def intro(request, slug):
     variant = _variant_or_404(request, slug)
     items = list(variant.items.all())
     sections = blocks.sections(items)
-    partial = [s for s in sections if s['block'] in ('multi', 'analytic')]
-    whole = [s for s in sections if s not in partial]
+    partial = [s for s in sections if s['block'] in blocks.SHARE_WITH_PENALTY]
+    shared = [s for s in sections if s['block'] in blocks.SHARE_NO_PENALTY]
+    whole = [s for s in sections if s not in partial and s not in shared]
 
     example = None
     sample = next((i for s in partial for i in s['items'] if i.penalty), None)
@@ -434,6 +543,14 @@ def intro(request, slug):
         example = scoring.penalty_example(sample.points)
 
     attempt = _current_attempt(request, variant)
+    # Окно стены 2 тура (`vp/views_wall.py`). Импорт здесь: `views_wall` сам берёт
+    # из этого модуля `_variant_or_404` и `_wall_url`.
+    from vp.views_wall import wall_window
+    wall_ctx = wall_window(request, variant, attempt)
+    events = [tracking.event('vp_intro_open', variant=variant.slug)]
+    if wall_ctx and wall_ctx['open']:
+        events.append(tracking.event('vp_wall_shown', variant=variant.slug,
+                                     screen=wall_ctx['screen']))
 
     # Прошлые попытки по ЭТОМУ варианту: короткий список над выбором режима.
     # Порядок и содержание строк те же, что на `/vp/my/` – два разных вида
@@ -456,75 +573,119 @@ def intro(request, slug):
         'items_count': len(items),
         'whole_ranges': blocks.merged_ranges(whole),
         'partial_ranges': blocks.merged_ranges(partial),
+        'share_ranges': blocks.merged_ranges(shared),
+        'number_ranges': blocks.merged_ranges([s for s in sections if s['block'] == 'number']),
+        'partial_phrase': blocks.in_tasks(partial),
+        'share_phrase': blocks.in_tasks(shared),
+        'number_rule': blocks.NUMBER_RULE,
+        'drill_url': reverse('vp:drill'),
+        'meta': landing.variant_meta(variant, ('count', 'points')),
+        'band_genitive': _band_genitive(variant.grade_band),
         'penalty_example': example,
         'attempt': attempt,
         'attempt_answered': _answered_count(attempt) if attempt else 0,
         # Гостю — адреса стены регистрации; вошедшему они не нужны и в HTML не идут.
         'register_url': '' if request.user.is_authenticated else _register_url(slug),
         'login_url': '' if request.user.is_authenticated else _login_url(slug),
-        'vp_events': [tracking.event('vp_intro_open', variant=variant.slug)],
-        **seo.vp_variant_meta(variant.title, grade_label(variant.grade_band), variant.year),
+        'vp_events': events,
+        'wall': wall_ctx,
+        'mail_on': email_codes.mail_enabled(),
+        **seo.vp_variant_meta(variant.title, grade_label(variant.grade_band), variant.year,
+                              variant.tour),
     })
 
 
+def _band_genitive(band):
+    """«10» → «10 класса», «9-10» → «9–10 классов»: «в таблицу 10 класса»."""
+    return f'{band.replace("-", "–")} {"классов" if "-" in band else "класса"}'
+
+
+def _wall_url(slug, state='1', **extra):
+    """Интро варианта с окном стены: `?wall=1` (контакт или анкета), `email`, `code`,
+    `closed`."""
+    return '%s?%s' % (reverse('vp:intro', args=[slug]), urlencode({'wall': state, **extra}))
+
+
 def _register_url(slug):
-    """Регистрация с возвратом на интро этого варианта."""
-    return '%s?%s' % (reverse('register'),
-                      urlencode({'next': reverse('vp:intro', args=[slug])}))
+    """Регистрация с возвратом на интро этого варианта, сразу к окну стены.
+
+    ⚠️ `?wall=1` БЕЗУСЛОВНО, без поиска варианта: гостю нельзя давать по ответу
+    `start` узнавать, какие слаги существуют (`test_gate` 04). Варианту без стены
+    параметр ничего не делает — окна просто нет.
+    """
+    return '%s?%s' % (reverse('register'), urlencode({'next': _wall_url(slug)}))
 
 
 def _login_url(slug):
-    """Вход с возвратом на интро этого варианта."""
-    return '%s?%s' % (reverse('login'),
-                      urlencode({'next': reverse('vp:intro', args=[slug])}))
+    """Вход с возвратом на интро этого варианта, сразу к окну стены."""
+    return '%s?%s' % (reverse('login'), urlencode({'next': _wall_url(slug)}))
 
 
 @require_POST
 def start(request, slug):
     """Начинает попытку. Таймер запускает сервер в момент нажатия.
 
-    ⚠️ ЗДЕСЬ СТОИТ СТЕНА РЕГИСТРАЦИИ, И ПРОВЕРКА ИМЕННО СЕРВЕРНАЯ. Окно на интро —
-    только вежливое объяснение; без JS форма доедет сюда и получит этот редирект.
-    Гостю не заводится ни попытки, ни записи в сессии: он уходит на регистрацию и
-    возвращается на тот же вариант.
+    ⚠️ ЗДЕСЬ СТОЯТ ОБЕ СТЕНЫ, И ПРОВЕРКА ИМЕННО СЕРВЕРНАЯ. Окна на интро — только
+    вежливое объяснение; без JS форма доедет сюда и получит этот редирект.
 
-    Несданная попытка этого же человека не дублируется: нажатие возвращает в неё
-    (двойной клик не плодит попыток).
+    Порядок:
+    1. Гость → регистрация. Ни попытки, ни кодов в сессии; в сессию ложится только
+       выбранный режим (`vp_wall_next`), он переживает `login()`.
+    2. Несданная попытка этого человека → в неё: она началась до стены (и двойной
+       клик не плодит попыток).
+    3. Стена 2 тура не пройдена (`vp/wall.py`) → окно стены на интро; попытка НЕ
+       создаётся. Путей контакта нет вовсе → `?wall=closed`.
+    4. Иначе — новая попытка (`_start_attempt`).
     """
+    with_timer = request.POST.get('with_timer', '1') == '1'
     if not request.user.is_authenticated:
+        wall.remember_next(request, slug, with_timer)
         return redirect(_register_url(slug))
     variant = _variant_or_404(request, slug)
     if not variant.items.exists():
         raise Http404
     attempt = _current_attempt(request, variant)
     if attempt is None:
-        with_timer = request.POST.get('with_timer', '1') == '1'
-        user = request.user if request.user.is_authenticated else None
-        if user is None and not request.session.session_key:
-            request.session.create()
-        # Зачётность решается ОДИН РАЗ, здесь, и в базу уезжает вместе с попыткой:
-        # первая попытка человека по этому варианту с таймером. Считать её задним
-        # числом нельзя — смена правила переписала бы уже сыгранное (`vp/board.py`).
-        # ⚠️ Прежние попытки ГОСТЯ, перенесённые на аккаунт при входе
-        # (`vp/signals.py`, у них непустой `session_key`), зачётными не были и
-        # быть не могли — право на зачёт они не съедают (24.09.2026). Касается
-        # только попыток до стены регистрации 22.09.
-        is_ranked = bool(user is not None and with_timer and not VPAttempt.objects.filter(
-            user=user, variant=variant, with_timer=True, session_key='').exists())
-        attempt = VPAttempt.objects.create(
-            variant=variant,
-            user=user,
-            session_key='' if user else request.session.session_key,
-            with_timer=with_timer,
-            is_ranked=is_ranked,
-            expires_at=(timezone.now() + timedelta(seconds=variant.duration_seconds)
-                        if with_timer else None),
-            max_score=variant.max_score,
-            public_code=_new_code(),
-        )
-        tracking.defer(request, 'vp_start', variant=variant.slug, with_timer=with_timer)
+        step = wall.step(request.user) if wall.required(variant) else 'done'
+        if step != 'done':
+            VPWall.objects.get_or_create(user=request.user)
+            wall.remember_next(request, slug, with_timer)
+            if step == 'contact' and not any(wall.paths().values()):
+                logger.warning('Стена ВП: оба пути контакта выключены, вход в варианты закрыт')
+                return redirect(_wall_url(slug, 'closed'))
+            return redirect(_wall_url(slug))
+        attempt = _start_attempt(request, variant, with_timer)
     _remember(request, attempt.public_code)
     return redirect('vp:take', code=attempt.public_code)
+
+
+def _start_attempt(request, variant, with_timer):
+    """Новая попытка вошедшего. Общая для `start` и анкеты стены (`wall_survey`)."""
+    user = request.user if request.user.is_authenticated else None
+    if user is None and not request.session.session_key:
+        request.session.create()
+    # Зачётность решается ОДИН РАЗ, здесь, и в базу уезжает вместе с попыткой:
+    # первая попытка человека по этому варианту с таймером. Считать её задним
+    # числом нельзя — смена правила переписала бы уже сыгранное (`vp/board.py`).
+    # ⚠️ Прежние попытки ГОСТЯ, перенесённые на аккаунт при входе
+    # (`vp/signals.py`, у них непустой `session_key`), зачётными не были и
+    # быть не могли — право на зачёт они не съедают (24.09.2026). Касается
+    # только попыток до стены регистрации 22.09.
+    is_ranked = bool(user is not None and with_timer and not VPAttempt.objects.filter(
+        user=user, variant=variant, with_timer=True, session_key='').exists())
+    attempt = VPAttempt.objects.create(
+        variant=variant,
+        user=user,
+        session_key='' if user else request.session.session_key,
+        with_timer=with_timer,
+        is_ranked=is_ranked,
+        expires_at=(timezone.now() + timedelta(seconds=variant.duration_seconds)
+                    if with_timer else None),
+        max_score=variant.max_score,
+        public_code=_new_code(),
+    )
+    tracking.defer(request, 'vp_start', variant=variant.slug, with_timer=with_timer)
+    return attempt
 
 
 # ------------------------------------------------------------ прохождение
@@ -550,7 +711,8 @@ def _row(item, raw):
 
     Сами `VPItem` в шаблон не уходят: эталон, `correct`, `accepted`, решение и буквы
     связки страница не получает (тест `test_take_hides_answers`). Для `match` наружу
-    идут только подписи пар (ключи `correct`), но не значения.
+    идут только подписи пар (ключи `correct`), но не значения; у пропусков — куски
+    текста и метки `[[k]]`, у соотнесения — тексты строк `rows`.
     """
     options = [{'n': o['n'], 'text': o['text']} for o in (item.options or [])
                if isinstance(o, dict) and 'n' in o]
@@ -559,21 +721,56 @@ def _row(item, raw):
         chosen = [n for n in raw if isinstance(n, int)]
     elif item.kind == VPItem.Kind.SINGLE and isinstance(raw, int):
         chosen = [raw]
-    pairs = []
+    pairs, gaps, rows = [], [], []
+    given = raw if isinstance(raw, dict) else {}
     if item.kind == VPItem.Kind.MATCH and isinstance(item.correct, dict):
-        given = raw if isinstance(raw, dict) else {}
         pairs = [{'key': key, 'value': given.get(key)} for key in item.correct]
+    words = {o['n']: o['text'] for o in options}
+    paras, letters = [], []
+    if item.block == VPItem.Block.GAPTEXT:
+        # Текст с пропусками: абзацы (строки текста) → куски [текст, ключ, текст, …].
+        # В тексте на месте `[[k]]` — метка с номером и выбранным словом (`word`: без
+        # JS метка показывает слово, выбранное при отрисовке); под абзацем — списки его
+        # пропусков (`gaps`) по порядку.
+        for line in item.statement.splitlines():
+            if not line.strip():
+                continue
+            chunks = GAP_MARK.split(line)
+            para = {'chunks': [], 'gaps': []}
+            for index in range(0, len(chunks), 2):
+                key = chunks[index + 1] if index + 1 < len(chunks) else None
+                value = given.get(key) if key else None
+                para['chunks'].append({'text': chunks[index], 'key': key,
+                                       'word': words.get(value, '') if key else ''})
+                if key:
+                    para['gaps'].append({'key': key, 'value': value})
+            paras.append(para)
+            gaps.extend(para['gaps'])
+    elif item.block == VPItem.Block.MATCHING:
+        # Строка соотнесения №i — ключ «i» в ответе (так их проверяет загрузчик).
+        rows = [{'key': str(i), 'text': text, 'value': given.get(str(i))}
+                for i, text in enumerate(item.rows or [], start=1)]
+        letters = review.match_letters(options)
+    text = ''
+    if item.kind in (VPItem.Kind.SHORT_TEXT, VPItem.Kind.NUMBER) and isinstance(raw, str):
+        text = raw
     return {
         'number': item.number,
         'kind': item.kind,
+        'block': item.block,
         'statement': item.statement,
         'prefix': item.prefix,
         'suffix': item.suffix,
         'options': options,
         'pills': bool(options) and all(len(o['text']) <= PILL_MAX_LENGTH for o in options),
         'chosen': chosen,
-        'text': raw if (item.kind == VPItem.Kind.SHORT_TEXT and isinstance(raw, str)) else '',
+        'text': text,
         'pairs': pairs,
+        'gaps': gaps,
+        'paras': paras,
+        'rows': rows,
+        'letters': letters,
+        'group': item.group,
         'figure_url': _figure_url(item.figure),
         'figure_caption': item.figure_caption,
         'figure_source': item.figure_source,
@@ -596,6 +793,7 @@ def take(request, code):
     for section in sections:
         section['rows'] = [_row(item, raw.get(item.pk)) for item in section['items']]
         del section['items']          # в шаблон — только безопасные строки
+        _mark_groups(section['rows'])
 
     numbers = [item.number for item in items]
     answered = [row['number'] for s in sections for row in s['rows'] if row['answered']]
@@ -607,15 +805,42 @@ def take(request, code):
         'textNumbers': [i.number for i in items if i.kind == VPItem.Kind.SHORT_TEXT],
         'timed': attempt.with_timer,
         'seconds': seconds_left,
+        'limit': (_limit_seconds(attempt) if attempt.with_timer and attempt.expires_at
+                  else None),
     }
+    limit = config['limit']
     return render(request, 'vp/take.html', {
         'attempt': attempt, 'variant': variant, 'sections': sections,
         'numbers': numbers, 'answered_numbers': answered,
         'answered_count': len(answered), 'total': len(numbers),
         'seconds_left': seconds_left, 'config': config, 'seo_noindex': True,
+        'limit_seconds': limit,
+        'time_percent': _percent(seconds_left, limit) if limit else 0,
         'finish_url': reverse('vp:finish', args=[code]),
+        'number_rule': blocks.NUMBER_RULE,
         'vp_events': tracking.take_deferred(request),
     })
+
+
+def _mark_groups(rows):
+    """Пары задач с общим условием: у первой строки группы — `group_first` и подпись
+    «Задачи 17–18 – общее условие», у последней — `group_last` (шаблон закрывает рамку).
+
+    Группа — подряд идущие строки с одинаковым `group` (загрузчик не пустит другую).
+    """
+    for index, row in enumerate(rows):
+        group = row['group']
+        before = rows[index - 1]['group'] if index else None
+        after = rows[index + 1]['group'] if index + 1 < len(rows) else None
+        row['group_first'] = group is not None and group != before
+        row['group_last'] = group is not None and group != after
+        row['group_label'] = row['group_range'] = ''
+        if row['group_first']:
+            last = index
+            while last + 1 < len(rows) and rows[last + 1]['group'] == group:
+                last += 1
+            row['group_range'] = blocks.number_range(row['number'], rows[last]['number'])
+            row['group_label'] = f'Задачи {row["group_range"]} – общее условие'
 
 
 # ------------------------------------------------------- автосохранение
@@ -821,11 +1046,20 @@ def result(request, code):
             answered=_answered_count(attempt), seconds_used=_spent_seconds(attempt),
             auto=attempt.is_auto_submitted))
     events.append(tracking.event('vp_result_open', variant=slug, own=owner))
+    # Попытка скрытого тура (сейчас — весь 1 тур) — архив: таблицы этого тура на сайте нет,
+    # интро варианта ученику — 404. Ни места, ни «в таблице», ни «Этот же вариант без таймера».
+    archived = not visibility.is_visible(attempt.variant)
     context = {
         'attempt': attempt, 'variant': attempt.variant, 'seo_noindex': True,
         'score': attempt.score, 'max': top_score, 'score_percent': _percent(attempt.score, top_score),
         'time_text': _time_text(attempt), 'auto': attempt.is_auto_submitted,
-        'blocks': rows, 'is_owner': owner, 'vp_events': events,
+        'timed': attempt.with_timer and attempt.expires_at is not None,
+        'spent_seconds': _spent_seconds(attempt), 'limit_seconds': (
+            _limit_seconds(attempt) if attempt.with_timer and attempt.expires_at else None),
+        'band_label': grade_label(attempt.variant.grade_band),
+        'other_url': (reverse('vp:variants') + (f'?band={attempt.variant.grade_band}'
+                                                 if attempt.variant.tour != 1 else '')),
+        'blocks': rows, 'is_owner': owner, 'vp_events': events, 'archived': archived,
     }
     comparison = review.comparison(attempt)
     if comparison is not None:
@@ -835,10 +1069,36 @@ def result(request, code):
         tests = review.tests_review(attempt)
         for row in tests:
             row['figure_url'] = _figure_url(row['figure'])
+            if row.get('shared'):
+                row['shared']['figure_url'] = _figure_url(row['shared']['figure'])
+        _mark_groups(tests)
+        counts = review.status_counts(tests)
+        # Свои попытки по ЭТОМУ варианту (боковая колонка): у гостя-владельца — только эта.
+        own = ([attempt] if attempt.user_id is None else list(
+            VPAttempt.objects.filter(user_id=attempt.user_id, variant=attempt.variant,
+                                     submitted_at__isnull=False)
+            .order_by('-started_at', '-id')))
+        place = None if archived else board.place_of(attempt)
+        band = '' if attempt.variant.tour == 1 else attempt.variant.grade_band
+        chain = review.chain_review(attempt)
         context.update(
-            chain=review.chain_review(attempt), tests=tests,
+            chain=chain, tests=tests,
+            # Шапка змейки: «50 / 60 · 25 слов из 30» — суммы баллов из `VPAnswer`, не пересчёт.
+            chain_score=sum((c['score'] for c in chain), Decimal('0')),
+            chain_max=sum((c['item'].points for c in chain), Decimal('0')),
+            chain_ok=sum(1 for c in chain if c['is_correct']),
+            visible_tours=config.VISIBLE_TOURS,
             practice_url=reverse('vp:practice', args=[code]),
-            offer_signup=not request.user.is_authenticated)
+            offer_signup=not request.user.is_authenticated,
+            format_losses=review.format_losses(attempt),
+            status_filters=[{'code': c, 'label': label, 'count': counts[c]}
+                            for c, label in review.STATUS_FILTERS],
+            own_attempts=[{'attempt': a, 'is_this': a.pk == attempt.pk,
+                           'seconds': board.spent_seconds(a)} for a in own],
+            place=place,
+            board_url=(reverse('vp:index') + (f'?board={band}' if band else '')
+                       if place else ''),
+            invite_url=config.VP_INVITE_URL)
     else:
         # ⚠️ ВЛАДЕЛЬЦА НЕ НАЗЫВАЕМ НИКОМУ, КРОМЕ НЕГО САМОГО — ни имя, ни логин, вошёл
         # автор или нет (ADR 0127, отмена части ADR 0126). Ссылка открывается кем угодно,
@@ -846,13 +1106,15 @@ def result(request, code):
         # школьники.
         context['author'] = 'Участник'
         context['again_url'] = (reverse('vp:intro', args=[attempt.variant.slug])
-                                if attempt.variant.is_published else '')
+                                if visibility.is_visible(attempt.variant) else '')
     return render(request, 'vp/result.html', context)
 
 
 @require_POST
 def practice_check(request, code):
-    """«Дорешать вне зачёта»: проверка ответа на лету, `{"item": 27, "raw": "…"}`.
+    """«Дорешать вне зачёта»: проверка ответа на лету, `{"item": 27, "raw": "…"}` →
+    `{"is_correct", "right", "solution"}`; «Показать ответ» — `{"item": 27, "reveal": true}`
+    → `{"right", "solution"}` без проверки.
 
     ⚠️ НИЧЕГО НЕ ПИШЕТ: ни `VPAnswer`, ни балл попытки. Только владельцу и только по
     СДАННОЙ попытке (иначе 404, как чужая): балл уже записан и не меняется. Доступ
@@ -873,6 +1135,9 @@ def practice_check(request, code):
         item = attempt.variant.items.filter(number=number).first()
     if item is None:
         return _json({'error': 'Нет такого задания'}, status=400)
+    if body.get('reveal') is True:
+        # «Показать ответ»: эталон и решение без проверки ответа. Тоже ничего не пишет.
+        return _json({'right': review.right_answer(item), 'solution': item.solution})
     try:
         cleaned = answers.clean_answer(item, body.get('raw'))
     except answers.AnswerError as error:
@@ -880,4 +1145,5 @@ def practice_check(request, code):
     if cleaned is None:
         return _json({'error': 'Пустой ответ'}, status=400)
     _, is_correct = scoring.score_item(item, cleaned)
-    return _json({'is_correct': bool(is_correct), 'right': review.right_answer(item)})
+    return _json({'is_correct': bool(is_correct), 'right': review.right_answer(item),
+                  'solution': item.solution})

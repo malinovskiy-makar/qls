@@ -98,6 +98,13 @@ INSTALLED_APPS = [
 
 # Используем свою модель пользователя (с ролью teacher / student).
 AUTH_USER_MODEL = 'problems.User'
+# Вход ПОДТВЕРЖДЁННОЙ почтой (первый) или логином (штатный, второй),
+# docs/MAIL.md. ⚠️ ModelBackend убирать нельзя: его путь записан в каждой
+# открытой сессии, без него после выкатки разлогинило бы всех.
+AUTHENTICATION_BACKENDS = [
+    'problems.auth_backends.EmailOrUsernameBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -116,6 +123,9 @@ MIDDLEWARE = [
     # Блокирующий экран согласия для вошедших без записи текущей редакции
     # документов (legal/middleware.py). Стоит после сессий и входа.
     'legal.middleware.ConsentGateMiddleware',
+    # Обязательный онбординг (problems/middleware_onboarding.py) — СРАЗУ ПОСЛЕ
+    # согласия: сначала документы, потом анкета. Выключатель ONBOARDING_ENABLED.
+    'problems.middleware_onboarding.OnboardingGateMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -653,9 +663,18 @@ LEGAL = {
     'contact_email': os.environ.get('LEGAL_CONTACT_EMAIL', '').strip(),
     # Строка вида «15 октября 2026 г.».
     'docs_date': os.environ.get('LEGAL_DOCS_DATE', '').strip(),
+    # Хостер и страна сервера-посредника Telegram (deploy/tg_relay/README.md),
+    # например «Example Hosting B.V., Нидерланды»; появится, когда Андрей
+    # арендует сервер. Подставляется в метку [ПОСРЕДНИК] документов.
+    'tg_relay': os.environ.get('LEGAL_TG_RELAY', '').strip(),
     # Номер редакции документов. Менять ТОЛЬКО вместе с текстами: от него
     # зависит, у кого сайт снова спросит согласие.
-    'docs_version': '1',
+    # Ред. 2 от 29.10.2026: почта, рассылка, стена ВП и Telegram.
+    # Ред. 3 (30.10.2026): вход через VK ID и Яндекс ID, дата рождения, анкета.
+    'docs_version': '3',
+    # Редакция согласия на помощника (consent_ai.md); поднимать только при
+    # правке этого документа. От docs_version не зависит.
+    'ai_version': '1',
 }
 # Экран согласия, защита помощника и проверка реквизитов. В прогоне тестов
 # выключены по умолчанию (как SCRAPE_GUARD_ENABLED): тысячи прежних тестов
@@ -845,6 +864,9 @@ LOGGING = {
         'student': {'handlers': ['console'], 'level': 'INFO'},
         'game': {'handlers': ['console'], 'level': 'INFO'},
         'calendar_stub': {'handlers': ['console'], 'level': 'INFO'},
+        # Бот стены ВП (`vp.bot`, `tg_poll`): без этой строки «опрос запущен» и
+        # паузы при обрыве связи в `docker compose logs tgbot` не попадали бы.
+        'vp': {'handlers': ['console'], 'level': 'INFO'},
         'security': {'handlers': ['console'], 'level': 'INFO'},
         # ⚠️ `django.request` пишет трассировку пятисоток. Она нужна, и она
         # обязана быть ЗДЕСЬ, а не на экране: наружу уходит страница 500 без
@@ -878,6 +900,93 @@ OLYMPIADS_PUBLIC = os.environ.get('OLYMPIADS_PUBLIC', '0') == '1'
 # о трансграничной передаче не подано (решение владельца 30.10). Выключена —
 # модель не зовётся, после сдачи ученик видит разбор и критерии жюри.
 OLYMPIAD_AI_CHECK = os.environ.get('OLYMPIAD_AI_CHECK', '0') == '1'
+
+# ─── Почта: коды подтверждения (docs/MAIL.md) ──────────────────────────────
+# ⚠️ Блок стоит ЗДЕСЬ, а не рядом с LEGAL: в «блоке LEGAL» тест
+# test_no_private_data_in_the_public_repository запрещает любые адреса почты,
+# а у отправителя есть адрес по умолчанию.
+# MAIL_ENABLED включает регистрацию с почтой, вход почтой, сброс пароля кодом
+# и страницу «Почта». В тестах выключен (новые тесты включают его явно),
+# в боевых настройках выключен до проверки канала на сервере.
+MAIL_ENABLED = (
+    os.environ.get('MAIL_ENABLED', '0' if _TESTING else '1').strip().lower()
+    in ('1', 'true', 'yes', 'on'))
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '').strip()
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587').strip() or 587)
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '').strip()
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '').strip()
+EMAIL_USE_SSL = EMAIL_PORT == 465
+EMAIL_USE_TLS = not EMAIL_USE_SSL
+EMAIL_TIMEOUT = 10
+# Без EMAIL_HOST письма печатаются в окно runserver: код виден при разработке.
+EMAIL_BACKEND = ('django.core.mail.backends.smtp.EmailBackend' if EMAIL_HOST
+                 else 'django.core.mail.backends.console.EmailBackend')
+DEFAULT_FROM_EMAIL = (os.environ.get('DEFAULT_FROM_EMAIL', '').strip()
+                      or 'Weconomics <noreply@weconomics.ai>')
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+# Куда уходит «Ответить». Пусто — почта для обращений из LEGAL.
+MAIL_REPLY_TO = os.environ.get('MAIL_REPLY_TO', '').strip() or LEGAL['contact_email']
+
+# ─── Стена тренажёра ВП и бот Telegram (docs/VP.md, «Стена 2 тура») ─────────
+# VP_WALL_ENABLED: на 2 туре вариант открывается после контакта (подписка на
+# канал через бота или почта) и анкеты. В тестах выключена (новые тесты
+# включают явно), иначе включена. ⚠️ В settings_production.py НЕ
+# переопределяется: тренажёр без стены не выкатываем (решение 28.10.2026).
+VP_WALL_ENABLED = (
+    os.environ.get('VP_WALL_ENABLED', '0' if _TESTING else '1').strip().lower()
+    in ('1', 'true', 'yes', 'on'))
+# Путь Telegram — выключатель на случай, если Telegram лёг во время тура.
+VP_WALL_TG_ENABLED = (
+    os.environ.get('VP_WALL_TG_ENABLED', '1').strip().lower()
+    in ('1', 'true', 'yes', 'on'))
+# ⚠️ Под тестами всё TELEGRAM_* пустое, как YANDEX_METRIKA_ID: настоящий токен
+# из .env не должен попасть ни в один тест. Тесты подставляют своё сами.
+TELEGRAM_BOT_TOKEN = '' if _TESTING else os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()
+TELEGRAM_BOT_USERNAME = ('' if _TESTING else
+                         os.environ.get('TELEGRAM_BOT_USERNAME', '').strip().lstrip('@'))
+# Секрет вебхука: 1–256 символов из A-Za-z0-9_-. Пусто — вебхук закрыт для всех.
+TELEGRAM_WEBHOOK_SECRET = ('' if _TESTING else
+                           os.environ.get('TELEGRAM_WEBHOOK_SECRET', '').strip())
+# Канал, подписку на который проверяет бот. Бот разработки может смотреть свой.
+TELEGRAM_CHANNEL = (('' if _TESTING else os.environ.get('TELEGRAM_CHANNEL', '').strip())
+                    or '@' + LEGAL['telegram'])
+# Только https://. Свой посредник за рубежом — если с сервера Telegram не отвечает.
+TELEGRAM_API_BASE = (('' if _TESTING else os.environ.get('TELEGRAM_API_BASE', '').strip())
+                     or 'https://api.telegram.org')
+
+# ─── Вход через VK ID и Яндекс ID, онбординг (решения 29.10.2026) ──────────
+# docs/SECURITY.md, «Вход через VK ID и Яндекс ID». Свой модуль problems/social/,
+# django-allauth НЕ ставим: он забрал бы регистрацию себе.
+# Кнопка сервиса видна, только если флаг включён И ключи этого сервиса заданы.
+# ⚠️ Под тестами всё обнулено, как у Telegram: настоящие ключи из .env не
+# должны попасть ни в один тест; новые тесты подставляют своё сами.
+SOCIAL_LOGIN_ENABLED = (not _TESTING) and (
+    os.environ.get('SOCIAL_LOGIN_ENABLED', '0').strip().lower()
+    in ('1', 'true', 'yes', 'on'))
+VK_ID_CLIENT_ID = '' if _TESTING else os.environ.get('VK_ID_CLIENT_ID', '').strip()
+VK_ID_CLIENT_SECRET = '' if _TESTING else os.environ.get('VK_ID_CLIENT_SECRET', '').strip()
+YANDEX_CLIENT_ID = '' if _TESTING else os.environ.get('YANDEX_CLIENT_ID', '').strip()
+YANDEX_CLIENT_SECRET = '' if _TESTING else os.environ.get('YANDEX_CLIENT_SECRET', '').strip()
+# Откуда строится адрес возврата с сервиса (раунд 3). Пусто — от запроса.
+# ⚠️ На бою ЗАДАТЬ `https://weconomics.ai`: сайт отвечает на двух именах
+# (.site и .ai), а в кабинетах сервисов прописан один адрес возврата —
+# с .site сервис отказал бы «redirect_uri не совпадает». docs/SOCIAL_KEYS.md.
+SOCIAL_REDIRECT_BASE = ('' if _TESTING
+                        else os.environ.get('SOCIAL_REDIRECT_BASE', '').strip().rstrip('/'))
+# Дата рождения от сервиса пишется в профиль, только когда она внесена в
+# документы (ред. 3, решение 29.10.2026). До этого не попадает даже в сессию.
+# Сколько секунд ждать сервис входа на один запрос (раунд 4: VK ID иногда отвечает
+# дольше 10 с). Повтор и общий предел — problems/social/providers.py.
+SOCIAL_HTTP_TIMEOUT = int(os.environ.get('SOCIAL_HTTP_TIMEOUT', '20') or 20)
+SOCIAL_STORE_BIRTHDATE = (not _TESTING) and (
+    os.environ.get('SOCIAL_STORE_BIRTHDATE', '0').strip().lower()
+    in ('1', 'true', 'yes', 'on'))
+# Обязательный онбординг (problems/middleware_onboarding.py). В тестах выключен
+# (новые тесты включают явно), иначе включён. ⚠️ В settings_production.py НЕ
+# переопределяется; выкатка не во время тура ВП 13–22.11 (решение 29.10.2026).
+ONBOARDING_ENABLED = (
+    os.environ.get('ONBOARDING_ENABLED', '0' if _TESTING else '1').strip().lower()
+    in ('1', 'true', 'yes', 'on'))
 
 # ─── Сроки хранения данных (часть Б правового контура, 09.10.2026) ──────────
 #

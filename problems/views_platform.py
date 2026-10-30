@@ -140,13 +140,13 @@ def _ai_consent_record(user):
     """Действующее согласие на помощника ТЕКУЩЕЙ редакции или None.
 
     Запись старой редакции не считается: помощник попросит согласие заново
-    (`legal.consent.has_current`), и профиль обязан говорить то же самое.
+    (`legal.consent.has_current`, редакция `ai_version`), и профиль обязан говорить то же самое.
     """
     from legal import consent
     from problems.models_legal import ConsentRecord
 
     record = consent.active_record(user, ConsentRecord.Kind.AI)
-    return record if record and record.version == consent.current_version() else None
+    return record if record and record.version == consent.version_for(ConsentRecord.Kind.AI) else None
 
 
 @login_required(login_url='/login/')
@@ -227,6 +227,14 @@ def profile(request):
         'facts': _profile_facts(request.user, profile_obj),
         'ai_consent': _ai_consent_record(request.user),
     }
+    from .email_codes import has_verified_email, mail_enabled
+    if mail_enabled():
+        # Строка почты, плашка «добавьте почту» и переключатель рассылки
+        # (docs/MAIL.md). При выключенной почте контекст прежний.
+        from legal.consent import wants_mail
+        context.update(mail_enabled=True,
+                       email_verified=has_verified_email(request.user),
+                       wants_mail=wants_mail(request.user))
     if profile_obj.is_tutor:
         from .models import User as UserModel
         context['tutor_groups'] = request.user.teaching_groups.count()

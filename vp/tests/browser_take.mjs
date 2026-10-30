@@ -163,14 +163,14 @@ const TAKE_SELECTORS = ['.vp-item-text', '.vp-input', '.vp-opt span', '.vp-timer
 const INTRO_SELECTORS = ['.vp-h1', '.vp-h2', '.vp-sub', '.vp-table td', '.vp-stack', '.vp-note', '.vp-mode b',
   '.vp-mode span span', '.vp-btn', '.vp-mute', '.vp-eyebrow', '.vp-big'];
 const LANDING_SELECTORS = ['.vp-land-h1', '.vp-land-h1 small', '.vp-land-lead', '.vp-land-eyebrow',
-  '.vp-land-dates', '.vp-land-fact b', '.vp-land-fact span', '.vp-land-snake p', '.vp-land-snake-t',
+  '.vp-land-dates', '.vp-land-comp-h span', '.vp-land-legend span', '.vp-land-count', '.vp-land-snake p', '.vp-land-snake-t',
   '.vp-land-snake-t em', '.vp-land-chain span', '.vp-land-chain-more', '.vp-play', '.vp-ext',
   '.vp-land-bt', '.vp-land-bsub', '.vp-land-bfoot', '.vp-land-gtxt b', '.vp-land-gtxt span',
   '.vp-land-btn'];
 const RESULT_SELECTORS = ['.vp-score-num b', '.vp-score-num span', '.vp-mute', '.vp-h3', '.vp-brow-name',
-  '.vp-brow-score', '.vp-brow-pct', '.vp-btn', '.vp-cmp-head', '.vp-cmp-axis span', '.vp-cmp-label',
+  '.vp-brow-score', '.vp-btn', '.vp-cmp-head', '.vp-cmp-axis span', '.vp-cmp-label',
   '.vp-crow-n', '.vp-crow-mine', '.vp-crow-right', '.vp-crow-right b', '.vp-crow-pts', '.vp-clink',
-  '.vp-crow-text', '.vp-tcard-n', '.vp-tcard-title', '.vp-tcard-score', '.vp-tcard-text', '.vp-tcard-line',
+  '.vp-crow-text', '.vp-zn', '.vp-zlead', '.vp-zscore', '.vp-zgiven', '.vp-tcard-text', '.vp-tcard-line',
   '.vp-topt', '.vp-topt-n', '.vp-tag', '.vp-math', '.vp-solution summary', '.vp-cta-card h2', '.vp-cta-card p',
   '.vp-cta-btn', '.vp-cta-link', '.vp-practice-out'];
 
@@ -358,8 +358,8 @@ try {
 
   // ---- вход
   await page.goto(`${BASE}/vp/vp-ui/`, { waitUntil: 'load', timeout: 30000 });
-  check('d.intro_five_blocks', (await page.locator('#vp-blocks tr').count()) === 5,
-    await page.locator('#vp-blocks tr').allInnerTexts());
+  check('d.intro_five_blocks', (await page.locator('#vp-blocks tbody tr').count()) === 5,
+    await page.locator('#vp-blocks tbody tr').allInnerTexts());
   check('d.intro_no_hscroll', await noHScroll(page));
   // Абзац со жирным словом не должен быть flex-контейнером: иначе фрагмент вываливается
   // отдельной строкой посреди предложения.
@@ -481,18 +481,22 @@ try {
   await page.click('#theme-toggle');
   // ---- разбор: змейка цепочкой, тесты, «дорешать вне зачёта»
   check('d.review_chain_30_rows', (await page.locator('#vp-chain .vp-crow').count()) === 30);
-  check('d.review_tests_14_cards', (await page.locator('#vp-tests .vp-tcard').count()) === 14);
+  check('d.review_tests_14_cards', (await page.locator('#vp-tests details.vp-zrow').count()) === 14);
   check('d.review_link_broken_named', await page.evaluate(() => {
     const broken = document.querySelector('.vp-clink.is-broken');
     return !!broken && /здесь цепь порвалась: следующий ответ должен был начинаться на «./.test(broken.textContent);
   }));
-  check('d.review_five_practice_buttons', (await page.locator('[data-practice-open]').count()) === 5);
+  // Пять пустых заданий (17, 35, 40, 42, 44) — пять форм «Дорешать»: у слова змейки кнопка «Дорешать»
+  // (панель по чипу), у четырёх тестов форма уже открыта внутри <details> и кнопки нет.
+  const practiceCounts = { forms: await page.locator('[data-practice-form]').count(),
+    openButtons: await page.locator('[data-practice-open]').count() };
+  check('d.review_five_practice_buttons', practiceCounts.forms === 5 && practiceCounts.openButtons === 1, practiceCounts);
   check('d.review_share_button', (await page.locator('#vp-share').count()) === 1);
   await page.click('#vp-share');
   check('d.share_click_copies_the_link', await page.evaluate(async (expected) => {
     try { return (await navigator.clipboard.readText()) === expected; } catch (e) { return 'нет доступа к буферу'; }
   }, resultUrl) === true, resultUrl);
-  check('d.comparison_shown', await page.evaluate(() => /Выше, чем у \d+% прошедших этот вариант/.test(
+  check('d.comparison_shown', await page.evaluate(() => /Выше, чем у \d+% из \d+ человек/.test(
     (document.querySelector('.vp-cmp-head') || {}).textContent || '')
     && !!document.querySelector('.vp-cmp-you') && !!document.querySelector('.vp-cmp-med')));
   check('d.comparison_marker_inside_scale', await page.evaluate(() => {
@@ -502,6 +506,11 @@ try {
   }));
   const pageBefore = await page.content();
   const scoreBefore = (await page.textContent('.vp-score-num b')).trim();
+  // Змейка: result.js держит открытой одну панель — ту, что выбрана чипом (по умолчанию первое неверное слово).
+  await page.locator('.vp-cw[data-word="17"]').click();
+  check('d.review_chip_17_opens_its_panel', await page.locator('#vp-r-17').isVisible());
+  check('d.review_chip_17_pressed',
+    (await page.locator('.vp-cw[data-word="17"]').getAttribute('aria-pressed')) === 'true');
   await page.locator('#vp-r-17 [data-practice-open]').click();
   check('d.practice_form_opens', await page.locator('#vp-r-17 [data-practice-form]').isVisible());
   await page.fill('#vp-pr-17', 'неверноеслово');
@@ -525,15 +534,15 @@ try {
     rightText = await page.textContent('#vp-r-17 [data-practice-out]');
   } catch (e) { rightText = (await page.textContent('#vp-r-17 [data-practice-out]')) || ''; }
   check('d.practice_right_says_right', rightText === 'Верно: ' + reference17, rightText);
-  await page.locator('#vp-r-35 [data-practice-open]').click();
-  await page.locator('#vp-r-35 input[name=raw]').first().check();
-  await page.click('#vp-r-35 [data-practice-form] button[type=submit]');
+  await page.locator('#z35 > summary').click();   // сессия R: строка-<details>, форма в ней открыта
+  await page.locator('#z35 input[name=raw]').first().check();
+  await page.click('#z35 [data-practice-form] button[type=submit]');
   let choiceText = '';
   try {
     await page.waitForFunction(() => /^(Верно|Неверно)/.test(
-      document.querySelector('#vp-r-35 [data-practice-out]').textContent), null, { timeout: 15000 });
-    choiceText = await page.textContent('#vp-r-35 [data-practice-out]');
-  } catch (e) { choiceText = (await page.textContent('#vp-r-35 [data-practice-out]')) || ''; }
+      document.querySelector('#z35 [data-practice-out]').textContent), null, { timeout: 15000 });
+    choiceText = await page.textContent('#z35 [data-practice-out]');
+  } catch (e) { choiceText = (await page.textContent('#z35 [data-practice-out]')) || ''; }
   check('d.practice_choice_is_checked', /^(Верно: |Неверно\. Верный ответ: )\d+\. /.test(choiceText), choiceText);
   check('d.practice_score_unchanged', (await page.textContent('.vp-score-num b')).trim() === scoreBefore, scoreBefore);
   check('d.practice_says_it_does_not_count', /На балл не влияет, он уже записан/.test(
@@ -548,7 +557,7 @@ try {
   const sp = await stranger.newPage();
   const shared = await sp.goto(resultUrl, { waitUntil: 'load' });
   const sharedText = await sp.textContent('body');
-  check('d.public_result_open', shared.status() === 200 && /из 100/.test(sharedText), shared.status());
+  check('d.public_result_open', shared.status() === 200 && /\/\s*100/.test(sharedText), shared.status());
   check('d.public_result_no_answers', !/слово\d|ПОСЛЕДНЕЕ/.test(sharedText));
   const references = [...fs.readFileSync('data/vp/_selftest.yaml', 'utf8').matchAll(/^\s+answer: (.+?)\s*$/gm)]
     .map((m) => m[1]);
@@ -559,7 +568,7 @@ try {
   check('d.public_result_no_review_blocks', (await sp.locator('#vp-chain, #vp-tests, [data-practice], #vp-share').count()) === 0
     && !/эталон/.test(sharedText));
   check('d.public_result_repeat_button', (await sp.locator('a:has-text("Пройти этот же вариант")').count()) === 1);
-  check('d.public_result_comparison', /Выше, чем у \d+% прошедших этот вариант/.test(sharedText));
+  check('d.public_result_comparison', /Выше, чем у \d+% из \d+ человек/.test(sharedText));
   await shot(sp, 'result_public_desktop', true);
   await contrastBothThemes(sp, 'd.public', RESULT_SELECTORS);
   const foreign = await sp.goto(takeUrl, { waitUntil: 'load' });
@@ -662,7 +671,7 @@ try {
   let saved = false;
   for (let k = 0; k < 40 && !saved; k++) {
     await sleep(500);
-    saved = (await ip.textContent('#vp-save-state')).trim() === 'сохранено';
+    saved = (await ip.textContent('#vp-save-state')).trim() === '✓ сохранено';
   }
   check('i.twelve_saved_indicator', saved, await ip.textContent('#vp-save-state'));
   await inv.close();
@@ -701,7 +710,7 @@ try {
   let back = false;
   for (let k = 0; k < 60 && !back; k++) {
     await sleep(500);
-    back = (await tp.textContent('#vp-save-state')).trim() === 'сохранено';
+    back = (await tp.textContent('#vp-save-state')).trim() === '✓ сохранено';
   }
   check('t.online_saved', back, await tp.textContent('#vp-save-state'));
   await tctx.close();
@@ -737,7 +746,7 @@ try {
   check('t.timeup_redirects_to_result', redirected, fp.url());
   if (redirected) {
     const text = await fp.textContent('body');
-    check('t.timeup_result_says_auto', /сдано по истечении времени/.test(text) && /00:10 из 00:10/.test(text),
+    check('t.timeup_result_says_auto', /сдано .*по истечении времени/.test(text) && /00:10\s*\/\s*00:10/.test(text),
       (text.match(/[^.]*по истечении[^.]*/) || [''])[0]);
     await shot(fp, 'result_timeup_desktop', true);
   }

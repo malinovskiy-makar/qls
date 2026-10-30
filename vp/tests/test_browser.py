@@ -30,6 +30,7 @@ from django.utils import timezone
 from problems.models_platform import Event
 from vp.models import VPAttempt, VPVariant
 from vp.tests import browser_fixture
+from vp.tests.helpers import tour1_screens
 
 RUNNER = os.path.join(os.path.dirname(__file__), 'browser_take.mjs')
 
@@ -72,6 +73,7 @@ EXPECTED = {
     'd.result_no_hscroll', 'd.result.contrast_light', 'd.result.contrast_dark', 'd.result_theme_toggle',
     'd.review_chain_30_rows', 'd.review_tests_14_cards', 'd.review_link_broken_named',
     'd.review_five_practice_buttons', 'd.review_share_button', 'd.comparison_shown',
+    'd.review_chip_17_opens_its_panel', 'd.review_chip_17_pressed',
     'd.comparison_marker_inside_scale', 'd.practice_form_opens', 'd.practice_wrong_gives_reference',
     'd.practice_reference_was_not_on_page', 'd.practice_right_says_right', 'd.practice_choice_is_checked',
     'd.practice_score_unchanged', 'd.practice_says_it_does_not_count',
@@ -100,6 +102,7 @@ EXPECTED = {
 # воркерами шага A нельзя. Прогон около двух минут: часть проверок ждёт настоящих
 # секунд (таймер, «время вышло», возврат связи).
 @tag('vp', 'browser', 'serial')
+@tour1_screens
 class TakeInBrowserTest(StaticLiveServerTestCase):
     def setUp(self):
         # Живой сервер и тест делят одно соединение SQLite в памяти: параллельные запросы

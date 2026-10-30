@@ -10,7 +10,7 @@
 ⚠️ КЛАСС ВЫБИРАЕТСЯ ССЫЛКОЙ `?band=`, без JS: экран должен работать у того, у кого
 скрипты не выполнились.
 {% endcomment %}
-{% block title %}Варианты 1 тура{% endblock %}
+{% block title %}Варианты {{ tour }} тура{% endblock %}
 {% block content %}
 <div class="vp-sel">
 
@@ -44,18 +44,16 @@
         <span>{{ card.eyebrow }}</span>
         {% if card.variant.source_label %}
         <span class="vp-vcard-src">Источник: <a class="vp-link" href="{{ card.variant.source_url }}" target="_blank" rel="noopener">{{ card.variant.source_label }}</a></span>
-        {% else %}
-        <span class="vp-vcard-src">{{ card.variant.year }}</span>
-        {% endif %}
+        {% endif %}{# год — в строке меты, отдельно в углу не повторяется #}
       </div>
-      <h2 class="vp-vcard-t"><a href="{% url 'vp:intro' card.variant.slug %}">{{ card.variant.title }}</a></h2>
-      <p class="vp-vcard-m">{{ card.variant.get_source_kind_display }}{% if card.variant.source_note %} · {{ card.variant.source_note }}{% endif %}{% if card.variant.author %} · {{ card.variant.author }}{% endif %}</p>
+      <h2 class="vp-vcard-t"><a href="{% url 'vp:intro' card.variant.slug %}">{{ card.variant|with_band }}</a></h2>
+      <p class="vp-vcard-m">{{ card.meta }}</p>
 
       <div class="vp-vcard-f">
         {% if not card.variant.is_published %}
         <span class="vp-st is-draft">Не опубликован</span>
-        {% elif not card.status %}
-        <span class="vp-st">{{ card.count|plural:"задание,задания,заданий" }} · {{ card.minutes|plural:"минута,минуты,минут" }}</span>
+        {% elif not card.status %}{# гостю строки статуса нет: состав варианта уже в строке меты #}
+        <span class="vp-st"></span>
         {% elif card.status.kind == 'live' %}
         <span class="vp-st is-live"><span class="vp-land-live"><i aria-hidden="true"></i></span>Начат · {{ card.status.answered }} из {{ card.status.count }}</span>
         {% elif card.status.kind == 'ranked' %}

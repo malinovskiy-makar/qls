@@ -1,4 +1,4 @@
-"""Модели тренажёра 1 тура «Высшей пробы» (ADR 0124).
+"""Модели тренажёра «Высшей пробы», 1 и 2 тур отборочного этапа (ADR 0124).
 
 ⚠️ Эти модели НАМЕРЕННО не ссылаются на `problems.Problem`: пункты теста чужого
 формата не должны попасть в каталог, поиск, эмбеддинги и статистику банка, а
@@ -8,9 +8,12 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from problems.models_platform import UserProfile
+
 
 class VPVariant(models.Model):
-    """Один вариант 1 тура: 44 задания, 100 баллов, 30 минут."""
+    """Один вариант тура: 1 тур — 44 задания и 30 минут, 2 тур — 17 или 18 заданий
+    и 70 минут; всегда 100 баллов. Правила по турам — `vp.loader.TOUR_RULES`."""
 
     class SourceKind(models.TextChoices):
         DEMO = 'demo', 'Демонстрационный'
@@ -22,7 +25,7 @@ class VPVariant(models.Model):
     olympiad_slug = models.CharField(
         'Слаг олимпиады', max_length=60, default='vysshaya-proba')
     tour = models.PositiveSmallIntegerField('Тур', default=1)
-    grade_band = models.CharField('Классы', max_length=10)  # '9-10' или '11'
+    grade_band = models.CharField('Классы', max_length=10)  # 1 тур: '9-10'/'11'; 2 тур: '9'/'10'/'11'
     year = models.PositiveSmallIntegerField('Год')
     source_kind = models.CharField(
         'Происхождение', max_length=10, choices=SourceKind.choices)
@@ -73,12 +76,17 @@ class VPItem(models.Model):
         MULTI = 'multi', 'Несколько верных'
         ANALYTIC = 'analytic', 'Аналитическое'
         SINGLE = 'single', 'Один верный'
+        # 2 тур
+        NUMBER = 'number', 'Ввод числа'
+        GAPTEXT = 'gaptext', 'Текст с пропусками'
+        MATCHING = 'matching', 'Соотнесение'
 
     class Kind(models.TextChoices):
         SHORT_TEXT = 'short_text', 'Короткий ответ'
         SINGLE = 'single', 'Один вариант'
         MULTI = 'multi', 'Несколько вариантов'
         MATCH = 'match', 'Сопоставление'
+        NUMBER = 'number', 'Число'
 
     variant = models.ForeignKey(
         VPVariant, on_delete=models.CASCADE, related_name='items',
@@ -99,6 +107,13 @@ class VPItem(models.Model):
     options = models.JSONField('Варианты', default=list, blank=True)
     # [2] | [1, 3, 5] | {"а": 3, "б": 1}
     correct = models.JSONField('Верные', default=list, blank=True)
+    # Соотнесение (2 тур): тексты утверждений слева, по порядку ключей «1»…«N»
+    # в `correct`; справа — категории из `options`.
+    rows = models.JSONField('Строки соотнесения', default=list, blank=True)
+    # Пара задач с общим условием (2 тур): одинаковый номер группы у подряд
+    # идущих заданий варианта; условие первого — общее.
+    group = models.PositiveSmallIntegerField(
+        'Пара с общим условием', null=True, blank=True)
     answer = models.CharField('Эталон короткого ответа', max_length=200,
                               blank=True)
     accepted = models.JSONField('Также засчитываем', default=list, blank=True)
@@ -215,3 +230,95 @@ class VPAnswer(models.Model):
         unique_together = [('attempt', 'item')]
         verbose_name = 'Ответ ВП'
         verbose_name_plural = 'Ответы ВП'
+
+
+# ------------------------------------------------------------------ стена 2 тура
+#
+# Правило «пускать ли в вариант» — ТОЛЬКО `vp/wall.py`; здесь только хранение
+# (docs/VP.md, «Стена 2 тура», ADR 0168). Порядок и подписи вариантов ответа —
+# порядок кнопок анкеты на экране.
+
+class VPWall(models.Model):
+    """Пройденное человеком на стене 2 тура: контакт и анкета. Одна строка на аккаунт.
+
+    ⚠️ КОНТАКТ ПОСТОЯННЫЙ. Отписка от канала после прохода стены его не отбирает:
+    во время тура человек не должен внезапно упереться в стену посреди недели.
+    """
+
+    CONTACT_CHOICES = (('', 'Нет'), ('tg', 'Telegram'), ('email', 'Почта'))
+    GRADE_CHOICES = (('9', '9'), ('10', '10'), ('11', '11'))
+    TOUR2_CHOICES = (
+        ('passed', 'Да, прошёл'),
+        ('waiting', 'Жду результатов'),
+        ('future', 'Нет, готовлюсь на будущее'),
+        ('no_tour1', 'Не писал 1 тур'),
+    )
+    # «Откуда узнали» — ОДИН список на сайт (раунд 2): коды и подписи живут в
+    # `UserProfile.SourceChannel`, стена берёт их оттуда, а не держит копию.
+    SOURCE_CHOICES = tuple(UserProfile.SourceChannel.choices)
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='vp_wall',
+        verbose_name='Аккаунт')
+    contact_via = models.CharField(
+        'Контакт', max_length=8, choices=CONTACT_CHOICES, blank=True, default='')
+    contact_at = models.DateTimeField('Контакт получен', null=True, blank=True)
+    grade = models.CharField('Класс', max_length=2, choices=GRADE_CHOICES, blank=True)
+    tour2_status = models.CharField(
+        'Прошёл во 2 тур', max_length=10, choices=TOUR2_CHOICES, blank=True)
+    source = models.CharField(
+        'Откуда узнал', max_length=10, choices=SOURCE_CHOICES, blank=True)
+    survey_at = models.DateTimeField('Анкета', null=True, blank=True)
+    created_at = models.DateTimeField('Дошёл до стены', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Стена ВП: человек'
+        verbose_name_plural = 'Стена ВП: люди'
+
+    def __str__(self):
+        return f'{self.user_id}: {self.contact_via or "без контакта"}'
+
+
+class VPTelegramLink(models.Model):
+    """Привязка Telegram к аккаунту — НЕ вход на сайт: сессию по ней не открывает никто."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='vp_telegram',
+        verbose_name='Аккаунт')
+    tg_user_id = models.BigIntegerField('ID в Telegram', unique=True)
+    tg_username = models.CharField('Ник в Telegram', max_length=64, blank=True)
+    linked_at = models.DateTimeField('Привязан', auto_now_add=True)
+    checked_at = models.DateTimeField('Подписка проверена', null=True, blank=True)
+    subscribed = models.BooleanField('Подписан', default=False)
+    last_error = models.CharField('Последняя ошибка', max_length=32, blank=True)
+
+    class Meta:
+        verbose_name = 'Стена ВП: привязка Telegram'
+        verbose_name_plural = 'Стена ВП: привязки Telegram'
+
+    def __str__(self):
+        return f'{self.user_id} ↔ tg'
+
+
+class VPTelegramToken(models.Model):
+    """Одноразовый код привязки из ссылки `t.me/<бот>?start=<код>`.
+
+    ⚠️ САМ КОД В БАЗЕ НЕ ХРАНИТСЯ — только отпечаток HMAC-SHA256 на `SECRET_KEY`,
+    как у кодов почты (`problems/models_mail.py`).
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='vp_tg_tokens',
+        verbose_name='Аккаунт')
+    token_hash = models.CharField('Отпечаток кода', max_length=64, unique=True)
+    slug = models.SlugField('Вариант', max_length=80, blank=True)
+    created_at = models.DateTimeField('Выдан', auto_now_add=True)
+    used_at = models.DateTimeField('Погашен', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Стена ВП: код привязки'
+        verbose_name_plural = 'Стена ВП: коды привязки'
+        indexes = [models.Index(fields=['user', 'created_at'])]
+
+    def __str__(self):
+        return f'{self.user_id}: код от {self.created_at:%d.%m %H:%M}'

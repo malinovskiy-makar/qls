@@ -12,6 +12,8 @@ import re
 
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
+from django.urls import reverse
+from django.utils.html import format_html
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .models import User
@@ -30,24 +32,15 @@ AVATAR_QUALITY = 85
 
 
 class RegisterForm(UserCreationForm):
-    """Регистрация: логин, пароль дважды, роль и согласие.
+    """Регистрация при ВЫКЛЮЧЕННОЙ почте (`MAIL_ENABLED=0`): логин, пароль, согласие.
 
-    Почты нет намеренно (решение владельца 04.09.2026): подтверждать её
-    нечем — рассылки у платформы нет, а непроверенная почта в базе создаёт
-    ложное чувство, что человека можно найти.
+    Раунд 2 (решение владельца 29.10.2026 «почта + пароль»): без выбора роли — её
+    спрашивает онбординг, до него профиль ученический; без «Пароль ещё раз» — у поля
+    пароля есть кнопка-глаз. Пароль по-прежнему проверяют и хешируют формы Django
+    (`UserCreationForm`): поле второго пароля просто убрано, а проверка валидаторами
+    перенесена на первое (`_post_clean`).
     """
 
-    ROLE_CHOICES = (
-        ('student', 'Я ученик'),
-        ('tutor', 'Я преподаватель'),
-    )
-
-    role = forms.ChoiceField(
-        label='Кто вы',
-        choices=ROLE_CHOICES,
-        initial='student',
-        widget=forms.RadioSelect,
-    )
     consent = forms.BooleanField(
         # Текст с тремя ссылками рисует `legal/_agree_label.html`; здесь только
         # подпись поля для служебных мест (админка, сообщения формы).
@@ -60,15 +53,34 @@ class RegisterForm(UserCreationForm):
         model = User
         fields = ('username',)
 
+    ROLE_CHOICES = (
+        ('student', 'Я ученик'),
+        ('tutor', 'Я преподаватель'),
+    )
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['username'].label = 'Логин'
-        self.fields['username'].help_text = (
-            'Им вы входите, и он же виден на сайте, пока не заполнено имя.')
+        del self.fields['password2']
+        # ⚠️ РОЛЬ — ТОЛЬКО ПРИ ВЫКЛЮЧЕННОМ ОНБОРДИНГЕ. `ONBOARDING_ENABLED=0` — аварийный
+        # выключатель (тур ВП, решение 29.10.2026): без онбординга роль спросить негде,
+        # и преподаватель не смог бы зарегистрироваться преподавателем.
+        from django.conf import settings
+        if not settings.ONBOARDING_ENABLED:
+            self.fields['role'] = forms.ChoiceField(
+                label='Кто вы', choices=self.ROLE_CHOICES, initial='student',
+                required=False, widget=forms.RadioSelect)
         self.fields['password1'].label = 'Пароль'
-        self.fields['password2'].label = 'Пароль ещё раз'
+        if 'username' in self.fields:
+            self.fields['username'].label = 'Логин'
+            self.fields['username'].help_text = ''
         for field in self.fields.values():
             field.widget.attrs.setdefault('autocomplete', 'off')
+
+    def _post_clean(self):
+        # Валидаторы пароля (длина 10, распространённые, похожесть на логин и
+        # почту) — на единственное поле пароля. Сравнивать с повтором нечего.
+        forms.ModelForm._post_clean(self)
+        self.validate_password_for_user(self.instance, 'password1')
 
     def clean_username(self):
         """⚠️ ЗАНЯТЫЙ ЛОГИН НАЗЫВАЕТСЯ ЧЕСТНО, И ЭТО НЕ ОПЛОШНОСТЬ.
@@ -82,6 +94,50 @@ class RegisterForm(UserCreationForm):
         if User.objects.filter(username__iexact=username).exists():
             raise forms.ValidationError('Этот логин занят. Придумайте другой.')
         return username
+
+
+#: Логин с «@» путал бы вход: почтой входят по подтверждённому адресу.
+AT_IN_USERNAME = 'В логине не может быть @: для почты есть отдельное поле.'
+
+
+class RegisterWithEmailForm(RegisterForm):
+    """Регистрация с почтой (решение владельца 26.10.2026, docs/MAIL.md):
+    почта и пароль, больше ничего (раунд 2, 29.10.2026).
+
+    Логина в форме нет: его придумывает сайт (`problems/usernames.py`) в момент
+    создания аккаунта, сменить можно в профиле. Форма только проверяет поля:
+    аккаунт она НЕ создаёт. Создаёт его шаг подтверждения кода
+    (`RegisterConfirmView`), когда почта доказана.
+    """
+
+    email = forms.EmailField(
+        label='Почта', max_length=254,
+        error_messages={'required': 'Укажите почту: на неё придёт код подтверждения.',
+                        'invalid': 'Это не похоже на адрес почты.'})
+    # ⚠️ НИКОГДА НЕ ОТМЕЧЕНА ЗАРАНЕЕ (ст. 18 закона «О рекламе»). Подпись со
+    # ссылкой на документ рисует `legal/_mail_label.html`.
+    mail_consent = forms.BooleanField(
+        label='Присылать письма о новых тренажёрах, разборах и олимпиадах',
+        required=False, initial=False)
+
+    class Meta(RegisterForm.Meta):
+        fields = ()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.order_fields(['email', 'password1', 'consent', 'mail_consent'])
+
+    def clean_email(self):
+        from .email_codes import normalize_email, verified_user_for
+        email = normalize_email(self.cleaned_data['email'])
+        if verified_user_for(email) is not None:
+            raise forms.ValidationError(format_html(
+                'Эта почта уже привязана к аккаунту. <a href="{}">Войдите</a> или '
+                '<a href="{}">восстановите пароль</a>.',
+                reverse('login'), '/password/forgot/'))
+        # Для проверки «пароль не похож на почту» (`UserAttributeSimilarityValidator`).
+        self.instance.email = email
+        return email
 
 
 class KnownCodesField(forms.MultipleChoiceField):
@@ -130,7 +186,7 @@ class ProfileForm(forms.ModelForm):
 
     class Meta:
         model = UserProfile
-        fields = ('grade', 'school', 'city', 'level', 'goal', 'prep_mode',
+        fields = ('grade', 'city', 'school', 'level', 'goal', 'prep_mode',
                   'hours_week', 'source_channel', 'olympiad_history', 'telegram')
 
     #: Подписи полей на вкладке «Аккаунт» (ТЗ владельца 22.09.2026).
@@ -151,8 +207,17 @@ class ProfileForm(forms.ModelForm):
         self.fields['last_name'].initial = user.last_name
         self.fields['username'].initial = user.username
         self.fields['email'].initial = user.email
+        # С почтой (docs/MAIL.md) адрес меняется ТОЛЬКО через код на странице
+        # «Почта»: поля в анкете профиля нет, и `save()` почту не трогает.
+        from .email_codes import mail_enabled
+        if mail_enabled():
+            del self.fields['email']
         self.fields['grade'].required = False
         self.fields['school'].required = False
+        # Город и школа — с подсказками анкеты (`static/onboarding/suggest.js`): без
+        # подсказок браузера поверх них.
+        for name in ('city', 'school'):
+            self.fields[name].widget.attrs['autocomplete'] = 'off'
         self.fields['goal'].widget.attrs.setdefault(
             'placeholder', 'Например: призёр регионального этапа')
         for name, label in self.LABELS.items():
@@ -226,6 +291,12 @@ class ProfileForm(forms.ModelForm):
         """Логин можно менять, но он остаётся уникальным."""
         username = self.cleaned_data['username'].strip()
         User._meta.get_field('username').run_validators(username)
+        # «@» запрещена только в НОВОМ логине и только с почтой (docs/MAIL.md):
+        # старые логины с «@» не трогаем.
+        from .email_codes import mail_enabled
+        if (mail_enabled() and '@' in username
+                and username != self.instance.user.username):
+            raise forms.ValidationError(AT_IN_USERNAME)
         clash = (User.objects.filter(username__iexact=username)
                  .exclude(pk=self.instance.user_id).exists())
         if clash:
@@ -238,10 +309,12 @@ class ProfileForm(forms.ModelForm):
         user.first_name = self.cleaned_data['first_name'].strip()
         user.last_name = self.cleaned_data['last_name'].strip()
         user.username = self.cleaned_data['username']
-        user.email = self.cleaned_data['email']
+        fields = ['first_name', 'last_name', 'username']
+        if 'email' in self.fields:
+            user.email = self.cleaned_data['email']
+            fields.append('email')
         if commit:
-            user.save(update_fields=['first_name', 'last_name', 'username',
-                                     'email'])
+            user.save(update_fields=fields)
         return profile
 
 

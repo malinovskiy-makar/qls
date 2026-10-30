@@ -17,13 +17,14 @@ from django.urls import reverse
 from problems import exam_engine
 from vp import scoring, views
 from vp.models import VPAnswer, VPAttempt
-from vp.tests.helpers import at, guest_attempt, make_published
+from vp.tests.helpers import at, guest_attempt, make_published, tour1_screens
 
 User = get_user_model()
 
 T0 = datetime(2026, 9, 26, 10, 0, 0, tzinfo=dt_timezone.utc)
 
 
+@tour1_screens
 class ViewBase(TestCase):
     """Общая обвязка сценариев прохождения.
 
@@ -64,6 +65,7 @@ class ViewBase(TestCase):
         return reverse('vp:take', args=[attempt.public_code])
 
 
+@tour1_screens
 class StartTests(ViewBase):
     def test_01_timed_start_expires_exactly_after_the_duration(self):
         with at(T0):
@@ -141,6 +143,7 @@ class StartTests(ViewBase):
         self.assertContains(client.get(reverse('vp:variants')), 'Не опубликован')
 
 
+@tour1_screens
 class OwnerTests(ViewBase):
     def test_start_remembers_the_code_in_the_session(self):
         attempt, _ = self.start()
@@ -221,11 +224,13 @@ class OwnerTests(ViewBase):
         self.assertGreater(len(codes), 45)
 
 
+@tour1_screens
 class IntroTests(ViewBase):
     def test_intro_numbers_come_from_the_database(self):
         html = self.guest.get(reverse('vp:intro', args=['vp-t'])).content.decode()
-        for expected in ('1–30', 'Змейка, короткий ответ', '60 б.', '31–35', '10 б.',
-                         '36–40', '15 б.', '41–42', '6 б.', '43–44', '9 б.'):
+        # Сессия R: таблица «№ / Блок / Баллы / Как считается», баллы — числом в своей ячейке.
+        for expected in ('1–30', 'Змейка, короткий ответ', '<b>60</b>', '31–35', '<b>10</b>',
+                         '36–40', '<b>15</b>', '41–42', '<b>6</b>', '43–44', '<b>9</b>'):
             self.assertIn(expected, html)
         self.assertIn('44 задания', html)
         self.assertIn('100 баллов', html)
@@ -238,19 +243,24 @@ class IntroTests(ViewBase):
         other.points = D('9')
         other.save()
         html = self.guest.get(reverse('vp:intro', args=['vp-t'])).content.decode()
-        self.assertIn('61 б.', html)
-        self.assertIn('13 б.', html)
+        self.assertIn('<b>61</b>', html)
+        self.assertIn('<b>13</b>', html)
 
     def test_rules_ranges_and_penalty_example_follow_the_data(self):
+        """Сессия R: карточка «Как считаются баллы» ушла с интро в столбец «Как считается»
+        (фразы диапазонов и пример штрафа живут в окне правил — `test_landing`). Суть та же:
+        что написано у блока, следует за данными."""
         html = self.guest.get(reverse('vp:intro', args=['vp-t'])).content.decode()
-        self.assertIn('Задания 1–35 и 43–44 – или полный балл, или ноль.', html)
-        self.assertIn('В заданиях 36–42 балл делится', html)
-        self.assertIn('верный даёт +1,5, лишний – −1', html)     # для трёхбалльных
-        for item in self.variant.items.filter(block__in=('multi', 'analytic')):
-            item.points = D('6')
+        self.assertIn('по 2 балла: полный балл или ноль', html)              # змейка 1–30
+        self.assertIn('верный вариант – доля балла, лишний отнимает долю', html)
+        self.assertIn('от 4 до 5 баллов: полный балл или ноль', html)        # 43 и 44
+        for item in self.variant.items.filter(block='snake'):
+            item.points = D('3')
             item.save()
         html = self.guest.get(reverse('vp:intro', args=['vp-t'])).content.decode()
-        self.assertIn('верный даёт +3, лишний – −2', html)
+        snake = html.split('data-block="snake"', 1)[1].split('</tr>', 1)[0]
+        self.assertIn('по 3 балла: полный балл или ноль', snake)
+        self.assertNotIn('по 2 балла', snake)
 
     def test_intro_shows_the_chain_example_and_mode_choice(self):
         html = self.guest.get(reverse('vp:intro', args=['vp-t'])).content.decode()
@@ -296,6 +306,7 @@ class IntroTests(ViewBase):
                             'Опубликованных вариантов пока нет')
 
 
+@tour1_screens
 class PenaltyExampleTests(TestCase):
     """Пример на входе считает scoring и совпадает с настоящим подсчётом баллов."""
 
@@ -309,6 +320,7 @@ class PenaltyExampleTests(TestCase):
             self.assertEqual(score_item(item, [1, 2, 3])[0], D(points) - per_wrong)
 
 
+@tour1_screens
 class SaveTests(ViewBase):
     def save_url(self, attempt):
         return reverse('vp:save', args=[attempt.public_code])
@@ -385,7 +397,7 @@ class SaveTests(ViewBase):
         self.assertIn('value="мой ответ"', html)
         self.assertRegex(html, r'name="item-31" value="3" checked')
         self.assertRegex(html, r'name="item-36" value="4" checked')
-        self.assertRegex(html, r'отвечено <b id="vp-answered">3</b> из 44')
+        self.assertRegex(html, r'отвечено </span><b id="vp-answered">3</b> из 44')
 
     def test_04b_foreign_code_is_404_on_save_and_saves_nothing(self):
         attempt, _ = self.start()
@@ -494,6 +506,7 @@ def all_correct_batch(variant):
     return batch
 
 
+@tour1_screens
 class TimeAndFinishBase(ViewBase):
     def post_save(self, client, attempt, answers):
         return client.post(reverse('vp:save', args=[attempt.public_code]),
@@ -514,6 +527,7 @@ class TimeAndFinishBase(ViewBase):
         return attempt
 
 
+@tour1_screens
 class ExpiryTests(TimeAndFinishBase):
     def test_06_save_after_expiry_is_409_and_the_attempt_is_auto_submitted(self):
         attempt = self.started(with_timer='1')
@@ -587,6 +601,7 @@ class ExpiryTests(TimeAndFinishBase):
         self.assertIsNone(attempt.submitted_at)
 
 
+@tour1_screens
 class TimeLeftTests(TimeAndFinishBase):
     def test_10_time_left_decreases_between_calls(self):
         attempt = self.started(with_timer='1')
@@ -622,6 +637,7 @@ class TimeLeftTests(TimeAndFinishBase):
         self.assertEqual(response.status_code, 405)
 
 
+@tour1_screens
 class FinishTests(TimeAndFinishBase):
     def test_07_all_correct_answers_give_exactly_one_hundred(self):
         attempt = self.started(with_timer='1')
@@ -835,6 +851,7 @@ class FinishTests(TimeAndFinishBase):
         self.assertEqual(manual.answers.count(), 44)
 
 
+@tour1_screens
 class ResultTests(TimeAndFinishBase):
     def submitted(self, **fields):
         attempt = self.started(with_timer='1')
@@ -853,13 +870,14 @@ class ResultTests(TimeAndFinishBase):
     def test_minimal_result_has_score_blocks_time_and_button(self):
         attempt = self.submitted()
         html = self.html(self.guest, attempt)
-        self.assertRegex(html, r'<b>2</b><span>из 100</span>')
-        for name in ('Змейка, 1–30', 'Пропущенные слова, 31–35', 'Все верные, 36–40',
-                     'Рисунок и таблица, 41–42', 'Расчётные, 43–44'):
+        self.assertRegex(html, r'<b>2</b><span>/ 100</span>')
+        # Сессия R: «Змейка · 1–30», балл блока «<b>2</b> / 60».
+        for name in ('Змейка · 1–30', 'Пропущенные слова · 31–35', 'Все верные · 36–40',
+                     'Рисунок и таблица · 41–42', 'Расчётные · 43–44'):
             self.assertIn(name, html)
-        self.assertIn('2 / 60', html)
-        self.assertIn('01:30 из 30:00', html)          # сдано на 90-й секунде
-        self.assertNotIn('сдано по истечении времени', html)
+        self.assertIn('<b>2</b> / 60', html)
+        self.assertIn('<b>01:30</b> / 30:00', html)    # сдано на 90-й секунде
+        self.assertNotIn('по истечении времени', html)
         self.assertIn('Пройти другой вариант', html)
         self.assertIn(reverse('vp:index'), html)
         self.assertIn('noindex', html)
@@ -869,8 +887,8 @@ class ResultTests(TimeAndFinishBase):
         with at(T0 + timedelta(hours=1)):
             self.guest.get(self.take_url(attempt))
         html = self.html(self.guest, attempt)
-        self.assertIn('сдано по истечении времени', html)
-        self.assertIn('30:00 из 30:00', html)
+        self.assertIn('по истечении времени', html)
+        self.assertIn('<b>30:00</b> / 30:00', html)
 
     def test_untimed_result_says_so(self):
         attempt = self.started(with_timer='0')
@@ -881,7 +899,7 @@ class ResultTests(TimeAndFinishBase):
         attempt = self.submitted()
         for client in (self.stranger, Client()):
             html = self.html(client, attempt)
-            self.assertRegex(html, r'<b>2</b><span>из 100</span>')
+            self.assertRegex(html, r'<b>2</b><span>/ 100</span>')
             for private in ('мой личный ответ', 'термин 1', 'термин 7', 'эталон'):
                 self.assertNotIn(private, html)
 
@@ -917,7 +935,7 @@ class ResultTests(TimeAndFinishBase):
             self.assertRedirects(first, self.take_url(attempt), fetch_redirect_response=False)
             second = self.guest.get(self.take_url(attempt))
             self.assertRedirects(second, self.result_url(attempt), fetch_redirect_response=False)
-            self.assertContains(self.guest.get(self.result_url(attempt)), 'сдано по истечении времени')
+            self.assertContains(self.guest.get(self.result_url(attempt)), 'по истечении времени')
 
     def test_block_totals_sum_to_the_score(self):
         attempt = self.started()

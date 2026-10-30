@@ -1,0 +1,46 @@
+{% extends 'registration/register.html' %}
+{% comment %}
+«Почти готово» — первый вход через VK ID / Яндекс ID (решения 29.10.2026), вид —
+макет раунда 2 `Consent.png`. Экран = заголовок + элементы управления: строки того,
+что передал сервис, без пояснений; галочки — те же шаблоны, что на регистрации почтой.
+Аватар — инициалы: картинку с сервиса страница не грузит (политика `img-src`
+пускает только свои адреса), а в профиль она встаёт после регистрации.
+{% endcomment %}
+{% block title %}Почти готово · Weconomics{% endblock %}
+{% block main_class %} au-main--single{% endblock %}
+{% block card %}<div class="au-card au-card--wide ob-anim-up">
+  <div class="au-who">
+    <span class="au-ava" aria-hidden="true">{{ initials }}</span>
+    <div>
+      <div class="au-who-k">Вход через {{ provider.title }}</div>
+      <h1 class="au-card-h">Почти готово{% if first_name %}, {{ first_name }}{% endif %}</h1>
+    </div>
+  </div>
+
+  {% if rate_limited %}
+  <div class="error-list" role="alert">Слишком много регистраций с этого адреса. Попробуйте позже.</div>
+  {% endif %}
+
+  <dl class="au-facts">{% for label, value in rows %}
+    <div class="au-fact"><dt><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>{{ label }}</dt><dd class="ym-hide-content">{{ value }}</dd></div>{% endfor %}
+  </dl>
+
+  <form method="post" class="au-form" novalidate>
+    {% csrf_token %}
+    <label class="consent">
+      <input type="checkbox" name="consent"{% if form.consent.value %} checked{% endif %}>
+      <span>{% include 'legal/_agree_label.html' %}</span>
+    </label>
+    {% for error in form.consent.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+    {% if mail_enabled %}
+    <label class="consent">
+      <input type="checkbox" name="mail_consent"{% if form.mail_consent.value %} checked{% endif %}>
+      <span>{% include 'legal/_mail_label.html' %}</span>
+    </label>
+    {% endif %}
+    <div class="au-row">
+      <button type="submit" class="k-btn k-btn--main au-submit">Продолжить</button>
+      <a class="k-btn k-btn--quiet au-alt" href="{% url 'social_finish' %}?cancel=1">Это не я</a>
+    </div>
+  </form>
+</div>{% endblock %}
