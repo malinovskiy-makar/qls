@@ -27,6 +27,8 @@ from olympiads import parts_fix as pf
 from olympiads.management.commands.dedupe_problem_parts import load_parts
 
 REASON_CHECK = 'вырезанный хвост условия не сошёлся с текстами пунктов'
+# Причины, которые ставит этот детектор и которые он же снимает (добивка 31.10).
+OWN_REASONS = (pf.REASON_SPLIT_MISMATCH, pf.REASON_SPLIT_EMPTY, REASON_CHECK)
 
 
 def build_plan(problem_ids):
@@ -34,29 +36,35 @@ def build_plan(problem_ids):
     by_problem = load_parts(problem_ids)
     statements = dict(Problem.objects.filter(pk__in=list(by_problem))
                       .values_list('pk', 'statement'))
-    plan = {'cut': [], 'reasons': {}}
+    plan = {'cut': [], 'reasons': {}, 'clean': []}
     for pid, parts in sorted(by_problem.items()):
         before = statements[pid]
         # Пункты бывают записаны в условии дважды подряд: вторая копия
         # видна только после первого укорочения. Режем до неподвижной точки,
         # каждое укорочение — со своей сверкой хвоста.
-        after, reason, copies = before, None, 0
+        after, reason, removed = before, None, []
         while True:
-            shorter, why = pf.split_plan(after, parts)
-            if shorter is not None and not pf.tail_is_parts(after[len(shorter):], parts):
-                shorter, why = None, REASON_CHECK
-            if shorter is None:
-                # Укоротили, а текст пункта в условии остался (в середине) —
-                # та же причина, что без укорочения: повторный прогон её не
-                # допишет второй раз.
+            span, why = pf.find_block(after, parts)
+            if span is not None:
+                block = after[span[0]:span[1]]
+                shorter = pf.glue(after, span)
+                if (not pf.tail_is_parts(block, parts)
+                        or pf.squeeze(after[:span[0]] + after[span[1]:]) != pf.squeeze(shorter)):
+                    span, why = None, REASON_CHECK
+            if span is None:
+                # Вырезали, а текст пункта в условии остался — та же причина,
+                # что без вырезания: повторный прогон её не допишет второй раз.
                 reason = why
                 break
-            after, copies = shorter, copies + 1
+            after = shorter
+            removed.append(block)
         if reason:
             plan['reasons'][pid] = [reason]
+        else:
+            plan['clean'].append(pid)
         if after != before:
             plan['cut'].append({'id': pid, 'before': before, 'after': after,
-                                'tail': before[len(after):], 'copies': copies})
+                                'removed': removed, 'copies': len(removed)})
     return plan
 
 
@@ -71,10 +79,21 @@ def parts_inside(problem_ids):
                       for p in parts if pf.squeeze(p['statement'])))
 
 
+def parts_inside_honest(problem_ids):
+    """Та же мерка без ложных срабатываний (добивка 31.10): пункт лежит в условии
+    строкой «метка + текст» или куском от 25 знаков (`parts_fix.part_inside`)."""
+    from problems.models import Problem
+    by_problem = load_parts(problem_ids)
+    statements = dict(Problem.objects.filter(pk__in=list(by_problem))
+                      .values_list('pk', 'statement'))
+    return sum(1 for pid, parts in by_problem.items()
+               if any(pf.part_inside(statements[pid], p) for p in parts))
+
+
 def _tail_ok(entry):
-    """Сверка на всех укороченных: хвост = пункты, записанные один или больше раз."""
+    """Сверка на всех укороченных: каждый вырезанный блок = тексты пунктов."""
     parts = load_parts([entry['id']])[entry['id']]
-    return pf.tail_is_parts(entry['tail'], parts * entry['copies'])
+    return all(pf.tail_is_parts(block, parts) for block in entry['removed'])
 
 
 class Command(BaseCommand):
@@ -93,12 +112,14 @@ class Command(BaseCommand):
         editable = bf.editable_ids()
         plan = build_plan(editable)
         flags = bf.flag_edits(plan['reasons'])
+        unflags = bf.unflag_edits(plan['clean'], OWN_REASONS)
         inside_before = parts_inside(editable)
+        honest_before = parts_inside_honest(editable)
         legacy_ids = set(ProblemPart.objects.filter(problem_id__lt=bf.S4_FIRST)
                          .values_list('problem_id', flat=True))
         legacy_inside = parts_inside(legacy_ids)
         snapshot = ''
-        if apply and (plan['cut'] or flags):
+        if apply and (plan['cut'] or flags or unflags):
             digest = bf.old_digest()
             if not options['no_snapshot']:
                 snapshot = bf.snapshot_database('split_parts')
@@ -109,21 +130,27 @@ class Command(BaseCommand):
                     Problem.objects.filter(pk=e['id'], pk__in=editable).update(
                         statement=e['after'], updated_at=now,
                         content_hash=content_hash_for(e['after']))
-                bf.apply_flag_edits(flags, now)
+                bf.apply_flag_edits(flags + unflags, now)
                 if bf.old_digest() != digest:
                     raise CommandError('ИНВАРИАНТ: изменилась прежняя задача банка; откат.')
             inside_after = parts_inside(editable)
+            honest_after = parts_inside_honest(editable)
         else:
             inside_after = inside_before - len(plan['cut'])
+            honest_after = '(после записи)'
+
 
         out = self.stdout.write
         out(self.style.SUCCESS('ЗАПИСАНО' if apply else 'СУХОЙ ПРОГОН (в базе ничего не изменено)'))
         out('Задач S4 в проверке: {}'.format(len(editable)))
         out('Задач S4 с текстом пунктов в условии: {} → {}'.format(inside_before, inside_after))
+        out('То же без ложных срабатываний (метка + текст или от 25 знаков): {} → {}'.format(
+            honest_before, honest_after))
         out('Условий укорочено: {}'.format(len(plan['cut'])))
         reasons = collections.Counter(r for rs in plan['reasons'].values() for r in rs)
         out('Задач «под вопросом»: {} ({})'.format(len(plan['reasons']), dict(reasons)))
         out('Позиций с новой пометкой: {}'.format(len(flags)))
+        out('Позиций, где пометка Д2 снята (пункты больше не в условии): {}'.format(len(unflags)))
         out('Прежних задач с текстом пунктов в условии (не тронуты): {}'.format(legacy_inside))
         checked = sum(1 for e in plan['cut'] if _tail_ok(e))
         out('Сверка «вырезанный хвост = тексты пунктов»: {} из {}'.format(
@@ -133,5 +160,6 @@ class Command(BaseCommand):
             'inside_before': inside_before, 'inside_after': inside_after,
             'legacy_inside': legacy_inside, 'cut': plan['cut'],
             'flagged_problems': plan['reasons'], 'item_flags': flags,
+            'item_unflags': unflags,
         }, options['report_dir'])
         out('Отчёт: {}'.format(path))

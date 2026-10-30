@@ -209,13 +209,22 @@ class SplitStatementTests(DayMixin, TestCase):
         self.assertEqual(problem.statement, statement)
 
     def test_extra_paragraph_in_tail_is_flagged_not_cut(self):
+        # Добивка 31.10 (Д6, решение владельца): текст ПОСЛЕ блока пунктов
+        # остаётся в условии, а лишний абзац ВНУТРИ блока — несовпадение.
         statement = STATEMENT_59997 + '\n\nОтвет: 12.'
         problem = self.add(statement, self.parts_59997())
         self.run_cmd('--apply')
         problem.refresh_from_db()
-        self.assertEqual(problem.statement, statement)
+        self.assertEqual(problem.statement, LEAD_59997 + '\n\nОтвет: 12.')
+        inside = LEAD_59997 + ''.join(
+            '\n\n{}) {}'.format(label, text) + ('\n\nЛишний абзац.' if label == 'а' else '')
+            for label, text in PARTS_59997)
+        other = self.add(inside, self.parts_59997())
+        self.run_cmd('--apply')
+        other.refresh_from_db()
+        self.assertEqual(other.statement, inside)
         self.assertIn('пункты в условии не совпали с пунктами задачи',
-                      problem.olympiad_items.get().quality_reasons)
+                      other.olympiad_items.get().quality_reasons)
 
     def test_parts_in_other_order_are_flagged_not_cut(self):
         parts = self.parts_59997()
@@ -226,12 +235,14 @@ class SplitStatementTests(DayMixin, TestCase):
         self.assertEqual(problem.olympiad_items.get().quality, 'flagged')
 
     def test_trailing_semicolon_of_option_is_not_lost(self):
+        # Добивка 31.10 (Д6, решение владельца): концевые «;», «.» у варианта
+        # потерей не считаются — условие режется.
         statement = 'Что такое ипотека?\n\nA. Залог недвижимости;\nB. Ценная бумага.'
         problem = self.add(statement, [('a', 'Залог недвижимости', None),
                                        ('b', 'Ценная бумага', None)])
         self.run_cmd('--apply')
         problem.refresh_from_db()
-        self.assertEqual(problem.statement, statement)
+        self.assertEqual(problem.statement, 'Что такое ипотека?')
 
     def test_latin_capital_labels_match(self):
         statement = 'Что такое ипотека?\n\nA. Залог недвижимости\nB. Ценная бумага'

@@ -86,14 +86,40 @@ def flag_edits(reasons_by_problem):
     return edits
 
 
+def unflag_edits(problem_ids, own_reasons):
+    """Правки позиций: снять СВОИ причины у задач, где детектор больше молчит.
+
+    Добивка 31.10: пометки дня только добавлялись, и починенная задача
+    оставалась «под вопросом» навсегда. Команда снимает лишь причины из
+    `own_reasons` (те, что ставит её же детектор) и только у задач из
+    `problem_ids` (детектор их проверил и ничего не нашёл). Причины пакета и
+    других команд не трогаются; не осталось ни одной — позиция «чисто».
+    """
+    from olympiads.models import OlympiadVariantItem as Item
+    own = set(own_reasons)
+    edits = []
+    items = Item.objects.filter(problem_id__in=list(problem_ids),
+                                quality=Item.Quality.FLAGGED)
+    for item in items.order_by('pk'):
+        old = list(item.quality_reasons or [])
+        new = [r for r in old if r not in own]
+        if new != old:
+            edits.append({'pk': item.pk, 'problem': item.problem_id,
+                          'reasons': (old, new)})
+    return edits
+
+
 def apply_flag_edits(edits, now):
-    """Записать «под вопросом». Вызывать внутри `transaction.atomic()`."""
+    """Записать причины «под вопросом» (и снятые тоже). Внутри `transaction.atomic()`.
+
+    Причин не осталось — позиция «чисто», иначе «под вопросом».
+    """
     from olympiads.models import OlympiadVariantItem as Item
     rows = {i.pk: i for i in Item.objects.filter(pk__in=[e['pk'] for e in edits])}
     for edit in edits:
         item = rows[edit['pk']]
-        item.quality = Item.Quality.FLAGGED
         item.quality_reasons = edit['reasons'][1]
+        item.quality = Item.Quality.FLAGGED if item.quality_reasons else Item.Quality.CLEAN
         item.updated_at = now
     Item.objects.bulk_update(list(rows.values()),
                              ['quality', 'quality_reasons', 'updated_at'],

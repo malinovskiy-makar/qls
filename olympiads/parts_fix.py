@@ -74,15 +74,42 @@ _MARKUP = r'(?:\*\*|__|\*|_)?'
 _MEANINGFUL = re.compile(r'[0-9A-Za-zА-Яа-яЁё]')
 
 
+# Порядковые метки: «1)», «а)», «a.» — одна метка разного вида (Д6, добивка 31.10).
+_RU_ORDER = 'абвгдежзиклмнопрст'
+_LAT_ORDER = 'abcdefghijklmnopqrs'
+
+
+def _ordinal_kinds(label):
+    """Та же метка другим видом: «а» → {«1», «a»}; «2» → {«б», «b»}. Иначе пусто."""
+    low = label.lower()
+    if low.isdigit():
+        n = int(low)
+    elif len(low) == 1 and low in _RU_ORDER:
+        n = _RU_ORDER.index(low) + 1
+    elif len(low) == 1 and low in _LAT_ORDER:
+        n = _LAT_ORDER.index(low) + 1
+    else:
+        return set()
+    kinds = {str(n)}
+    if n <= len(_RU_ORDER):
+        kinds |= {_RU_ORDER[n - 1], _LAT_ORDER[n - 1]}
+    return kinds - {low}
+
+
 def _label_pattern(label):
-    """Метка пункта в начале строки: «а)», «(а)», «**а)**», «- а.», «1)», «1.»."""
+    """Метка пункта в начале строки: «а)», «(а)», «**а)**», «- а.», «1)», «1.».
+
+    Вид метки не важен (решение владельца 31.10): регистр, латинский двойник
+    по начертанию и порядковый номер другим алфавитом («1)» = «а)» = «A.»).
+    """
     label = (label or '').strip().rstrip(').').lstrip('(')
     if not label:
         return None
     # Регистр метки не важен: пункт «b», в условии «B.».
     first = _TWINS.get(label[0].lower())
     head = '[{}]'.format(first) if first else re.escape(label[0])
-    body = '(?i:' + head + re.escape(label[1:]) + ')'
+    kinds = ''.join('|' + re.escape(k) for k in sorted(_ordinal_kinds(label)))
+    body = '(?i:' + head + re.escape(label[1:]) + kinds + ')'
     return (r'[ \t]*(?:[-*•+][ \t]+)?' + _MARKUP + r'\(?' + _MARKUP + body
             + r'\s*[).]' + _MARKUP)
 
@@ -97,52 +124,99 @@ def _points_of(match):
 
 
 def split_plan(statement, parts):
-    """Где в условии начинаются пункты, если хвост условия — ровно они.
+    """Где в условии лежит блок пунктов, если он — ровно пункты задачи.
 
-    Возвращает (новое условие или None, причина или None). Хвост условия от
-    метки первого пункта обязан состоять из меток и текстов пунктов по
-    порядку — без учёта пробелов, разметки меток и пометки «(N балла)» у
-    пункта с баллом N. Лишний абзац, другой порядок, рисунок или знак
-    препинания, которого нет в пункте, — не совпало: условие не трогаем.
-    Пунктов внутри условия нет вовсе — (None, None).
+    Возвращает (новое условие или None, причина или None). Решение владельца
+    31.10 (Д6): блок пунктов вырезается из ЛЮБОГО места условия — текст до
+    блока и после него (сноски «¹Вероятность…») остаётся, склеенный одним
+    абзацным переносом. Блок обязан состоять из меток и текстов пунктов по
+    порядку — без учёта пробелов, вида метки («A.» / «a)» / «а)»), пометки
+    «(N балла)» у пункта с баллом N и концевых «;», «.», «,» у варианта.
+    Лишний абзац внутри блока, другой порядок, рисунок или любой другой знак —
+    не совпало: условие не трогаем. Пунктов внутри условия нет вовсе — (None, None).
     """
+    span, reason = find_block(statement, parts)
+    if span is None:
+        return None, reason
+    return glue(statement, span), None
+
+
+def find_block(statement, parts):
+    """(начало, конец) блока пунктов в условии или (None, причина)."""
     statement = statement or ''
-    if not parts or not any(squeeze(p['statement'])[:60] in squeeze(statement)
-                            for p in parts if squeeze(p['statement'])):
-        return None, None
     patterns = [_label_pattern(p['label']) for p in parts]
+    if not parts or not any(part_inside(statement, p, pat) for p, pat in zip(parts, patterns)):
+        return None, None
     if None in patterns or not all(squeeze(p['statement']) for p in parts):
         return None, REASON_SPLIT_MISMATCH
     for start in re.finditer(r'(?m)^' + patterns[0], statement):
         pos = start.start()
-        tail = _match_tail(statement, pos, parts, patterns)
-        if tail is None:
+        end = _match_tail(statement, pos, parts, patterns)
+        if end is None:
             continue
-        head = statement[:pos].rstrip()
-        if not _MEANINGFUL.search(head):
+        if not _MEANINGFUL.search(statement[:pos]):
             return None, REASON_SPLIT_EMPTY
-        return head, None
+        return (pos, end), None
     return None, REASON_SPLIT_MISMATCH
 
 
+# Короче — текст пункта сам по себе не довод: «вырастет», «2», «20 руб»
+# встречаются в условии и без всяких пунктов.
+INSIDE_MIN = 25
+
+
+def part_inside(statement, part, pattern=None):
+    """Текст пункта лежит в условии: строкой «метка + текст» или длинным куском."""
+    text = squeeze(part['statement'])
+    if not text:
+        return False
+    if len(text) >= INSIDE_MIN and text[:60] in squeeze(statement):
+        return True
+    pattern = pattern or _label_pattern(part['label'])
+    if not pattern:
+        return False
+    body = _loose(_no_end_punct(part['statement']))
+    return bool(body and re.search(r'(?m)^' + pattern + r'\s*(?:' + BALLS.pattern + r')?\s*'
+                                   + body, statement, re.IGNORECASE))
+
+
+def glue(statement, span):
+    """Условие без блока: текст до и после блока через один абзацный перенос."""
+    head = statement[:span[0]].rstrip()
+    rest = statement[span[1]:].strip()
+    return head + ('\n\n' + rest if rest else '')
+
+
+_END_PUNCT = re.compile(r'[;.,]+(?=[ \t]*(?:\n|$))')
+
+
+def _no_end_punct(text):
+    """Без «;», «.», «,» в концах строк — так варианты сравниваются (Д6)."""
+    return _END_PUNCT.sub('', (text or '').rstrip())
+
+
 def _match_tail(statement, pos, parts, patterns):
-    """Хвост `statement[pos:]` — ровно пункты по порядку? Конец совпадения или None."""
+    """Блок `statement[pos:]` начинается ровно с пунктов по порядку? Конец блока или None.
+
+    После блока может идти текст, но только с новой строки.
+    """
     for part, pattern in zip(parts, patterns):
         label = re.compile(r'\s*' + pattern).match(statement, pos)
         if not label:
             return None
         pos = label.end()
-        text = re.compile(r'\s*' + _loose(part['statement'])).match(statement, pos)
+        body = r'\s*' + _loose(_no_end_punct(part['statement'])) + r'[ \t]*[;.,]*'
+        text = re.compile(body).match(statement, pos)
         if not text:
             balls = re.compile(r'\s*' + BALLS.pattern, re.IGNORECASE).match(statement, pos)
             if (not balls or part['points'] is None
                     or _points_of(balls) != float(part['points'])):
                 return None
-            text = re.compile(r'\s*' + _loose(part['statement'])).match(statement, balls.end())
+            text = re.compile(body).match(statement, balls.end())
             if not text:
                 return None
         pos = text.end()
-    if statement[pos:].strip():
+    if not re.compile(r'[ \t]*(?:\n|$)').match(statement, pos):
         return None
     return pos
 
@@ -150,16 +224,17 @@ def _match_tail(statement, pos, parts, patterns):
 def tail_is_parts(tail, parts):
     """Независимая сверка «ни одного знака не потеряно».
 
-    Из вырезанного хвоста убираются метки пунктов (в начале строк) и пометки
-    «(N балла)»; что осталось, без пробелов, обязано совпасть со склеенными
-    текстами пунктов (тоже без пометок баллов).
+    Из вырезанного блока убираются метки пунктов (в начале строк) и пометки
+    «(N балла)»; что осталось, без пробелов и концевых «;», «.», «,» строк,
+    обязано совпасть со склеенными текстами пунктов (тоже без пометок баллов
+    и концевых знаков).
     """
     rest = tail
     for part in parts:
         pattern = _label_pattern(part['label'])
         rest = re.sub(r'(?m)^' + pattern, '', rest, count=1)
-    rest = BALLS.sub('', rest)
-    glued = ''.join(BALLS.sub('', p['statement']) for p in parts)
+    rest = _no_end_punct(BALLS.sub('', rest))
+    glued = ''.join(_no_end_punct(BALLS.sub('', p['statement'])) for p in parts)
     return squeeze(rest) == squeeze(glued)
 
 
