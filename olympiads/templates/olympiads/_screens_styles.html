@@ -100,6 +100,9 @@ templates/_tokens.html. Ниже переноса — правила телеф�
 .om .om-tour { display: grid; grid-template-columns: 64px minmax(0, 1fr) 104px auto; align-items: center; gap: 14px; padding: 10px 18px; border-top: 1px solid var(--border-soft); }
 .om .om-tour:last-child { padding-bottom: 14px; }
 .om .om-tour__t { font-size: 14px; font-weight: 600; }
+/* Д9: тур «под вопросом» — строка вместо кнопок режимов, во всю ширину под туром. */
+.om .om-tour__note { grid-column: 2 / -1; font-size: 13px; }
+.om .om-closed .om-empty__t { margin-bottom: 4px; }
 .om .om-tour__mine { font-size: 13px; font-weight: 600; color: var(--accent-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .om .om-acts { display: inline-flex; gap: 6px; justify-content: flex-end; }
 .om .om-more { display: flex; justify-content: center; padding: 6px 0 18px; }

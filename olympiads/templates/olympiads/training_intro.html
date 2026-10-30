@@ -21,6 +21,13 @@
     <form method="post" action="{% url 'olympiads:training_start' olympiad.slug variant.pk %}">{% csrf_token %}<input type="hidden" name="resume" value="1"><button type="submit" class="k-btn k-btn--main">Продолжить</button></form>
   </div>
   {% endif %}
+  {% if not info.solvable %}
+  {# Д9: тур «под вопросом» — режимов нет, только PDF оригинала. #}
+  <div class="k-card om-pad om-mt14 om-closed">
+    <div class="om-empty__t">{{ info.closed_note }}</div>
+    {% with pdf=info.pdfs.tasks %}{% if pdf %}<a class="k-btn k-btn--plain om-mt10" href="{{ pdf.href }}" target="_blank" rel="noopener">Условия в PDF</a>{% endif %}{% endwith %}
+  </div>
+  {% else %}
   <div class="om-modes">
     {% if timer_possible %}
     <section class="k-card om-mode{% if mode == 'timed' %} om-mode--on{% endif %}">
@@ -37,7 +44,8 @@
       <form method="post" action="{% url 'olympiads:training_start' olympiad.slug variant.pk %}">{% csrf_token %}<input type="hidden" name="timer" value="0"><button type="submit" class="k-btn k-btn--plain k-btn--hero">Начать</button></form>
     </section>
   </div>
-  {% if ai_all %}<p class="meta om-mt10">Решения проверяет ИИ по критериям жюри</p>{% elif ai_some %}<p class="meta om-mt10">ИИ проверит по критериям жюри задания {{ ai_numbers }}; у остальных после сдачи — эталонное решение</p>{% endif %}
+  {% endif %}
+  {% if info.solvable and ai_all %}<p class="meta om-mt10">Решения проверяет ИИ по критериям жюри</p>{% elif info.solvable and ai_some %}<p class="meta om-mt10">ИИ проверит по критериям жюри задания {{ ai_numbers }}; у остальных после сдачи — эталонное решение</p>{% endif %}
 
   <div class="om-intro-grid">
     <section class="k-card om-tasks">

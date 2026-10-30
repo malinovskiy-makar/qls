@@ -139,7 +139,24 @@ def _annotated(queryset):
                                  distinct=True),
                 n_unscored=Count('items', filter=_OWN & Q(items__max_score__isnull=True),
                                  distinct=True),
+                n_flagged=Count('items', filter=_OWN & Q(items__quality='flagged'),
+                                distinct=True),
                 items_score=Sum('items__max_score', filter=_OWN)))
+
+
+# Тур, где осталась хоть одна позиция «под вопросом», режимов решения не
+# предлагает — только PDF оригинала (решение владельца 31.10, Д9).
+CLOSED_NOTE = 'Решать на сайте этот тур пока нельзя: задания сверяются с оригиналом'
+
+
+def tour_solvable(variant):
+    """Можно ли решать тур на сайте: ни одна позиция тура не «под вопросом».
+
+    `variant` — из `_annotated` (`n_flagged`). Есть ли что решать (`n_items`) —
+    отдельный признак, как и раньше. Шаблоны признак не вычисляют — берут
+    готовый `solvable` из `_tour_row` / `tour_info`.
+    """
+    return not variant.n_flagged
 
 
 def tour_max_score(variant):
@@ -305,6 +322,8 @@ def _tour_row(variant, attempts):
         'with_criteria': variant.n_criteria,
         'pdfs': tour_pdfs(variant),
         'state': tour_state(attempts.get(variant.pk, [])),
+        'solvable': tour_solvable(variant),
+        'closed_note': '' if tour_solvable(variant) or not variant.n_items else CLOSED_NOTE,
     }
 
 
@@ -1274,6 +1293,8 @@ def tour_info(variant):
         'minutes_label': minutes_label(minutes),
         'pdfs': tour_pdfs(annotated),
         'with_criteria': annotated.n_criteria,
+        'solvable': tour_solvable(annotated),
+        'closed_note': '' if tour_solvable(annotated) else CLOSED_NOTE,
     }
 
 

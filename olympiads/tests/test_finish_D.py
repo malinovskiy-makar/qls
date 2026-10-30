@@ -439,3 +439,51 @@ class ReviewRulesTests(DayMixin, TestCase):
         self.assertEqual(problem.answer, '2')
         self.assertEqual(self.parts(problem), [('1', 'апельсины;', None), ('2', 'бензин;', None),
                                                ('3', 'соль.', None)])
+
+
+class SolvableTourTests(TestCase):
+    """Д9: тур с позицией «под вопросом» — только PDF, без «На время» и «Без времени»."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from . import night_fixtures as fx
+        cls.olymp = fx.olympiad('vs')
+        cls.final = fx.stage(cls.olymp)
+        cls.clean = fx.kit(cls.olymp, cls.final, '2025/26', tour='1')
+        cls.flagged = fx.kit(cls.olymp, cls.final, '2025/26', tour='2')
+        item = cls.flagged.items.order_by('order').first()
+        item.quality, item.quality_reasons = 'flagged', ['тест без ключа']
+        item.save()
+
+    def get(self, name, *args, **params):
+        from django.urls import reverse
+        url = reverse(name, args=args)
+        return self.client.get(url, params).content.decode()
+
+    def test_navigator_says_which_tour_is_solvable(self):
+        from olympiads import navigator
+        self.assertTrue(navigator.tour_info(self.clean)['solvable'])
+        self.assertFalse(navigator.tour_info(self.flagged)['solvable'])
+        self.assertEqual(navigator.tour_info(self.flagged)['closed_note'], navigator.CLOSED_NOTE)
+
+    def test_panel_has_modes_only_for_solvable_tour(self):
+        from olympiads import navigator
+        html = self.get('olympiads:detail', 'vs', open='c{}'.format(self.clean.pk))
+        intro_clean = '/variant/{}/?mode=free'.format(self.clean.pk)
+        intro_flagged = '/variant/{}/?mode=free'.format(self.flagged.pk)
+        self.assertIn(intro_clean, html)
+        self.assertNotIn(intro_flagged, html)
+        self.assertIn(navigator.CLOSED_NOTE, html)
+
+    def test_intro_and_start_of_flagged_tour(self):
+        from django.urls import reverse
+        from olympiads import navigator
+        from olympiads.models import TrainingAttempt
+        html = self.get('olympiads:training_intro', 'vs', self.flagged.pk)
+        self.assertIn(navigator.CLOSED_NOTE, html)
+        self.assertNotIn('Без таймера', html)
+        self.assertIn('Без таймера', self.get('olympiads:training_intro', 'vs', self.clean.pk))
+        self.client.post(reverse('olympiads:training_start', args=['vs', self.flagged.pk]), {'timer': '0'})
+        self.assertFalse(TrainingAttempt.objects.filter(variant=self.flagged).exists())
+        self.client.post(reverse('olympiads:training_start', args=['vs', self.clean.pk]), {'timer': '0'})
+        self.assertTrue(TrainingAttempt.objects.filter(variant=self.clean).exists())

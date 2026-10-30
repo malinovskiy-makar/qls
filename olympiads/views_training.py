@@ -154,6 +154,10 @@ def training_start(request, slug, pk):
     if request.POST.get('resume') == '1':
         if attempt is not None:
             return redirect('olympiads:training_take', slug=slug, pk=pk)
+    # Д9: тур «под вопросом» новых попыток не начинает (начатую — продолжить можно).
+    if not navigator.tour_info(variant)['solvable']:
+        messages.warning(request, navigator.CLOSED_NOTE)
+        return redirect('olympiads:training_intro', slug=slug, pk=pk)
     elif attempt is not None and 'timer' not in request.POST:
         # Кнопка с карточки комплекта всегда несёт `timer`; её нажатие —
         # осознанный старт. А без него спрашиваем: перерешивать можно
