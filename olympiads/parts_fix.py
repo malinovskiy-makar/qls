@@ -374,3 +374,225 @@ def marks_plan(problem, parts):
         'problem_type': kind,
         'type_was_empty': not problem['problem_type'],
     }
+
+
+# ── Д7: варианты теста строками условия, «(отмечено)» у верного ──────────
+
+REASON_INLINE_TWICE = 'варианты теста записаны в условии несколько раз'
+REASON_INLINE_PARTS = 'пункты задачи — не варианты из условия'
+REASON_INLINE_OUTSIDE = 'отметка вне списка вариантов'
+REASON_INLINE_MARKUP = 'вариант с разорванной разметкой'
+REASON_INLINE_GUARD = 'сторож: правка принесла бы новый текст'
+
+# Строка варианта: «- A) текст», «+D) текст», «**Б) текст**», «2. текст».
+_OPTION_LINE = re.compile(
+    r'(?m)^[ \t]*(?:[-*•][ \t]*)?(?P<plus>\+[ \t]*)?(?P<b1>\*\*)?\(?'
+    r'(?P<label>[A-Za-zА-Яа-яЁё]|\d{1,2})[).](?P<b2>\*\*)?[ \t]+(?P<text>\S[^\n]*?)[ \t]*$')
+# Двойники по начертанию для порядкового номера: кириллическая «В» в списке
+# «А) В) С) D)» — вторая буква латиницы.
+_LOOK_ALIKE = {'а': 'a', 'в': 'b', 'с': 'c', 'е': 'e', 'н': 'h', 'к': 'k',
+               'м': 'm', 'о': 'o', 'р': 'p', 'т': 't', 'х': 'x'}
+
+
+def _ordinals(label):
+    """Каким по счёту может быть вариант с этой меткой (разные алфавиты)."""
+    low = label.lower()
+    if low.isdigit():
+        return {int(low)}
+    found = set()
+    if low in _RU_ORDER:
+        found.add(_RU_ORDER.index(low) + 1)
+    if low in _LAT_ORDER:
+        found.add(_LAT_ORDER.index(low) + 1)
+    twin = _LOOK_ALIKE.get(low)
+    if twin and twin in _LAT_ORDER:
+        found.add(_LAT_ORDER.index(twin) + 1)
+    return found
+
+
+def option_blocks(statement):
+    """Списки вариантов в условии: [(начало, конец, [строки])], метки 1, 2, 3… подряд.
+
+    Между строками списка — только пустые строки. Метка с номером 1 после
+    уже начатого списка открывает новый список.
+    """
+    blocks, current = [], []
+    for m in _OPTION_LINE.finditer(statement or ''):
+        n = len(current) + 1
+        gap = statement[current[-1].end():m.start()] if current else ''
+        if current and n in _ordinals(m.group('label')) and not gap.strip():
+            current.append(m)
+            continue
+        if len(current) >= 2:
+            blocks.append(current)
+        current = [m] if 1 in _ordinals(m.group('label')) else []
+    if len(current) >= 2:
+        blocks.append(current)
+    return [(b[0].start(), b[-1].end(), b) for b in blocks]
+
+
+def _option_text(m):
+    """Текст варианта без «(отмечено)» и без жирного, обнявшего всю строку. None — разметка разорвана."""
+    text = _MARK_WITH_SPACE.sub('', m.group('text')).rstrip()
+    if m.group('b1') and not m.group('b2'):
+        if not text.endswith('**'):
+            return None
+        text = text[:-2].rstrip()
+    if text.count('**') % 2:
+        return None
+    return text
+
+
+def inline_marks_plan(problem, parts):
+    """Ключ теста из «(отмечено)» у вариантов, записанных строками условия.
+
+    `problem` — словарь: statement, answer, problem_type; `parts` — строки
+    пунктов. Возвращает None (в условии отметок нет), {'reason': …} или
+    правку: новое условие (список вариантов вырезан), тексты имеющихся
+    пунктов без отметки, новые пункты (варианты, которых среди пунктов нет),
+    ответ задачи, ответы пунктов, тип теста. Каждый имеющийся пункт обязан
+    быть одним из вариантов списка (тот же номер, тот же текст); иначе — причина.
+    """
+    from problems.answer_check import label_set, normalize_label
+
+    statement = problem['statement'] or ''
+    if not MARK.search(statement):
+        return None
+    every = option_blocks(statement)
+    blocks = [b for b in every if any(MARK.search(m.group(0)) for m in b[2])]
+    if not blocks:
+        return {'reason': REASON_MARK_NO_OPTIONS}
+    start, end, lines = blocks[0]
+    cut = [(start, end)]
+    if len(every) == 2 and len(blocks) == 1:
+        # Тот же список дважды подряд, отметки — только во втором (или в
+        # первом): копия без отметок вырезается вместе с ним — она целиком
+        # повторяет текст, который уходит в пункты.
+        other = every[0] if every[1] is blocks[0] else every[1]
+        if not same_options(other[2], lines) or statement[
+                min(other[1], end):max(other[0], start)].strip():
+            return {'reason': REASON_INLINE_TWICE}
+        cut = sorted([(start, end), (other[0], other[1])])
+    elif len(every) > 1:
+        return {'reason': REASON_INLINE_TWICE}
+    outside = statement[:cut[0][0]] + statement[cut[-1][1]:]
+    if MARK.search(outside):
+        return {'reason': REASON_INLINE_OUTSIDE}
+    options = []
+    for n, m in enumerate(lines, 1):
+        text = _option_text(m)
+        if text is None:
+            return {'reason': REASON_INLINE_MARKUP}
+        marked = bool(MARK.search(m.group(0)))
+        if m.group('plus') and not marked:
+            return {'reason': REASON_MARK_PLUS}
+        options.append({'n': n, 'label': m.group('label'), 'text': text, 'marked': marked})
+    # Имеющиеся пункты — только варианты этого списка, каждый не больше раза.
+    by_n, remove = {}, {}
+    for part in parts:
+        hits = [o for o in options
+                if o['n'] in _ordinals(normalize_label(part['label']) or '?')
+                and _bare(o['text']) == _bare(part['statement'])]
+        if len(hits) != 1:
+            return {'reason': REASON_INLINE_PARTS}
+        if MARK.search(part['statement'] or '') and not hits[0]['marked']:
+            return {'reason': REASON_MARK_STATEMENT}
+        kept = by_n.get(hits[0]['n'])
+        if kept is None:
+            by_n[hits[0]['n']] = part
+            continue
+        # Тот же вариант пунктом второй раз («Нет» и «Нет (отмечено)»):
+        # копия уходит, если, кроме отметки, она ничем не отличается.
+        if (squeeze(part['label']) != squeeze(kept['label'])
+                or part['points'] != kept['points']
+                or squeeze(part['solution']) != squeeze(kept['solution'])
+                or (part['answer'] or '').strip() not in ('', (kept['answer'] or '').strip())):
+            return {'reason': REASON_INLINE_PARTS}
+        remove[part['id']] = kept['id']
+    parts = [p for p in parts if p['id'] not in remove]
+    head = statement[:cut[0][0]].rstrip()
+    if not _MEANINGFUL.search(head):
+        return {'reason': REASON_SPLIT_EMPTY}
+    labels = [by_n[o['n']]['label'] if o['n'] in by_n else o['label'] for o in options]
+    correct = [label for label, o in zip(labels, options) if o['marked']]
+    kind = problem['problem_type'] or ''
+    if kind in ('тест: числовой ответ', 'тест: короткий ответ'):
+        return {'reason': REASON_MARK_NUMERIC}
+    if kind in _ONE_ANSWER_TYPES and len(correct) > 1:
+        return {'reason': REASON_MARK_SEVERAL}
+    if not kind:
+        if len(correct) > 1:
+            kind = TYPE_MULTI
+        elif {_bare(o['text']).lower() for o in options} <= {'верно', 'неверно'}:
+            kind = TYPE_BOOLEAN
+        else:
+            kind = TYPE_SINGLE
+    elif kind not in _ONE_ANSWER_TYPES + _MULTI_TYPES:
+        return {'reason': REASON_MARK_NO_OPTIONS}
+    wanted = {normalize_label(label) for label in correct}
+    answer = (problem['answer'] or '').strip()
+    if answer and label_set(answer, labels) != wanted and not (
+            len(correct) == 1 and _bare(answer).lower() == _bare(
+                options[[o['marked'] for o in options].index(True)]['text']).lower()):
+        return {'reason': REASON_MARK_ANSWER}
+    part_answers, new_parts = {}, []
+    for label, o in zip(labels, options):
+        verdict = 'верно' if o['marked'] else 'неверно'
+        part = by_n.get(o['n'])
+        if part is None:
+            new_parts.append({'n': o['n'], 'label': label, 'statement': o['text'],
+                              'answer': verdict})
+            continue
+        own = normalize_label(part['answer'])
+        if own and own != verdict:
+            return {'reason': REASON_MARK_ANSWER}
+        if not own:
+            part_answers[part['id']] = verdict
+    return {
+        'statement': glue(statement, (cut[0][0], cut[-1][1])),
+        'parts': {p['id']: _MARK_WITH_SPACE.sub('', p['statement'])
+                  for p in parts if MARK.search(p['statement'] or '')},
+        'new_parts': new_parts,
+        'remove': remove,
+        'order': {by_n[n]['id']: n for n in by_n},
+        'answer': answer or ', '.join(correct),
+        'answer_was_empty': not answer,
+        'part_answers': part_answers,
+        'problem_type': kind,
+        'type_was_empty': not problem['problem_type'],
+        'block': statement[cut[0][0]:cut[-1][1]],
+    }
+
+
+def mark_copies(parts):
+    """Пункты-копии с отметкой: та же метка и текст без «(отмечено)», те же баллы и решение.
+
+    Возвращает {id копии: id оставленного}; оставляется первый по порядку,
+    отметка с копии переходит в ключ. Ответ копии — пустой или тот же.
+    """
+    first, remove = {}, {}
+    for part in parts:
+        key = (squeeze(part['label']).lower(), _bare(part['statement']).lower())
+        kept = first.get(key)
+        if kept is None:
+            first[key] = part
+            continue
+        if (part['points'] == kept['points']
+                and squeeze(part['solution']) == squeeze(kept['solution'])
+                and (part['answer'] or '').strip() in ('', (kept['answer'] or '').strip())
+                and (MARK.search(part['statement'] or '') or MARK.search(kept['statement'] or ''))):
+            remove[part['id']] = kept['id']
+    return remove
+
+
+def same_options(first, second):
+    """Два списка вариантов — один и тот же (номера и тексты без отметок и «+»)."""
+    if len(first) != len(second):
+        return False
+    for a, b in zip(first, second):
+        ta, tb = _option_text(a), _option_text(b)
+        if ta is None or tb is None or _bare(ta).lower() != _bare(tb).lower():
+            return False
+        if not _ordinals(a.group('label')) & _ordinals(b.group('label')):
+            return False
+    return True

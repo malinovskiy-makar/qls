@@ -115,3 +115,121 @@ class BlockAnywhereTests(DayMixin, TestCase):
         self.assertIn('Условий укорочено: 0', out)
         self.assertIn('Позиций с новой пометкой: 0', out)
         self.assertIn('снята (пункты больше не в условии): 0', out)
+
+
+# 60034 (ВсОШ, тест): варианты строками условия, «+B) … (отмечено)».
+LEAD_60034 = ('Размер налога должен соотноситься с величиной дохода и богатства '
+              'налогоплательщика. Этот принцип налогообложения называется:')
+OPTIONS_60034 = ('- A) принципом выгоды;\n'
+                 '- +B) принципом платежеспособности; (отмечено)\n'
+                 '- C) справедливостью по горизонтали;\n'
+                 '- D) принципом нейтральности.')
+
+
+class GuardTests(TestCase):
+    """Сторож правки: новое слово, новое число, потерянный рисунок, сломанная формула."""
+
+    def test_cut_and_move_pass(self):
+        from olympiads import text_guard
+        before = {'statement': 'Цена $p = 5$.\n\nа) Найдите $Q$.', 'part': ''}
+        after = {'statement': 'Цена $p = 5$.', 'part': 'Найдите $Q$.'}
+        self.assertEqual(text_guard.violations(before, after), [])
+
+    def test_new_word_and_new_number_are_rejected(self):
+        from olympiads import text_guard
+        before = {'statement': 'Цена равна 5 рублям.'}
+        self.assertTrue(text_guard.violations(before, {'statement': 'Цена равна 5 долларам.'}))
+        self.assertTrue(text_guard.violations(before, {'statement': 'Цена равна 6 рублям.'}))
+        found = text_guard.violations(before, {'statement': 'Цена равна 50 долларам.'})
+        self.assertEqual(len(found), 2, found)
+
+    def test_word_or_number_from_pdf_is_allowed(self):
+        from olympiads import text_guard
+        before = {'answer': ''}
+        self.assertEqual(text_guard.violations(before, {'answer': 'б'}, source='5. б'), [])
+
+    def test_lost_figure_and_broken_formula_are_rejected(self):
+        from olympiads import text_guard
+        fig = '[[FIGURE:ab12]]'
+        self.assertTrue(text_guard.violations({'s': 'Рисунок ' + fig}, {'s': 'Рисунок'}))
+        self.assertTrue(text_guard.violations({'s': 'Цена $p = 5$ и $q$'}, {'s': 'Цена $p = 5$ и q$'}))
+        self.assertTrue(text_guard.violations({'s': 'Функция (а) верна'}, {'s': 'Функция (а верна'}))
+
+
+class InlineMarksTests(DayMixin, TestCase):
+    """Д7: варианты строками условия с «(отмечено)» — в пункты и ключ."""
+
+    command = 'extract_inline_marks'
+
+    def test_60034_options_become_parts_with_key(self):
+        problem = self.add(LEAD_60034 + '\n\n' + OPTIONS_60034)
+        out = self.run_cmd('--apply')
+        problem.refresh_from_db()
+        self.assertEqual(problem.statement, LEAD_60034)
+        self.assertEqual((problem.answer, problem.problem_type), ('B', 'тест: один ответ'))
+        self.assertEqual([(p[0], p[1]) for p in self.parts(problem)],
+                         [('A', 'принципом выгоды;'), ('B', 'принципом платежеспособности;'),
+                          ('C', 'справедливостью по горизонтали;'), ('D', 'принципом нейтральности.')])
+        self.assertEqual(list(problem.parts.order_by('order').values_list('answer', flat=True)),
+                         ['неверно', 'верно', 'неверно', 'неверно'])
+        self.assertTrue(problem.olympiad_items.get().has_answer)
+        self.assertIn('вариантов перенесено в пункты: 4', out)
+
+    def test_same_list_twice_both_cut_marks_from_second(self):
+        plain = OPTIONS_60034.replace('+', '').replace(' (отмечено)', '')
+        problem = self.add(LEAD_60034 + '\n\n' + plain + '\n\n' + OPTIONS_60034
+                           + '\n\nСноска.')
+        self.run_cmd('--apply')
+        problem.refresh_from_db()
+        self.assertEqual(problem.statement, LEAD_60034 + '\n\nСноска.')
+        self.assertEqual(problem.answer, 'B')
+        self.assertEqual(len(self.parts(problem)), 4)
+
+    def test_two_different_lists_are_flagged_not_changed(self):
+        other = OPTIONS_60034.replace('выгоды', 'выпадов').replace('+', '').replace(' (отмечено)', '')
+        statement = LEAD_60034 + '\n\n' + other + '\n\n' + OPTIONS_60034
+        problem = self.add(statement)
+        self.run_cmd('--apply')
+        problem.refresh_from_db()
+        self.assertEqual(problem.statement, statement)
+        self.assertIn('варианты теста записаны в условии несколько раз',
+                      problem.olympiad_items.get().quality_reasons)
+
+    def test_existing_parts_kept_copy_with_mark_removed_links_moved(self):
+        problem = self.add(LEAD_60034 + '\n\n- 1) Да\n- 2) Нет (отмечено)',
+                           [('1', 'Да', None), ('2', 'Нет (отмечено)', None), ('2', 'Нет', None)])
+        copy = problem.parts.order_by('order', 'id').last()
+        kept = problem.parts.order_by('order', 'id')[1]
+        from problems.models import Hint
+        hint = Hint.objects.create(problem=problem, part=copy, text='подсказка')
+        self.run_cmd('--apply')
+        problem.refresh_from_db()
+        self.assertEqual(self.parts(problem), [('1', 'Да', None), ('2', 'Нет', None)])
+        self.assertEqual(problem.answer, '2')
+        hint.refresh_from_db()
+        self.assertEqual(hint.part_id, kept.pk)
+
+    def test_existing_other_answer_is_flagged_not_overwritten(self):
+        problem = self.add(LEAD_60034 + '\n\n' + OPTIONS_60034, answer='A')
+        self.run_cmd('--apply')
+        problem.refresh_from_db()
+        self.assertEqual(problem.answer, 'A')
+        self.assertIn('ответ задачи не совпадает с отметкой',
+                      problem.olympiad_items.get().quality_reasons)
+        self.assertEqual(problem.parts.count(), 0)
+
+    def test_answer_equal_to_marked_text_is_kept_key_goes_to_parts(self):
+        problem = self.add('Индекс равен:', [('1', '8/3. (отмечено)', None), ('2', '3.', None)],
+                           answer='8/3')
+        self.run_cmd('--apply')
+        problem.refresh_from_db()
+        self.assertEqual(problem.answer, '8/3')
+        self.assertEqual(list(problem.parts.order_by('order').values_list('statement', 'answer')),
+                         [('8/3.', 'верно'), ('3.', 'неверно')])
+
+    def test_guard_rejects_and_second_run_changes_nothing(self):
+        self.add(LEAD_60034 + '\n\n' + OPTIONS_60034)
+        self.run_cmd('--apply')
+        out = self.run_cmd('--apply')
+        self.assertIn('Ключей записано: 0', out)
+        self.assertIn('Позиций с новой пометкой: 0', out)
