@@ -233,3 +233,136 @@ class InlineMarksTests(DayMixin, TestCase):
         out = self.run_cmd('--apply')
         self.assertIn('Ключей записано: 0', out)
         self.assertIn('Позиций с новой пометкой: 0', out)
+
+
+class ReviewRulesTests(DayMixin, TestCase):
+    """Д8: правила разбора «под вопросом» — снятие устаревшего, сверка с PDF, редакции, ключи."""
+
+    command = 'review_flagged_items'
+
+    def flag(self, problem, *reasons):
+        item = problem.olympiad_items.get()
+        item.quality, item.quality_reasons = 'flagged', list(reasons)
+        item.save()
+        return item
+
+    def test_stale_no_key_removed_when_key_present(self):
+        problem = self.add('Тест?', [('а', 'один', None), ('б', 'два', None)],
+                           answer='б', problem_type='тест: один ответ')
+        item = self.flag(problem, 'тест без ключа', 'числа не сверены со страницей')
+        self.run_cmd('--rule', 'stale', '--apply')
+        item.refresh_from_db()
+        self.assertEqual(item.quality_reasons, ['числа не сверены со страницей'])
+
+    def test_stale_keeps_reason_when_still_true(self):
+        problem = self.add('Тест?', [('а', 'один', None), ('б', 'два', None)],
+                           problem_type='тест: один ответ')
+        item = self.flag(problem, 'тест без ключа')
+        self.run_cmd('--rule', 'stale', '--apply')
+        item.refresh_from_db()
+        self.assertEqual(item.quality_reasons, ['тест без ключа'])
+
+    def test_verify_clears_only_on_full_match_both_ways(self):
+        from unittest import mock
+        text = ('Фирма производит товар с издержками TC равными сумме постоянных и '
+                'переменных затрат при выпуске десять штук в месяц. Найдите прибыль фирмы.')
+        problem = self.add(text)
+        item = self.flag(problem, 'числа не сверены со страницей')
+        page = 'Задание 3.\n' + text + '\nЗадание 4. Другое.'
+        with mock.patch('olympiads.pdf_text.item_text', return_value=page):
+            self.run_cmd('--rule', 'verify', '--apply')
+        item.refresh_from_db()
+        self.assertEqual(item.quality, 'clean')
+        # На странице внутри задачи есть фраза, которой у нас нет — потеря: не снимаем.
+        lost = self.add(text)
+        lost_item = self.flag(lost, 'числа не сверены со страницей')
+        page = text.replace('Найдите', 'При этом цена 7 рублей. Найдите')
+        with mock.patch('olympiads.pdf_text.item_text', return_value=page):
+            self.run_cmd('--rule', 'verify', '--apply')
+        lost_item.refresh_from_db()
+        self.assertEqual(lost_item.quality, 'flagged')
+
+    def test_editions_keeps_the_one_written_in_pdf(self):
+        from unittest import mock
+        far = 'с агентов A и D взимается налог, и средства делятся пополам между B и C'
+        near = 'с агентов A и D взимается налог, и средства делятся поровну между B и C'
+        problem = self.add('Условие задачи', [('3', far, None), ('3', near, None)])
+        item = self.flag(problem, 'пункт с одной меткой записан дважды с разным текстом или баллами')
+        with mock.patch('olympiads.pdf_text.item_text', return_value='3) ' + near + ';'):
+            self.run_cmd('--rule', 'editions', '--apply')
+        self.assertEqual([p[1] for p in self.parts(problem)], [near])
+        item.refresh_from_db()
+        self.assertEqual(item.quality, 'clean')
+
+    def test_editions_both_or_none_in_pdf_stay_flagged(self):
+        from unittest import mock
+        first, second = 'цена выросла на десять процентов', 'цена выросла на двадцать процентов'
+        problem = self.add('Условие', [('1', first, None), ('1', second, None)])
+        self.flag(problem, 'пункт с одной меткой записан дважды с разным текстом или баллами')
+        with mock.patch('olympiads.pdf_text.item_text', return_value=first + '\n' + second):
+            self.run_cmd('--rule', 'editions', '--apply')
+        self.assertEqual(len(self.parts(problem)), 2)
+
+    def test_keys_written_only_with_quote_from_pdf(self):
+        import json
+        import os
+        from unittest import mock
+        problem = self.add('Номинальная стоимость облигации составляет 150 рублей. Доходность равна:',
+                           [('a', '16,7%', None), ('b', '25%', None)], problem_type='тест: один ответ')
+        item = self.flag(problem, 'тест без ключа')
+        item.number = '5'
+        item.save()
+        keys = os.path.join(self.tmp.name, 'keys')
+        os.makedirs(keys)
+        with open(os.path.join(keys, 'answer_1.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'variant': 1, 'keys': {item.ref_key: {'key': ['b'], 'quote': '5. B'}}}, fh)
+        answers = 'Ответы\n4. A\n5. B\n'
+        with mock.patch('olympiads.flag_review.KEYS_DIR', keys), \
+                mock.patch('olympiads.pdf_text.kind_files', return_value=['x.pdf']), \
+                mock.patch('olympiads.pdf_text.text', return_value=answers), \
+                mock.patch('olympiads.pdf_text.item_text',
+                           return_value='5. Номинальная стоимость облигации составляет 150 рублей.'):
+            self.run_cmd('--rule', 'keys', '--apply')
+        problem.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(problem.answer, 'b')
+        self.assertEqual(list(problem.parts.order_by('order').values_list('answer', flat=True)),
+                         ['неверно', 'верно'])
+        self.assertEqual((item.quality, item.has_answer), ('clean', True))
+
+    def test_keys_rejected_when_quote_not_in_pdf(self):
+        import json
+        import os
+        from unittest import mock
+        problem = self.add('Номинальная стоимость облигации составляет 150 рублей. Доходность равна:',
+                           [('a', '16,7%', None), ('b', '25%', None)], problem_type='тест: один ответ')
+        item = self.flag(problem, 'тест без ключа')
+        item.number = '5'
+        item.save()
+        keys = os.path.join(self.tmp.name, 'keys')
+        os.makedirs(keys)
+        with open(os.path.join(keys, 'answer_1.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'variant': 1, 'keys': {item.ref_key: {'key': ['b'], 'quote': '5. B'}}}, fh)
+        with mock.patch('olympiads.flag_review.KEYS_DIR', keys), \
+                mock.patch('olympiads.pdf_text.kind_files', return_value=['x.pdf']), \
+                mock.patch('olympiads.pdf_text.text', return_value='Ответы\n5. A\n'), \
+                mock.patch('olympiads.pdf_text.item_text',
+                           return_value='5. Номинальная стоимость облигации составляет 150 рублей.'):
+            self.run_cmd('--rule', 'keys', '--apply')
+        problem.refresh_from_db()
+        self.assertEqual(problem.answer, '')
+
+    def test_keys_two_row_table_checks_the_column(self):
+        from olympiads import flag_review as fr
+
+        class It:
+            number = 'тест-3'
+        parts = [{'label': 'а', 'statement': 'один'}, {'label': 'б', 'statement': 'два'},
+                 {'label': 'в', 'statement': 'три'}]
+        problem = {'problem_type': 'тест: один ответ', 'statement': 'Номинальная стоимость облигации равна'}
+        pdf = 'Вопрос 1 2 3 4\nОтвет в а б а\n'
+        good = {'key': ['б'], 'quote': 'Ответ в а б а', 'number_quote': 'Вопрос 1 2 3 4'}
+        self.assertIsNone(fr.check_key(good, It, problem, parts, pdf, problem['statement']))
+        bad = dict(good, key=['в'])
+        self.assertEqual(fr.check_key(bad, It, problem, parts, pdf, problem['statement']),
+                         'в колонке задания другой ключ')

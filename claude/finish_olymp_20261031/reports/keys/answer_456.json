@@ -1,0 +1,17 @@
+{
+ "variant": 456,
+ "keys": {
+  "vseros-final-2001-02-ru-all-problems:тест-8": {
+   "key": null,
+   "why": "open-answer problem (numeric/free answer), not a choice among option labels; PDF is a problem solutions book"
+  },
+  "vseros-final-2001-02-ru-all-problems:тест-9": {
+   "key": null,
+   "why": "open-answer problem (numeric/free answer), not a choice among option labels; PDF is a problem solutions book"
+  },
+  "vseros-final-2001-02-ru-all-problems:тест-12": {
+   "key": null,
+   "why": "open-answer problem (numeric/free answer), not a choice among option labels; PDF is a problem solutions book"
+  }
+ }
+}
