@@ -514,6 +514,7 @@ def olympiad_page(olympiad, user=None, session_key='', today=None):
             'stages': len(stages),
             'nearest': nearest,
             'nearest_name': stage_short(nearest.stage) if nearest else '',
+            'nearest_when': _approx_when(nearest),
         },
         'variants_count': len(variants),
     }
@@ -804,6 +805,9 @@ def stages_summary(olympiad, page, today=None):
             'stage': stage,
             'title': stage_title(stage),
             'event': events.get(stage.pk),
+            # О1: у неподтверждённой даты — ориентир словами («около 1 марта»),
+            # если месяц назван в тексте ориентира; иначе — только статус.
+            'when': _approx_when(events.get(stage.pk)),
             'meta': ' · '.join(parts),
             'regional_format': regional_format,
             'law_note': (olympiad.kind == Olympiad.Kind.VSOSH
@@ -972,6 +976,12 @@ def event_title(event):
     if what is None:
         what = stage_title(event.stage).lower() if event.stage else 'тур'
     return '{} · {}'.format(event.olympiad.name_short, what)
+
+
+def _approx_when(event):
+    if event is None or event.is_confirmed:
+        return ''
+    return months_phrase(event.approx_text)
 
 
 def event_date_label(event):

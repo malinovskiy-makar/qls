@@ -487,3 +487,58 @@ class SolvableTourTests(TestCase):
         self.assertFalse(TrainingAttempt.objects.filter(variant=self.flagged).exists())
         self.client.post(reverse('olympiads:training_start', args=['vs', self.clean.pk]), {'timer': '0'})
         self.assertTrue(TrainingAttempt.objects.filter(variant=self.clean).exists())
+
+
+class ReleaseCommandsTests(TestCase):
+    """О1, О2: команды выкатки — открыть олимпиады, поправить организатора."""
+
+    def setUp(self):
+        from . import night_fixtures as fx
+        self.hidden = fx.olympiad('vernadsky', is_published=False,
+                                  description='Олимпиада I уровня.\n\n⚠️ Карточка не опубликована: '
+                                              'задач нет, решение — за владельцем. Сайт не открывается.')
+        self.dano = fx.olympiad('dano', organizer='НИУ ВШЭ и Тинькофф Образование')
+
+    def call(self, *args):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        call_command(*args, stdout=out)
+        return out.getvalue()
+
+    def test_publish_dry_run_apply_repeat(self):
+        self.call('publish_olympiads', 'vernadsky')
+        self.hidden.refresh_from_db()
+        self.assertFalse(self.hidden.is_published)
+        self.call('publish_olympiads', 'vernadsky', '--apply')
+        self.hidden.refresh_from_db()
+        self.assertTrue(self.hidden.is_published)
+        self.assertEqual(self.hidden.description, 'Олимпиада I уровня.\n\n⚠️ Сайт не открывается.')
+        self.assertIn('изменено олимпиад 0', self.call('publish_olympiads', 'vernadsky', '--apply'))
+
+    def test_publish_unknown_slug_fails_before_writing(self):
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            self.call('publish_olympiads', 'vernadsky', 'nope', '--apply')
+        self.hidden.refresh_from_db()
+        self.assertFalse(self.hidden.is_published)
+
+    def test_set_organizer(self):
+        self.call('set_olympiad_organizer', 'dano', 'НИУ ВШЭ и Т-Образование')
+        self.dano.refresh_from_db()
+        self.assertEqual(self.dano.organizer, 'НИУ ВШЭ и Тинькофф Образование')
+        self.call('set_olympiad_organizer', 'dano', 'НИУ ВШЭ и Т-Образование', '--apply')
+        self.dano.refresh_from_db()
+        self.assertEqual(self.dano.organizer, 'НИУ ВШЭ и Т-Образование')
+
+    def test_source_file_has_owner_decisions(self):
+        import json
+        rows = {}
+        with open('data/olympiads/out/olympiads.jsonl', encoding='utf-8') as fh:
+            for line in fh:
+                if line.strip():
+                    row = json.loads(line)
+                    rows[row['slug']] = row
+        self.assertTrue(rows['vernadsky']['is_published'])
+        self.assertNotIn('Карточка не опубликована', rows['vernadsky']['description'])
+        self.assertEqual(rows['dano']['organizer'], 'НИУ ВШЭ и Т-Образование')
