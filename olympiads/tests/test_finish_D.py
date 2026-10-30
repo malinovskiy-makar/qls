@@ -90,6 +90,19 @@ class BlockAnywhereTests(DayMixin, TestCase):
         self.assertEqual(problem.statement, statement)
         self.assertEqual(item.quality_reasons, [])
 
+    def test_run_of_parts_cut_when_other_parts_absent(self):
+        # 61270: в условии варианты 2–4, вариант 1 есть только пунктом.
+        parts = [('1', 'вклад с капитализацией принесет бóльшую доходность;', None),
+                 ('2', 'досрочное закрытие вклада называется пролонгацией;', None),
+                 ('3', 'просрочка по кредиту не влияет на кредитную историю;', None)]
+        statement = ('Выберите все верные утверждения о вкладах и кредитах:\n\n'
+                     '2) досрочное закрытие вклада называется пролонгацией;\n'
+                     '3) просрочка по кредиту не влияет на кредитную историю.')
+        problem = self.add(statement, parts)
+        self.run_cmd('--apply')
+        problem.refresh_from_db()
+        self.assertEqual(problem.statement, 'Выберите все верные утверждения о вкладах и кредитах:')
+
     def test_fixed_problem_loses_own_flag_keeps_others(self):
         problem = self.add(STATEMENT_60009, PARTS_60009)
         item = problem.olympiad_items.get()
@@ -408,3 +421,21 @@ class ReviewRulesTests(DayMixin, TestCase):
         self.run_cmd('--rule', 'markup', '--apply')
         item.refresh_from_db()
         self.assertEqual(item.quality, 'flagged')
+
+    def test_stale_numeric_test_needs_no_options(self):
+        problem = self.add('Сколько единиц продадут?', answer='8', problem_type='тест: числовой ответ')
+        item = self.flag(problem, 'тест без вариантов')
+        self.run_cmd('--rule', 'stale', '--apply')
+        item.refresh_from_db()
+        self.assertEqual(item.quality, 'clean')
+
+    def test_inline_marks_copy_with_leading_mark_gives_key(self):
+        problem = self.add('Какой товар облагается акцизом?',
+                           [('1', 'апельсины;', None), ('2', 'бензин;', None),
+                            ('3', 'соль.', None), ('2', '(отмечено) бензин;', None)])
+        call = self.run_cmd
+        call('--apply', command='extract_inline_marks')
+        problem.refresh_from_db()
+        self.assertEqual(problem.answer, '2')
+        self.assertEqual(self.parts(problem), [('1', 'апельсины;', None), ('2', 'бензин;', None),
+                                               ('3', 'соль.', None)])

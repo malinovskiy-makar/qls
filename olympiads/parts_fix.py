@@ -143,21 +143,47 @@ def split_plan(statement, parts):
 
 def find_block(statement, parts):
     """(начало, конец) блока пунктов в условии или (None, причина)."""
+    span, _run, reason = find_block_run(statement, parts)
+    return span, reason
+
+
+def find_block_run(statement, parts):
+    """(начало, конец), пункты блока, причина. Блок — все пункты по порядку.
+
+    Нет такого блока — блок из нескольких ПОДРЯД идущих пунктов (добивка
+    31.10: в условии варианты 2–4, вариант 1 только пунктом): его текст
+    целиком есть в пунктах, вырезать его — ничего не потерять. Остальных
+    пунктов в условии быть не должно (иначе блок разорван абзацем или
+    переставлен). Одиночный пункт — только если его текст не короче `INSIDE_MIN`.
+    """
     statement = statement or ''
     patterns = [_label_pattern(p['label']) for p in parts]
     if not parts or not any(part_inside(statement, p, pat) for p, pat in zip(parts, patterns)):
-        return None, None
+        return None, None, None
     if None in patterns or not all(squeeze(p['statement']) for p in parts):
-        return None, REASON_SPLIT_MISMATCH
-    for start in re.finditer(r'(?m)^' + patterns[0], statement):
-        pos = start.start()
-        end = _match_tail(statement, pos, parts, patterns)
-        if end is None:
+        return None, None, REASON_SPLIT_MISMATCH
+    empty = False
+    runs = [(0, len(parts))] + [(i, j) for size in range(len(parts) - 1, 0, -1)
+                                for i in range(0, len(parts) - size + 1) for j in [i + size]]
+    for i, j in runs:
+        run = parts[i:j]
+        if len(run) == 1 and len(squeeze(run[0]['statement'])) < INSIDE_MIN:
             continue
-        if not _MEANINGFUL.search(statement[:pos]):
-            return None, REASON_SPLIT_EMPTY
-        return (pos, end), None
-    return None, REASON_SPLIT_MISMATCH
+        # Остальные пункты в условии лежать не должны: иначе блок разорван
+        # абзацем или переставлен — это несовпадение, а не неполный блок.
+        if j - i < len(parts) and any(part_inside(statement, p, pat) for p, pat in
+                                      zip(parts[:i] + parts[j:], patterns[:i] + patterns[j:])):
+            continue
+        for start in re.finditer(r'(?m)^' + patterns[i], statement):
+            pos = start.start()
+            end = _match_tail(statement, pos, run, patterns[i:j])
+            if end is None:
+                continue
+            if not _MEANINGFUL.search(statement[:pos]):
+                empty = True
+                continue
+            return (pos, end), run, None
+    return None, None, REASON_SPLIT_EMPTY if empty else REASON_SPLIT_MISMATCH
 
 
 # Короче — текст пункта сам по себе не довод: «вырастет», «2», «20 руб»

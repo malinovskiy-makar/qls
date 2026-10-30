@@ -56,7 +56,12 @@ def parts_marks_plan(problem, parts):
     if not any(pf.MARK.search(p['statement'] or '') for p in parts):
         return None
     remove = pf.mark_copies(parts)
-    left = [p for p in parts if p['id'] not in remove]
+    # Отметка удаляемой копии переходит на оставленный пункт (для ключа).
+    marked_kept = {kept for copy, kept in remove.items()
+                   if pf.MARK.search(next(p['statement'] for p in parts if p['id'] == copy) or '')}
+    left = [dict(p, statement=p['statement'] + ' (отмечено)')
+            if p['id'] in marked_kept and not pf.MARK.search(p['statement'] or '') else p
+            for p in parts if p['id'] not in remove]
     plan = pf.marks_plan(problem, left)
     if plan and 'reason' not in plan:
         if not remove:

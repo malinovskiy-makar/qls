@@ -83,7 +83,8 @@ def rule_stale(ctx):
         options = len(parts) >= 2 and all(pf.squeeze(p['statement']) for p in parts)
         if key and (options or numeric):
             off += [r for r in NO_KEY + KEY_OUTSIDE if r in have]
-        if options and problem_types.is_test(problem['problem_type']) and key:
+        if key and (numeric or (options and problem_types.is_test(problem['problem_type']))):
+            # Числовому тесту варианты не нужны: с ответом он проверяется.
             off += [r for r in NO_OPTIONS if r in have]
         labels = [normalize_label(p['label']) for p in parts]
         if len(set(labels)) == len(labels):
@@ -733,3 +734,101 @@ def rule_markup(ctx):
 
 
 RULES['markup'] = rule_markup
+
+
+# ── parts_pdf: пункты в условии — другая редакция пунктов; судья — PDF ───
+
+def loose_block(statement, parts):
+    """Блок «метка + текст» всех пунктов по порядку, тексты могут отличаться.
+
+    Возвращает (начало, конец, [текст пункта в условии]) или None. Текст
+    пункта в условии — от его метки до метки следующего пункта (у последнего —
+    до пустой строки или конца). Сходство с текстом пункта — не ниже
+    `EDITION_MIN`; блок кончается концом строки.
+    """
+    statement = statement or ''
+    patterns = [pf._label_pattern(p['label']) for p in parts]
+    if not parts or None in patterns:
+        return None
+    for first in re.finditer(r'(?m)^' + patterns[0], statement):
+        pos, texts, ok = first.start(), [], True
+        for k, part in enumerate(parts):
+            label = re.compile(r'\s*' + patterns[k]).match(statement, pos)
+            if not label:
+                ok = False
+                break
+            if k + 1 < len(parts):
+                nxt = re.compile(r'(?m)^' + patterns[k + 1]).search(statement, label.end())
+                if not nxt:
+                    ok = False
+                    break
+                end = nxt.start()
+            else:
+                blank = re.compile(r'\n[ \t]*\n').search(statement, label.end())
+                end = blank.start() if blank else len(statement.rstrip())
+            seg = statement[label.end():end]
+            mine = pf.squeeze(pf._no_end_punct(pf.BALLS.sub('', seg)))
+            theirs = pf.squeeze(pf._no_end_punct(pf.BALLS.sub('', part['statement'])))
+            if not mine or difflib.SequenceMatcher(None, mine, theirs).ratio() < EDITION_MIN:
+                ok = False
+                break
+            texts.append(pf.BALLS.sub('', seg).strip())
+            pos = end
+        if ok and pf._MEANINGFUL.search(statement[:first.start()]):
+            return first.start(), pos, texts
+    return None
+
+
+def inserted(base, other):
+    """Самая длинная вставка (в знаках без пробелов) в `other` относительно `base`."""
+    a, b = pf.squeeze(base), pf.squeeze(other)
+    ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    return max([j2 - j1 for tag, i1, i2, j1, j2 in ops if tag == 'insert']
+               + [(j2 - j1) - (i2 - i1) for tag, i1, i2, j1, j2 in ops if tag == 'replace']
+               + [0])
+
+
+def rule_parts_pdf(ctx):
+    """Блок пунктов в условии — вторая редакция пунктов: оставить ту, что в PDF, блок вырезать."""
+    from olympiads import pdf_text
+    from olympiads.models import OlympiadVariantItem as Item
+    edits = []
+    for pid, problem in sorted(ctx.problems.items()):
+        if pf.REASON_SPLIT_MISMATCH not in ctx.reasons(pid):
+            continue
+        parts = ctx.parts.get(pid, [])
+        found = loose_block(problem['statement'], parts)
+        if not found:
+            continue
+        start, end, texts = found
+        items = Item.objects.filter(pk__in=[i.pk for i in ctx.items[pid]]).select_related('variant')
+        pdf = '\n'.join(pdf_text.item_text(i) for i in items)
+        if not pdf.strip():
+            continue
+        part_edits, why = {}, None
+        for part, text in zip(parts, texts):
+            if pf.squeeze(pf._no_end_punct(text)) == pf.squeeze(pf._no_end_punct(
+                    pf.BALLS.sub('', part['statement']))):
+                continue
+            pick = pick_edition({'statement': pf.BALLS.sub('', part['statement'])},
+                                {'statement': text}, pdf)
+            if pick is None:
+                why = 'PDF не различает редакции пункта {}'.format(part['label'])
+                break
+            if pick == 1:
+                part_edits[part['id']] = {'statement': text}
+            elif inserted(pf.BALLS.sub('', part['statement']), text) > 3:
+                # В условии у пункта лишний кусок (заголовок «По вертикали:»,
+                # чужой вариант): вырезать его — потерять. Не трогаем.
+                why = 'в условии у пункта {} лишний текст'.format(part['label'])
+                break
+        if why:
+            ctx.misses[pid] = {'parts_pdf': why}
+            continue
+        new = pf.glue(problem['statement'], (start, end))
+        edits.append({'id': pid, 'problem': {'statement': new}, 'parts': part_edits,
+                      'unflag': [pf.REASON_SPLIT_MISMATCH], 'note': 'редакция пунктов по PDF'})
+    return edits
+
+
+RULES['parts_pdf'] = rule_parts_pdf

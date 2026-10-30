@@ -44,11 +44,11 @@ def build_plan(problem_ids):
         # каждое укорочение — со своей сверкой хвоста.
         after, reason, removed = before, None, []
         while True:
-            span, why = pf.find_block(after, parts)
+            span, run, why = pf.find_block_run(after, parts)
             if span is not None:
                 block = after[span[0]:span[1]]
                 shorter = pf.glue(after, span)
-                if (not pf.tail_is_parts(block, parts)
+                if (not pf.tail_is_parts(block, run)
                         or pf.squeeze(after[:span[0]] + after[span[1]:]) != pf.squeeze(shorter)):
                     span, why = None, REASON_CHECK
             if span is None:
@@ -57,7 +57,7 @@ def build_plan(problem_ids):
                 reason = why
                 break
             after = shorter
-            removed.append(block)
+            removed.append({'block': block, 'labels': [p['label'] for p in run]})
         if reason:
             plan['reasons'][pid] = [reason]
         else:
@@ -93,7 +93,9 @@ def parts_inside_honest(problem_ids):
 def _tail_ok(entry):
     """Сверка на всех укороченных: каждый вырезанный блок = тексты пунктов."""
     parts = load_parts([entry['id']])[entry['id']]
-    return all(pf.tail_is_parts(block, parts) for block in entry['removed'])
+    by_label = {p['label']: p for p in parts}
+    return all(pf.tail_is_parts(r['block'], [by_label[x] for x in r['labels']])
+               for r in entry['removed'])
 
 
 class Command(BaseCommand):
