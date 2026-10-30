@@ -187,7 +187,7 @@ def task_text(problem, parts):
 
 def rule_verify(ctx):
     """Совпало со страницей PDF полностью — снять причины сверки."""
-    from olympiads import pdf_text
+    from olympiads import criteria, pdf_text
     from olympiads.models import OlympiadVariantItem as Item
     edits = []
     for pid, problem in sorted(ctx.problems.items()):
@@ -201,9 +201,10 @@ def rule_verify(ctx):
             if what == 'task':
                 ours = task_text(problem, parts)
             elif what == 'solution':
-                ours = problem['solution'] or ''
+                ours = criteria.split_solution(problem['solution'])[0]
             else:
-                ours = ''   # критерии живут не в задаче — их текст здесь не сверить
+                # Критерии лежат в решении после заголовка (`olympiads.criteria`).
+                ours = criteria.split_solution(problem['solution'])[1]
             items = Item.objects.filter(pk__in=[i.pk for i in ctx.items[pid]]).select_related('variant')
             pdf = '\n'.join(pdf_text.item_text(i, pages) for i in items)
             ok, mw, mn = verify_task(ours, pdf) if ours else (False, [], [])
