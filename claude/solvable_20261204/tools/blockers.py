@@ -9,8 +9,13 @@ claude/project-thread-m6l084): пометка только про разбор �
     python3 -I blockers.py <база.sqlite3> <выход.csv> [--max-blockers 2]
 
 В CSV — по строке на задание, которое закрывает тур, только в турах ВсОШ,
-МОШ и «Высшей пробы», где таких заданий не больше --max-blockers. Сверху —
-туры, которым не хватает одного задания (priority=1).
+МОШ и «Высшей пробы», где таких заданий не больше --max-blockers
+(0 — без порога, все закрытые туры). Сверху — туры, которым не хватает
+одного задания (priority=1).
+
+Колонка group — какой работой снимается пометка (самая тяжёлая из причин):
+cut — сверка и вырезание по PDF; opt — варианты теста дословно из PDF;
+fig — таблица или рисунок из PDF; key — ключа теста нет.
 """
 import collections
 import csv
@@ -25,6 +30,22 @@ REVIEW = {'решение — копия условия с дописанным 
 NEUTRAL = {'пара с задачей банка на разметке человеком: P1 пара: та же задача?'}
 QUEUE = re.compile(r'^(утренняя очередь |в очереди проверки человеком: )')
 P2 = re.compile(r'^P2:? [^;()]+\((solution|criteria)\)$')
+KEY = {'тест без ключа', 'ключа нет в источнике', 'очередь ВсОШ: тест без ключа'}
+OPT = {'тест без вариантов', 'очередь ВсОШ: тест без вариантов', 'вариантов меньше, чем пунктов'}
+FIG = re.compile(r'таблица потеряна|таблица упомянута|рисунок под вопросом|файла рисунка нет|'
+                 r'рисунок без файла|рисунок не вырезан \(statement\)|таблица вставлена картинкой|'
+                 r'скан, нужен|пустое условие')
+ORDER = ('cut', 'fig', 'opt', 'key')
+
+
+def group(reason):
+    if reason in KEY:
+        return 'key'
+    if reason in OPT:
+        return 'opt'
+    if FIG.search(reason):
+        return 'fig'
+    return 'cut'
 
 
 def scope(reason):
@@ -65,12 +86,13 @@ def main(db, out, max_blockers=2):
         olymp = items[0][0]
         summary[(olymp, 'туров')] += 1
         summary[(olymp, 'решаемых сейчас')] += not hard
-        if 0 < len(hard) <= max_blockers:
-            summary[(olymp, 'с 1–%d мешающими' % max_blockers)] += 1
+        if hard and (not max_blockers or len(hard) <= max_blockers):
+            summary[(olymp, 'в списке')] += 1
             for r in hard:
                 reasons = [x for x in json.loads(r[10] or '[]') if scope(x) == 'task']
                 out_rows.append({
-                    'priority': len(hard), 'olympiad': olymp, 'season': r[2], 'stage': r[3],
+                    'priority': len(hard),
+                    'group': max((group(x) for x in reasons), key=ORDER.index), 'olympiad': olymp, 'season': r[2], 'stage': r[3],
                     'tour': r[4], 'grades': r[5], 'variant_id': vid, 'item_id': r[6],
                     'problem_id': r[7], 'number': r[8], 'reasons': ' | '.join(reasons),
                     'pages': r[11] or ''})
@@ -83,6 +105,7 @@ def main(db, out, max_blockers=2):
         print(olymp, {k: v for (o, k), v in summary.items() if o == olymp})
     print('заданий в списке:', len(out_rows), '| из них priority=1:',
           sum(1 for d in out_rows if d['priority'] == 1))
+    print('по группам:', dict(collections.Counter(d['group'] for d in out_rows)))
     reasons = collections.Counter(x.strip() for d in out_rows for x in d['reasons'].split('|'))
     print('причины в списке:')
     for x, n in reasons.most_common(12):
