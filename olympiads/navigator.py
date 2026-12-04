@@ -19,10 +19,11 @@
 комплекта склеиваются в одну широкую клетку (`colspan`); комплект без
 классов вовсе (ВсОШ 2016/17) — клетка на все классы без подписи.
 """
+import re
 from collections import defaultdict
 from datetime import date
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Prefetch, Q, Sum
 
 from .models import (Olympiad, OlympiadEvent, OlympiadVariant,
                      OlympiadVariantItem, TrainingAttempt,
@@ -130,7 +131,11 @@ _OWN = Q(items__excluded=False)
 def _annotated(queryset):
     """Комплекты со счётчиками позиций ОДНИМ запросом (без N+1 на клетку)."""
     return (queryset.select_related('stage', 'olympiad')
-            .prefetch_related('grades', 'files')
+            .prefetch_related('grades', 'files', Prefetch(
+                'items', to_attr='flagged_items',
+                queryset=OlympiadVariantItem.objects.filter(
+                    excluded=False, quality=OlympiadVariantItem.Quality.FLAGGED)
+                .only('id', 'variant_id', 'quality_reasons')))
             .annotate(
                 n_items=Count('items', filter=_OWN, distinct=True),
                 n_solution=Count('items', filter=_OWN & Q(items__has_solution=True),
@@ -144,19 +149,79 @@ def _annotated(queryset):
                 items_score=Sum('items__max_score', filter=_OWN)))
 
 
-# Тур, где осталась хоть одна позиция «под вопросом», режимов решения не
-# предлагает — только PDF оригинала (решение владельца 31.10, Д9).
+# Тур, где осталась позиция «под вопросом» ПО УСЛОВИЮ ИЛИ ОТВЕТУ, режимов
+# решения не предлагает — только PDF оригинала (решение владельца 31.10, Д9).
 CLOSED_NOTE = 'Решать на сайте этот тур пока нельзя: задания сверяются с оригиналом'
+
+# ⚠️ ПРИЧИНА «ПОД ВОПРОСОМ» БЫВАЕТ ТРЁХ ВИДОВ (решение владельца 04.12.2026).
+# `task` — сомнение в условии, пунктах, ответе или ключе: тур закрыт.
+# `review` — сомнение только в разборе или критериях жюри: решать тур можно,
+#   но разбор и критерии этого задания после сдачи не показываются.
+# `neutral` — к тексту задания не относится (связь с задачей банка): не мешает
+#   ни решению, ни разбору.
+# Неизвестная причина — всегда `task`: новая пометка закрывает тур, пока её
+# не разберут сюда руками. Список — по базе 31.10, строки как пишет пакет.
+_REVIEW_REASONS = frozenset({
+    'решение — копия условия с дописанным текстом',
+    'решение или критерии другой задачи',
+    'критерии не от этой задачи',
+    'в решении лишние пункты',
+})
+_NEUTRAL_REASONS = frozenset({
+    'пара с задачей банка на разметке человеком: P1 пара: та же задача?',
+})
+# Очереди ручной проверки: «утренняя очередь P2: дефект без правки (solution)»,
+# «в очереди проверки человеком: P2 …(criteria); P2 …(solution)». Разбор, если
+# КАЖДАЯ часть — P2 про solution или criteria; иначе (statement, P1) — `task`.
+_QUEUE_PREFIX = re.compile(r'^(утренняя очередь |в очереди проверки человеком: )')
+_P2_REVIEW = re.compile(r'^P2:? [^;()]+\((solution|criteria)\)$')
+
+REVIEW_PENDING_NOTE = 'Разбор этого задания ещё сверяется с оригиналом'
+
+
+def reason_scope(reason):
+    """Вид причины «под вопросом»: 'task', 'review' или 'neutral'."""
+    text = str(reason or '').strip()
+    if text in _NEUTRAL_REASONS:
+        return 'neutral'
+    if text in _REVIEW_REASONS:
+        return 'review'
+    if _QUEUE_PREFIX.match(text):
+        rest = _QUEUE_PREFIX.sub('', text)
+        parts = [p.strip() for p in rest.split(';')]
+        if parts and all(_P2_REVIEW.match(p) for p in parts):
+            return 'review'
+    return 'task'
+
+
+def blocks_solving(reasons):
+    """Закрывает ли позиция с этими причинами тур для решения."""
+    return any(reason_scope(r) == 'task' for r in reasons or [])
+
+
+def hides_review(item):
+    """Прятать ли разбор и критерии позиции после сдачи (сомнение в разборе)."""
+    if item is None or item.quality != item.Quality.FLAGGED:
+        return False
+    return any(reason_scope(r) == 'review' for r in item.quality_reasons or [])
 
 
 def tour_solvable(variant):
-    """Можно ли решать тур на сайте: ни одна позиция тура не «под вопросом».
+    """Можно ли решать тур на сайте: ни одна позиция не под вопросом по условию.
 
-    `variant` — из `_annotated` (`n_flagged`). Есть ли что решать (`n_items`) —
-    отдельный признак, как и раньше. Шаблоны признак не вычисляют — берут
-    готовый `solvable` из `_tour_row` / `tour_info`.
+    `variant` — из `_annotated` (`n_flagged`, `flagged_items`). Позиции под
+    вопросом только по разбору или критериям тур не закрывают (04.12.2026).
+    Есть ли что решать (`n_items`) — отдельный признак, как и раньше.
+    Шаблоны признак не вычисляют — берут готовый `solvable` из `_tour_row` /
+    `tour_info`.
     """
-    return not variant.n_flagged
+    if not variant.n_flagged:
+        return True
+    flagged = getattr(variant, 'flagged_items', None)
+    if flagged is None:
+        flagged = variant.items.filter(
+            excluded=False, quality=OlympiadVariantItem.Quality.FLAGGED)
+    return not any(blocks_solving(i.quality_reasons) for i in flagged)
 
 
 def tour_max_score(variant):

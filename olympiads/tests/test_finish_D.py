@@ -3,7 +3,7 @@
 Задачи S4 собираются так же, как в `test_day_D` (номера не меньше
 `bank_fix.S4_FIRST`). Текст 60009 — как лежит в базе площадки.
 """
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from olympiads.models import OlympiadVariantItem
 
@@ -441,6 +441,7 @@ class ReviewRulesTests(DayMixin, TestCase):
                                                ('3', 'соль.', None)])
 
 
+@override_settings(OLYMPIADS_PUBLIC=True)
 class SolvableTourTests(TestCase):
     """Д9: тур с позицией «под вопросом» — только PDF, без «На время» и «Без времени»."""
 

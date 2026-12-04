@@ -242,7 +242,9 @@ def training_take(request, slug, pk):
         # В режиме «Без времени» сданное задание закрыто для правки.
         locked = (not attempt.with_timer) and problem.pk in results
         solution, criteria = ('', '')
-        if locked:
+        # 04.12: разбор под вопросом не показываем — тур решать можно.
+        review_pending = locked and navigator.hides_review(pos)
+        if locked and not review_pending:
             solution, criteria = split_solution(problem.solution)
         result = results.get(problem.pk) if locked else None
         check = checks.get(problem.pk) if locked else None
@@ -275,6 +277,7 @@ def training_take(request, slug, pk):
                                    else None), waiting_word='сдано'),
             'reference': solution,
             'criteria': criteria,
+            'review_pending': review_pending,
             'has_criteria': bool(pos and pos.has_criteria),
             'phone': _phone_way(request, attempt, problem, kind, locked),
             # Поля краткого ответа — ТОЛЬКО У ТЕСТА (день 30.10, У2): по типу
@@ -758,7 +761,9 @@ def training_result(request, slug, pk):
         row['number_label'] = (pos.number if pos else '') or str(row['number'])
         row['check'] = check
         row['check_parts'] = ai_check.by_part(check) if check else []
-        row['reference'], row['criteria'] = split_solution(row['problem'].solution)
+        row['review_pending'] = navigator.hides_review(pos)
+        row['reference'], row['criteria'] = (
+            ('', '') if row['review_pending'] else split_solution(row['problem'].solution))
         row['median'] = (stats['task_median'].get(row['problem'].pk)
                          if stats else None)
         row['bar'] = (round(100 * row['score'] / row['max_score'])

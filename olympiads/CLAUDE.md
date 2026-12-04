@@ -51,6 +51,17 @@
 `olympiads/tests/night_fixtures.py`) и на настоящей базе ночи —
 `claude/night_olymp_20261030/tools/real_db_checks.py` через `manage.py shell`.
 
+## Какие пометки закрывают тур (04.12.2026, ADR 0180)
+
+`navigator.tour_solvable`: тур закрыт (только PDF), если у позиции есть
+причина вида `task` (`navigator.reason_scope`). Причины только про разбор
+или критерии (`review`) тур не закрывают — разбор и критерии этого задания
+после сдачи прячутся (`navigator.hides_review`, `REVIEW_PENDING_NOTE`).
+Неизвестная причина — `task`. Новая причина пакета, которая касается только
+разбора, добавляется в `_REVIEW_REASONS` вместе с тестом в
+`tests/test_review_only_flags.py`. Список заданий, которые держат туры
+закрытыми, — `claude/solvable_20261204/tools/blockers.py`.
+
 ## «Мои олимпиады»: `OlympiadFollow` (Э1)
 
 Модель `OlympiadFollow(user, olympiad, created_at)`, пара уникальна. Адрес

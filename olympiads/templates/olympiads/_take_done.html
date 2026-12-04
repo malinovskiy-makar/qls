@@ -30,5 +30,5 @@
   {% endif %}
   {% if row.reference %}<details class="om-det"{% if not row.check or row.check.status != 'done' %} open{% endif %}><summary class="om-row"><span class="om-grow om-det__t">Разбор задачи</span>{% include 'olympiads/_ico.html' with name='down' %}</summary><div class="math-content om-ref">{% include "catalog/_math_text.html" with text=row.reference problem=row.problem %}</div></details>{% endif %}
   {% if row.criteria %}<details class="om-det"{% if not row.reference and row.check.status != 'done' %} open{% endif %}><summary class="om-row"><span class="om-grow om-det__t">Критерии жюри</span>{% include 'olympiads/_ico.html' with name='down' %}</summary><div class="math-content om-ref">{% include "catalog/_math_text.html" with text=row.criteria problem=row.problem %}</div></details>{% endif %}
-  {% if not row.reference and not row.criteria %}<p class="meta om-ref">Разбора к этому заданию в базе нет.</p>{% endif %}
+  {% if row.review_pending %}<p class="meta om-ref">Разбор этого задания ещё сверяется с оригиналом.</p>{% elif not row.reference and not row.criteria %}<p class="meta om-ref">Разбора к этому заданию в базе нет.</p>{% endif %}
 </div>
