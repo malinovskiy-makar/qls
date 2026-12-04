@@ -323,6 +323,8 @@ class CallSiteInventoryTests(SimpleTestCase):
         'catalog/attempts.py': (1, 'api_attempt: @ai_consent_required'),
         'problems/hw_generator.py': (1, 'assignment_generate: проверка перед parse_request'),
         'catalog/rerank.py': (1, 'умный поиск: согласие не требуется (решение 08.10.2026)'),
+        'olympiads/ai_check.py': (1, 'run: только после eligible() — флаг OLYMPIAD_AI_CHECK '
+                                     'и ai_consent_missing'),
     }
 
     def test_every_call_site_is_accounted_for(self):

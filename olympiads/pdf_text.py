@@ -22,7 +22,7 @@ _memory = {}
 
 
 def _cache_path(path, page):
-    digest = hashlib.sha1(path.encode()).hexdigest()[:16]
+    digest = hashlib.sha1(path.encode(), usedforsecurity=False).hexdigest()[:16]
     return os.path.join(settings.MEDIA_ROOT, CACHE, '{}_{}.txt'.format(digest, page or 'all'))
 
 
