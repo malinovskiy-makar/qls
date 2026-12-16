@@ -10,7 +10,7 @@
 <div class="om om-intro">
   <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → {{ info.stage_short }} {{ info.season }} · {{ info.grades }}</nav>
   <h1 class="ol-title">{{ info.label }}</h1>
-  <p class="ol-sub">{{ info.stage_title }} {{ olympiad.name_short }} {{ info.season }} · {{ info.grades }} · {{ info.tasks_label }}{% if info.max_label %} · максимум {{ info.max_label }} баллов{% endif %}</p>
+  <p class="ol-sub">{{ olympiad.name_short }} · {{ info.stage_title|lower }} {{ info.season }} · {{ info.grades }} · {{ info.tasks_label }}{% if info.max_label %} · максимум {{ info.max_label }} баллов{% endif %}</p>
 
   {% if blocked %}
   <div class="k-card om-pad om-mt14"><div class="om-empty__t">{{ blocked }}</div></div>

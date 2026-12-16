@@ -5,7 +5,7 @@
   <div class="om-sol__hd"><h3 class="om-h2 om-grow">Решение</h3><span class="meta">{% if row.sheets %}фото · {{ row.sheets|length }} {{ row.sheets|length|ru_plural:"лист,листа,листов" }}{% elif row.solution_value %}текстом{% endif %} · отправлено</span></div>
   {% if row.solution_value %}<div class="om-sent__text math-content">{{ row.solution_value|linebreaksbr }}</div>{% endif %}
   {% if row.sheets %}<div class="om-sheets">{% for sheet in row.sheets %}{% include 'olympiads/_sheet.html' %}{% endfor %}</div>{% endif %}
-  {% if row.is_test %}<div class="meta">Ответ: {{ row.parts.0.value|default:"—" }}</div>{% endif %}
+  {% if row.is_test %}<div class="meta">Ответ: <span class="math-content">{{ row.chosen_text|default:"—" }}</span></div>{% endif %}
 </div>
 <div class="k-card om-check" id="check-{{ row.item.pk }}">
   {% if row.status.code == 'no_work' %}

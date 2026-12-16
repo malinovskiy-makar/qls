@@ -29,16 +29,32 @@ from problems.assignment_rows import item_max_score
 from . import navigator
 from . import training_engine as engine
 from .criteria import split_solution
-from .models import Olympiad
+from .models import Olympiad, OlympiadVariant
 from .views import _has_placeholder, soon_page
 
 logger = logging.getLogger(__name__)
 
 
-def _variant_or_404(slug, pk):
-    olympiad = get_object_or_404(Olympiad, slug=slug)
-    variant = get_object_or_404(olympiad.variants.select_related('stage'),
-                                pk=pk)
+def _variant_or_404(slug, pk, request=None):
+    """Комплект раздела по адресу.
+
+    Аудит 16.12 (п. 17): скрытый комплект 652 открывался по прямой ссылке.
+    Посетителю открываются только опубликованные комплекты, не копии и не
+    заглушки (те же признаки, что у `base_variants`); сотруднику — любые,
+    чтобы он мог посмотреть скрытое перед публикацией.
+    """
+    user = getattr(request, 'user', None)
+    staff = user is not None and user.is_authenticated and user.is_staff
+    # Снятая с раздела олимпиада (Ломоносов, 16.12) закрыта и для тренировки.
+    olympiads = Olympiad.objects.all() if staff else \
+        Olympiad.objects.filter(is_published=True, is_placeholder=False)
+    olympiad = get_object_or_404(olympiads, slug=slug)
+    variants = olympiad.variants.select_related('stage')
+    if not staff:
+        variants = variants.filter(
+            visibility=OlympiadVariant.Visibility.PUBLISHED,
+            duplicate_of__isnull=True, is_placeholder=False)
+    variant = get_object_or_404(variants, pk=pk)
     return olympiad, variant
 
 
@@ -78,7 +94,7 @@ def training_intro(request, slug, pk):
     stub = soon_page(request)
     if stub is not None:
         return stub
-    olympiad, variant = _variant_or_404(slug, pk)
+    olympiad, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
 
     try:
@@ -140,7 +156,7 @@ def training_start(request, slug, pk):
     stub = soon_page(request)
     if stub is not None:
         return stub
-    olympiad, variant = _variant_or_404(slug, pk)
+    olympiad, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     with_timer = request.POST.get('timer') == '1'
 
@@ -194,7 +210,7 @@ def training_take(request, slug, pk):
     from . import uploads
     from .criteria import split_solution
 
-    olympiad, variant = _variant_or_404(slug, pk)
+    olympiad, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     attempt = engine.current_attempt(variant, user, session_key)
     if attempt is None:
@@ -258,6 +274,9 @@ def training_take(request, slug, pk):
             'options': options,
             'chosen': [v.strip() for v in
                        ((parts[0]['value'] if parts else '') or '').split(',')],
+            # Аудит 16.12 (п. 3): после сдачи показывали «Ответ: а» — метку
+            # подпункта, а не текст выбранного варианта («Да»).
+            'chosen_text': _chosen_text(options, parts),
             'parts': parts,
             'display_parts': display_parts(item),
             'solution_name': 'solution_item_%d' % item.pk,
@@ -346,7 +365,7 @@ def training_sheets(request, slug, pk):
 
     from . import phone, uploads
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     attempt = engine.current_attempt(variant, user, session_key)
     if attempt is None or engine.finalize_if_expired(attempt) or \
@@ -439,7 +458,7 @@ def training_item_submit(request, slug, pk):
     from problems.models import AssignmentItem
     from problems.part_grading import read_part_answers
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     attempt = engine.current_attempt(variant, user, session_key)
     if attempt is None or attempt.with_timer:
@@ -485,7 +504,7 @@ def training_upload(request, slug, pk):
 
     from . import uploads
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     attempt = engine.current_attempt(variant, user, session_key)
     wants_json = request.headers.get('x-requested-with') == 'fetch'
@@ -530,7 +549,7 @@ def _own_attempt_sheet(request, slug, pk, sheet_id):
     """Лист СВОЕЙ попытки (пользователь или гостевая сессия) — иначе 404."""
     from .models import TrainingUpload
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     sheet = get_object_or_404(TrainingUpload.objects.select_related('attempt'),
                               pk=sheet_id, attempt__variant=variant)
@@ -578,7 +597,7 @@ def training_time(request, slug, pk):
     stub = soon_page(request)
     if stub is not None:
         return stub
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     attempt = engine.current_attempt(variant, user, session_key)
     if attempt is None:
@@ -600,7 +619,7 @@ def training_autosave(request, slug, pk):
         return stub
     from problems.models import AssignmentItem, ProblemPart
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     attempt = engine.current_attempt(variant, user, session_key)
     if attempt is None:
@@ -673,7 +692,7 @@ def training_finish(request, slug, pk):
     from problems.assignment_rows import answer_parts, part_key
     from problems.part_grading import read_part_answers
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
     attempt = engine.current_attempt(variant, user, session_key)
     if attempt is None:
@@ -723,7 +742,7 @@ def training_result(request, slug, pk):
     from . import ai_check, dispute
     from .models import TrainingAttempt, TrainingCheck
 
-    olympiad, variant = _variant_or_404(slug, pk)
+    olympiad, variant = _variant_or_404(slug, pk, request)
     user, session_key = _who(request)
 
     queryset = TrainingAttempt.objects.filter(variant=variant,
@@ -862,7 +881,7 @@ def training_dispute(request, slug, pk):
     from . import dispute
     from .models import TrainingDraft
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     check = _dispute_check(request, variant)
     wants_json = request.headers.get('x-requested-with') == 'fetch'
     if check is None:
@@ -906,7 +925,7 @@ def training_dispute_human(request, slug, pk):
         return stub
     from . import dispute
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     check = _dispute_check(request, variant)
     if check is None:
         raise Http404
@@ -955,7 +974,7 @@ def training_recheck(request, slug, pk):
     from . import ai_check
     from .models import TrainingAttempt, TrainingCheck
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     if not request.user.is_authenticated:
         raise Http404
     try:
@@ -993,7 +1012,7 @@ def training_check_next(request, slug, pk):
     from . import ai_check
     from .models import TrainingAttempt, TrainingCheck
 
-    _, variant = _variant_or_404(slug, pk)
+    _, variant = _variant_or_404(slug, pk, request)
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'login'}, status=403)
     attempt = (TrainingAttempt.objects
@@ -1013,3 +1032,11 @@ def training_check_next(request, slug, pk):
     return JsonResponse({'total': len(checks),
                          'done': len(checks) - len(waiting),
                          'finished': not waiting})
+
+
+def _chosen_text(options, parts):
+    """Текст выбранных вариантов теста: «Да», а не «а». Нет совпадения — как ввёл."""
+    raw = (parts[0]['value'] if parts else '') or ''
+    chosen = [v.strip() for v in raw.split(',') if v.strip()]
+    labels = {o['value']: o['label'] for o in options}
+    return ', '.join((labels.get(v) or v) for v in chosen)
