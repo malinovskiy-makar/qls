@@ -1,0 +1,43 @@
+"""Флаг VP_SECTION_PUBLIC (решение владельца 16.12.2026: тренажёр на бою спрятать).
+
+Выключен — посетитель не видит раздела нигде: меню, карта сайта, экраны (404).
+Персонал видит всё. Результаты по ссылке и начатые попытки живут: это ссылки людей.
+"""
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from vp.tests.helpers import guest_attempt, make_published
+
+
+@override_settings(VP_SECTION_PUBLIC=False)
+class HiddenSectionTests(TestCase):
+    def setUp(self):
+        self.variant = make_published('vp-hidden')
+
+    def test_screens_are_404_for_visitor(self):
+        for url in (reverse('vp:index'), reverse('vp:variants'), reverse('vp:drill'),
+                    reverse('vp:intro', args=[self.variant.slug])):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_staff_still_sees_the_section(self):
+        staff = get_user_model().objects.create_user('vpstaff', password='x', is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(reverse('vp:index')).status_code, 200)
+
+    def test_no_menu_item_and_no_sitemap_rows(self):
+        html = self.client.get('/catalog/').content.decode()
+        self.assertNotIn('Тренажёр ВП', html)
+        sitemap = self.client.get('/sitemap.xml').content.decode()
+        self.assertNotIn('/vp/', sitemap)
+
+    def test_result_link_still_opens(self):
+        attempt = guest_attempt(self.client, self.variant)
+        url = reverse('vp:result', args=[attempt.public_code])
+        self.assertNotEqual(self.client.get(url).status_code, 404)
+
+
+class OpenSectionByDefaultTests(TestCase):
+    def test_menu_item_present_when_flag_is_on(self):
+        self.assertIn('Тренажёр ВП', self.client.get('/catalog/').content.decode())

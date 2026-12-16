@@ -699,8 +699,10 @@ def _olympiad_card(profile):
     from vp import config as vp_config
     from vp.visibility import visible_variants
 
+    from vp.visibility import section_public
+
     goals = set(profile.goals or [])
-    if 'listed' in goals or profile.grade in ('9', '10', '11'):
+    if section_public() and ('listed' in goals or profile.grade in ('9', '10', '11')):
         variant = (visible_variants().filter(grade_band=profile.grade).order_by('order', 'pk')
                    .first() if profile.grade in ('9', '10', '11') else None)
         return {

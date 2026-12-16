@@ -133,8 +133,9 @@ class StaticSitemap(Sitemap):
     priority = 0.8
 
     def items(self):
+        from vp.visibility import section_public
         return ['home', 'catalog:problem_list', 'catalog:topic_map',
-                'calc2:calculator', 'game:page', 'vp:index']
+                'calc2:calculator', 'game:page'] + (['vp:index'] if section_public() else [])
 
     def location(self, name):
         return reverse(name)
@@ -153,7 +154,9 @@ class VPSitemap(Sitemap):
     priority = 0.7
 
     def items(self):
-        from vp.visibility import visible_variants   # приложение сезонное: не тянем его при импорте
+        from vp.visibility import section_public, visible_variants   # не тянем при импорте
+        if not section_public():
+            return []
         return visible_variants().only('slug', 'created_at').order_by('order', 'id')
 
     def location(self, variant):

@@ -91,7 +91,10 @@ def _menu(request):
     # ⚠️ МЕТКА NEW ГАСНЕТ САМА ПО `vp.config.NEW_BADGE_UNTIL`, ОТДЕЛЬНО ОТ СЕЗОННОСТИ ПУНКТА:
     # оставят пункт после тура — «новое» вместе с ним не останется. Подпись «Тренажёр ВП», а не
     # «Высшая проба»: слово «тренажёр» говорит, что внутри можно решать (решение 22.09.2026).
-    add('/vp/', 'Тренажёр ВП', is_new=timezone.localdate() < NEW_BADGE_UNTIL, namespace='vp')
+    from vp.visibility import section_open_for
+    if section_open_for(request):       # VP_SECTION_PUBLIC=0 — пункта нет (16.12.2026)
+        add('/vp/', 'Тренажёр ВП', is_new=timezone.localdate() < NEW_BADGE_UNTIL,
+            namespace='vp')
     add('/calc2/', 'Графики', path_has='calc2')
     add('/game/', 'Wecon Rush', path_has='/game/')
 
