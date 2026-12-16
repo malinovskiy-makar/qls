@@ -12,6 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from strip import strip
 
 DB, OLD, BLOCKERS = sys.argv[1], sys.argv[2], sys.argv[3]
+STAGE = int(sys.argv[4]) if len(sys.argv) > 4 else 4          # 3 — региональный, 4 — заключительный
+SINCE = sys.argv[5] if len(sys.argv) > 5 else '2021/22'
 ns = {}
 exec(compile(open(BLOCKERS, encoding='utf-8').read().split('\ndef main')[0], 'b', 'exec'), ns)
 scope = ns['scope']
@@ -20,8 +22,8 @@ o = sqlite3.connect('file:%s?mode=ro' % OLD, uri=True)
 log = {'restored_full': [], 'solution': [], 'unflag': [], 'figure_missing': [], 'skipped': []}
 act = [r[0] for r in c.execute(
     "select v.id from olympiads_olympiadvariant v join olympiads_olympiad ol on ol.id=v.olympiad_id "
-    "where ol.slug='vseros' and v.stage_id=4 and v.visibility='published' and v.duplicate_of_id is null "
-    "and v.season>='2021/22'")]
+    "where ol.slug='vseros' and v.stage_id=? and v.visibility='published' and v.duplicate_of_id is null "
+    "and v.season>=?", (STAGE, SINCE))]
 q = ','.join(map(str, act))
 block_items = []
 for iid, pid, r in c.execute("select id, problem_id, quality_reasons from olympiads_olympiadvariantitem "
@@ -32,12 +34,23 @@ for iid, pid, r in c.execute("select id, problem_id, quality_reasons from olympi
 PCOLS = [r[1] for r in o.execute('pragma table_info(problems_problempart)') if r[1] != 'id']
 for pid in sorted({b[1] for b in block_items}):
     if pid <= 53708:
-        log['skipped'].append([pid, 'задача банка — на бой не едет'])
+        # задача банка на бой не едет: там её прежний текст, правки Кодекса остаются здесь
+        log.setdefault('bank_unflag', []).append(pid)
         continue
     old = o.execute('select statement, answer, solution, problem_type from problems_problem where id=?', (pid,)).fetchone()
     if old is None:
         log['skipped'].append([pid, 'нет в 31.10'])
         continue
+    (ntype,) = c.execute('select problem_type from problems_problem where id=?', (pid,)).fetchone()
+    if (ntype or '').startswith('тест'):
+        # тест возвращаем, только если в 31.10 он был тем же тестом с ключом: иначе
+        # откат сломал бы проверку ответа (вид теста и ключ пунктов)
+        n_new = c.execute('select count(*) from problems_problempart where problem_id=?', (pid,)).fetchone()[0]
+        old_parts = o.execute('select answer from problems_problempart where problem_id=?', (pid,)).fetchall()
+        keyed = all((a or '').strip() for (a,) in old_parts) if old_parts else bool((old[1] or '').strip())
+        if old[3] != ntype or len(old_parts) != n_new or not keyed:
+            log['skipped'].append([pid, 'тест: в 31.10 другой вид, пункты или нет ключа'])
+            continue
     figs = {r[0] for r in c.execute('select tikz_hash from problems_problemfigure where problem_id=?', (pid,))}
     for h in re.findall(r'\[\[FIGURE:([0-9a-f]+)\]\]', ''.join(x or '' for x in old[:3])):
         if h not in figs:
@@ -51,7 +64,7 @@ for pid in sorted({b[1] for b in block_items}):
         c.execute('insert into problems_problempart (%s) values (%s)' % (','.join('"%s"' % x for x in PCOLS), ','.join('?' * len(PCOLS))), row)
     log['restored_full'].append(pid)
 for iid, pid, reasons in block_items:
-    if pid in log['restored_full']:
+    if pid in log['restored_full'] or pid in log.get('bank_unflag', []):
         c.execute("update olympiads_olympiadvariantitem set quality='clean', quality_reasons='[]' where id=?", (iid,))
         log['unflag'].append([iid, pid, reasons])
 done = set(log['restored_full'])
@@ -75,5 +88,5 @@ left = c.execute("select count(*) from problems_problem where id>53708 and (stat
 log['weconomics_left'] = left
 assert not log['figure_missing'], log['figure_missing']
 c.commit()
-json.dump(log, open(os.path.join(os.path.dirname(os.path.abspath(DB)), 'final_fix_log.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+json.dump(log, open(os.path.join(os.path.dirname(os.path.abspath(DB)), 'final_fix_log_s%d_%s.json' % (STAGE, SINCE.replace('/', '-'))), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 print({k: (len(v) if isinstance(v, list) else v) for k, v in log.items()}, log['skipped'])
