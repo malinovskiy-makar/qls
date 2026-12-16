@@ -24,9 +24,6 @@
 {"slug": "dano", "academic_year": "2026/27", "kind": "stage", "stage_code": "final", "date_start": "2026-12-18", "date_end": "2026-12-23", "date_status": "confirmed", "source": "dano-2026-27"}
 {"slug": "och", "academic_year": "2026/27", "kind": "registration_open", "date_start": "2026-11-28", "date_status": "confirmed", "source": "och-2027"}
 {"slug": "och", "academic_year": "2026/27", "kind": "stage", "date_start": "2027-04-18", "date_status": "confirmed", "source": "och-2027"}
-{"slug": "lom", "academic_year": "2026/27", "kind": "registration_open", "date_start": "2026-10-24", "date_status": "confirmed", "source": "lom-2026-27"}
-{"slug": "lom", "academic_year": "2026/27", "kind": "stage", "stage_code": "qual", "date_status": "awaiting", "approx_text": "октябрь–декабрь 2026; график отборочного этапа — на сайте олимпиады", "source": "lom-2026-27"}
-{"slug": "lom", "academic_year": "2026/27", "kind": "stage", "stage_code": "final", "date_status": "awaiting", "approx_text": "февраль–апрель 2027; дату объявят", "source": "lom-2026-27"}
 {"slug": "pleh", "academic_year": "2026/27", "kind": "stage", "stage_code": "qual", "date_status": "awaiting", "approx_text": "ноябрь 2026 — январь 2027 по данным ucheba.ru; организатор не подтвердил", "source": "ucheba-pleh-econ"}
 {"slug": "pleh", "academic_year": "2026/27", "kind": "stage", "stage_code": "final", "date_status": "awaiting", "approx_text": "март 2027 по данным ucheba.ru; организатор не подтвердил", "source": "ucheba-pleh-econ"}
 {"slug": "ranepa", "academic_year": "2026/27", "kind": "stage", "stage_code": "qual", "date_status": "awaiting", "approx_text": "октябрь–ноябрь 2026 по данным ucheba.ru (20.10–18.11); организатор не подтвердил", "source": "ucheba-ranepa-econ"}

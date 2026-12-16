@@ -552,11 +552,27 @@ class OlympiadEvent(models.Model):
 
     @property
     def display_date(self):
-        """Как показать дату: «24 сентября, 2026» или ориентир словами."""
+        """Как показать дату: «24 сентября 2026», «17–24 марта 2027»,
+        «26 сентября — 21 ноября 2026» или ориентир словами.
+
+        Без запятой перед годом — так даты пишут по-русски. Конец периода
+        показываем: тур «17 марта» без «–24» читался как однодневный.
+        """
         if self.date_status == self.DateStatus.CONFIRMED and self.date_start:
-            day = self.date_start
-            return '{} {}, {}'.format(
-                day.day, MONTHS_GENITIVE[day.month - 1], day.year)
+            start, end = self.date_start, self.date_end
+            if end is None or end <= start:
+                return '{} {} {}'.format(
+                    start.day, MONTHS_GENITIVE[start.month - 1], start.year)
+            if (start.year, start.month) == (end.year, end.month):
+                return '{}–{} {} {}'.format(
+                    start.day, end.day, MONTHS_GENITIVE[end.month - 1], end.year)
+            if start.year == end.year:
+                return '{} {} — {} {} {}'.format(
+                    start.day, MONTHS_GENITIVE[start.month - 1],
+                    end.day, MONTHS_GENITIVE[end.month - 1], end.year)
+            return '{} {} {} — {} {} {}'.format(
+                start.day, MONTHS_GENITIVE[start.month - 1], start.year,
+                end.day, MONTHS_GENITIVE[end.month - 1], end.year)
         return self.approx_text
 
     @property

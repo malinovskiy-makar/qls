@@ -439,3 +439,55 @@ class UndatedOrderTests(TestCase):
         self.assertIn('om-cal__undated', html)
         self.assertNotIn('class="om-undated meta">без даты', html)
         self.assertNotIn('заключительный этап обычно', html)
+
+
+class AuditDecember16Tests(TestCase):
+    """Аудит 16.12: «обычно» только там, где срок обычный; прошедший ориентир не
+    «ближайший»; у результатов — этап; «24 события», а не «24 событий»."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from datetime import date
+        from olympiads.models import OlympiadEvent as E, OlympiadStage
+        cls.today = date(2026, 12, 16)
+        cls.olymp = fx.olympiad('vs')
+        cls.qual = OlympiadStage.objects.create(olympiad=cls.olymp, code='qual',
+                                                name='Отборочный тур', order=1)
+        cls.final = OlympiadStage.objects.create(olympiad=cls.olymp, code='final',
+                                                 name='Заключительный тур', order=2)
+        cls.reg = E.objects.create(
+            olympiad=cls.olymp, academic_year='2026/27', kind=E.Kind.REGISTRATION_OPEN,
+            date_status=E.DateStatus.APPROX_LAST_YEAR,
+            approx_text='в прошлом сезоне открылась 19 ноября')
+        cls.fin = E.objects.create(
+            olympiad=cls.olymp, stage=cls.final, academic_year='2026/27', kind=E.Kind.STAGE,
+            date_status=E.DateStatus.AWAITING,
+            approx_text='в феврале 2027: окно 05.02–15.02, день объявят отдельно')
+        cls.res = E.objects.create(
+            olympiad=cls.olymp, stage=cls.qual, academic_year='2026/27', kind=E.Kind.RESULTS,
+            date_status=E.DateStatus.CONFIRMED, date_start=date(2026, 12, 25))
+
+    def test_announced_month_is_not_usual(self):
+        from olympiads import navigator as nav
+        self.assertEqual(nav.event_date_label(self.fin), 'в феврале')
+        self.assertEqual(nav.event_date_label(self.reg), 'около 19 ноября')
+
+    def test_passed_estimate_is_not_nearest(self):
+        from olympiads import navigator as nav
+        feed = nav.feed_order([self.reg, self.fin, self.res], self.today)
+        self.assertNotIn(self.reg, feed)
+        row = next(r for r in nav.home_rows(today=self.today) if r['olympiad'] == self.olymp)
+        self.assertEqual(row['nearest_what'], 'результаты отборочного')
+
+    def test_results_name_their_stage(self):
+        from olympiads import navigator as nav
+        self.assertEqual(nav.event_title(self.res), '{} · результаты отборочного'.format(
+            self.olymp.name_short))
+
+    def test_plural_filter(self):
+        from olympiads.templatetags.olymp_tags import ru_plural
+        forms = 'событие,события,событий'
+        self.assertEqual([ru_plural(n, forms) for n in (1, 3, 5, 11, 21, 24, 112)],
+                         ['событие', 'события', 'событий', 'событий', 'событие',
+                          'события', 'событий'])
+        self.assertEqual(ru_plural('1.5', 'балл,балла,баллов'), 'балла')

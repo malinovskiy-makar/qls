@@ -1,4 +1,5 @@
 {% extends 'olympiads/base_olymp.html' %}
+{% load olymp_tags %}
 {% comment %}
 Главная раздела по макетам 30.10 (доски Home, HomePhone; ночь 30→31.10, Э3).
 Числа и порядок — `olympiads/navigator.py` (`home_rows`, `upcoming`,
@@ -20,7 +21,7 @@
       {% for f in feed %}{% include 'olympiads/_feed_row.html' %}{% endfor %}
       {% if feed_more %}
       <details class="om-feed-more">
-        <summary class="k-btn k-btn--quiet">Ещё {{ feed_more|length }} {% if feed_more|length == 1 %}событие{% elif feed_more|length < 5 %}события{% else %}событий{% endif %} сезона {% include 'olympiads/_ico.html' with name='down' %}</summary>
+        <summary class="k-btn k-btn--quiet">Ещё {{ feed_more|length }} {{ feed_more|length|ru_plural:"событие,события,событий" }} сезона {% include 'olympiads/_ico.html' with name='down' %}</summary>
         {% for f in feed_more %}{% include 'olympiads/_feed_row.html' %}{% endfor %}
       </details>
       {% endif %}

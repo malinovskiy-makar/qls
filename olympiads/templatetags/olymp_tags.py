@@ -5,6 +5,34 @@ register = template.Library()
 
 
 @register.filter
+def ru_plural(value, forms):
+    """24|ru_plural:"событие,события,событий" → «события».
+
+    Раньше в шаблонах стояло «== 1 / < 5 / иначе», и выходило «24 событий»,
+    «21 листов»: русскому нужны остатки от 10 и 100, а не сравнение с пятью.
+    """
+    from decimal import Decimal, InvalidOperation
+
+    from olympiads.navigator import plural
+    one, few, many = forms.split(',')
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return ''
+    if number != number.to_integral_value():
+        return few  # «1,5 балла», «0,5 балла»: у дробного числа — родительный единственного
+    return plural(int(number), one, few, many)
+
+
+@register.filter
+def roman(value):
+    """1 → «I»: уровень перечня везде пишется римской цифрой (аудит 16.12 —
+    в шапке олимпиады стояло «1 уровень», а в карточке ниже «I уровень»)."""
+    from olympiads.navigator import ROMAN
+    return ROMAN.get(value, value)
+
+
+@register.filter
 def nbsp_int(value):
     """2671 → «2 671» с неразрывным пробелом: число не рвётся между строк."""
     try:

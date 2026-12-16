@@ -551,7 +551,8 @@ def nearest_stage_event(events, today=None):
              (e.date_end or e.date_start) >= today]
     if dated:
         return min(dated, key=lambda e: e.date_start)
-    rest = [e for e in stage_events if not e.is_confirmed]
+    rest = [e for e in stage_events
+            if not e.is_confirmed and not _undated_passed(e, today)]
     rest.sort(key=lambda e: (e.stage.order, e.pk))
     return rest[0] if rest else None
 
@@ -670,11 +671,11 @@ def home_rows(user=None, today=None):
             # в ноябре» или статус «ждём» / «оценка»; длинный текст ориентира
             # в столбец не идёт.
             row['nearest_when'] = (event_date_label(nearest) if nearest.is_confirmed
-                                   else months_phrase(nearest.approx_text, prepositional=True)
+                                   else months_phrase(nearest.approx_text, prepositional=True,
+                                                      usual=_usual(nearest))
                                    or STATUS_SHORT.get(nearest.date_status, ('', 'ждём'))[1])
-            row['nearest_what'] = (stage_short(nearest.stage).lower()
-                                   if nearest.stage else
-                                   nearest.chip_label.lower())
+            # «конец регистрации», а не чип ленты «до какого числа» (аудит 16.12).
+            row['nearest_what'] = _event_word(nearest).lower()
             row['nearest_label'] = '{} · {}'.format(row['nearest_what'], row['nearest_when'])
     rows.sort(key=lambda r: (r['section'] != 'main',
                              -r['olympiad'].manual_rank,
@@ -699,10 +700,22 @@ def feed_order(events, today=None):
     # заключительный; день 30.10, У8), регистрация — перед этапами, результаты —
     # после. Раньше сортировка шла по тексту ориентира, и региональный этап
     # ВсОШ вставал первым.
-    undated = sorted((e for e in events if not e.is_confirmed),
+    undated = sorted((e for e in events
+                      if not e.is_confirmed and not _undated_passed(e, today)),
                      key=lambda e: (_undated_rank(e), _STATUS_ORDER.get(e.date_status, 3),
                                     -e.olympiad.manual_rank if e.olympiad_id else 0, e.pk))
     return dated + undated
+
+
+def _undated_passed(event, today):
+    """Событие без даты, чей месяц-ориентир уже прошёл, в «Ближайшее» не идёт.
+
+    Аудит 16.12: у Вернадского в строке главной стояло «регистрация · около
+    19 ноября» в середине декабря — оценка по прошлому сезону, которая уже
+    не сбылась, выглядела как ближайшее событие.
+    """
+    span = months_in_text(event.approx_text, event.academic_year)
+    return span is not None and span[1] < today
 
 
 def _undated_rank(event):
@@ -882,6 +895,10 @@ def stages_summary(olympiad, page, today=None):
             # О1: у неподтверждённой даты — ориентир словами («около 1 марта»),
             # если месяц назван в тексте ориентира; иначе — только статус.
             'when': _approx_when(events.get(stage.pk)),
+            # Аудит 16.12: школьный этап ВсОШ в декабре всё ещё «ждём
+            # объявления» — месяц-ориентир прошёл, ждать уже нечего.
+            'passed': bool(events.get(stage.pk)) and not events[stage.pk].is_confirmed
+            and _undated_passed(events[stage.pk], today or date.today()),
             'meta': ' · '.join(parts),
             'regional_format': regional_format,
             'law_note': (olympiad.kind == Olympiad.Kind.VSOSH
@@ -1006,6 +1023,10 @@ def level_chip(row):
         return 'ВсОШ'
     if row['level'] in ROMAN:
         return '{} уровень'.format(ROMAN[row['level']])
+    if row.get('level_year'):
+        # Последний утверждённый перечень олимпиаду не включил (Сибириада
+        # в 2026/27) — это «вне перечня», а не прочерк.
+        return 'вне перечня'
     if kind == Olympiad.Kind.INTERNATIONAL:
         return 'международная'
     if kind == Olympiad.Kind.OTHER:
@@ -1046,16 +1067,24 @@ def event_title(event):
     """«ВсОШ · школьный этап», «Высшая проба · открывается регистрация»."""
     what = {OlympiadEvent.Kind.REGISTRATION_OPEN: 'открывается регистрация',
             OlympiadEvent.Kind.REGISTRATION_CLOSE: 'закрывается регистрация',
-            OlympiadEvent.Kind.RESULTS: 'результаты'}.get(event.kind)
+            OlympiadEvent.Kind.RESULTS: _results_word(event).lower()}.get(event.kind)
     if what is None:
         what = stage_title(event.stage).lower() if event.stage else 'тур'
     return '{} · {}'.format(event.olympiad.name_short, what)
 
 
+def _usual(event):
+    """«обычно» — у оценки по прошлому сезону и у ориентира, который сам
+    говорит «обычно» (сроки по правилам). Месяц, названный организатором на
+    этот сезон, — без «обычно» (см. `months_phrase`)."""
+    return (event.date_status == OlympiadEvent.DateStatus.APPROX_LAST_YEAR
+            or 'обычно' in (event.approx_text or '').lower())
+
+
 def _approx_when(event):
     if event is None or event.is_confirmed:
         return ''
-    return months_phrase(event.approx_text)
+    return months_phrase(event.approx_text, usual=_usual(event))
 
 
 def event_date_label(event):
@@ -1065,7 +1094,7 @@ def event_date_label(event):
     if event.is_confirmed and event.date_start:
         day = event.date_start
         return '{} {}'.format(day.day, MONTHS_GENITIVE[day.month - 1])
-    return months_phrase(event.approx_text, prepositional=True) or '—'
+    return months_phrase(event.approx_text, prepositional=True, usual=_usual(event)) or '—'
 
 
 STATUS_SHORT = {OlympiadEvent.DateStatus.CONFIRMED: ('confirmed', 'объявлено'),
@@ -1158,7 +1187,7 @@ MONTH_PREPOSITIONAL = ('январе', 'феврале', 'марте', 'апре
                        'августе', 'сентябре', 'октябре', 'ноябре', 'декабре')
 
 
-def months_phrase(text, prepositional=False):
+def months_phrase(text, prepositional=False, usual=True):
     """Месяц-ориентир словами из текста ориентира (день 30.10, У8).
 
     «…обычно в марте–апреле…» → «обычно март–апрель» (подпись календаря) или
@@ -1184,6 +1213,11 @@ def months_phrase(text, prepositional=False):
     names = MONTH_PREPOSITIONAL if prepositional else MONTH_NOMINATIVE
     words = names[first - 1] if first == last else '{}–{}'.format(names[first - 1],
                                                                names[last - 1])
+    if not usual:
+        # Сроки ЭТОГО сезона, только без числа («ждём объявления»): «обычно» тут
+        # неправда — организатор уже назвал месяц (аудит 16.12: «ВП · обычно в
+        # феврале» при объявленном окне 5–15 февраля).
+        return ('в ' if prepositional else '') + words
     return ('обычно в ' if prepositional else 'обычно ') + words
 
 
@@ -1191,12 +1225,23 @@ def _pct(day, lo, hi):
     return round(100 * (day - lo).days / (hi - lo).days, 2)
 
 
+def _results_word(event):
+    """«Результаты отборочного»: у СПбГУ двое «Результаты» подряд были
+    неотличимы (аудит 16.12)."""
+    if event.stage is None:
+        return 'Результаты'
+    word = stage_short(event.stage).lower()
+    if word.endswith('ый'):
+        return 'Результаты {}ого'.format(word[:-2])  # «отборочного», «заключительного»
+    return 'Результаты: {}'.format(word)
+
+
 def _event_word(event):
     if event.kind == OlympiadEvent.Kind.STAGE:
         return stage_short(event.stage) if event.stage else 'Тур'
     return {OlympiadEvent.Kind.REGISTRATION_OPEN: 'Регистрация',
             OlympiadEvent.Kind.REGISTRATION_CLOSE: 'Конец регистрации',
-            OlympiadEvent.Kind.RESULTS: 'Результаты'}[event.kind]
+            OlympiadEvent.Kind.RESULTS: _results_word(event)}[event.kind]
 
 
 def _short_day(day):
@@ -1274,7 +1319,7 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
                         OlympiadEvent.DateStatus.APPROX_LAST_YEAR else 'rule')
                 # Подпись короткая и без повтора названия этапа (У8):
                 # «Заключительный · обычно март–апрель».
-                sub = months_phrase(event.approx_text) or event.approx_text
+                sub = months_phrase(event.approx_text, usual=_usual(event)) or event.approx_text
                 events_in = [event]
             if end < lo or start >= hi:
                 undated.append({'event': event, 'word': _event_word(event),

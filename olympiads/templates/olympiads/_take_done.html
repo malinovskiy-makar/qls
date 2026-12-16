@@ -2,7 +2,7 @@
 и итог. Есть проверка ИИ (Э7) — балл и разбор по критериям жюри по частям; нет — разбор и критерии
 жюри для самопроверки. «Оспорить оценку» — Э8.{% endcomment %}
 <div class="k-card k-card--flat om-sent">
-  <div class="om-sol__hd"><h3 class="om-h2 om-grow">Решение</h3><span class="meta">{% if row.sheets %}фото · {{ row.sheets|length }} {% if row.sheets|length == 1 %}лист{% elif row.sheets|length < 5 %}листа{% else %}листов{% endif %}{% elif row.solution_value %}текстом{% endif %} · отправлено</span></div>
+  <div class="om-sol__hd"><h3 class="om-h2 om-grow">Решение</h3><span class="meta">{% if row.sheets %}фото · {{ row.sheets|length }} {{ row.sheets|length|ru_plural:"лист,листа,листов" }}{% elif row.solution_value %}текстом{% endif %} · отправлено</span></div>
   {% if row.solution_value %}<div class="om-sent__text math-content">{{ row.solution_value|linebreaksbr }}</div>{% endif %}
   {% if row.sheets %}<div class="om-sheets">{% for sheet in row.sheets %}{% include 'olympiads/_sheet.html' %}{% endfor %}</div>{% endif %}
   {% if row.is_test %}<div class="meta">Ответ: {{ row.parts.0.value|default:"—" }}</div>{% endif %}

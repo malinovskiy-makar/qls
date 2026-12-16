@@ -15,7 +15,7 @@
     {% if olympiad.logo %}<img class="om-logo" src="{{ olympiad.logo.url }}" alt="" width="64" height="64">{% else %}<span class="ol-logo--empty om-logo" aria-hidden="true">{{ logo_text }}</span>{% endif %}
     <div class="om-grow">
       <h1 class="ol-title">{{ olympiad.name_full }}</h1>
-      <p class="ol-sub">{{ olympiad.organizer }}{% if olympiad.kind == 'vsosh' %} · государственная{% elif level and level.level %} · {{ level.level }} уровень перечня{% endif %} · сезон {{ academic_year }}</p>
+      <p class="ol-sub">{{ olympiad.organizer }}{% if olympiad.kind == 'vsosh' %} · государственная{% elif level and level.level %} · {{ level.level|roman }} уровень перечня{% endif %} · сезон {{ academic_year }}</p>
     </div>
   </div>
 
@@ -79,10 +79,10 @@
         {% endif %}
         <div class="om-card-list om-card-list--top">
           {% for g in page.grids %}
-          <div class="om-row om-srow"><span class="om-grow om-srow__t">{{ g.short }}</span><span class="num om-srow__n">{{ g.seasons_label }}</span><span class="meta om-srow__f">с {{ g.first_label }}</span></div>
+          <div class="om-row om-srow"><span class="om-grow om-srow__t">{{ g.short }}</span><span class="num om-srow__n">{{ g.seasons_label }}</span><span class="meta om-srow__f">{% if g.first_label %}с {{ g.first_label }}{% endif %}</span></div>
           {% endfor %}
         </div>
-        <div class="om-card-ft"><a href="#materials" class="om-link">Все задания прошлых лет ↓</a>{% if tours_done %}<span class="meta">решено {{ tours_done }} {% if tours_done == 1 %}тур{% elif tours_done < 5 %}тура{% else %}туров{% endif %}</span>{% endif %}</div>
+        <div class="om-card-ft"><a href="#materials" class="om-link">Все задания прошлых лет ↓</a>{% if tours_done %}<span class="meta">решено {{ tours_done }} {{ tours_done|ru_plural:"тур,тура,туров" }}</span>{% endif %}</div>
       {% else %}
         <div class="om-card-bd om-empty"><div class="om-empty__t">Заданий прошлых лет пока нет</div></div>
       {% endif %}
@@ -97,7 +97,7 @@
         {% if page.grids|length > 1 %}
         <div class="om-seg om-seg--stage" role="tablist" aria-label="Этап">{% for g in page.grids %}{% if g.code == grid.code %}<span class="on" role="tab" aria-selected="true">{{ g.short }}</span>{% else %}<a href="?stage={{ g.code }}#materials" role="tab" aria-selected="false">{{ g.short }}</a>{% endif %}{% endfor %}</div>
         {% endif %}
-        <span class="meta">{{ grid.seasons_label }} · с {{ grid.first_label }}</span>
+        <span class="meta">{{ grid.seasons_label }}{% if grid.first_label %} · с {{ grid.first_label }}{% endif %}</span>
       </div>
 
       {# ── Компьютер: таблица «сезон × класс» ── #}
@@ -148,7 +148,7 @@
       <div class="om-row om-step">
         <span class="om-stepno{% if s.last %} om-stepno--last{% endif %}" aria-hidden="true">{{ s.number }}</span>
         <div class="om-grow">
-          <div class="om-step__hd"><span class="om-grow om-step__t">{{ s.title }}</span>{% if s.event %}<span class="ol-status ol-status--{% if s.event.date_status == 'confirmed' %}confirmed{% elif s.event.date_status == 'approx_last_year' %}approx{% else %}awaiting{% endif %}"><i class="ol-dot"></i>{% if s.event.is_confirmed %}{{ s.event.display_date }}{% elif s.when %}{{ s.when }} · {{ s.event.status_word }}{% else %}{{ s.event.status_word }}{% endif %}</span>{% endif %}</div>
+          <div class="om-step__hd"><span class="om-grow om-step__t">{{ s.title }}</span>{% if s.event %}<span class="ol-status ol-status--{% if s.event.date_status == 'confirmed' %}confirmed{% elif s.event.date_status == 'approx_last_year' %}approx{% else %}awaiting{% endif %}"><i class="ol-dot"></i>{% if s.event.is_confirmed %}{{ s.event.display_date }}{% elif s.passed %}{{ s.when }} · прошёл{% elif s.when %}{{ s.when }} · {{ s.event.status_word }}{% else %}{{ s.event.status_word }}{% endif %}</span>{% endif %}</div>
           {% if s.regional_format %}<div class="meta om-step__m">Формат отличается в каждом регионе</div>{% elif s.meta %}<div class="meta om-step__m">{{ s.meta }}</div>{% endif %}
           {% if s.law_note %}<div class="meta om-step__law">Льготу при поступлении даёт только диплом этого этапа</div>{% endif %}
           {% if s.grid %}<div class="om-step__go"><span class="meta">{{ s.grid.seasons_label }}</span><a class="k-btn k-btn--plain k-btn--sm" href="?stage={{ s.stage.code }}#materials">Задания этапа</a></div>{% endif %}
