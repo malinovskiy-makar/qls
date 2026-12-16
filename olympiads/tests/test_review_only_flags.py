@@ -33,6 +33,7 @@ class ReasonScopeTests(TestCase):
                                'P2 дефект без правки (criteria)'), 'task')
         self.assertEqual(scope('утренняя очередь P2: рисунок не вырезан (solution)'), 'review')
         self.assertEqual(scope('тест без ключа'), 'task')
+        self.assertEqual(scope('ключ составлен редакцией, не жюри'), 'neutral')
         self.assertEqual(scope('пункты в условии не совпали с пунктами задачи'), 'task')
         self.assertEqual(scope('что-то новое'), 'task')
 
