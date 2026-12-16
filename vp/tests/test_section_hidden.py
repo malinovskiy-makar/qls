@@ -32,6 +32,17 @@ class HiddenSectionTests(TestCase):
         sitemap = self.client.get('/sitemap.xml').content.decode()
         self.assertNotIn('/vp/', sitemap)
 
+    def test_login_screen_does_not_advertise_the_tour(self):
+        import datetime
+
+        from problems.views_auth import _tour_phrase
+        from vp import config as vp_config
+
+        before_tour = vp_config.TOUR_DATES[vp_config.CURRENT_TOUR][1][0] - datetime.timedelta(days=1)
+        self.assertEqual(_tour_phrase(today=before_tour), '')
+        with self.settings(VP_SECTION_PUBLIC=True):
+            self.assertTrue(_tour_phrase(today=before_tour))
+
     def test_result_link_still_opens(self):
         attempt = guest_attempt(self.client, self.variant)
         url = reverse('vp:result', args=[attempt.public_code])

@@ -109,7 +109,10 @@ MONTHS_GENITIVE = ('января', 'февраля', 'марта', 'апреля
 def _tour_phrase(today=None):
     """«2 тур 13–22 ноября» из `vp/config.py`, пока тур не прошёл; иначе пусто."""
     from vp import config as vp_config
+    from vp.visibility import section_public
 
+    if not section_public():   # раздел ВП спрятан флагом — не зовём туда (16.12.2026)
+        return ''
     kind, value = vp_config.TOUR_DATES.get(vp_config.CURRENT_TOUR, (None, None))
     if not value:
         return ''
