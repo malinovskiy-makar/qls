@@ -1,4 +1,4 @@
-"""Перенос олимпиад с площадки на бой по пакету `export_package.py` (16.12.2026).
+"""Перенос олимпиад с площадки на бой по пакету `scripts/olympiads_export_package.py` (16.12.2026).
 
     manage.py olympiads_transfer_import <папка пакета>            # сухой прогон
     manage.py olympiads_transfer_import <папка пакета> --apply    # запись
