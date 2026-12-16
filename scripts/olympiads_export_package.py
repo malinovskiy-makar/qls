@@ -14,6 +14,8 @@
 - новые скрытые задачи (`problems.jsonl`, id > --bank-max и есть в позициях):
   все поля, кроме эмбеддинга, пункты, ссылки на источник, темы, метки;
   рисунки — `figures.jsonl` + `figures/<id>.bin`;
+- источники, темы и метки новых задач с именами (`taxonomy.json`): импорт
+  сопоставляет их с боем по имени, а не по id;
 - отпечатки задач банка, на которые ссылаются позиции (`linked.json`):
   импорт сверит их с боем.
 
@@ -217,6 +219,30 @@ def main():
             yield f
 
     w.jsonl('figures.jsonl', figures())
+
+    # Источники, темы и метки новых задач — с именами (16.12, репетиция на PG):
+    # id на бою могут означать ДРУГОЕ, и импорт сопоставляет по имени, а не по id.
+    def named(sql, cols):
+        if not new_ids:
+            return {}
+        out = {}
+        for r in rows(c, sql % ','.join(map(str, new_ids))):
+            out[str(r['id'])] = {k: r[k] for k in cols}
+        return out
+
+    taxonomy = {
+        'sources': named('select distinct s.id, s.name, s.author, s.year, s.kind from problems_source s '
+                         'join problems_sourcereference r on r.source_id = s.id '
+                         'where r.problem_id in (%s)', ('name', 'author', 'year', 'kind')),
+        'topics': named('select distinct t.id, t.name, t.slug from problems_topic t '
+                        'join problems_problem_topics m on m.topic_id = t.id '
+                        'where m.problem_id in (%s)', ('name', 'slug')),
+        'tags': named('select distinct t.id, t.name, t.slug from problems_tag t '
+                      'join problems_problem_tags m on m.tag_id = t.id '
+                      'where m.problem_id in (%s)', ('name', 'slug')),
+    }
+    with open(os.path.join(a.out, 'taxonomy.json'), 'w', encoding='utf-8') as fh:
+        json.dump(taxonomy, fh, ensure_ascii=False, indent=1)
 
     manifest = {
         'format': 'olympiads-transfer-1',

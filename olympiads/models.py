@@ -1120,7 +1120,7 @@ class OlympiadVariantItem(models.Model):
     # `exclude_foreign_tour_items`.
     excluded = models.BooleanField('Не относится к туру', default=False,
                                    db_index=True)
-    excluded_reason = models.CharField('Почему не относится', max_length=200,
+    excluded_reason = models.CharField('Почему не относится', max_length=500,
                                        blank=True)
     created_at = models.DateTimeField('Заведена', auto_now_add=True)
     updated_at = models.DateTimeField('Изменена', auto_now=True)

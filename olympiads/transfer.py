@@ -143,14 +143,43 @@ def plan_and_apply(root, *, apply, rerun, report):
             report.note('задачи банка с другим текстом на бою', pid)
     report.add('задач банка по ссылке', len(linked))
 
-    topic_ids = set(Topic.objects.filter(
-        id__in={t for p in problems for t in p['topics']}).values_list('id', flat=True))
-    tag_ids = set(Tag.objects.filter(
-        id__in={t for p in problems for t in p['tags']}).values_list('id', flat=True))
+    # Источники, темы и метки — по ИМЕНИ из taxonomy.json (16.12): один и тот же
+    # id на площадке и на бою может означать разное, и ссылка молча ушла бы не туда.
     from problems.models import Source
-    source_ids = set(Source.objects.filter(
-        id__in={r['source_id'] for p in problems for r in p['sourcerefs'] if r['source_id']}
-    ).values_list('id', flat=True))
+    tax_path = os.path.join(root, 'taxonomy.json')
+    if not os.path.exists(tax_path):
+        raise TransferError('В пакете нет taxonomy.json — пакет старого сборщика, пересобрать.')
+    with open(tax_path, encoding='utf-8') as fh:
+        taxonomy = json.load(fh)
+    source_map, source_new = {}, {}
+    for key, rec in taxonomy.get('sources', {}).items():
+        found = (Source.objects.filter(name=rec['name'], year=rec.get('year'))
+                 .order_by('id').values_list('id', flat=True).first())
+        if found:
+            source_map[int(key)] = found
+        else:
+            source_new[int(key)] = rec
+    report.add('источников задач найдено на бою', len(source_map))
+    report.add('источников задач будет заведено', len(source_new))
+    topic_map = _by_name(Topic, taxonomy.get('topics', {}))
+    tag_map = _by_name(Tag, taxonomy.get('tags', {}))
+
+    long_rows = []
+    for model, recs, skip in (
+            (OlympiadVariant, variants, ('olympiad_id', 'stage_id', 'source_id', 'duplicate_of_id')),
+            (OlympiadVariantFile, files, ('variant_id',)),
+            (OlympiadVariantItem, items, ('variant_id',)),
+            (Problem, problems, ('owner_id', 'duplicate_of_id')),
+            (ProblemPart, [x for p in problems for x in p['parts']], ('problem_id',)),
+            (SourceReference, [x for p in problems for x in p['sourcerefs']], ('problem_id',))):
+        for rec in recs:
+            for name, length, limit in _too_long(model, rec, skip):
+                long_rows.append('%s.%s = %d > %d (%s)' % (
+                    model.__name__, name, length, limit,
+                    rec.get('ref_key') or rec.get('kit_key') or rec.get('id') or '?'))
+    if long_rows:
+        raise TransferError('Поля длиннее предела базы: %d шт. Первые: %s'
+                            % (len(long_rows), '; '.join(long_rows[:5])))
 
     kits = {v['kit_key'] for v in variants}
     stray = sorted({r['kit_key'] for r in files + items} - kits)
@@ -170,6 +199,11 @@ def plan_and_apply(root, *, apply, rerun, report):
         return report
 
     with transaction.atomic():
+        for key, rec in source_new.items():
+            source_map[key] = Source.objects.create(
+                name=rec['name'], author=rec.get('author') or '', year=rec.get('year'),
+                kind=rec.get('kind') or '').id
+            report.add('источников задач заведено')
         # ── этапы и источники ────────────────────────────────────────────
         source_cache = {}
 
@@ -278,11 +312,13 @@ def plan_and_apply(root, *, apply, rerun, report):
                     ProblemPart, part, skip=('problem_id',))))
                 part_local.append(part['id'])
             for r in p['sourcerefs']:
-                if r['source_id'] and r['source_id'] not in source_ids:
-                    report.note('ссылки на источник без источника на бою', p['id'])
-                    continue
-                refs.append(SourceReference(problem_id=p['id'], **_convert(
-                    SourceReference, r, skip=('problem_id',))))
+                data = _convert(SourceReference, r, skip=('problem_id',))
+                if r['source_id']:
+                    if r['source_id'] not in source_map:
+                        raise TransferError('Источник %s задачи %d не описан в taxonomy.json'
+                                            % (r['source_id'], p['id']))
+                    data['source_id'] = source_map[r['source_id']]
+                refs.append(SourceReference(problem_id=p['id'], **data))
         ProblemPart.objects.bulk_create(parts, batch_size=1000)
         # id пунктов на бою свои: рисунок пункта находит его по старому id площадки
         part_map = {old: obj.pk for old, obj in zip(part_local, parts)}
@@ -296,12 +332,13 @@ def plan_and_apply(root, *, apply, rerun, report):
         Tags = Problem.tags.through
         Topics.objects.filter(problem_id__in=new_ids).delete()
         Tags.objects.filter(problem_id__in=new_ids).delete()
-        Topics.objects.bulk_create([Topics(problem_id=p['id'], topic_id=t) for p in problems
-                                    for t in p['topics'] if t in topic_ids], batch_size=1000)
-        Tags.objects.bulk_create([Tags(problem_id=p['id'], tag_id=t) for p in problems
-                                  for t in p['tags'] if t in tag_ids], batch_size=1000)
-        dropped = sum(1 for p in problems for t in p['topics'] if t not in topic_ids) + sum(
-            1 for p in problems for t in p['tags'] if t not in tag_ids)
+        Topics.objects.bulk_create([Topics(problem_id=p['id'], topic_id=topic_map[t])
+                                    for p in problems for t in p['topics'] if t in topic_map],
+                                   batch_size=1000)
+        Tags.objects.bulk_create([Tags(problem_id=p['id'], tag_id=tag_map[t]) for p in problems
+                                  for t in p['tags'] if t in tag_map], batch_size=1000)
+        dropped = sum(1 for p in problems for t in p['topics'] if t not in topic_map) + sum(
+            1 for p in problems for t in p['tags'] if t not in tag_map)
         if dropped:
             report.add('тем и меток без пары на бою (пропущено)', dropped)
 
@@ -341,6 +378,36 @@ def plan_and_apply(root, *, apply, rerun, report):
             raise TransferError('Сдвинулся счётчик каталога: %s → %s. Откат.'
                                 % (catalog_before, after))
     return report
+
+
+def _by_name(model, recs):
+    """id площадки → id боя для тем и меток: сначала по коду (slug), затем по имени."""
+    out = {}
+    for key, rec in recs.items():
+        found = None
+        if rec.get('slug'):
+            found = model.objects.filter(slug=rec['slug']).values_list('id', flat=True).first()
+        if found is None:
+            found = (model.objects.filter(name=rec['name']).order_by('id')
+                     .values_list('id', flat=True).first())
+        if found is not None:
+            out[int(key)] = found
+    return out
+
+
+def _too_long(model, rec, skip=()):
+    """Строковые поля длиннее предела модели: [(поле, длина, предел)].
+
+    Репетиция на PostgreSQL 16.12: SQLite площадки длину не проверяет, а PG
+    роняет запись на первом же длинном значении. Ловим в СУХОМ прогоне."""
+    data = _convert(model, rec, skip=skip)
+    out = []
+    for field in model._meta.concrete_fields:
+        limit = getattr(field, 'max_length', None)
+        value = data.get(field.attname)
+        if limit and isinstance(value, str) and len(value) > limit:
+            out.append((field.attname, len(value), limit))
+    return out
 
 
 def _catalog_count():

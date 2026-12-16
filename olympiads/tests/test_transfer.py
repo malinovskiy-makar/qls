@@ -22,7 +22,8 @@ from olympiads.models import (FactSource, OlympiadStage, OlympiadVariant,
                               OlympiadVariantFile, OlympiadVariantGrade,
                               OlympiadVariantItem)
 from olympiads.tests import night_fixtures as nf
-from problems.models import Problem, ProblemFigure, ProblemPart, Tag, Topic
+from problems.models import (Problem, ProblemFigure, ProblemPart, Source, SourceReference,
+                             Tag, Topic)
 
 NEW_ID = 900001
 PDF = b'%PDF-1.4 test'
@@ -76,6 +77,8 @@ class TransferTests(TestCase):
         self.bank = nf.problem(statement='Задача банка')
         self.topic = Topic.objects.create(name='Макро', slug='makro')
         self.tag = Tag.objects.create(name='ввп', slug='vvp')
+        # Источник задач уже есть на бою — под ДРУГИМ id, чем на площадке.
+        self.source = Source.objects.create(name='ВсОШ — заключительный этап', kind='олимпиада')
         self._build_package()
 
     def _build_package(self):
@@ -137,9 +140,21 @@ class TransferTests(TestCase):
         write_jsonl(os.path.join(self.pkg, 'items.jsonl'), irecs)
         prec = row(new, drop=SKIP)
         prec['parts'] = [row(part, drop=('problem_id',))]
-        prec['sourcerefs'] = []
-        prec['topics'] = [self.topic.id]
-        prec['tags'] = [self.tag.id]
+        # id площадки нарочно не совпадают с боем: сопоставление — по имени и коду.
+        prec['sourcerefs'] = [{'source_id': 7001, 'stage': 'заключительный', 'grade': '9',
+                               'problem_number': '1', 'page': '5', 'url': '', 'note': ''},
+                              {'source_id': 7002, 'stage': '', 'grade': '', 'problem_number': '',
+                               'page': '', 'url': '', 'note': ''}]
+        prec['topics'] = [self.topic.id + 500]
+        prec['tags'] = [self.tag.id + 500]
+        with open(os.path.join(self.pkg, 'taxonomy.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'sources': {
+                '7001': {'name': self.source.name, 'author': '', 'year': None, 'kind': 'олимпиада'},
+                '7002': {'name': 'МОШ — официальные материалы', 'author': '', 'year': None,
+                         'kind': 'олимпиада'}},
+                'topics': {str(self.topic.id + 500): {'name': 'Макро', 'slug': 'makro'}},
+                'tags': {str(self.tag.id + 500): {'name': 'ввп', 'slug': 'vvp'}}},
+                fh, ensure_ascii=False)
         write_jsonl(os.path.join(self.pkg, 'problems.jsonl'), [prec])
         with open(os.path.join(self.pkg, 'figures', '1.bin'), 'wb') as fh:
             fh.write(PNG)
@@ -221,3 +236,31 @@ class TransferTests(TestCase):
         with self.assertRaisesMessage(CommandError, 'нет 1 задач банка'):
             self.run_import('--apply')
         self.assertFalse(OlympiadVariant.objects.exists())
+
+    def test_sources_topics_tags_matched_by_name_not_id(self):
+        """Репетиция 16.12: 485 ссылок на источник терялись, а совпавший id
+        увёл бы ссылку к чужому источнику. Теперь — по имени; нет — заводим."""
+        self.run_import('--apply')
+        refs = {r.note or r.stage: r.source for r in
+                SourceReference.objects.filter(problem_id=NEW_ID)}
+        self.assertEqual(refs['заключительный'], self.source)
+        created = Source.objects.get(name='МОШ — официальные материалы')
+        self.assertEqual(refs[''], created)
+        new = Problem.objects.get(id=NEW_ID)
+        self.assertEqual(list(new.topics.all()), [self.topic])
+        self.assertEqual(list(new.tags.all()), [self.tag])
+
+    def test_too_long_field_stops_dry_run(self):
+        """PostgreSQL роняет запись на поле длиннее предела, SQLite — нет."""
+        path = os.path.join(self.pkg, 'problems.jsonl')
+        recs = list(transfer.read_jsonl(self.pkg, 'problems.jsonl'))
+        recs[0]['sourcerefs'][0]['page'] = '1, ' * 30
+        write_jsonl(path, recs)
+        with self.assertRaisesMessage(CommandError, 'длиннее предела'):
+            self.run_import()
+        self.assertFalse(OlympiadVariant.objects.exists())
+
+    def test_package_without_taxonomy_is_refused(self):
+        os.remove(os.path.join(self.pkg, 'taxonomy.json'))
+        with self.assertRaisesMessage(CommandError, 'taxonomy.json'):
+            self.run_import()
