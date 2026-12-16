@@ -1256,7 +1256,8 @@ def _event_word(event):
 
 def _short_day(day):
     from .models import MONTHS_GENITIVE
-    return '{} {}'.format(day.day, MONTHS_GENITIVE[day.month - 1][:3])
+    # Неразрывный пробел: на телефоне «20 авг — 21 / сен» рвалось внутри даты.
+    return '{}\u00a0{}'.format(day.day, MONTHS_GENITIVE[day.month - 1][:3])
 
 
 def _by_month(bars):
@@ -1316,7 +1317,7 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
                        else event.date_end or event.date_start)
                 kind = 'ok'
                 sub = (_short_day(start) if start == end
-                       else '{} — {}'.format(_short_day(start), _short_day(end)))
+                       else '{}\u00a0— {}'.format(_short_day(start), _short_day(end)))
                 events_in = [event] + ([pair[1]] if pair and event is pair[0] else [])
             else:
                 span = months_in_text(event.approx_text, year)
