@@ -142,6 +142,7 @@ def main():
             src = os.path.join(a.media, rec['file'])
             if not os.path.exists(src):
                 missing.append(rec['file'])
+                rec['file'] = ''          # строка остаётся (адрес у источника), файла нет
             else:
                 got = sha256_file(src)
                 if rec['sha256'] and got != rec['sha256']:
