@@ -54,7 +54,7 @@ dawg2-python==0.9.0
     # via pymorphy3
 dj-database-url==3.1.2
     # via -r requirements/base.in
-django==5.2.17
+django==5.2.20
     # via
     #   -r requirements/base.in
     #   channels

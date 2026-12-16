@@ -76,7 +76,7 @@ defusedxml==0.7.1
     # via py-serializable
 dj-database-url==3.1.2
     # via -r requirements/base.in
-django==5.2.17
+django==5.2.20
     # via
     #   -r requirements/base.in
     #   channels
