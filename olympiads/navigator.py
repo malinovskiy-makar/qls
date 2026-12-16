@@ -977,6 +977,15 @@ def admission_summary(olympiad, benefits, level=None):
                  else real[0].gives_label)
         note = 'Право даёт закон об образовании' + (
             ', подтверждать баллом ЕГЭ не нужно' if no_confirm else '')
+    elif level is not None and level.level is None:
+        # Аудит 16.12: Сибириада не вошла в перечень 2026/27, а плашка
+        # обещала «БВИ» по льготам приёма прошлых лет. Льготы в базе — по
+        # дипломам прошлых сезонов; диплом нового сезона их не даёт.
+        title = 'В перечень {} не вошла'.format(level.academic_year)
+        note = ('Льготы ниже — по дипломам прошлых сезонов (приём {}); '
+                'диплом сезона {} льгот при поступлении не даёт').format(
+                    real[0].admission_year, level.academic_year)
+        bvi = False
     else:
         title = ('{} уровень перечня {}'.format(ROMAN[level.level],
                                                  level.academic_year)
@@ -984,8 +993,9 @@ def admission_summary(olympiad, benefits, level=None):
                  else real[0].gives_label)
         note = 'Льготу назначает вуз' + (
             '' if no_confirm else '; результат подтверждают баллом ЕГЭ')
+    excluded = not law and level is not None and level.level is None
     return {
-        'short': 'БВИ' if bvi else '100 баллов',
+        'short': 'вне перечня' if excluded else 'БВИ' if bvi else '100 баллов',
         'law': law,
         'title': title,
         'note': note,
@@ -1350,7 +1360,9 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
                     if olympiad.kind == Olympiad.Kind.VSOSH
                     else level_chip({'olympiad': olympiad,
                                      'level': getattr(last_approved_level(olympiad),
-                                                      'level', None)})),
+                                                      'level', None),
+                                     'level_year': getattr(last_approved_level(olympiad),
+                                                           'academic_year', '')})),
             'bars': bars,
             'undated': undated,
             'followed': olympiad.pk in followed,
