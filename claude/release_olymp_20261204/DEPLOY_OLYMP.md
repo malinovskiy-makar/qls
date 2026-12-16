@@ -2,7 +2,7 @@
 
 > **Владелец:** Claude Code · **Создан:** 16.12.2026 · **Статус:** черновик, ждёт итогового пакета
 
-Выполняет Андрей на сервере. Порядок: **решение Макара → код → бэкап → пакет → сухой
+Выполняет Андрей со своего Windows (PowerShell + ssh на сервер). Порядок: **решение Макара → код → бэкап → пакет → сухой
 прогон → запись → флаг → проверки.** Каждый шаг с ⛔ — стоп: если вывод не такой, как
 написано, дальше не идти, прислать вывод в тред.
 
@@ -22,7 +22,8 @@
 ## 0. До начала
 
 - [ ] Макар написал «да» на выкатку в треде.
-- [ ] Claude прислал: ветку и SHA, файл пакета и его sha256, ожидаемые числа сухого прогона.
+- [ ] Claude прислал: ветку и SHA, sha256 пакета, ожидаемые числа сухого прогона; файл пакета
+      пришёл от Макара в Telegram.
 - [ ] Свободно на диске сервера ≥ 4 ГБ: `df -h /` (пакет ~1,2 ГБ лежит дважды — на хосте и
       в контейнере, плюс ~0,8 ГБ PDF в томе `media`).
 
@@ -61,15 +62,33 @@ docker compose exec web python manage.py makemigrations --check --dry-run     # 
 curl -sI https://weconomics.site/olympiads/ | head -1             # раздел ещё за флагом — страница «скоро»
 ```
 
-## 4. Пакет в контейнер
+## 4. Пакет: Mac → Telegram → Windows Андрея → сервер → контейнер
+
+**На Mac (Макар, вместе с Claude)** — после приёмки работы Кодекса Claude собирает пакет и
+кладёт рядом один файл `olymp_pkg_ГГГГММДД.tar` (~1,3 ГБ) и его sha256. Макар отправляет
+файл Андрею в Telegram **как файл** (скрепка → «Файл», не «Фото или видео»: так Telegram
+не пережимает и не режет; предел — 2 ГБ на файл). В пакете нет данных учеников — только
+комплекты, PDF и задачи.
+
+**На Windows Андрея (PowerShell):**
+
+```powershell
+cd $HOME\Downloads
+Get-FileHash .\olymp_pkg_*.tar -Algorithm SHA256      # ⛔ = sha256 из сообщения Claude
+scp .\olymp_pkg_*.tar <адрес из docs/SERVER.md «Как подключиться»>:/tmp/
+```
+
+`scp` в Windows 10/11 встроен. Обрыв — просто запустить `scp` ещё раз.
+
+**На сервере:**
 
 ```bash
-sudo mkdir -p /srv/weconomics/olymp_transfer && cd /srv/weconomics/olymp_transfer
-# файл прислал Claude: scp <файл> на сервер в эту папку
-sha256sum olymp_pkg_*.tar         # ⛔ = sha256 из сообщения Claude
-tar -xf olymp_pkg_*.tar
+sudo mkdir -p /srv/weconomics/olymp_transfer && sudo mv /tmp/olymp_pkg_*.tar /srv/weconomics/olymp_transfer/
+cd /srv/weconomics/olymp_transfer
+sha256sum olymp_pkg_*.tar         # ⛔ = тот же sha256
+sudo tar -xf olymp_pkg_*.tar      # появится папка olymp_pkg_ГГГГММДД
 cd /srv/weconomics/app/deploy
-docker compose cp /srv/weconomics/olymp_transfer/<папка пакета> web:/tmp/olymp_pkg
+docker compose cp /srv/weconomics/olymp_transfer/olymp_pkg_ГГГГММДД web:/tmp/olymp_pkg
 ```
 
 ## 5. Сухой прогон (в базу не пишет)
