@@ -152,6 +152,11 @@ def plan_and_apply(root, *, apply, rerun, report):
         id__in={r['source_id'] for p in problems for r in p['sourcerefs'] if r['source_id']}
     ).values_list('id', flat=True))
 
+    kits = {v['kit_key'] for v in variants}
+    stray = sorted({r['kit_key'] for r in files + items} - kits)
+    if stray:
+        raise TransferError('Файлы или позиции ссылаются на комплекты не из пакета: %s' % stray[:5])
+
     for f in files:
         if f['file'] and not os.path.exists(os.path.join(root, 'media', f['file'])):
             raise TransferError('В пакете нет PDF: %s' % f['file'])

@@ -128,12 +128,16 @@ def main():
     w.jsonl('variants.jsonl', out_variants)
 
     # PDF комплектов
+    skipped_rows = {'files': 0, 'items': 0}
     files, missing, bad = [], [], []
     total_bytes = 0
     for f in rows(c, 'select * from olympiads_olympiadvariantfile order by id'):
         rec = dict(f)
         rec['kit_key'] = kit[rec.pop('variant_id')]
         rec.pop('id')
+        if not rec['kit_key']:            # комплект без ключа в пакет не идёт — и его файлы
+            skipped_rows['files'] += 1
+            continue
         if rec['file']:
             src = os.path.join(a.media, rec['file'])
             if not os.path.exists(src):
@@ -156,6 +160,9 @@ def main():
         rec = dict(it)
         rec.pop('id')
         rec['kit_key'] = kit[rec.pop('variant_id')]
+        if not rec['kit_key']:
+            skipped_rows['items'] += 1
+            continue
         items.append(rec)
     w.jsonl('items.jsonl', items)
 
@@ -224,6 +231,7 @@ def main():
         'pdf_missing': missing,
         'pdf_sha_mismatch': bad,
         'variants_without_kit_key': empty_kit,
+        'skipped_rows_of_those': skipped_rows,
         'problems_missing': problems_log,
     }
     with open(os.path.join(a.out, 'manifest.json'), 'w', encoding='utf-8') as fh:
