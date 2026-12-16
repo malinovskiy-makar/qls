@@ -95,3 +95,32 @@ class ReviewOnlyTourTests(TestCase):
         html = html.content.decode()
         self.assertIn(navigator.REVIEW_PENDING_NOTE, html)
         self.assertNotIn('Разбор задачи</span>', html)
+
+
+@override_settings(OLYMPIADS_PUBLIC=True, OLYMPIAD_AI_CHECK=False)
+class EditorialKeyNoteTests(TestCase):
+    """Решение владельца 16.12: тур, где ключ составила редакция (у жюри
+    ответов нет), открыт, но вступление и итог говорят об этом прямо."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.olymp = fx.olympiad('vs')
+        cls.final = fx.stage(cls.olymp)
+        cls.kit = fx.kit(cls.olymp, cls.final, '2008/09', tour='1', tasks=2)
+        cls.plain = fx.kit(cls.olymp, cls.final, '2009/10', tour='1', tasks=2)
+        first = cls.kit.items.order_by('order').first()
+        first.quality = 'flagged'
+        first.quality_reasons = [navigator.EDITORIAL_KEY_REASON]
+        first.save()
+
+    def test_tour_open_and_note_shown_only_where_keys_are_editorial(self):
+        info = navigator.tour_info(self.kit)
+        self.assertTrue(info['solvable'])
+        self.assertEqual(info['editorial_note'], navigator.EDITORIAL_KEYS_NOTE)
+        self.assertEqual(navigator.tour_info(self.plain)['editorial_note'], '')
+        html = self.client.get(reverse('olympiads:training_intro',
+                                       args=['vs', self.kit.pk])).content.decode()
+        self.assertIn('ответы составлены редакцией', html)
+        html = self.client.get(reverse('olympiads:training_intro',
+                                       args=['vs', self.plain.pk])).content.decode()
+        self.assertNotIn('составлены редакцией', html)

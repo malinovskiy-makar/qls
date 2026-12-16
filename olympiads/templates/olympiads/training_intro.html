@@ -45,6 +45,7 @@
     </section>
   </div>
   {% endif %}
+  {% if info.editorial_note %}<p class="meta om-mt10">{{ info.editorial_note }}.</p>{% endif %}
   {% if info.solvable and ai_all %}<p class="meta om-mt10">Решения проверяет ИИ по критериям жюри</p>{% elif info.solvable and ai_some %}<p class="meta om-mt10">ИИ проверит по критериям жюри задания {{ ai_numbers }}; у остальных после сдачи — эталонное решение</p>{% endif %}
 
   <div class="om-intro-grid">

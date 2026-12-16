@@ -271,6 +271,7 @@ def training_take(request, slug, pk):
             'problem': problem,
             'kind': kind,
             'is_test': kind in ('radio', 'checkbox'),
+            'editorial_key': navigator.editorial_key(pos),
             'options': options,
             'chosen': [v.strip() for v in
                        ((parts[0]['value'] if parts else '') or '').split(',')],

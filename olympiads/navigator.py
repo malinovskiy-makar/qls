@@ -181,6 +181,17 @@ _P2_REVIEW = re.compile(r'^P2:? [^;()]+\((solution|criteria)\)$')
 
 REVIEW_PENDING_NOTE = 'Разбор этого задания ещё сверяется с оригиналом'
 
+# Решение владельца 16.12.2026: туры ВП 2006/07–2009/10, где жюри ответов не
+# публиковало, открываются с честной подписью — ключ составила редакция.
+EDITORIAL_KEY_REASON = 'ключ составлен редакцией, не жюри'
+EDITORIAL_KEYS_NOTE = ('Официальных ответов жюри к этому туру нет: '
+                       'ответы составлены редакцией')
+
+
+def editorial_key(item):
+    """Ключ позиции составлен редакцией, а не жюри."""
+    return item is not None and EDITORIAL_KEY_REASON in (item.quality_reasons or [])
+
 
 def reason_scope(reason):
     """Вид причины «под вопросом»: 'task', 'review' или 'neutral'."""
@@ -1350,6 +1361,10 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
                          # У8: у правого края места мало — подпись прижата
                          # вправо и растёт влево, а не режется многоточием.
                          'label_right': 100 - left < 35,
+                         # Аудит 16.12 (п. 25): прижатая вправо подпись
+                         # кончается там же, где полоса, а не у края дорожки.
+                         'right_room': round(max(100 - left - width, 0), 2),
+                         'right_max': round(left + width, 2),
                          'past': (event.date_end or end) < today and kind == 'ok',
                          'left': left, 'width': width,
                          'point': start == end,
@@ -1457,6 +1472,11 @@ def tour_info(variant):
         'with_criteria': annotated.n_criteria,
         'solvable': tour_solvable(annotated),
         'closed_note': '' if tour_solvable(annotated) else CLOSED_NOTE,
+        # Python, а не `__contains`: на SQLite предпросмотра JSON-поиск не работает.
+        'editorial_note': (EDITORIAL_KEYS_NOTE if any(
+            editorial_key(i) for i in annotated.items.filter(
+                absent_in_last_import=False).only('quality_reasons'))
+            else ''),
     }
 
 

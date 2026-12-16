@@ -15,6 +15,7 @@
       <div class="meta">{{ info.label }} сдан · {% if attempt.with_timer %}на время{% else %}без времени{% endif %}{% if attempt.is_auto_submitted %} · время вышло{% endif %}</div>
       <div class="om-big om-res-big">{{ scored|score }}{{ max_score|of_max }}</div>
       <div class="meta">{% if attempt.with_timer and spent %}{{ spent }} из {{ info.minutes_label }}{% endif %}{% if any_ai %}{% if attempt.with_timer and spent %} · {% endif %}проверено ИИ по критериям жюри{% endif %}{% if pending and ai_on %} · ждут проверки: {{ pending }}{% elif pending %}{% if attempt.with_timer and spent %} · {% endif %}без балла: {{ pending }} — сверьте с разбором и критериями жюри{% endif %}</div>
+      {% if info.editorial_note %}<p class="meta om-mt10">{{ info.editorial_note }}.</p>{% endif %}
     </section>
     {% if both %}
     <section class="k-card k-card--flat om-pad">
