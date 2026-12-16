@@ -1,4 +1,4 @@
-"""Зонд боевой базы перед переносом олимпиад, версия 2 (16.12.2026). ТОЛЬКО ЧИТАЕТ.
+"""Зонд боевой базы перед переносом олимпиад, версия 3 (16.12.2026). ТОЛЬКО ЧИТАЕТ.
 
 Файл самодостаточный: в клоне на сервере (боевая ветка) его нет. Положить на
 сервер в /tmp/prod_probe.py и запустить из /srv/weconomics/app/deploy:
@@ -24,6 +24,8 @@ import json
 
 from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
+
+from django.db.models import Count
 
 from olympiads import models as om
 from problems.models import Problem, ProblemFigure, ProblemPart, Source, SourceReference, Tag, Topic
@@ -87,7 +89,7 @@ def top(model):
 found = {p.id: fingerprint(p) for p in Problem.objects.filter(id__in=LINKED).only(
     'id', 'statement', 'answer', 'solution')}
 out = {
-    'version': 2,
+    'version': 3,
     'vendor': connection.vendor,
     'ids': {
         'problem': {'count': Problem.objects.count(), 'max': top(Problem),
@@ -101,7 +103,10 @@ out = {
     },
     'migrations_olympiads': sorted(MigrationRecorder.Migration.objects.filter(
         app='olympiads').values_list('name', flat=True)),
-    'olympiads': list(om.Olympiad.objects.order_by('id').values_list('id', 'slug', 'is_published')),
+    # Поля — только те, что есть в боевой схеме (is_placeholder мог не доехать).
+    'olympiads': list(om.Olympiad.objects.order_by('id').values_list(*[
+        f for f in ('id', 'slug', 'is_published', 'is_placeholder')
+        if f in {x.name for x in om.Olympiad._meta.fields}])),
     'stages': list(om.OlympiadStage.objects.order_by('id').values_list(
         'id', 'olympiad__slug', 'code', 'name')),
     'variants': list(om.OlympiadVariant.objects.order_by('id').values_list(
@@ -111,6 +116,11 @@ out = {
     'topics': list(Topic.objects.filter(id__in=TOPICS).values_list('id', 'name')),
     'tags': list(Tag.objects.filter(id__in=TAGS).values_list('id', 'name')),
     'sources': list(Source.objects.filter(id__in=SOURCES).values_list('id', 'name')),
+    # v3 (16.12): перенос сопоставляет источники задач по имени — нужен весь список.
+    'sources_all': list(Source.objects.order_by('id').values_list('id', 'name', 'year')),
+    # v3: рисунки у связанных задач банка — пакет их не переносит.
+    'linked_figures': {str(k): v for k, v in ProblemFigure.objects.filter(
+        problem_id__in=LINKED).values_list('problem_id').annotate(n=Count('id'))},
     'linked': {'asked': len(LINKED), 'found': len(found),
                'fingerprints': {str(k): v for k, v in sorted(found.items())}},
 }
