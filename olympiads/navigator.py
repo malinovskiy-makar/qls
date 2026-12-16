@@ -1361,6 +1361,10 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
                          # У8: у правого края места мало — подпись прижата
                          # вправо и растёт влево, а не режется многоточием.
                          'label_right': 100 - left < 35,
+                         # Аудит 16.12 (п. 25): прижатая вправо подпись
+                         # кончается там же, где полоса, а не у края дорожки.
+                         'right_room': round(max(100 - left - width, 0), 2),
+                         'right_max': round(left + width, 2),
                          'past': (event.date_end or end) < today and kind == 'ok',
                          'left': left, 'width': width,
                          'point': start == end,
