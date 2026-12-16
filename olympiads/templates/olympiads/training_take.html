@@ -39,7 +39,7 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
   <div class="om-take-wrap">
     <nav class="om-tasknav" id="qnav" aria-label="Задания тура">
       {% for row in rows %}
-      <a class="om-tn{% if row.index == current %} om-tn--on{% endif %}{% if row.answered or row.result %} om-tn--ok is-answered{% endif %}" href="?task={{ row.index }}" data-item="{{ row.item.pk }}" data-task="{{ row.index }}" data-number="{{ row.number }}"><span>Задание {{ row.number }}{% if row.status %} · {{ row.status.label }}{% elif row.sheets %} · {% include 'olympiads/_ico.html' with name='check' %} {{ row.sheets|length }} фото{% elif row.answered %} · {% include 'olympiads/_ico.html' with name='check' %}{% endif %}</span><b>{{ row.problem.title|default:"Задание" }}</b></a>
+      <a class="om-tn{% if row.index == current %} om-tn--on{% endif %}{% if row.answered or row.result %} om-tn--ok is-answered{% endif %}" href="?task={{ row.index }}" data-item="{{ row.item.pk }}" data-task="{{ row.index }}" data-number="{{ row.number }}"><span>Задание {{ row.number }}{% if row.status %} · {{ row.status.label }}{% elif row.sheets %} · {% include 'olympiads/_ico.html' with name='check' %} {{ row.sheets|length }} фото{% elif row.answered %} · {% include 'olympiads/_ico.html' with name='check' %}{% endif %}</span>{% with t=row.problem.title|task_title %}{% if t %}<b>{{ t }}</b>{% endif %}{% endwith %}</a>
       {% endfor %}
     </nav>
     <span class="sr-only">отвечено <b id="answered-count">{{ answered_count }}</b> из {{ rows|length }}</span>
@@ -49,7 +49,7 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
       {% for row in rows %}
       <section class="om-taskpane" id="item-{{ row.item.pk }}" data-task="{{ row.index }}"{% if row.locked %} data-locked{% endif %}{% if row.index != current %} hidden{% endif %}>
         <div class="k-card om-task">
-          <div class="om-task__hd"><h2 class="om-task__t">{{ row.number }}. {{ row.problem.title|default:"Задание" }}</h2><span class="meta">{{ row.points|points_label }}</span></div>
+          <div class="om-task__hd"><h2 class="om-task__t">{% with t=row.problem.title|task_title %}{% if t %}{{ row.number }}. {{ t }}{% else %}Задание {{ row.number }}{% endif %}{% endwith %}</h2><span class="meta">{{ row.points|points_label }}</span></div>
           <div class="math-content om-task__s">{% include "catalog/_math_text.html" with text=row.problem.statement problem=row.problem %}</div>
           {% for part in row.display_parts %}
           <div class="om-part"><b>{{ part.label }}</b><span class="math-content">{% include "catalog/_math_text.html" with text=part.statement problem=row.problem %}</span>{% if part.points %}<span class="om-pts">{{ part.points|score }} {{ part.points|ru_plural:"балл,балла,баллов" }}</span>{% endif %}</div>

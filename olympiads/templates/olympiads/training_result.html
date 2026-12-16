@@ -49,7 +49,7 @@
     <div class="om-res-hd meta"><span class="om-grow"></span>{% if stats %}<span class="om-res-c">медиана других</span>{% endif %}<span class="om-res-c">у вас</span><span class="om-res-c om-res-c--act"></span></div>
     {% for row in rows %}
     <details class="om-res-row"{% if dispute.check.problem_id == row.problem.pk %} open{% endif %}>
-      <summary class="om-res-sum"><span class="om-stepno" aria-hidden="true">{{ row.number_label }}</span><span class="om-grow om-res-t">{{ row.problem.title|default:"Задание" }}</span>{% if stats %}<span class="om-res-c meta">{% if row.median is not None %}{{ row.median|score }}{{ row.max_score|of_max }}{% else %}—{% endif %}</span>{% endif %}<span class="om-res-c om-res-me{% if row.status.code == 'no_work' or row.status.code == 'failed' %} meta{% endif %}">{% if row.status %}{{ row.status.label }}{% else %}—{% endif %}</span><span class="om-res-c om-res-c--act meta">Критерии</span></summary>
+      <summary class="om-res-sum"><span class="om-stepno" aria-hidden="true">{{ row.number_label }}</span><span class="om-grow om-res-t">{{ row.problem.title|task_title|default:"Задание" }}</span>{% if stats %}<span class="om-res-c meta">{% if row.median is not None %}{{ row.median|score }}{{ row.max_score|of_max }}{% else %}—{% endif %}</span>{% endif %}<span class="om-res-c om-res-me{% if row.status.code == 'no_work' or row.status.code == 'failed' %} meta{% endif %}">{% if row.status %}{{ row.status.label }}{% else %}—{% endif %}</span><span class="om-res-c om-res-c--act meta">Критерии</span></summary>
       <div class="om-res-body">
         {% if row.check and row.check.status == 'done' %}
           {% for group in row.check_parts %}

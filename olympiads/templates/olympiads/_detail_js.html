@@ -23,11 +23,13 @@
     }
   });
   // «Ещё N сезонов»: показать спрятанные строки на месте.
-  var more = root.querySelector('[data-more-btn] a');
-  if (more) more.addEventListener('click', function (event) {
-    event.preventDefault();
-    root.querySelectorAll('[data-more]').forEach(function (el) { el.hidden = false; });
-    more.parentNode.remove();
+  // Аудит 16.12: кнопка оставалась после раскрытия — снимаем все такие кнопки.
+  root.querySelectorAll('[data-more-btn] a').forEach(function (more) {
+    more.addEventListener('click', function (event) {
+      event.preventDefault();
+      root.querySelectorAll('[data-more]').forEach(function (el) { el.hidden = false; });
+      root.querySelectorAll('[data-more-btn]').forEach(function (btn) { btn.remove(); });
+    });
   });
 })();
 </script>

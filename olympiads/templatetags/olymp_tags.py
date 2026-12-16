@@ -24,6 +24,35 @@ def ru_plural(value, forms):
     return plural(int(number), one, few, many)
 
 
+_SERVICE_TITLE = None
+
+
+@register.filter
+def task_title(value):
+    """Название задания для тура — без служебных и оборванных строк.
+
+    Аудит 16.12 (п. 18): вместо названий шли «Задание», служебное
+    «ВсОШ, регион 2022/2023. Тест 4.1 (10, 11 класс)» и обрывки на переносе
+    «…действует прогрес-». Текст задачи не трогаем (ADR 0005) — только не
+    показываем такое как название: пусто → шаблон пишет «Задание N».
+    """
+    import re
+    global _SERVICE_TITLE
+    if _SERVICE_TITLE is None:
+        _SERVICE_TITLE = re.compile(
+            r'^(всош|всерос\w*|вп|высшая проба|мош|олимпиада)\b.*\b(19|20)\d\d\s*/\s*(19|20)?\d\d',
+            re.IGNORECASE)
+    title = (value or '').strip()
+    if title.lower().rstrip('.') in ('', 'задание', 'задача'):
+        return ''
+    if _SERVICE_TITLE.search(title):
+        return ''
+    if re.search(r'\w-$', title):
+        # Оборвано на переносе: последнее неполное слово убираем, ставим «…».
+        title = re.sub(r'\s*\S+-$', '', title).rstrip(' ,;:') + '…'
+    return title
+
+
 @register.filter
 def roman(value):
     """1 → «I»: уровень перечня везде пишется римской цифрой (аудит 16.12 —

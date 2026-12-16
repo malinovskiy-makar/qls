@@ -25,7 +25,7 @@ EVENT = 'test-event-1'
 def make_variant(duration_minutes=60, problem_count=2, event_id=EVENT):
     olympiad = Olympiad.objects.create(
         slug='vs', name_full='Тестовая', name_short='ТЕСТ',
-        organizer='Никто', kind=Olympiad.Kind.VSOSH)
+        organizer='Никто', kind=Olympiad.Kind.VSOSH, is_published=True)
     return OlympiadVariant.objects.create(
         olympiad=olympiad, year=2026, grade=11,
         problem_count=problem_count, duration_minutes=duration_minutes,
@@ -339,3 +339,28 @@ class CleanupTests(TestCase):
         from django.core.management import call_command
         call_command('cleanup_training_attempts', verbosity=0)
         self.assertTrue(TrainingAttempt.objects.filter(pk=guest.pk).exists())
+
+
+@override_settings(OLYMPIADS_PUBLIC=True)
+class HiddenVariantTests(TestCase):
+    """Аудит 16.12 (п. 17): скрытый комплект открывался по прямой ссылке."""
+
+    def test_hidden_variant_is_404_for_visitor_but_open_for_staff(self):
+        variant = make_variant()
+        variant.visibility = OlympiadVariant.Visibility.HIDDEN
+        variant.save(update_fields=['visibility'])
+        url = reverse('olympiads:training_intro', args=['vs', variant.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        staff = User.objects.create_user('staff16', password='x', is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_unpublished_olympiad_closes_its_training_for_visitor(self):
+        """Ломоносов снят с раздела 16.12: его тренировка тоже закрыта."""
+        variant = make_variant()
+        Olympiad.objects.filter(pk=variant.olympiad_id).update(is_published=False)
+        url = reverse('olympiads:training_intro', args=['vs', variant.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        staff = User.objects.create_user('staff17', password='x', is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(url).status_code, 200)

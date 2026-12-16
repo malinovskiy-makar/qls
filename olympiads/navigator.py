@@ -503,6 +503,11 @@ def stage_grid(stage, variants, attempts):
                 'empty': not found,
                 'cells': _row_cells(found, columns, attempts) if found else [],
             })
+    # Аудит 16.12 (п. 16): «без сезона · 0 заданий» (ВсОШ, комплект 675)
+    # кликался и открывал пустоту. Комплект без сезона, без заданий и без
+    # файлов показывать нечем — строку из одних таких не рисуем.
+    undated = [v for v in undated
+               if getattr(v, 'n_items', 1) or list(v.files.all())]
     if undated:
         rows.append({'start': None, 'label': 'без сезона', 'empty': False,
                      'cells': _row_cells(undated, columns, attempts)})

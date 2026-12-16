@@ -689,3 +689,24 @@ main.page-wrap:has(.om-with-chat) { max-width: 1240px; }
   .om .om-step__hd { flex-wrap: wrap; row-gap: 4px; }
   .om .om-step__hd .ol-status { white-space: normal; }
 }
+/* Аудит 16.12 (п. 1): график в условии тура шириной ~1000 px растягивал страницу
+   на телефоне, и окно «Сдать тур?» уезжало за край. Правило картинок задачи
+   живёт в стилях каталога (stol.css), а в раздел они не подключены. */
+.om .math-content .problem-figure, .om img.problem-figure { display: block; max-width: 100%; height: auto; margin: 12px 0; }
+.om .math-content { overflow-wrap: anywhere; }
+.om .math-content table { display: block; max-width: 100%; overflow-x: auto; }
+/* Аудит 16.12 (п. 2): ссылки списков «Источники» и «Региональные организаторы»
+   были синими браузерными — в тёмной теме контраст 1,54. */
+.om .om-det__list a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.om .om-det__list a:visited { color: var(--accent-ink); }
+/* Аудит 16.12 (п. 19): длинный номер позиции («тест-21») вылезал из кружка 28 px.
+   Кружок растёт в пилюлю по содержимому, короткий номер остаётся кругом. */
+.om .om-stepno { width: auto; min-width: 28px; padding: 0 7px; white-space: nowrap; }
+/* Аудит 16.12 (п. 26): цели нажатия на телефоне не меньше 44 px. */
+@media (max-width: 720px) {
+  .om .om-tn, .om .om-cell, .om .ph-seg a, .om .ph-seg span, .om .om-more .k-btn,
+  .om .k-btn--sm, .om .om-det summary { min-height: 44px; }
+  .om .ph-seg a, .om .ph-seg span { display: inline-flex; align-items: center; }
+  /* п. 28: самолётик обратной связи не закрывает конец условия и кнопки тура. */
+  .om .om-take-wrap { padding-bottom: 72px; }
+}

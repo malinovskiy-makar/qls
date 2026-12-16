@@ -491,3 +491,20 @@ class AuditDecember16Tests(TestCase):
                          ['событие', 'события', 'событий', 'событий', 'событие',
                           'события', 'событий'])
         self.assertEqual(ru_plural('1.5', 'балл,балла,баллов'), 'балла')
+
+
+class LomonosovOutOfSectionTests(TestCase):
+    """Решение владельца 16.12: Ломоносов из раздела убран — профиля экономики
+    у него нет. Данные олимпиады остаются в файле, только снята публикация."""
+
+    def test_lomonosov_is_not_published_in_data(self):
+        import json
+        from pathlib import Path
+
+        from django.conf import settings
+        path = Path(settings.BASE_DIR) / 'data' / 'olympiads' / 'out' / 'olympiads.jsonl'
+        rows = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()
+                if line.strip()]
+        lom = [r for r in rows if r['slug'] == 'lom']
+        self.assertEqual(len(lom), 1)
+        self.assertIs(lom[0]['is_published'], False)
