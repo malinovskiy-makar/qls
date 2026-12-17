@@ -1,7 +1,7 @@
 // Отрисовка элементов доски на canvas: линии пера, фигуры, текст, картинки,
 // фон страницы. Координаты — страницы; преобразование ставит вызывающий.
 
-import { getStroke } from 'perfect-freehand';
+import { getStroke, getStrokePoints } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
 import { kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
 
@@ -42,7 +42,37 @@ export function outlinePath(outline) {
 export function inkPath(s, last, extra) {
   const pts = pointsOf(s.pts);
   if (extra && extra.length) pts.push(...extra);
-  return outlinePath(getStroke(pts, strokeOptions(s, last)));
+  const opts = strokeOptions(s, last);
+  const path = outlinePath(getStroke(pts, opts));
+  // Контур perfect-freehand на резком развороте пера (Apple Pencil шлёт точки
+  // почти вплотную) заходит сам на себя, и при заливке там остаются белые
+  // треугольнички — на экране и в PDF они выглядят как «прерывистая» линия.
+  // Закрываем их второй заливкой: кружки по осевой линии чуть меньше её толщины.
+  // Только у ручки: у маркера (полупрозрачный) и карандаша («зерно») вторая
+  // заливка дала бы тёмные пятна.
+  if (!s.tool || s.tool === 'pen') path.stamps = stampsPath(pts, opts);
+  return path;
+}
+
+// Радиус в точке осевой линии — как его считает perfect-freehand (без концов).
+function stampsPath(pts, o) {
+  const spine = getStrokePoints(pts, o);
+  const p = new Path2D();
+  const { size, thinning } = o;
+  let prev = spine.length ? spine[0].pressure : 0.5;
+  for (const sp of spine) {
+    let pr = sp.pressure;
+    if (o.simulatePressure) {
+      const sp2 = Math.min(1, sp.distance / size);
+      pr = Math.min(1, prev + (Math.min(1, 1 - sp2) - prev) * (sp2 * 0.275));
+    }
+    prev = pr;
+    const r = (thinning ? size * (0.5 - thinning * (0.5 - pr)) : size / 2) * 0.9;
+    if (r <= 0) continue;
+    p.moveTo(sp.point[0] + r, sp.point[1]);
+    p.arc(sp.point[0], sp.point[1], r, 0, Math.PI * 2);
+  }
+  return p;
 }
 
 // Карандаш: тот же контур, но заливка «зерном» — шум с прозрачностью.
@@ -85,6 +115,7 @@ export function paintInk(ctx, s, path) {
   ctx.globalAlpha = s.tool === 'marker' ? 0.35 : 1;
   ctx.fillStyle = s.tool === 'pencil' ? pencilFill(ctx, s.color) : s.color;
   ctx.fill(path);
+  if (path.stamps) ctx.fill(path.stamps);
   ctx.globalAlpha = 1;
 }
 
