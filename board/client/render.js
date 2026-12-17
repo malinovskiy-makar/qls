@@ -1,6 +1,7 @@
 // Отрисовка элементов доски на canvas: линии пера, фигуры, текст, картинки,
 // фон страницы. Координаты — страницы; преобразование ставит вызывающий.
 
+import { paintGraphOn } from './graph.js';
 import { FIGURE_SRC, layoutProblem } from './problem.js';
 import { getStroke, getStrokePoints } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
@@ -262,6 +263,9 @@ export function paintItem(ctx, it, pathFor, onLoad) {
       break;
     case 'problem':
       paintProblem(ctx, it, onLoad);
+      break;
+    case 'graph':
+      paintGraphOn(ctx, it);
       break;
     default:
   }

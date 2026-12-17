@@ -7,6 +7,7 @@
 //                x0, y0, x1, y1, dash (пунктир)
 //   'text'       текст: x, y (левый верх), text, fs (кегль)
 //   'image'      картинка: x, y, w, h, src
+//   'graph'      живой график: x, y, w, h, tpl, p (client/graph.js)
 //   'problem'    задача каталога: x, y, w, h, fs, pid, … (client/problem.js)
 // Координаты — страницы (0…PAGE_W, 0…PAGE_H).
 

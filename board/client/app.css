@@ -97,3 +97,5 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .probnote.ok { color: #15803d; font-weight: 600; }
 .probnote.bad { color: #b91c1c; }
 .probnote.private { background: #fffbeb; border-radius: 8px; padding: 6px 8px; }
+.graphrow { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #374151; min-width: 280px; }
+.graphrow input { width: 100%; min-height: 28px; }

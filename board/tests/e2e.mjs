@@ -397,6 +397,23 @@ try {
   check('формулы карточки переведены в текст', open.text === 'Спрос Q_d = 100 − P, TC = Q². Найдите P/Q.', open.text);
   await a.screenshot({ path: path.join(shotsDir, 'board-problem-open.png') });
 
+
+  // Живой график: вставить, сдвинуть ползунок налога — сосед видит.
+  await a.click('button[aria-label="Живой график на лист"]');
+  await a.click('.popover button[aria-label="Спрос и предложение"]');
+  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'graph')).then(
+    () => check('график доехал до соседа', true),
+    () => check('график доехал до соседа', false),
+  );
+  const slider = a.locator('.probpanel input[type=range]').last();
+  await slider.focus();
+  for (let i = 0; i < 10; i++) await slider.press('ArrowRight');
+  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'graph' && it.p.t === 10)).then(
+    () => check('ползунок налога сдвинул график у соседа', true),
+    async () => check('ползунок налога сдвинул график у соседа', false, JSON.stringify((await b.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'graph')))[0]?.p)),
+  );
+  await a.screenshot({ path: path.join(shotsDir, 'board-graph.png') });
+
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
 } finally {

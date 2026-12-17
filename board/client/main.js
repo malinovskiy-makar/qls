@@ -12,6 +12,7 @@ import {
 } from './model.js';
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
 import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor, problemLayout } from './render.js';
+import { TEMPLATES, defaults as graphDefaults, paramsOf } from './graph.js';
 import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.js';
 import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
 import { buildPdf } from './pdf-export.js';
@@ -1187,14 +1188,18 @@ function selectedProblem() {
 }
 
 function placeProblemPanel(box) {
-  const it = selectedProblem();
+  const items = selectedItems();
+  const it = items.length === 1 && ['problem', 'graph'].includes(kindOf(items[0])) ? items[0] : null;
   if (!it) {
     probPanel.hidden = true;
     probPanel.dataset.id = '';
     return;
   }
   // Панель строится один раз на карточку: иначе после проверки пропала бы подсказка.
-  if (probPanel.dataset.id !== it.id) buildProblemPanel(it, it.id);
+  if (probPanel.dataset.id !== it.id) {
+    if (kindOf(it) === 'graph') buildGraphPanel(it);
+    else buildProblemPanel(it, it.id);
+  }
   probPanel.hidden = false;
   const s = toScreen(selection.page, box.x, box.y + box.h);
   const w = probPanel.offsetWidth || 320;
@@ -1292,6 +1297,79 @@ function buildProblemPanel(it, key) {
   open.rel = 'noopener';
   tools.append(reveal, open);
   probPanel.append(tools, note);
+}
+
+
+// ---------- Живой график ----------
+
+function graphMenu(box) {
+  box.appendChild(el('div', 'pop-title', 'График на лист'));
+  const col = el('div', 'pop-col');
+  for (const [tpl, t] of Object.entries(TEMPLATES)) {
+    button(col, `<span class="txt2">${t.title}</span>`, t.title, false, () => {
+      closePopover();
+      insertGraph(tpl);
+    });
+  }
+  box.appendChild(col);
+}
+
+function insertGraph(tpl) {
+  const page = currentPage();
+  if (!page) return;
+  const idx = pageIndex(page);
+  const w = 440;
+  const h = 340;
+  const y = Math.max(16, Math.min(PAGE_H - h - 16, cam.y + 24 / cam.z - pageTop(idx)));
+  const item = { kind: 'graph', id: newStrokeId(doc), page, x: 40, y, w, h, tpl, p: graphDefaults(tpl) };
+  undo.stopCapturing();
+  addItem(doc, item, LOCAL);
+  setTool('lasso');
+  selection = { page, ids: new Set([item.id]) };
+  toast('График на листе: ползунки под ним, меняются у всех', 3000);
+  redraw();
+}
+
+function buildGraphPanel(it) {
+  probPanel.dataset.id = it.id;
+  probPanel.innerHTML = '';
+  const t = TEMPLATES[it.tpl] || TEMPLATES.sd;
+  probPanel.appendChild(Object.assign(el('div', 'pop-title'), { textContent: t.title }));
+  const cur = paramsOf(it);
+  let timer = 0;
+  let pending = null;
+  // Ползунок шлёт правку не чаще раза в 60 мс: иначе каждое движение — сообщение всем.
+  const flush = () => {
+    timer = 0;
+    const fresh = strokesOf(doc).get(it.id);
+    if (!fresh || !pending) return;
+    replaceItems(doc, [], [{ ...fresh, p: { ...paramsOf(fresh), ...pending } }], LOCAL);
+    pending = null;
+  };
+  for (const prm of t.params) {
+    const row = el('div', 'graphrow');
+    const id = `g-${it.id}-${prm.k}`;
+    const lab = el('label');
+    lab.htmlFor = id;
+    const val = el('b');
+    val.textContent = String(cur[prm.k]).replace('.', ',');
+    lab.append(document.createTextNode(`${prm.label}: `), val);
+    const input = el('input');
+    input.type = 'range';
+    input.id = id;
+    input.min = prm.min;
+    input.max = prm.max;
+    input.step = prm.step;
+    input.value = cur[prm.k];
+    input.addEventListener('pointerdown', () => undo.stopCapturing());
+    input.addEventListener('input', () => {
+      val.textContent = input.value.replace('.', ',');
+      pending = { ...(pending || {}), [prm.k]: Number(input.value) };
+      if (!timer) timer = setTimeout(flush, 60);
+    });
+    row.append(lab, input);
+    probPanel.appendChild(row);
+  }
 }
 
 // ---------- Выгрузка в PDF ----------
@@ -1629,6 +1707,9 @@ function renderToolbar() {
 
   const insert = group(bar);
   button(insert, `${ICON.image}<span class="txt">Вставить</span>`, 'Вставить картинку или PDF', false, () => fileInput.click());
+  button(insert, `${ICON.graph}<span class="txt">График</span>`, 'Живой график на лист', false, (ev) => {
+    togglePopover(ev.currentTarget, graphMenu);
+  });
   // Задачи каталога — только на сайте: в одиночном файле до каталога не достучаться.
   if (!LOCAL_ONLY) {
     button(insert, `${ICON.problem}<span class="txt">Задача</span>`, 'Задача из каталога на лист', false, (ev) => {
@@ -1996,6 +2077,7 @@ const ICON = {
   redo: '<svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5M20 12H9a5 5 0 000 10h2"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></svg>',
+  graph: '<svg viewBox="0 0 24 24"><path d="M4 3.5v16.5h16.5"/><path d="M7 7l11 10M7 17L18 7"/></svg>',
   problem: '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>',
   page: '<svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></svg>',
