@@ -7,6 +7,7 @@
 //                x0, y0, x1, y1, dash (пунктир)
 //   'text'       текст: x, y (левый верх), text, fs (кегль)
 //   'image'      картинка: x, y, w, h, src
+//   'problem'    задача каталога: x, y, w, h, fs, pid, … (client/problem.js)
 // Координаты — страницы (0…PAGE_W, 0…PAGE_H).
 
 export const kindOf = (it) => it.kind || 'ink';
@@ -277,6 +278,7 @@ export function transformItem(it, dx, dy, k = 1, ox = 0, oy = 0) {
     out.y = Y(it.y);
     out.w = it.w * k;
     out.h = it.h * k;
+    if (it.fs) out.fs = it.fs * k; // карточка задачи: текст растёт вместе с рамкой
   }
   return out;
 }

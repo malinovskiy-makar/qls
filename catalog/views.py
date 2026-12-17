@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.http import urlencode
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
 from legal.guards import ai_consent_missing, ai_consent_required
@@ -2046,10 +2047,62 @@ def catalog_api_problem(request, pk):
         'difficulty_str': '★' * d + '☆' * (5 - d),
         'topics':         topics,
         'problem_type':   problem.problem_type,
+        'is_test':        problem.problem_type in problem_types.TEST_TYPE_VALUES,
         'has_solution':   bool(problem.solution) and not problem.solution_needs_review,
         'sources':        [ref.source.name for ref in refs],
         'source_links':   [{'name': ref.source.name, 'url': source_url(ref)} for ref in refs],
     })
+
+
+#: Строк в выдаче поиска доски. Доске нужен короткий список «взять на лист».
+BOARD_SEARCH_LIMIT = 12
+_BOARD_ID_QUERY = re.compile(r'^#?\s*(\d{1,9})$')
+
+
+@ensure_csrf_cookie
+def catalog_api_board_search(request):
+    """Поиск задач для доски (`/board/`): JSON, только видимое каталогу.
+
+    Тот же поиск, что у каталога (`hybrid.search`: по словам, а где включено —
+    и по смыслу), но ответ — короткие строки для списка: номер, заголовок,
+    начало условия, сложность, темы, тест или нет. Полный текст доска берёт
+    из `api/problem/<id>/`, где стоит счёт разных задач (ADR 0129); здесь
+    условие обрезано, как на карточке каталога, поэтому счёта нет.
+
+    Запрос «#123» или «123» — задача по номеру, если она видима.
+
+    `ensure_csrf_cookie`: доска живёт на том же сайте (`/board/`), но страницу
+    отдаёт не Django, и куки `csrftoken` у человека может не быть. Без неё
+    проверка теста с доски (`api/test-check/`, POST) получила бы 403.
+    """
+    from . import hybrid
+
+    query = (request.GET.get('q') or '').strip()[:200]
+    if not query:
+        return JsonResponse({'error': 'empty', 'results': []}, status=400)
+    match = _BOARD_ID_QUERY.match(query)
+    if match:
+        ids = [int(match.group(1))]
+    else:
+        ids = [hit['id'] for hit in hybrid.search(query, limit=BOARD_SEARCH_LIMIT,
+                                                  content_kind='all')]
+    found = {p.pk: p for p in _visible(Problem.objects.filter(pk__in=ids))
+             .prefetch_related('topics')}
+    results = []
+    for pid in ids:
+        problem = found.get(pid)
+        if problem is None:
+            continue
+        snippet = re.sub(r'\s+', ' ', problem.statement or '').strip()
+        results.append({
+            'id': problem.pk,
+            'title': problem.title or f'Задача #{problem.pk}',
+            'snippet': snippet[:160] + ('…' if len(snippet) > 160 else ''),
+            'difficulty': problem.difficulty or 0,
+            'topics': [t.name for t in problem.topics.all()][:3],
+            'is_test': problem.problem_type in problem_types.TEST_TYPE_VALUES,
+        })
+    return JsonResponse({'results': results})
 
 
 def problem_figure_svg(request, pk):

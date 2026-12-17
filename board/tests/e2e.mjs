@@ -317,6 +317,86 @@ try {
     () => check('«Все ко мне» включило следование у второго', false),
   );
 
+
+  // Задача из каталога. Каталог — Django, здесь его подменяют ответы-заглушки
+  // той же формы, что у catalog/views.py (сторожит catalog/tests/test_board_api.py).
+  const seen = { csrf: '', labels: null };
+  await ctxA.addCookies([{ name: 'csrftoken', value: 'tok123', url: `http://127.0.0.1:${port}` }]);
+  await ctxA.route('**/catalog/**', async (route) => {
+    const req = route.request();
+    const u = new URL(req.url());
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (u.pathname === '/catalog/api/board-search/') {
+      return json({ results: [
+        { id: 42, title: 'Монополист и тест', snippet: 'Выберите: $MR = MC$', difficulty: 3, topics: [], is_test: true },
+        { id: 7, title: 'Налог на монополиста', snippet: 'Спрос $Q_d = 100 - P$', difficulty: 4, topics: [], is_test: false },
+      ] });
+    }
+    if (u.pathname === '/catalog/api/problem/42/') {
+      return json({ id: 42, title: 'Монополист и тест', statement: 'Монополист выбирает выпуск, где $MR = MC$. Верно ли?',
+        statement_html: '<p>…</p><img src="/catalog/figure/5.svg">', parts: [{ label: 'а)', text: 'да' }, { label: 'б)', text: 'нет' }],
+        difficulty: 3, is_test: true });
+    }
+    if (u.pathname === '/catalog/api/problem/7/') {
+      return json({ id: 7, title: 'Налог на монополиста', statement: 'Спрос $Q_d = 100 - P$, $TC = Q^2$. Найдите $\\frac{P}{Q}$.',
+        statement_html: '', parts: [], difficulty: 4, is_test: false });
+    }
+    if (u.pathname === '/catalog/figure/5.svg') {
+      return route.fulfill({ status: 200, contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150"><rect width="300" height="150" fill="#dbeafe"/><line x1="0" y1="150" x2="300" y2="0" stroke="#1d4ed8" stroke-width="4"/></svg>' });
+    }
+    if (u.pathname === '/catalog/api/test-check/42/') {
+      seen.csrf = req.headers()['x-csrftoken'] || '';
+      seen.labels = JSON.parse(req.postData() || '{}').labels;
+      return json({ correct: JSON.stringify(seen.labels) === '["б"]', attempt: 1 });
+    }
+    if (u.pathname === '/catalog/api/solution/7/') return json({ html: '<div><b>Ответ:</b> $Q = 25$</div>' });
+    return json({ error: 'nf' }, 404);
+  });
+  await a.reload();
+  await online(a).catch(() => a.waitForFunction(() => window.__board.provider?.synced));
+  const problemsOf = (p) => p.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'problem'));
+  await a.click('button[aria-label="Задача из каталога на лист"]');
+  await a.fill('.probsearch input', 'монополист');
+  await a.waitForSelector('.probrow');
+  check('поиск задачи показал строки каталога', (await a.locator('.probrow').count()) === 2);
+  await a.locator('.probrow').first().click();
+  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'problem')).then(
+    () => check('карточка задачи доехала до соседа', true),
+    () => check('карточка задачи доехала до соседа', false),
+  );
+  const card = (await problemsOf(b))[0] || {};
+  check('у карточки есть текст, рисунок и высота', card.text === 'Монополист выбирает выпуск, где MR = MC. Верно ли?' && card.figs?.length === 1 && card.h > 150,
+    `${card.text} · рисунков ${card.figs?.length} · h ${card.h}`);
+  await a.waitForSelector('.probpanel:not([hidden]) .probopt');
+  await a.locator('.probopt', { hasText: 'б' }).click();
+  await a.click('.probpanel .probgo');
+  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'problem' && it.res?.ok)).then(
+    () => check('проверка теста: «верно» видно соседу', true),
+    () => check('проверка теста: «верно» видно соседу', false),
+  );
+  check('проверка ушла с токеном CSRF и меткой', seen.csrf === 'tok123' && JSON.stringify(seen.labels) === '["б"]', `${seen.csrf} ${JSON.stringify(seen.labels)}`);
+  await a.screenshot({ path: path.join(shotsDir, 'board-problem-test.png') });
+
+  await a.click('button[aria-label="Задача из каталога на лист"]');
+  await a.fill('.probsearch input', 'налог');
+  await a.waitForSelector('.probrow');
+  await a.locator('.probrow').nth(1).click();
+  await a.waitForFunction(() => document.querySelector('.probpanel:not([hidden]) input[aria-label="Ответ на задачу"]'));
+  await a.fill('.probpanel input[aria-label="Ответ на задачу"]', '25');
+  await a.click('.probpanel .probgo');
+  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'problem' && it.ans === '25')).then(
+    () => check('ответ на карточке виден соседу', true),
+    () => check('ответ на карточке виден соседу', false),
+  );
+  await a.click('.probpanel button:has-text("Ответ и решение")');
+  await a.waitForFunction(() => /Q = 25/.test(document.querySelector('.probnote')?.textContent || ''));
+  const note = await a.textContent('.probnote');
+  check('ответ из каталога показан только себе, формула читаемая', /Ответ: Q = 25/.test(note) && !(await b.locator('.probnote.private').count()), note);
+  const open = (await problemsOf(b)).find((it) => it.pid === 7) || {};
+  check('формулы карточки переведены в текст', open.text === 'Спрос Q_d = 100 − P, TC = Q². Найдите P/Q.', open.text);
+  await a.screenshot({ path: path.join(shotsDir, 'board-problem-open.png') });
+
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
 } finally {

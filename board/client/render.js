@@ -1,6 +1,7 @@
 // Отрисовка элементов доски на canvas: линии пера, фигуры, текст, картинки,
 // фон страницы. Координаты — страницы; преобразование ставит вызывающий.
 
+import { FIGURE_SRC, layoutProblem } from './problem.js';
 import { getStroke, getStrokePoints } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
 import { kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
@@ -156,7 +157,8 @@ export function imageFor(src, onLoad) {
     // Только свои картинки: загруженные на сервер доски или встроенные в документ.
     // Чужой адрес в документе (его может положить любой участник) не грузим —
     // иначе по нему можно было бы узнавать адреса всех, кто открыл доску.
-    if (!/^(assets\/[a-f0-9]{40}\.(jpg|png)|data:image\/(jpeg|png);base64,)/.test(String(src))) {
+    // Рисунки задач каталога — только по точному адресу `/catalog/figure/<n>.svg`.
+    if (!/^(assets\/[a-f0-9]{40}\.(jpg|png)|data:image\/(jpeg|png);base64,)/.test(String(src)) && !FIGURE_SRC.test(String(src))) {
       rec = { img: null, ok: false, failed: true };
       images.set(src, rec);
       return rec;
@@ -189,6 +191,60 @@ export function paintImage(ctx, it, onLoad) {
   }
 }
 
+// Карточка задачи каталога. Вёрстка кэшируется по содержимому: её считают
+// measureText на каждое слово, а лист перерисовывается на каждый штрих.
+const layouts = new Map();
+export function problemLayout(ctx, it) {
+  const key = JSON.stringify([it.w, it.fs, it.title, it.text, it.parts, it.figs, it.ans, it.res, it.diff, it.test]);
+  const hit = layouts.get(it.id);
+  if (hit && hit.key === key) return hit.layout;
+  ctx.save();
+  const layout = layoutProblem(it, (text, font) => {
+    ctx.font = font;
+    return ctx.measureText(text).width;
+  });
+  ctx.restore();
+  layouts.set(it.id, { key, layout });
+  if (layouts.size > 500) layouts.delete(layouts.keys().next().value);
+  return layout;
+}
+
+export function paintProblem(ctx, it, onLoad) {
+  const { ops, h } = problemLayout(ctx, it);
+  const fs = it.fs || 15;
+  ctx.save();
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(it.x, it.y, it.w, h, fs * 0.6);
+  else ctx.rect(it.x, it.y, it.w, h);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, fs * 0.08);
+  ctx.strokeStyle = it.res ? (it.res.ok ? '#16a34a' : '#dc2626') : '#cbd5e1';
+  ctx.stroke();
+  // Полоска слева — карточка задачи отличается от вставленной картинки.
+  ctx.fillStyle = '#2563eb';
+  ctx.fillRect(it.x, it.y + fs * 0.6, fs * 0.22, h - fs * 1.2);
+  ctx.textBaseline = 'top';
+  for (const op of ops) {
+    if (op.t === 'text') {
+      ctx.font = op.font;
+      ctx.fillStyle = op.color;
+      ctx.fillText(op.text, it.x + op.x, it.y + op.y);
+    } else if (op.t === 'fig') {
+      const rec = imageFor(op.src, onLoad);
+      if (rec.ok) ctx.drawImage(rec.img, it.x + op.x, it.y + op.y, op.w, op.h);
+      else {
+        ctx.fillStyle = '#f2f4f7';
+        ctx.fillRect(it.x + op.x, it.y + op.y, op.w, op.h);
+      }
+    } else if (op.t === 'rule') {
+      ctx.fillStyle = '#e5e7eb';
+      ctx.fillRect(it.x + fs, it.y + op.y, it.w - fs * 2, Math.max(1, fs * 0.06));
+    }
+  }
+  ctx.restore();
+}
+
 // Нарисовать элемент. pathFor — кэш контуров линий (по id).
 export function paintItem(ctx, it, pathFor, onLoad) {
   switch (kindOf(it)) {
@@ -203,6 +259,9 @@ export function paintItem(ctx, it, pathFor, onLoad) {
       break;
     case 'image':
       paintImage(ctx, it, onLoad);
+      break;
+    case 'problem':
+      paintProblem(ctx, it, onLoad);
       break;
     default:
   }

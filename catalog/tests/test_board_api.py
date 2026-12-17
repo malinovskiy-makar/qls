@@ -1,0 +1,73 @@
+"""Поиск задач для доски `/board/` (docs/BOARD.md, «Задача из каталога»).
+
+Сторожит главное: выдача доски — ещё одна публичная выдача, и шлюз качества
+держит в ней так же, как в каталоге (catalog/CLAUDE.md).
+"""
+from django.test import TestCase
+
+from problems.models import Problem
+from problems.tests.factories import make_problem, make_topic
+
+URL = '/catalog/api/board-search/'
+
+
+class BoardSearchTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        topic = make_topic('Монополия', is_canonical=True)
+        cls.ok = make_problem('Монополист с функцией спроса Q = 100 − P.', topic=topic,
+                              title='Монополист и налог', difficulty=3)
+        cls.test = make_problem('Монополист выбирает выпуск. Выберите верное.',
+                                problem_type='тест: один ответ')
+        cls.flagged = make_problem('Монополист скрытый шлюзом.', flagged=True)
+        cls.pending = make_problem('Монополист без ревью.', hidden_pending_review=True)
+        cls.draft = make_problem('Монополист черновик.', status=Problem.Status.DRAFT)
+        cls.broken = make_problem('Монополист битый.',
+                                  content_status=Problem.ContentStatus.NEEDS_FIX)
+
+    def ids(self, query):
+        response = self.client.get(URL, {'q': query})
+        self.assertEqual(response.status_code, 200)
+        return [row['id'] for row in response.json()['results']]
+
+    def test_words_find_only_visible(self):
+        found = self.ids('монополист')
+        self.assertIn(self.ok.pk, found)
+        self.assertIn(self.test.pk, found)
+        for hidden in (self.flagged, self.pending, self.draft, self.broken):
+            self.assertNotIn(hidden.pk, found)
+
+    def test_row_shape(self):
+        rows = self.client.get(URL, {'q': '#%d' % self.ok.pk}).json()['results']
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row['title'], 'Монополист и налог')
+        self.assertEqual(row['difficulty'], 3)
+        self.assertEqual(row['topics'], ['Монополия'])
+        self.assertFalse(row['is_test'])
+        # Строка списка — не полный текст: ответа и решения в ней нет.
+        self.assertEqual(set(row), {'id', 'title', 'snippet', 'difficulty', 'topics', 'is_test'})
+
+    def test_number_query_respects_gate(self):
+        self.assertEqual(self.ids(str(self.test.pk)), [self.test.pk])
+        for hidden in (self.flagged, self.pending, self.draft, self.broken):
+            self.assertEqual(self.ids('#%d' % hidden.pk), [])
+
+    def test_snippet_is_cut(self):
+        long = make_problem('Слово ' * 100)
+        row = self.client.get(URL, {'q': str(long.pk)}).json()['results'][0]
+        self.assertLessEqual(len(row['snippet']), 161)
+        self.assertTrue(row['snippet'].endswith('…'))
+
+    def test_empty_query_is_400(self):
+        self.assertEqual(self.client.get(URL).status_code, 400)
+        self.assertEqual(self.client.get(URL, {'q': '   '}).status_code, 400)
+
+    def test_problem_api_says_test_or_not(self):
+        self.assertTrue(self.client.get('/catalog/api/problem/%d/' % self.test.pk).json()['is_test'])
+        self.assertFalse(self.client.get('/catalog/api/problem/%d/' % self.ok.pk).json()['is_test'])
+
+    def test_search_sets_csrf_cookie(self):
+        # Доска шлёт проверку теста POST-ом; страницу доски отдаёт не Django.
+        response = self.client.get(URL, {'q': 'монополист'})
+        self.assertIn('csrftoken', response.cookies)

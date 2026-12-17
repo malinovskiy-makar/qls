@@ -72,3 +72,28 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .person.following { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--c); }
 #live[data-tool="lasso"], #live[data-tool="shape"] { cursor: crosshair; }
 #live[data-tool="text"] { cursor: text; }
+
+/* Задача из каталога: поиск и панель под карточкой */
+.probsearch { width: min(420px, calc(100vw - 16px)); }
+.probsearch input { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+.probresults { max-height: min(55vh, 420px); overflow: auto; margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.probresults .muted { padding: 8px 4px; color: #6b7280; font-size: 13px; }
+.probrow { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px; cursor: pointer; font: inherit; color: inherit; }
+.probrow:hover, .probrow:focus-visible { background: #eef2ff; }
+.probrow-head { display: flex; gap: 6px; align-items: baseline; font-size: 14px; }
+.probrow-snip { font-size: 12.5px; color: #4b5563; margin-top: 2px; line-height: 1.35; }
+.chip-test { font-size: 11px; color: #1d4ed8; background: #dbeafe; border-radius: 6px; padding: 0 6px; }
+.probpanel { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: #fff;
+  border: 1px solid #dde1e6; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.12); max-width: min(420px, calc(100vw - 8px)); font-size: 14px; }
+.probpanel[hidden] { display: none; }
+.probopts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.probopts button, .probopts a { font: inherit; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #111827; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+.probopts input { font: inherit; min-height: 36px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; flex: 1 1 140px; min-width: 0; }
+.probopts .probopt { min-width: 40px; justify-content: center; }
+.probopts .probopt.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+.probopts .probgo { background: #111827; border-color: #111827; color: #fff; }
+.probnote { white-space: pre-wrap; color: #374151; font-size: 13px; max-height: 40vh; overflow: auto; }
+.probnote:empty { display: none; }
+.probnote.ok { color: #15803d; font-weight: 600; }
+.probnote.bad { color: #b91c1c; }
+.probnote.private { background: #fffbeb; border-radius: 8px; padding: 6px 8px; }

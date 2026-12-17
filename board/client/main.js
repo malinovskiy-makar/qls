@@ -11,7 +11,8 @@ import {
   replaceItems, makeUndoManager, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
 } from './model.js';
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
-import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor } from './render.js';
+import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor, problemLayout } from './render.js';
+import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.js';
 import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
 import { buildPdf } from './pdf-export.js';
 
@@ -832,6 +833,14 @@ function recolorSelection(color) {
   replaceItems(doc, [], items.map((it) => ({ ...it, color })), LOCAL);
 }
 
+// Панель под карточкой задачи (ответ, проверка) — см. «Задача из каталога».
+const probPanel = document.createElement('div');
+probPanel.className = 'probpanel';
+probPanel.hidden = true;
+probPanel.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+probPanel.addEventListener('keydown', (ev) => ev.stopPropagation());
+stage.appendChild(probPanel);
+
 const selMenu = document.createElement('div');
 selMenu.className = 'selmenu';
 selMenu.hidden = true;
@@ -859,8 +868,10 @@ function buildSelectionMenu() {
 function placeSelectionMenu(box) {
   if (current && current.kind === 'move') {
     selMenu.hidden = true;
+    probPanel.hidden = true;
     return;
   }
+  placeProblemPanel(box);
   const s = toScreen(selection.page, box.x + box.w / 2, box.y);
   if (!selMenu.firstChild) buildSelectionMenu();
   selMenu.hidden = false;
@@ -871,6 +882,8 @@ function placeSelectionMenu(box) {
 
 function hideSelectionMenu() {
   selMenu.hidden = true;
+  probPanel.hidden = true;
+  probPanel.dataset.id = '';
 }
 
 // ---------- Текст ----------
@@ -1020,6 +1033,267 @@ document.addEventListener('paste', (e) => {
   }
 });
 
+
+// ---------- Задача из каталога ----------
+//
+// Карточка — обычный элемент листа (kind 'problem'): двигается лассо, уходит в
+// PDF, поверх неё пишут пером. Поиск и текст — те же публичные адреса каталога,
+// что у сайта, и тот же шлюз видимости. Проверка теста — проверка каталога
+// (`/catalog/api/test-check/`), ответ к открытой задаче — только вошедшему на
+// сайте (`/catalog/api/solution/`), как на странице задачи.
+
+const CATALOG = window.BOARD_CATALOG_BASE || '';
+
+function csrfToken() {
+  const m = /(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+async function catalogJson(path, body) {
+  const opts = { credentials: 'same-origin', headers: { Accept: 'application/json' } };
+  if (body !== undefined) {
+    opts.method = 'POST';
+    opts.headers['Content-Type'] = 'application/json';
+    opts.headers['X-CSRFToken'] = csrfToken();
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(`${CATALOG}/catalog/api/${path}`, opts);
+  let data = null;
+  try {
+    data = await r.json();
+  } catch {
+    data = null;
+  }
+  return { status: r.status, data: data || {} };
+}
+
+function problemSearch(box) {
+  box.classList.add('probsearch');
+  box.appendChild(el('div', 'pop-title', 'Задача из каталога'));
+  const input = el('input');
+  input.type = 'search';
+  input.placeholder = 'Слова из условия или номер задачи';
+  input.setAttribute('aria-label', 'Поиск задачи в каталоге');
+  const list = el('div', 'probresults');
+  list.setAttribute('role', 'list');
+  box.append(input, list);
+  let timer = 0;
+  let seq = 0;
+  const run = async () => {
+    const q = input.value.trim();
+    if (!q) {
+      list.textContent = '';
+      return;
+    }
+    const my = ++seq;
+    list.innerHTML = '<div class="muted">Ищу…</div>';
+    try {
+      const { status, data } = await catalogJson(`board-search/?q=${encodeURIComponent(q)}`);
+      if (my !== seq) return;
+      list.textContent = '';
+      if (status !== 200) throw new Error(`ответ ${status}`);
+      if (!data.results.length) list.appendChild(el('div', 'muted', 'Ничего не нашлось. Попробуйте другие слова или номер.'));
+      for (const row of data.results) {
+        const b = el('button', 'probrow');
+        b.type = 'button';
+        b.setAttribute('role', 'listitem');
+        const head = el('div', 'probrow-head');
+        head.append(Object.assign(el('b'), { textContent: `№${row.id} ${row.title}` }));
+        if (row.is_test) head.append(el('span', 'chip-test', 'тест'));
+        const snip = el('div', 'probrow-snip');
+        snip.textContent = texToText(row.snippet);
+        b.append(head, snip);
+        b.addEventListener('click', () => {
+          closePopover();
+          insertProblem(row.id).catch((err) => toast(`Задача не встала: ${err.message}`, 5000));
+        });
+        list.appendChild(b);
+      }
+    } catch (err) {
+      if (my === seq) list.innerHTML = '';
+      if (my === seq) list.appendChild(el('div', 'muted', `Каталог не ответил (${err.message}). Доска должна быть открыта на сайте.`));
+    }
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 350);
+  });
+  input.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') {
+      clearTimeout(timer);
+      run();
+    }
+  });
+  setTimeout(() => input.focus(), 0);
+}
+
+// Размер рисунка до вставки: вёрстке нужны пропорции, а грузится он не сразу.
+function figureSize(src) {
+  return new Promise((resolve) => {
+    const done = () => {
+      const r = imageFor(src, () => {});
+      const w = r.ok ? r.img.naturalWidth || 400 : 0;
+      const h = r.ok ? r.img.naturalHeight || 260 : 0;
+      resolve(w && h ? { src, w, h } : null);
+    };
+    const rec = imageFor(src, () => {
+      done();
+      redraw();
+    });
+    if (rec.ok || rec.failed) done();
+  });
+}
+
+function measureLayout(item) {
+  return problemLayout(bctx, item).h;
+}
+
+async function insertProblem(pid) {
+  toast('Беру задачу из каталога…');
+  const { status, data } = await catalogJson(`problem/${Number(pid)}/`);
+  if (status === 429) throw new Error('слишком много разных задач подряд, подождите немного');
+  if (status !== 200) throw new Error(status === 404 ? 'её нет в открытом каталоге' : `ответ ${status}`);
+  const page = currentPage();
+  if (!page) return;
+  const base = problemFromApi(data);
+  base.figs = (await Promise.all(figureUrls(data.statement_html).map(figureSize))).filter(Boolean);
+  const idx = pageIndex(page);
+  const item = { ...base, id: newStrokeId(doc), page, x: 32, y: 0, h: 0 };
+  item.h = measureLayout(item);
+  item.y = Math.max(16, Math.min(PAGE_H - item.h - 16, cam.y + 24 / cam.z - pageTop(idx)));
+  undo.stopCapturing();
+  addItem(doc, item, LOCAL);
+  setTool('lasso');
+  selection = { page, ids: new Set([item.id]) };
+  toast('Задача на листе. Решайте рядом пером; ответ и проверка — под карточкой', 3500);
+  redraw();
+}
+
+function updateProblem(item, patch) {
+  const next = { ...item, ...patch };
+  for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+  next.h = measureLayout(next);
+  undo.stopCapturing();
+  replaceItems(doc, [], [next], LOCAL);
+  redraw();
+  return next;
+}
+
+
+function selectedProblem() {
+  const items = selectedItems();
+  return items.length === 1 && kindOf(items[0]) === 'problem' ? items[0] : null;
+}
+
+function placeProblemPanel(box) {
+  const it = selectedProblem();
+  if (!it) {
+    probPanel.hidden = true;
+    probPanel.dataset.id = '';
+    return;
+  }
+  // Панель строится один раз на карточку: иначе после проверки пропала бы подсказка.
+  if (probPanel.dataset.id !== it.id) buildProblemPanel(it, it.id);
+  probPanel.hidden = false;
+  const s = toScreen(selection.page, box.x, box.y + box.h);
+  const w = probPanel.offsetWidth || 320;
+  probPanel.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x))}px`;
+  probPanel.style.top = `${Math.min(viewH - (probPanel.offsetHeight || 80) - 4, s.y + 10)}px`;
+}
+
+function buildProblemPanel(it, key) {
+  probPanel.dataset.id = key;
+  probPanel.innerHTML = '';
+  const note = el('div', 'probnote');
+  const say = (text, cls = '') => {
+    note.className = `probnote ${cls}`;
+    note.textContent = text;
+  };
+  if (it.test) {
+    const labels = optionLabels(it);
+    const picked = new Set();
+    const row = el('div', 'probopts');
+    for (const label of labels) {
+      const b = el('button', 'probopt');
+      b.type = 'button';
+      b.textContent = label;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => {
+        if (picked.has(label)) picked.delete(label);
+        else picked.add(label);
+        b.setAttribute('aria-pressed', picked.has(label) ? 'true' : 'false');
+        b.classList.toggle('on', picked.has(label));
+      });
+      row.appendChild(b);
+    }
+    const check = el('button', 'probgo', 'Проверить');
+    check.type = 'button';
+    check.addEventListener('click', async () => {
+      if (!picked.size) return say('Отметьте вариант');
+      say('Проверяю…');
+      try {
+        const { status, data } = await catalogJson(`test-check/${it.pid}/`, { labels: [...picked] });
+        if (status === 403) return say('Сайт не принял запрос: обновите страницу доски', 'bad');
+        if (status !== 200) return say(data.message || `Ответ ${status}`, 'bad');
+        const fresh = strokesOf(doc).get(it.id);
+        if (fresh) updateProblem(fresh, { res: { ok: !!data.correct, who: me.name } });
+        say(data.correct ? 'Верно' : data.correct_count ? `Пока не то. Верных вариантов: ${data.correct_count}` : 'Пока не то', data.correct ? 'ok' : 'bad');
+      } catch (err) {
+        say(`Каталог не ответил: ${err.message}`, 'bad');
+      }
+    });
+    row.appendChild(check);
+    probPanel.appendChild(row);
+  } else {
+    const row = el('div', 'probopts');
+    const input = el('input');
+    input.type = 'text';
+    input.placeholder = 'Ответ';
+    input.value = it.ans || '';
+    input.maxLength = 120;
+    input.setAttribute('aria-label', 'Ответ на задачу');
+    const put = el('button', 'probgo', 'На карточку');
+    put.type = 'button';
+    put.title = 'Записать ответ на карточку: его увидят все на доске';
+    const commit = () => {
+      const fresh = strokesOf(doc).get(it.id);
+      if (fresh) updateProblem(fresh, { ans: input.value.trim().slice(0, 120) || undefined });
+    };
+    put.addEventListener('click', commit);
+    input.addEventListener('keydown', (ev) => ev.key === 'Enter' && commit());
+    row.append(input, put);
+    probPanel.appendChild(row);
+  }
+  const tools = el('div', 'probopts');
+  const reveal = el('button', null, it.test ? 'Показать ответ' : 'Ответ и решение');
+  reveal.type = 'button';
+  reveal.title = 'Видно только вам. Нужен вход на сайте';
+  reveal.addEventListener('click', async () => {
+    say('Открываю…');
+    try {
+      const { status, data } = it.test
+        ? await catalogJson(`test-reveal/${it.pid}/`, {})
+        : await catalogJson(`solution/${it.pid}/`, {});
+      if (status === 403) return say('Ответ видит только вошедший на сайте: войдите на weconomics и обновите доску', 'bad');
+      if (status === 404) return say('У этой задачи нет ответа в каталоге', 'bad');
+      if (status !== 200) return say(`Ответ ${status}`, 'bad');
+      if (it.test) return say(`Верно: ${(data.correct_labels || []).join(', ')} (видно только вам)`, 'ok');
+      // HTML отрисовал наш сервер, но на доску он не попадает: берём только текст.
+      const text = new DOMParser().parseFromString(String(data.html || ''), 'text/html').body.textContent;
+      say(`${texToText(text).slice(0, 1500)}\n(видно только вам)`, 'private');
+    } catch (err) {
+      say(`Каталог не ответил: ${err.message}`, 'bad');
+    }
+  });
+  const open = el('a', null, 'На сайте ↗');
+  open.href = `${CATALOG}/catalog/problem/${it.pid}/`;
+  open.target = '_blank';
+  open.rel = 'noopener';
+  tools.append(reveal, open);
+  probPanel.append(tools, note);
+}
+
 // ---------- Выгрузка в PDF ----------
 
 async function exportPdf() {
@@ -1030,6 +1304,7 @@ async function exportPdf() {
   const srcs = new Set();
   for (const id of pages) if (pageMeta(doc, id).img) srcs.add(pageMeta(doc, id).img.src);
   for (const it of items) if (kindOf(it) === 'image') srcs.add(it.src);
+  for (const it of items) if (kindOf(it) === 'problem') for (const f of it.figs || []) srcs.add(f.src);
   toast('Готовлю PDF…');
   await Promise.all(
     [...srcs].map(
@@ -1354,6 +1629,12 @@ function renderToolbar() {
 
   const insert = group(bar);
   button(insert, `${ICON.image}<span class="txt">Вставить</span>`, 'Вставить картинку или PDF', false, () => fileInput.click());
+  // Задачи каталога — только на сайте: в одиночном файле до каталога не достучаться.
+  if (!LOCAL_ONLY) {
+    button(insert, `${ICON.problem}<span class="txt">Задача</span>`, 'Задача из каталога на лист', false, (ev) => {
+      togglePopover(ev.currentTarget, problemSearch);
+    });
+  }
   const pages = pageList(doc).length;
   button(insert, `${ICON.page}<span class="txt">Страница</span><span class="muted">${pages}</span>`, 'Страница: фон, добавить, очистить', false, (ev) => {
     togglePopover(ev.currentTarget, pageMenu);
@@ -1715,6 +1996,7 @@ const ICON = {
   redo: '<svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5M20 12H9a5 5 0 000 10h2"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></svg>',
+  problem: '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>',
   page: '<svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></svg>',
   download: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
