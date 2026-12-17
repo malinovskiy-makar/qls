@@ -125,3 +125,17 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 #bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 #bar::-webkit-scrollbar, #options::-webkit-scrollbar { display: none; }
 #bar > .group { flex: none; }
+.pop-note { font-size: 13px; color: #4b5563; padding: 2px 6px; max-width: 260px; }
+.classgrid { position: fixed; inset: 0; z-index: 35; background: #eceef1; overflow: auto; display: flex; flex-direction: column; }
+.classgrid-head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #dde1e6; font-size: 16px; }
+.classgrid .probgo { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #111827; color: #fff; font: inherit; cursor: pointer; }
+.classgrid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; padding: 16px; }
+.classcard { background: #fff; border: 2px solid #e5e7eb; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.classcard.ok { border-color: #16a34a; }
+.classcard.bad { border-color: #dc2626; }
+.classcard.go { border-color: #93c5fd; }
+.classcard canvas { width: 100%; height: auto; display: block; border-top: 1px solid #eef1f5; border-bottom: 1px solid #eef1f5; }
+.classcard-top { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 14px; }
+.classcard-top .muted { color: #4b5563; font-size: 13px; }
+.classcard .probopts { padding: 8px 10px; }
+.classgrid .muted { color: #4b5563; }

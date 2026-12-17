@@ -442,6 +442,10 @@ liveCanvas.addEventListener('pointerdown', (e) => {
   const w = toWorld(...local(e));
   const at = locate(w.x, w.y);
   undo.stopCapturing();
+  if (at && frozenForMe(at.page)) {
+    toast('Учитель заморозил листы: смотрим и обсуждаем', 2500);
+    return;
+  }
 
   if (isEraserInput(e)) {
     current = { kind: 'erase', pointerId: e.pointerId, cursor: local(e) };
@@ -1724,6 +1728,215 @@ async function fillHomework(body) {
   body.appendChild(go);
 }
 
+
+// ---------- Режим класса ----------
+//
+// Учитель раздаёт каждому ученику, который сейчас на доске, свой лист — копию
+// текущего (задача, график, что уже нарисовано). Лист помечен в pageMeta:
+// owner (постоянный номер человека, me.id), ownerName, round (раздача),
+// teacher (кто раздал), locked (заморожено). Ученик сам переезжает на свой
+// лист; учитель видит сетку живых листов и может вывести любой на общий экран.
+// ⚠️ Это удобство, а не защита: все листы лежат в одном документе доски,
+// и технически их видит каждый, у кого есть ссылка.
+
+let seenRound = store.get('weco-board-round') || '';
+let gridShade = null;
+let gridTimer = 0;
+
+function students() {
+  const out = [];
+  for (const [id, st] of awareness.getStates()) {
+    if (id === doc.clientID || !st.user?.id) continue;
+    if (!out.some((u) => u.id === st.user.id)) out.push(st.user);
+  }
+  return out;
+}
+
+function roundPages(round) {
+  return pageList(doc).filter((id) => pageMeta(doc, id).round === round);
+}
+
+function latestRound() {
+  let best = null;
+  for (const id of pageList(doc)) {
+    const m = pageMeta(doc, id);
+    if (m.round && m.teacher === me.id && (!best || m.roundAt > best.at)) best = { id: m.round, at: m.roundAt || 0 };
+  }
+  return best?.id || '';
+}
+
+function frozenForMe(page) {
+  const m = pageMeta(doc, page);
+  return !!(m.locked && m.teacher !== me.id);
+}
+
+function classMenu(box) {
+  const kids = students();
+  const round = latestRound();
+  box.appendChild(el('div', 'pop-title', `Режим класса · на доске ${kids.length} ${kids.length === 1 ? 'ученик' : 'учеников'}`));
+  const col = el('div', 'pop-col');
+  const give = button(col, `<span class="txt2">Раздать каждому копию этого листа</span>`, 'Раздать каждому копию этого листа', false, () => {
+    closePopover();
+    distributePages();
+  });
+  give.disabled = !kids.length;
+  if (round) {
+    const pages = roundPages(round);
+    const locked = pages.length && pages.every((id) => pageMeta(doc, id).locked);
+    button(col, `<span class="txt2">Сетка класса (${pages.length})</span>`, 'Сетка класса', false, () => {
+      closePopover();
+      openClassGrid();
+    });
+    button(col, `<span class="txt2">${locked ? 'Разморозить листы' : 'Заморозить листы'}</span>`, locked ? 'Разморозить листы' : 'Заморозить листы', false, () => {
+      closePopover();
+      undo.stopCapturing();
+      doc.transact(() => {
+        for (const id of pages) setPageMeta(doc, id, { locked: !locked }, LOCAL);
+      }, LOCAL);
+      toast(locked ? 'Листы снова можно править' : 'Листы заморожены: ученики только смотрят', 2500);
+    });
+  }
+  if (!kids.length) box.appendChild(el('div', 'muted pop-note', 'Пока на доске нет учеников: отправьте им ссылку.'));
+  box.appendChild(col);
+}
+
+function distributePages() {
+  const src = currentPage();
+  if (!src) return;
+  const kids = students();
+  if (!kids.length) return;
+  const srcMeta = pageMeta(doc, src);
+  const round = `r${Date.now().toString(36)}`;
+  const items = sortedStrokes(doc).filter((it) => it.page === src);
+  undo.stopCapturing();
+  let at = pageList(doc).length;
+  doc.transact(() => {
+    for (const kid of kids) {
+      const meta = { bg: srcMeta.bg || 'grid', owner: kid.id, ownerName: kid.name, round, roundAt: Date.now(), teacher: me.id };
+      if (srcMeta.img) meta.img = srcMeta.img;
+      const page = addPage(doc, LOCAL, meta, at++);
+      const t = Date.now();
+      replaceItems(doc, [], items.map((it, i) => {
+        const { res, ans, ...rest } = it;
+        return { ...rest, id: newStrokeId(doc), page, t: t + i, author: doc.clientID };
+      }), LOCAL);
+    }
+  }, LOCAL);
+  awareness.setLocalStateField('classRound', { id: round, at: Date.now() });
+  toast(`Раздал листы: ${kids.length}. Ученики уже на своих листах`, 3000);
+  openClassGrid();
+}
+
+// Ученик: учитель раздал листы — переехать на свой (один раз на раздачу).
+function checkClassRound() {
+  for (const [id, st] of awareness.getStates()) {
+    if (id === doc.clientID || !st.classRound?.id || st.classRound.id === seenRound) continue;
+    const mine = roundPages(st.classRound.id).find((p) => pageMeta(doc, p).owner === me.id);
+    if (!mine) continue;
+    seenRound = st.classRound.id;
+    store.set('weco-board-round', seenRound);
+    if (following != null) stopFollowing();
+    scrollToPage(mine);
+    toast('Учитель раздал листы: это ваш', 3000);
+  }
+}
+
+function pageStatus(page) {
+  const items = sortedStrokes(doc).filter((it) => it.page === page);
+  const card = items.find((it) => kindOf(it) === 'problem' && it.res);
+  if (card) return card.res.ok ? { text: '✓ тест верно', css: 'ok' } : { text: '✗ пока не то', css: 'bad' };
+  const mine = items.filter((it) => kindOf(it) === 'ink' && it.author !== doc.clientID);
+  if (!mine.length) return { text: 'не начал', css: 'idle' };
+  const ago = Math.round((Date.now() - Math.max(...mine.map((it) => it.t || 0))) / 1000);
+  return ago < 20 ? { text: 'пишет сейчас', css: 'go' } : { text: `писал ${ago < 120 ? `${ago} с` : `${Math.round(ago / 60)} мин`} назад`, css: 'idle' };
+}
+
+function openClassGrid() {
+  closeClassGrid();
+  gridShade = el('div', 'classgrid');
+  gridShade.setAttribute('role', 'dialog');
+  gridShade.setAttribute('aria-label', 'Сетка класса');
+  gridShade.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Escape') closeClassGrid();
+  });
+  document.body.appendChild(gridShade);
+  drawClassGrid();
+}
+
+function closeClassGrid() {
+  if (!gridShade) return;
+  gridShade.remove();
+  gridShade = null;
+}
+
+function drawClassGrid() {
+  if (!gridShade) return;
+  const round = latestRound();
+  const pages = round ? roundPages(round) : [];
+  gridShade.textContent = '';
+  const head = el('div', 'classgrid-head');
+  head.appendChild(Object.assign(el('b'), { textContent: `Режим класса · листов ${pages.length}` }));
+  const back = el('button', 'probgo', 'Вернуться к доске');
+  back.type = 'button';
+  back.addEventListener('click', closeClassGrid);
+  head.appendChild(back);
+  gridShade.appendChild(head);
+  const grid = el('div', 'classgrid-cards');
+  for (const page of pages) {
+    const m = pageMeta(doc, page);
+    const st = pageStatus(page);
+    const card = el('div', `classcard ${st.css}`);
+    const top = el('div', 'classcard-top');
+    top.appendChild(Object.assign(el('b'), { textContent: m.ownerName || 'Ученик' }));
+    top.appendChild(Object.assign(el('span', 'muted'), { textContent: `${st.text}${m.locked ? ' · заморожен' : ''}` }));
+    card.appendChild(top);
+    const c = document.createElement('canvas');
+    const k = 0.42;
+    c.width = Math.round(PAGE_W * k * 1.5);
+    c.height = Math.round(PAGE_W * 0.75 * k * 1.5);
+    const g = c.getContext('2d');
+    g.setTransform(k * 1.5, 0, 0, k * 1.5, 0, 0);
+    paintPage(g, m, k, () => {}, false);
+    for (const it of sortedStrokes(doc)) if (it.page === page) paintItem(g, it, pathFor, () => {});
+    c.setAttribute('aria-hidden', 'true');
+    card.appendChild(c);
+    const acts = el('div', 'probopts');
+    const open = el('button', null, 'Открыть');
+    open.type = 'button';
+    open.addEventListener('click', () => {
+      closeClassGrid();
+      scrollToPage(page);
+    });
+    const show = el('button', null, 'На общий экран');
+    show.type = 'button';
+    show.addEventListener('click', () => {
+      closeClassGrid();
+      scrollToPage(page);
+      summonAll();
+    });
+    acts.append(open, show);
+    card.appendChild(acts);
+    grid.appendChild(card);
+  }
+  if (!pages.length) grid.appendChild(el('p', 'muted', 'Листов ещё нет: раздайте их из меню «Класс».'));
+  gridShade.appendChild(grid);
+}
+
+// Сетка живая: перерисовываем не чаще раза в 700 мс.
+function scheduleGrid() {
+  if (!gridShade || gridTimer) return;
+  gridTimer = setTimeout(() => {
+    gridTimer = 0;
+    drawClassGrid();
+  }, 700);
+}
+strokesOf(doc).observe(scheduleGrid);
+pageMetaOf(doc).observe(() => {
+  scheduleGrid();
+  checkClassRound();
+});
+
 // ---------- Выгрузка в PDF ----------
 
 async function exportPdf() {
@@ -1996,6 +2209,7 @@ awareness.on('change', () => {
     }
   }
   if (following != null) applyFollow();
+  checkClassRound();
   renderPeople();
 });
 undo.on('stack-item-added', renderHistory);
@@ -2091,6 +2305,9 @@ function renderToolbar() {
       renderToolbar();
     });
   if (!LOCAL_ONLY) {
+    button(right, `${ICON.grid}<span class="txt">Класс</span>`, 'Режим класса: лист каждому ученику', false, (ev) => {
+      togglePopover(ev.currentTarget, classMenu);
+    });
     button(right, `${ICON.summon}<span class="txt">Все ко мне</span>`, 'Позвать всех к своему листу: их экран будет следовать за вашим', false, summonAll);
     button(right, `${ICON.link}<span class="txt">Ссылка</span>`, 'Скопировать ссылку на эту доску', false, async (ev) => {
       const b = ev.currentTarget;
@@ -2387,15 +2604,26 @@ function randomId(n) {
   return Array.from(bytes, (b) => a[b % a.length]).join('');
 }
 
+function newMeId() {
+  return `u${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
 function loadMe() {
   try {
     const saved = JSON.parse(store.get('weco-board-me') || 'null');
-    if (saved && saved.name && saved.color) return saved;
+    if (saved && saved.name && saved.color) {
+      // Постоянный номер человека на этом устройстве — им подписан «свой лист» в режиме класса.
+      if (!saved.id) {
+        saved.id = newMeId();
+        store.set('weco-board-me', JSON.stringify(saved));
+      }
+      return saved;
+    }
   } catch {
     /* ничего */
   }
   const colors = ['#2563eb', '#db2777', '#059669', '#d97706', '#7c3aed', '#0891b2'];
-  const fresh = { name: `Гость ${Math.floor(Math.random() * 90 + 10)}`, color: colors[Math.floor(Math.random() * colors.length)] };
+  const fresh = { name: `Гость ${Math.floor(Math.random() * 90 + 10)}`, color: colors[Math.floor(Math.random() * colors.length)], id: newMeId() };
   store.set('weco-board-me', JSON.stringify(fresh));
   return fresh;
 }
@@ -2436,6 +2664,7 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></svg>',
   graph: '<svg viewBox="0 0 24 24"><path d="M4 3.5v16.5h16.5"/><path d="M7 7l11 10M7 17L18 7"/></svg>',
+  grid: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
   problem: '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>',
@@ -2481,5 +2710,7 @@ window.__board = {
   setTool,
   settings,
   goPage: (i) => scrollToPage(pageList(doc)[i]),
+  currentMeta: () => pageMeta(doc, currentPage()),
+  me: () => me,
   textBox,
 };

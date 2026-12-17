@@ -465,6 +465,37 @@ try {
   await a.screenshot({ path: path.join(shotsDir, 'board-summary.png') });
   await a.keyboard.press('Escape');
 
+
+  // Режим класса: учитель (A) раздаёт листы, ученик (B) переезжает на свой.
+  await a.evaluate(() => window.__board.goPage(0));
+  await a.click('button[aria-label="Режим класса: лист каждому ученику"]');
+  const pagesBeforeClass = await a.evaluate(() => window.__board.pageCount());
+  await a.click('.popover button[aria-label="Раздать каждому копию этого листа"]');
+  await b.waitForFunction(() => window.__board.currentMeta().owner === window.__board.me().id, null, { timeout: 8000 }).then(
+    () => check('режим класса: ученик сам переехал на свой лист', true),
+    async () => check('режим класса: ученик сам переехал на свой лист', false, JSON.stringify(await b.evaluate(() => window.__board.currentMeta()))),
+  );
+  check('режим класса: листов стало на один больше', (await a.evaluate(() => window.__board.pageCount())) === pagesBeforeClass + 1);
+  await a.waitForSelector('.classcard');
+  check('режим класса: в сетке карточка ученика', (await a.locator('.classcard').count()) === 1);
+  // Ученик пишет на своём листе — карточка у учителя оживает.
+  const bArea = await b.locator('#live').boundingBox();
+  await stroke(b, bArea.x + 300, bArea.y + 400, bArea.x + 500, bArea.y + 420, 10);
+  await a.waitForFunction(() => /пишет сейчас/.test(document.querySelector('.classcard')?.textContent || ''), null, { timeout: 5000 }).then(
+    () => check('режим класса: учитель видит, что ученик пишет', true),
+    () => check('режим класса: учитель видит, что ученик пишет', false),
+  );
+  await a.screenshot({ path: path.join(shotsDir, 'board-class.png') });
+  await a.click('.classgrid button:has-text("Вернуться к доске")');
+  // Заморозка: ученик больше не может писать.
+  await a.click('button[aria-label="Режим класса: лист каждому ученику"]');
+  await a.click('.popover button[aria-label="Заморозить листы"]');
+  await b.waitForFunction(() => window.__board.currentMeta().locked === true);
+  const frozenBefore = await count(b);
+  await stroke(b, bArea.x + 300, bArea.y + 480, bArea.x + 500, bArea.y + 490, 10);
+  await b.waitForTimeout(300);
+  check('режим класса: замороженный лист не правится', (await count(b)) === frozenBefore);
+
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
 } finally {
