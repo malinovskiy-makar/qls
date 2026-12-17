@@ -52,6 +52,8 @@
         <a class="fin-btn" id="btn-home" href="/game/" hidden><span>В обычную игру</span>{% include "_icon.html" with name="arrow_right" %}</a>
         <button type="button" class="fin-btn fin-work" id="btn-mistakes" hidden><span>Работа над ошибками</span><span class="n" id="btn-mistakes-n"></span></button>
         <button type="button" class="fin-btn" id="btn-review" hidden><span>Разобрать ошибки и пропуски</span><span class="n" id="btn-review-n"></span></button>
+        {% comment %} «Побей мой результат» (мини-апп, 18.12.2026): только у обычного раунда — набор, дуэль и вызов дня уже сами по себе общие. {% endcomment %}
+        <a class="fin-btn" id="btn-challenge" href="/play/" hidden><span>Вызвать друга на эти вопросы</span>{% include "_icon.html" with name="duel" %}</a>
         <button type="button" class="fin-btn" id="btn-share" hidden><span>Поделиться результатом</span>{% include "_icon.html" with name="share" %}</button>
         <a class="fin-btn" id="btn-catalog" href="/catalog/"><span>Темы этого раунда в каталоге</span>{% include "_icon.html" with name="arrow_right" %}</a>
         <p class="fin-share-note" id="share-note" hidden>ссылка на результат открывается у всех, без входа</p>

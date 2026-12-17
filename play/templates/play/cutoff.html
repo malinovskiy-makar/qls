@@ -1,0 +1,61 @@
+{% extends 'play/base.html' %}
+{% block title %}Угадай проходной{% endblock %}
+{% block content %}
+<h1 class="pl-h1">Угадай проходной</h1>
+<p class="pl-lead">{{ contest.subtitle }}. Назови балл из {{ contest.max_value }}, с которого пройдут на регион. Ближе всех к приказу ДОНМ — побеждает.</p>
+
+<div class="pl-card">
+  <table class="pl-table">
+    <thead><tr><th>Класс</th>{% for y in years %}<th>{{ y }}</th>{% endfor %}<th>Твой</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr{% if r.grade == sel %} class="me"{% endif %}><td>{{ r.grade }}</td>{% for v in r.values %}<td>{{ v|default:"—" }}</td>{% endfor %}<td>{{ r.mine|default:"—" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="pl-muted" style="margin:8px 0 0">Год — год регионального этапа. Источник: {{ contest.source }}.</p>
+</div>
+
+{% if open_now %}
+  {% if user.is_authenticated %}
+  <form method="post" class="pl-card">{% csrf_token %}
+    <label class="pl-l" for="cg">Класс</label>
+    <select class="pl-input" id="cg" name="grade">{% for r in rows %}<option value="{{ r.grade }}"{% if r.grade == sel %} selected{% endif %}>{{ r.grade }} класс</option>{% endfor %}</select>
+    <label class="pl-l" for="cv">Проходной балл</label>
+    <input class="pl-input" id="cv" name="value" type="number" inputmode="numeric" min="0" max="{{ contest.max_value }}" required>
+    {% if error %}<p class="pl-bad">{{ error }}</p>{% endif %}
+    <p class="pl-muted">Прогноз можно менять до {{ contest.deadline|date:"j E, H:i" }} по Москве.</p>
+    <button class="pl-btn" type="submit" style="width:100%">Сохранить прогноз</button>
+  </form>
+  {% else %}
+  <div class="pl-card">
+    <p style="margin:0 0 12px">Чтобы прогноз засчитали, нужен аккаунт на сайте.</p>
+    <div class="pl-row"><a class="pl-btn" href="{% url 'login' %}?next={% url 'play:cutoff' %}">Войти</a><a class="pl-btn ghost" href="{% url 'register' %}?next={% url 'play:cutoff' %}">Создать аккаунт</a></div>
+  </div>
+  {% endif %}
+{% elif not contest.actual %}
+  <p class="pl-note">Приём прогнозов закрыт. Ждём приказ ДОНМ — итог появится здесь.</p>
+{% endif %}
+
+{% if mine %}
+<div class="pl-card">
+  <b>Наш прогноз</b>
+  <p class="pl-muted" style="margin:4px 0 8px">Открывается после твоего ответа по классу.</p>
+  {% for r in rows %}{% if r.ours %}<p style="margin:2px 0">{{ r.grade }} класс: твой {{ r.mine }}, наш {{ r.ours }}</p>{% endif %}{% endfor %}
+</div>
+{% endif %}
+
+{% if contest.actual %}
+<div class="pl-card">
+  <b>Итог: {% for r in rows %}{{ r.grade }} кл. — {{ r.actual|default:"—" }}{% if not forloop.last %}, {% endif %}{% endfor %}</b>
+  <p class="pl-muted">{{ contest.actual_source }}</p>
+  <div class="pl-row" style="margin:8px 0">{% for r in rows %}<a class="pl-btn ghost" href="?g={{ r.grade }}">{{ r.grade }} класс</a>{% endfor %}</div>
+  {% if board %}
+  <table class="pl-table"><thead><tr><th>Кто</th><th>Прогноз</th><th>Промах</th></tr></thead><tbody>
+  {% for b in board %}<tr{% if b.user == user %} class="me"{% endif %}><td>{{ forloop.counter }}. {{ b.user.username }}</td><td>{{ b.value }}</td><td>{{ b.miss }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="pl-muted">Прогнозов на {{ sel }} класс не было.</p>{% endif %}
+</div>
+{% endif %}
+<a class="pl-btn ghost" href="{% url 'play:chances' %}">Оценить свои шансы</a>
+{% endblock %}

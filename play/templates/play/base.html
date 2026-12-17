@@ -1,0 +1,21 @@
+{% extends 'catalog/base.html' %}{% load static %}
+{% comment %}
+Основа экранов мини-аппа (`/play/`). Шапка сайта заменена узкой строкой:
+внутри Telegram полная навигация лишняя, а вне его человек может уйти на
+сайт по ссылке «Weconomics». Мост к Telegram (`play/tg.js`) подключён в
+`templates/_tokens.html`, то есть на всех страницах сайта.
+{% endcomment %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'play/play.css' %}">
+{% block play_head %}{% endblock %}
+{% endblock %}
+{% block nav %}
+<div class="pl-bar">
+  {% if not is_play_home %}<a class="pl-back" href="{% url 'play:home' %}">{% include '_icon.html' with name='chevron_left' %}</a>{% endif %}
+  <a href="/">Weconomics</a>
+  {% if user.is_authenticated %}<span class="pl-me">{{ user.username }}</span>{% else %}<a class="pl-me" href="{% url 'login' %}?next={{ request.path|urlencode }}">Войти</a>{% endif %}
+</div>
+{% endblock %}
+{% block main_class %}pl-wrap{% endblock %}
+{# Плавающая кнопка отзыва перекрывала кнопки игр на телефоне; отзыв остаётся на сайте. #}
+{% block feedback %}{% endblock %}

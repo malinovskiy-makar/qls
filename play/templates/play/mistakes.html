@@ -1,0 +1,21 @@
+{% extends 'play/base.html' %}
+{% block title %}Мои ошибки{% endblock %}
+{% block content %}
+<h1 class="pl-h1">Мои ошибки</h1>
+{% if guest %}
+  <p class="pl-lead">Здесь собираются вопросы Wecon Rush, где ты ошибся за неделю. Чтобы их помнить, нужен аккаунт.</p>
+  <div class="pl-row"><a class="pl-btn" href="{% url 'login' %}?next={% url 'play:mistakes' %}">Войти</a><a class="pl-btn ghost" href="{% url 'register' %}?next={% url 'play:mistakes' %}">Создать аккаунт</a></div>
+{% elif rows %}
+  <p class="pl-lead">Неверные ответы за 7 дней. Повтори их, пока не начнёшь отвечать сразу.</p>
+  {% for r in rows %}
+  <form method="post" class="pl-card" style="display:flex;align-items:center;gap:12px">{% csrf_token %}
+    <input type="hidden" name="mode" value="{{ r.mode }}">
+    <span style="flex:1"><b>{{ r.title }}</b><br><span class="pl-muted">{{ r.n }} вопр.</span></span>
+    <button class="pl-btn" type="submit">Повторить</button>
+  </form>
+  {% endfor %}
+{% else %}
+  <p class="pl-lead">За неделю ошибок нет. Сыграй вызов дня — и сюда попадёт то, что не получилось.</p>
+  <a class="pl-btn" href="{% url 'game:daily' %}">Вызов дня</a>
+{% endif %}
+{% endblock %}

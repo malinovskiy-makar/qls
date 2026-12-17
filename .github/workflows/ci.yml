@@ -120,7 +120,7 @@ jobs:
       # средней и высокой важности ноль, код возврата 0.
       - name: bandit
         run: >-
-          bandit -r problems catalog teacher student game calc2 config olympiads vp -ll
+          bandit -r problems catalog teacher student game calc2 config olympiads vp play -ll
 
       # ⚠️ Проверяем БОЕВОЙ лок, а не dev: уязвимость в линтере на сервер
       # не поедет, а уязвимость в Django поедет.
@@ -298,9 +298,9 @@ jobs:
       - name: Прогон (два шага)
         run: |
           set +e
-          QLS_TEST_LOCAL_CACHE=1 python manage.py test problems catalog teacher student calc2 game calendar_stub config olympiads vp legal --exclude-tag=serial --settings=config.settings_test_pg --verbosity 2 --noinput
+          QLS_TEST_LOCAL_CACHE=1 python manage.py test problems catalog teacher student calc2 game calendar_stub config olympiads vp legal play --exclude-tag=serial --settings=config.settings_test_pg --verbosity 2 --noinput
           result_a=$?
-          python manage.py test problems catalog teacher student calc2 game calendar_stub config olympiads vp legal --tag=serial --settings=config.settings_test_pg --verbosity 2 --noinput
+          python manage.py test problems catalog teacher student calc2 game calendar_stub config olympiads vp legal play --tag=serial --settings=config.settings_test_pg --verbosity 2 --noinput
           result_b=$?
           test "$result_a" -eq 0 && test "$result_b" -eq 0
 

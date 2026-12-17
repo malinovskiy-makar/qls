@@ -1,0 +1,117 @@
+{
+ "decisions": [
+  {
+   "loc": 0,
+   "p": 7,
+   "q": 10
+  },
+  {
+   "loc": 1,
+   "p": 5,
+   "q": 6
+  },
+  {
+   "loc": 0,
+   "p": 9,
+   "q": 15
+  }
+ ],
+ "festivals": [
+  {
+   "seed": 1,
+   "totals": {
+    "me": -54,
+    "b0": 71,
+    "b1": 65
+   },
+   "styles": [
+    "mid",
+    "nich"
+   ]
+  },
+  {
+   "seed": 7,
+   "totals": {
+    "me": -41,
+    "b0": 55,
+    "b1": 53
+   },
+   "styles": [
+    "dump",
+    "nich"
+   ]
+  },
+  {
+   "seed": 1016,
+   "totals": {
+    "me": 3,
+    "b0": 89,
+    "b1": 61
+   },
+   "styles": [
+    "nich",
+    "mid"
+   ]
+  },
+  {
+   "seed": 4242,
+   "totals": {
+    "me": -20,
+    "b0": -58,
+    "b1": 63
+   },
+   "styles": [
+    "prem",
+    "dump"
+   ]
+  },
+  {
+   "seed": 12345,
+   "totals": {
+    "me": -24,
+    "b0": 60,
+    "b1": 50
+   },
+   "styles": [
+    "dump",
+    "nich"
+   ]
+  },
+  {
+   "seed": 99999,
+   "totals": {
+    "me": 34,
+    "b0": 54,
+    "b1": 40
+   },
+   "styles": [
+    "nich",
+    "dump"
+   ]
+  },
+  {
+   "seed": 54321,
+   "totals": {
+    "me": -14,
+    "b0": 78,
+    "b1": 64
+   },
+   "styles": [
+    "nich",
+    "mid"
+   ]
+  },
+  {
+   "seed": 1000,
+   "totals": {
+    "me": -10,
+    "b0": 48,
+    "b1": 20
+   },
+   "styles": [
+    "mid",
+    "dump"
+   ]
+  }
+ ]
+}

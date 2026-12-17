@@ -1,0 +1,16 @@
+{% extends 'play/base.html' %}{% load static %}
+{% block title %}Фудкорт{% endblock %}
+{% block content %}
+<h1 class="pl-h1">Фудкорт</h1>
+<div id="fc-app" aria-live="polite"><noscript>Для игры нужен JavaScript.</noscript></div>
+{% if board %}
+<details class="pl-card" style="margin-top:16px"><summary><b>Таблица фестиваля {{ cfg.seed }}</b></summary>
+  <table class="pl-table">{% for r in board %}<tr{% if r.me %} class="me"{% endif %}><td>{{ r.place }}. {{ r.name }}</td><td>{{ r.total }}</td></tr>{% endfor %}</table>
+</details>
+{% endif %}
+<details class="pl-card"><summary><b>Как это связано с экономикой</b></summary>
+<p>Покупатели с разными бюджетами — это кривая спроса: чем ниже цена, тем больше людей готовы купить. Ты выбираешь цену и объём, как фирма, а соперники отбирают покупателей ценой — так работает конкуренция. События раундов сдвигают спрос (дождь, автобус, VIP) или издержки (мясо, налог).</p>
+</details>
+{{ cfg|json_script:"fc-cfg" }}
+{% endblock %}
+{% block extra_js %}<script src="{% static 'play/foodcourt.js' %}"></script>{% endblock %}

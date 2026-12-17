@@ -1,0 +1,27 @@
+{% extends 'play/base.html' %}
+{% block title %}Играть{% endblock %}
+{% block content %}
+<h1 class="pl-h1">Экономика каждый день</h1>
+<p class="pl-lead">Пара минут в день: вызов, игра или задача на график.</p>
+
+<div class="pl-grid">
+  <a class="pl-tile wide" href="{% url 'game:daily' %}">
+    {% include '_icon.html' with name='calendar' %}
+    <span class="pl-t"><b>Вызов дня</b><span>Четыре набора на сегодня, одна попытка</span></span>
+    {% if streak %}<span class="pl-streak" title="Серия дней">{% include '_icon.html' with name='flame' %}{{ streak.current }}</span>{% endif %}
+  </a>
+  <a class="pl-tile" href="{% url 'play:foodcourt' %}">{% include '_icon.html' with name='trophy' %}<b>Фудкорт</b><span>Цена, закупка и место против соперников</span></a>
+  <a class="pl-tile" href="{% url 'play:shift' %}">{% include '_icon.html' with name='chart' %}<b>Покажи сдвиг</b><span>Новость — двигай кривую</span></a>
+  <a class="pl-tile" href="{% url 'game:page' %}">{% include '_icon.html' with name='bolt' %}<b>Wecon Rush</b><span>Тесты на скорость, дуэли</span></a>
+  <a class="pl-tile" href="{% url 'play:mistakes' %}">{% include '_icon.html' with name='refresh' %}<b>Мои ошибки</b><span>Вопросы, где ошибся за неделю</span></a>
+  <a class="pl-tile" href="{% url 'play:cutoff' %}">{% include '_icon.html' with name='target' %}<b>Угадай проходной</b><span>Регион, Москва, 2027</span></a>
+  <a class="pl-tile" href="{% url 'play:chances' %}">{% include '_icon.html' with name='sliders' %}<b>Оцени шансы</b><span>Твой балл против проходных</span></a>
+  <a class="pl-tile wide" href="{% url 'play:reminders' %}">
+    {% include '_icon.html' with name='telegram' %}
+    <span class="pl-t"><b>Напоминания</b><span>Вызов дня и туры твоих олимпиад — сообщением в Telegram</span></span>
+  </a>
+</div>
+{% if not user.is_authenticated %}
+<p class="pl-note">Играть можно без входа. Аккаунт нужен, чтобы сохранять серию и попадать в таблицы. <a href="{% url 'login' %}?next={% url 'play:home' %}">Войти</a> · <a href="{% url 'register' %}?next={% url 'play:home' %}">Создать аккаунт</a></p>
+{% endif %}
+{% endblock %}

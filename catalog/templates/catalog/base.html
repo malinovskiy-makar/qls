@@ -132,7 +132,7 @@ button:focus-visible {
 <body{% block body_attrs %}{% endblock %}>
 {% include '_metrika_noscript.html' %}
 
-{% include '_nav.html' %}
+{% block nav %}{% include '_nav.html' %}{% endblock %}
 
 {% comment %}
 Класс полосы — блок: страница задачи шире общей полосы (ADR 0078, `pd-wrap`),
@@ -200,7 +200,7 @@ document.addEventListener('DOMContentLoaded', function () {
 {% include '_cookie_bar.html' %}
 {% comment %}Подвал с документами и метка версии — только где он нужен (решение владельца 29.10.2026, Notion «Решения»): главная, профиль, /legal/, вход, регистрация, «Почти готово». Список — в `templates/_site_footer.html`. По умолчанию пусто.{% endcomment %}
 {% block site_footer %}{% endblock %}
-{% include '_feedback.html' %}
+{% block feedback %}{% include '_feedback.html' %}{% endblock %}
 {% include '_track.html' %}
 {% include '_problem_report.html' %}
 </body>

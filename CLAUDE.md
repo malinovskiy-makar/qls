@@ -115,7 +115,7 @@ venv313/Scripts/python.exe manage.py runserver   # Windows
 ruff check .
 
 # 2. security — статический разбор и уязвимости зависимостей
-bandit -r problems catalog teacher student game calc2 config olympiads vp -ll
+bandit -r problems catalog teacher student game calc2 config olympiads vp play -ll
 pip-audit -r requirements/base.txt
 
 # 3. migrations — схема с нуля (нужен пустой PostgreSQL 17, см. docker-compose.dev.yml)
@@ -123,7 +123,7 @@ python manage.py migrate --noinput --settings=config.settings_test_pg
 python manage.py makemigrations --check --dry-run --settings=config.settings_test_pg
 
 # 4. tests — полный набор на PostgreSQL (см. ниже про два шага)
-python scripts/run_tests.py problems catalog teacher student calc2 game calendar_stub config olympiads vp legal \
+python scripts/run_tests.py problems catalog teacher student calc2 game calendar_stub config olympiads vp legal play \
   --settings=config.settings_test_pg --verbosity 2
 
 # 5. deploy-check — боевые настройки глазами Django (переменные окружения — см. ci.yml, джоб deploy-check)
@@ -353,6 +353,7 @@ sources_tidy | titles_from_candidates | tags_merge_legacy | parts_relabel_letter
 | `calendar_stub` | Календарь занятий |
 | `olympiads` | Справочник олимпиад: даты туров, льготы вузов, комплекты |
 | `vp` | Тренажёр «Высшей пробы», 1 и 2 тур: варианты из файлов, таймер, подсчёт баллов ([ADR 0124](docs/adr/0124-vp-app-separate-from-bank.md), [0158](docs/adr/0158-vp-tour2-in-vp-rules-by-tour-number-kind-visibility.md)) |
+| `play` | Мини-апп `/play/` (сайт и Telegram Mini App): вызов дня, «Побей мой результат», «Мои ошибки», «Угадай проходной», «Оцени шансы», «Покажи сдвиг», «Фудкорт», напоминания ботом ([docs/PLAY.md](docs/PLAY.md), [ADR 0181](docs/adr/0181-telegram-miniapp-play-app.md)); модели — в `problems/models_play.py` |
 | `legal` | Правовые документы `/legal/*`, экран согласия, защита помощника, проверка реквизитов; **модель `ConsentRecord` живёт в `problems/models_legal.py`** (правило «модели только в `problems`» не нарушено) |
 
 **Тренажёр ВП, 2 тур (25.10.2026, ADR 0158):** раздел показывает 2 тур (`vp/config.py`: `CURRENT_TOUR = 2`,

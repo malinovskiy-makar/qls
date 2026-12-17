@@ -1,0 +1,33 @@
+{% extends 'play/base.html' %}
+{% block title %}Напоминания{% endblock %}
+{% block content %}
+<h1 class="pl-h1">Напоминания</h1>
+{% if guest %}
+  <p class="pl-lead">Бот напомнит о вызове дня и о турах олимпиад, которые ты отметил. Для этого нужен аккаунт на сайте.</p>
+  <div class="pl-row"><a class="pl-btn" href="{% url 'login' %}?next={% url 'play:reminders' %}">Войти</a><a class="pl-btn ghost" href="{% url 'register' %}?next={% url 'play:reminders' %}">Создать аккаунт</a></div>
+{% else %}
+  <p class="pl-lead">Сообщения приходят от бота Weconomics в Telegram. Только то, что ты включишь здесь.</p>
+  <form method="post" class="pl-card">{% csrf_token %}
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:0 0 12px"><input type="checkbox" name="daily" value="1"{% if pref.daily %} checked{% endif %} style="width:22px;height:22px">
+      <span><b>Вызов дня</b><br><span class="pl-muted">Раз в день, если ещё не играл</span></span></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:0 0 12px"><input type="checkbox" name="olympiads" value="1"{% if pref.olympiads %} checked{% endif %} style="width:22px;height:22px">
+      <span><b>Туры моих олимпиад</b><br><span class="pl-muted">За неделю и за день до события. {% if follows %}Отмечено олимпиад: {{ follows }}.{% else %}Пока ни одной: отметь звёздочкой в <a href="{% url 'olympiads:list' %}">разделе олимпиад</a>.{% endif %}</span></span></label>
+    <button class="pl-btn" type="submit" style="width:100%">Сохранить</button>
+    {% if saved %}<p class="pl-ok" role="status">Сохранено.</p>{% endif %}
+  </form>
+  <div class="pl-card">
+    {% if linked %}
+      <p style="margin:0" class="pl-ok"><b>Telegram привязан.</b></p>
+      <p class="pl-muted" style="margin:4px 0 0">Привязка не даёт входа на сайт — только адрес для сообщений.</p>
+    {% elif not tg_on %}
+      <p style="margin:0">Бот сейчас недоступен. Настройки сохранятся, сообщения начнут приходить после привязки.</p>
+    {% elif bot_link %}
+      <p style="margin:0 0 10px">Открой бота и нажми «Старт» — привязка займёт секунду. Ссылка действует 30 минут.</p>
+      <a class="pl-btn" href="{{ bot_link }}" target="_blank" rel="noopener" style="width:100%">Открыть бота</a>
+    {% else %}
+      <p style="margin:0 0 10px">Чтобы бот мог писать, привяжи Telegram. Это не вход: войти через Telegram нельзя.</p>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="link"><button class="pl-btn ghost" type="submit" style="width:100%">Привязать Telegram</button></form>
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}
