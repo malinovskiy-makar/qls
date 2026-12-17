@@ -102,3 +102,26 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .askpanel { border-color: #93c5fd; }
 .askpanel .probopts button.on { background: #2563eb; border-color: #2563eb; color: #fff; }
 .askpanel .probopts button:disabled { opacity: .5; }
+.summary-shade { position: fixed; inset: 0; z-index: 40; background: rgba(17,24,39,.45); display: flex; align-items: flex-start; justify-content: center; padding: 40px 12px; overflow: auto; }
+.summary { background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.3); padding: 20px 22px; width: min(920px, 100%); box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; }
+.summary-head { display: flex; justify-content: space-between; align-items: center; }
+.summary-head h2 { margin: 0; font-size: 22px; }
+.summary-head button { width: 44px; height: 44px; border: 0; background: none; font-size: 24px; cursor: pointer; border-radius: 10px; }
+.summary-cols { display: flex; flex-wrap: wrap; gap: 16px; }
+.summary-cols section { flex: 1 1 340px; min-width: 0; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.summary-cols h3 { margin: 0; font-size: 16px; }
+.summary .muted { color: #4b5563; font-size: 13.5px; margin: 0; }
+.summary-notes { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.45; }
+.summary-slots { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.summary-slot { display: flex; gap: 10px; align-items: flex-start; background: #f8fafc; border-radius: 8px; padding: 8px 10px; }
+.summary-kind { flex: none; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: #e0e7ff; color: #3730a3; margin-top: 2px; }
+.summary-text { flex: 1; min-width: 0; font-size: 14px; }
+.summary-slot button { flex: none; min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.summary .probgo { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #111827; color: #fff; font: inherit; cursor: pointer; }
+.summary .probgo:disabled { opacity: .5; }
+
+/* Панель инструментов — одной строкой: перенос на вторую строку двигал лист
+   под пером при смене инструмента. Не влезает — прокручивается вбок. */
+#bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+#bar::-webkit-scrollbar, #options::-webkit-scrollbar { display: none; }
+#bar > .group { flex: none; }

@@ -1584,6 +1584,146 @@ function placeAskReply() {
   redraw();
 }
 
+
+// ---------- Итог урока: конспект и домашка ----------
+//
+// Конспект — PDF всех листов и пометки «в конспект» синего ящика. Домашка —
+// четыре места из каталога по задачам, что были на доске
+// (`/catalog/api/board-homework/`); собрать и выдать её — обычная сборка
+// работы на сайте (`/teacher/work/start/?ids=…`), там же выбирают учеников.
+
+function boardProblems() {
+  return sortedStrokes(doc).filter((it) => kindOf(it) === 'problem');
+}
+
+function openSummary() {
+  closePopover();
+  const shade = el('div', 'summary-shade');
+  const box = el('div', 'summary');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'Итог урока');
+  shade.appendChild(box);
+  const close = () => shade.remove();
+  shade.addEventListener('pointerdown', (ev) => {
+    if (ev.target === shade) close();
+  });
+  box.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Escape') close();
+  });
+  const head = el('div', 'summary-head');
+  head.appendChild(el('h2', null, 'Итог урока'));
+  const x = el('button', null, '×');
+  x.type = 'button';
+  x.setAttribute('aria-label', 'Закрыть итог урока');
+  x.addEventListener('click', close);
+  head.appendChild(x);
+  box.appendChild(head);
+
+  const cols = el('div', 'summary-cols');
+  // Конспект.
+  const notes = el('section');
+  notes.appendChild(el('h3', null, 'Конспект'));
+  notes.appendChild(el('p', 'muted', `Листов: ${pageList(doc).length}. В PDF уходит всё, что на них.`));
+  const marked = sortedStrokes(doc).filter((it) => kindOf(it) === 'text' && it.note);
+  if (marked.length) {
+    const list = el('ul', 'summary-notes');
+    for (const it of marked) {
+      const li = el('li');
+      li.textContent = String(it.text).replace(/^Конспект:\n/, '').replace(/\n/g, ' ').slice(0, 220);
+      list.appendChild(li);
+    }
+    notes.appendChild(list);
+  } else {
+    notes.appendChild(el('p', 'muted', 'Пометок «в конспект» нет: обведите кусок синим ящиком и выберите «В конспект».'));
+  }
+  const pdf = el('button', 'probgo', 'Скачать PDF урока');
+  pdf.type = 'button';
+  pdf.addEventListener('click', () => exportPdf().catch((err) => toast(`PDF не получился: ${err.message}`, 5000)));
+  notes.appendChild(pdf);
+  cols.appendChild(notes);
+
+  // Домашка.
+  const hw = el('section');
+  hw.appendChild(el('h3', null, 'Домашка: четыре задачи'));
+  const body = el('div', 'summary-hw');
+  hw.appendChild(body);
+  cols.appendChild(hw);
+  box.appendChild(cols);
+  document.body.appendChild(shade);
+  x.focus();
+  fillHomework(body);
+}
+
+async function fillHomework(body) {
+  const cards = boardProblems();
+  if (LOCAL_ONLY) {
+    body.appendChild(el('p', 'muted', 'Домашка собирается из каталога — откройте доску на сайте.'));
+    return;
+  }
+  if (!cards.length) {
+    body.appendChild(el('p', 'muted', 'На доске нет задач из каталога. Положите хотя бы одну кнопкой «Задача» — домашка соберётся по ней.'));
+    return;
+  }
+  body.appendChild(el('p', 'muted', 'Подбираю…'));
+  const ids = [...new Set(cards.map((it) => it.pid))].join(',');
+  const wrong = [...new Set(cards.filter((it) => it.res && !it.res.ok).map((it) => it.pid))].join(',');
+  let data;
+  try {
+    const r = await catalogJson(`board-homework/?ids=${ids}${wrong ? `&wrong=${wrong}` : ''}`);
+    if (r.status !== 200) throw new Error(`ответ ${r.status}`);
+    data = r.data;
+  } catch (err) {
+    body.textContent = '';
+    body.appendChild(el('p', 'muted', `Каталог не ответил (${err.message}).`));
+    return;
+  }
+  body.textContent = '';
+  const picked = data.slots.map(() => 0);
+  const list = el('div', 'summary-slots');
+  body.appendChild(list);
+  const go = el('button', 'probgo', 'Собрать работу на сайте ↗');
+  go.type = 'button';
+  const chosen = () => data.slots.map((slot, i) => slot.candidates[picked[i]]).filter(Boolean);
+  const draw = () => {
+    list.textContent = '';
+    data.slots.forEach((slot, i) => {
+      const row = el('div', 'summary-slot');
+      row.appendChild(el('span', 'summary-kind', slot.label));
+      const c = slot.candidates[picked[i]];
+      const text = el('div', 'summary-text');
+      if (c) {
+        const b = el('b');
+        b.textContent = `№${c.id} ${c.title}`;
+        const snip = el('div', 'probrow-snip');
+        snip.textContent = texToText(c.snippet);
+        text.append(b, snip);
+      } else {
+        text.appendChild(el('span', 'muted', 'Подходящей задачи в каталоге нет'));
+      }
+      row.appendChild(text);
+      if (slot.candidates.length > 1) {
+        const swap = el('button', null, 'Заменить');
+        swap.type = 'button';
+        swap.addEventListener('click', () => {
+          picked[i] = (picked[i] + 1) % slot.candidates.length;
+          draw();
+        });
+        row.appendChild(swap);
+      }
+      list.appendChild(row);
+    });
+    go.disabled = !chosen().length;
+  };
+  draw();
+  go.addEventListener('click', () => {
+    const keys = [...new Set(chosen().map((c) => c.id))].join(',');
+    window.open(`${CATALOG}/teacher/work/start/?ids=${keys}`, '_blank', 'noopener');
+  });
+  body.appendChild(el('p', 'muted', 'На сайте откроется сборка работы с этими задачами: там выбирают учеников и срок.'));
+  body.appendChild(go);
+}
+
 // ---------- Выгрузка в PDF ----------
 
 async function exportPdf() {
@@ -1933,6 +2073,7 @@ function renderToolbar() {
   button(insert, `${ICON.page}<span class="txt">Страница</span><span class="muted">${pages}</span>`, 'Страница: фон, добавить, очистить', false, (ev) => {
     togglePopover(ev.currentTarget, pageMenu);
   });
+  button(insert, `${ICON.flag}<span class="txt">Итог урока</span>`, 'Итог урока: конспект и домашка', false, openSummary);
   button(insert, `${ICON.download}<span class="txt">PDF</span>`, 'Скачать всю доску в PDF', false, () => {
     exportPdf().catch((err) => toast(`PDF не получился: ${err.message}`, 5000));
   });
@@ -2295,6 +2436,7 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></svg>',
   graph: '<svg viewBox="0 0 24 24"><path d="M4 3.5v16.5h16.5"/><path d="M7 7l11 10M7 17L18 7"/></svg>',
+  flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
   problem: '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>',
   page: '<svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></svg>',

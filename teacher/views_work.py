@@ -357,7 +357,39 @@ def work_start(request):
     if refusal is not None:
         return refusal
     state = flow_state(request)
+    prefill = board_prefill(request.GET.get('ids'))
+    # С доски (`/board/`, «Итог урока») приходят номера задач: корзина
+    # собирается из них, и человек сразу видит состав, а не пустой каталог.
+    step = 'teacher:work_compose' if prefill else 'teacher:work_pick'
     return render(request, 'teacher/work/start.html', {
-        'next_url': reverse('teacher:work_pick') + flow_query(state),
+        'next_url': reverse(step) + flow_query(state),
         'storage': state['storage'],
+        'prefill': prefill,
     })
+
+
+#: Сколько задач доска может положить в корзину за раз.
+BOARD_PREFILL_MAX = 12
+
+
+def board_prefill(raw):
+    """`?ids=4812,977` → [{key, title}] видимых задач каталога, в том же порядке.
+
+    Номера пришли из адреса — то есть от кого угодно. Берём только целые,
+    не больше `BOARD_PREFILL_MAX`, и только видимые каталогу: скрытая шлюзом
+    задача не должна попасть в работу обходом через доску.
+    """
+    from problems.models import Problem
+
+    ids = []
+    for chunk in str(raw or '').split(',')[:BOARD_PREFILL_MAX]:
+        chunk = chunk.strip()
+        if chunk.isdigit() and int(chunk) not in ids:
+            ids.append(int(chunk))
+    if not ids:
+        return []
+    found = {p.pk: p for p in Problem.objects.filter(
+        pk__in=ids, status=Problem.Status.PUBLISHED, needs_quality_review=False,
+        hidden_pending_review=False, content_status=Problem.ContentStatus.OK)}
+    return [{'key': str(pid), 'title': found[pid].title or 'Задача %d' % pid}
+            for pid in ids if pid in found]

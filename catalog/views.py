@@ -2127,16 +2127,76 @@ def catalog_api_board_search(request):
         problem = found.get(pid)
         if problem is None:
             continue
-        snippet = re.sub(r'\s+', ' ', problem.statement or '').strip()
-        results.append({
-            'id': problem.pk,
-            'title': problem.title or f'Задача #{problem.pk}',
-            'snippet': snippet[:160] + ('…' if len(snippet) > 160 else ''),
-            'difficulty': problem.difficulty or 0,
-            'topics': [t.name for t in problem.topics.all()][:3],
-            'is_test': problem.problem_type in problem_types.TEST_TYPE_VALUES,
-        })
+        results.append(_board_row(problem))
     return JsonResponse({'results': results})
+
+
+def _board_row(problem):
+    snippet = re.sub(r'\s+', ' ', problem.statement or '').strip()
+    return {
+        'id': problem.pk,
+        'title': problem.title or f'Задача #{problem.pk}',
+        'snippet': snippet[:160] + ('…' if len(snippet) > 160 else ''),
+        'difficulty': problem.difficulty or 0,
+        'topics': [t.name for t in problem.topics.all()][:3],
+        'is_test': problem.problem_type in problem_types.TEST_TYPE_VALUES,
+    }
+
+
+#: Кандидатов на одно место домашки: «Заменить» листает их по кругу.
+BOARD_HOMEWORK_CANDIDATES = 6
+
+
+def catalog_api_board_homework(request):
+    """Домашка по уроку на доске: четыре места и кандидаты на каждое.
+
+    `?ids=4812,977` — задачи, которые были на доске; `&wrong=4812` — те, где
+    тест на доске не сошёлся. Места: «на ошибку» (похожая на несошедшуюся),
+    «перенос» (похожая из другой темы), «сложнее» (та же тема, сложнее),
+    «повторение» (та же тема, не сложнее). Только видимое каталогу и без
+    задач, что уже были на доске. Ответа и решения в строках нет.
+
+    Учеников доска не знает, поэтому «старая тема ученика» здесь не
+    считается: это место — «повторение» темы урока.
+    """
+    def ints(name):
+        out = []
+        for chunk in (request.GET.get(name) or '').split(',')[:20]:
+            if chunk.strip().isdigit():
+                out.append(int(chunk))
+        return out
+
+    on_board = list(_visible(Problem.objects.filter(pk__in=ints('ids')))
+                    .prefetch_related('topics', 'similar_problems'))
+    if not on_board:
+        return JsonResponse({'error': 'empty', 'slots': []}, status=400)
+    wrong = set(ints('wrong'))
+    seen = {p.pk for p in on_board}
+    topics = {t.pk for p in on_board for t in p.topics.all()}
+    level = max((p.difficulty or 0) for p in on_board)
+    base = _visible(Problem.objects.exclude(pk__in=seen)).prefetch_related('topics')
+
+    def similar_to(problems):
+        ids = [s.pk for p in problems for s in p.similar_problems.all() if s.pk not in seen]
+        rows = {p.pk: p for p in base.filter(pk__in=ids)}
+        return [rows[i] for i in dict.fromkeys(ids) if i in rows]
+
+    failed = [p for p in on_board if p.pk in wrong] or on_board
+    near = similar_to(failed)
+    transfer = [p for p in similar_to(on_board) if not topics & {t.pk for t in p.topics.all()}]
+    same_topic = base.filter(topics__in=topics).distinct()
+    harder = list(same_topic.filter(difficulty__gt=level).order_by('difficulty', 'pk')[:BOARD_HOMEWORK_CANDIDATES])
+    repeat = list(same_topic.filter(difficulty__lte=max(level, 1)).order_by('-difficulty', 'pk')[:BOARD_HOMEWORK_CANDIDATES])
+    slots = [
+        ('mistake', 'на ошибку', near),
+        ('transfer', 'перенос', transfer or near[1:]),
+        ('harder', 'сложнее', harder),
+        ('repeat', 'повторение', repeat),
+    ]
+    return JsonResponse({'slots': [
+        {'kind': kind, 'label': label, 'candidates': [_board_row(p) for p in rows[:BOARD_HOMEWORK_CANDIDATES]]}
+        for kind, label, rows in slots
+    ]})
 
 
 def problem_figure_svg(request, pk):

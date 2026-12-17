@@ -195,7 +195,7 @@ try {
   await stroke(a, x + 150, y - 30, x + 150, y + 30, 8);
   await b.waitForFunction((n) => window.__board.strokeCount() === n + 1, before).then(
     () => check('ластик «часть линии» разрезал линию на два куска у обоих', true),
-    async () => check('ластик «часть линии» разрезал линию на два куска у обоих', false, `было ${before}, стало ${await count(b)}`),
+    async () => { check('ластик «часть линии» разрезал линию на два куска у обоих', false, `было ${before}, стало ${await count(b)}`); },
   );
 
   // Фильтр ластика: снимаем «Маркер» — линия маркера не стирается.
@@ -350,6 +350,16 @@ try {
       seen.labels = JSON.parse(req.postData() || '{}').labels;
       return json({ correct: JSON.stringify(seen.labels) === '["б"]', attempt: 1 });
     }
+    if (u.pathname === '/catalog/api/board-homework/') {
+      seen.hw = Object.fromEntries(u.searchParams);
+      const row = (id, title) => ({ id, title, snippet: 'Условие $Q$', difficulty: 3, topics: [], is_test: false });
+      return json({ slots: [
+        { kind: 'mistake', label: 'на ошибку', candidates: [row(101, 'Похожая'), row(102, 'Ещё похожая')] },
+        { kind: 'transfer', label: 'перенос', candidates: [row(103, 'Из другой темы')] },
+        { kind: 'harder', label: 'сложнее', candidates: [row(104, 'Сложнее')] },
+        { kind: 'repeat', label: 'повторение', candidates: [] },
+      ] });
+    }
     if (u.pathname === '/catalog/api/board-ask/') {
       const body = JSON.parse(req.postData() || '{}');
       seen.ask = { mode: body.mode, png: String(body.image).startsWith('data:image/png;base64,'), pid: body.problem_id, csrf: req.headers()['x-csrftoken'] };
@@ -440,6 +450,20 @@ try {
     () => check('синий ящик: ответ на листе у соседа', false),
   );
   await a.screenshot({ path: path.join(shotsDir, 'board-ask.png') });
+
+
+  // Итог урока: конспект и домашка по задачам с доски.
+  await a.click('button[aria-label="Итог урока: конспект и домашка"]');
+  await a.waitForSelector('.summary-slot');
+  check('итог урока: четыре места домашки', (await a.locator('.summary-slot').count()) === 4);
+  check('итог урока: запрос знает задачи доски', /42/.test(seen.hw?.ids || '') && /7/.test(seen.hw?.ids || ''), JSON.stringify(seen.hw));
+  await a.click('.summary-slot button:has-text("Заменить")');
+  check('итог урока: «Заменить» листает кандидатов', /№102/.test(await a.textContent('.summary-slots')));
+  const [popup] = await Promise.all([ctxA.waitForEvent('page'), a.click('.summary button:has-text("Собрать работу на сайте")')]);
+  check('итог урока: сборка работы открылась с задачами', /\/teacher\/work\/start\/\?ids=102,103,104$/.test(popup.url()), popup.url());
+  await popup.close();
+  await a.screenshot({ path: path.join(shotsDir, 'board-summary.png') });
+  await a.keyboard.press('Escape');
 
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));

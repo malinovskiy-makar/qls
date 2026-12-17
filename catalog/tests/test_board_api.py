@@ -71,3 +71,39 @@ class BoardSearchTests(TestCase):
         # Доска шлёт проверку теста POST-ом; страницу доски отдаёт не Django.
         response = self.client.get(URL, {'q': 'монополист'})
         self.assertIn('csrftoken', response.cookies)
+
+
+class BoardHomeworkTests(TestCase):
+    """Домашка по уроку: четыре места, только видимое, без задач с доски."""
+
+    @classmethod
+    def setUpTestData(cls):
+        mono = make_topic('Монополия', is_canonical=True)
+        gdp = make_topic('ВВП', is_canonical=True)
+        cls.lesson = make_problem('Задача урока.', topic=mono, difficulty=3)
+        cls.twin = make_problem('Похожая.', topic=mono, difficulty=3)
+        cls.other = make_problem('Похожая из другой темы.', topic=gdp, difficulty=2)
+        cls.hard = make_problem('Сложнее.', topic=mono, difficulty=5)
+        cls.easy = make_problem('Повторение.', topic=mono, difficulty=2)
+        cls.hidden = make_problem('Скрытая.', topic=mono, difficulty=5, flagged=True)
+        cls.lesson.similar_problems.add(cls.twin, cls.other, cls.hidden)
+
+    def slots(self, **query):
+        response = self.client.get('/catalog/api/board-homework/', query)
+        self.assertEqual(response.status_code, 200)
+        return {s['kind']: [row['id'] for row in s['candidates']] for s in response.json()['slots']}
+
+    def test_four_slots(self):
+        got = self.slots(ids=str(self.lesson.pk), wrong=str(self.lesson.pk))
+        self.assertEqual(list(got), ['mistake', 'transfer', 'harder', 'repeat'])
+        self.assertCountEqual(got['mistake'], [self.twin.pk, self.other.pk])
+        self.assertEqual(got['transfer'], [self.other.pk])
+        self.assertEqual(got['harder'], [self.hard.pk])
+        self.assertIn(self.easy.pk, got['repeat'])
+        everything = sum(got.values(), [])
+        self.assertNotIn(self.hidden.pk, everything)
+        self.assertNotIn(self.lesson.pk, everything)
+
+    def test_no_visible_problems_is_400(self):
+        response = self.client.get('/catalog/api/board-homework/', {'ids': str(self.hidden.pk)})
+        self.assertEqual(response.status_code, 400)
