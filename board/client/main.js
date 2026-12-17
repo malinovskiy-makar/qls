@@ -368,6 +368,7 @@ liveCanvas.addEventListener('pointerdown', (e) => {
       pts: [at.x, at.y, pressureOf(e)],
       name: me.name,
     },
+    pr: pressureOf(e),
   };
   liveSentUpTo = 0;
   sendLiveStart();
@@ -398,10 +399,20 @@ liveCanvas.addEventListener('pointermove', (e) => {
 
   const s = current.stroke;
   const top = pageTop(pageIndex(s.page));
+  if (current.straight) {
+    // Линия уже выпрямлена: перо двигает её конец, как в GoodNotes.
+    const p = toWorld(...local(e));
+    straightenTo(current, p.x, p.y - top);
+    current.resend = true;
+    scheduleLiveSend();
+    liveDirty = true;
+    return;
+  }
   for (const ev of list) {
     const p = toWorld(...local(ev));
-    s.pts.push(p.x, p.y - top, pressureOf(ev));
+    addInkPoint(current, p.x, p.y - top, pressureOf(ev));
   }
+  armHold(current, e);
   // Предсказанный хвост рисуем только у себя и не сохраняем.
   predicted = [];
   if (typeof e.getPredictedEvents === 'function') {
@@ -422,12 +433,15 @@ function finish(e, cancelled) {
   }
   if (!current || current.pointerId !== e.pointerId) return;
   const done = current;
+  clearTimeout(done.hold?.timer);
+  if (done.kind === 'ink') flushLive();
   current = null;
   predicted = [];
   if (done.kind === 'ink') {
     const s = done.stroke;
     // Отменённое касание пальцем — случайность; у стилуса сохраняем, что успели.
     const keep = !(cancelled && e.pointerType === 'touch');
+    if (done.pending) s.pts.push(...done.pending);
     flushLive();
     if (keep) {
       const { name, ...stroke } = s;
@@ -443,6 +457,82 @@ liveCanvas.addEventListener('pointercancel', (e) => finish(e, true));
 liveCanvas.addEventListener('pointerleave', (e) => {
   if (e.pointerType !== 'touch') sendCursor(null);
 });
+
+// Стилус (Apple Pencil — 240 раз в секунду) шлёт точки почти вплотную, а нажим
+// у соседних точек скачет. С тонким пером perfect-freehand превращал это в
+// зазубренный, «прерывистый» край. Поэтому нажим сглаживаем, а точки ближе
+// пикселя экрана друг к другу не храним (последнюю дописываем в finish).
+const MIN_STEP_PX = 1;
+const PRESSURE_EASE = 0.3;
+
+function addInkPoint(cur, x, y, raw) {
+  const pts = cur.stroke.pts;
+  const n = pts.length;
+  cur.pr = cur.pr === undefined ? raw : cur.pr + (raw - cur.pr) * PRESSURE_EASE;
+  const pr = Math.round(cur.pr * 100) / 100;
+  if (n && Math.hypot(x - pts[n - 3], y - pts[n - 2]) < MIN_STEP_PX / cam.z) {
+    cur.pending = [x, y, pr];
+    return;
+  }
+  cur.pending = null;
+  pts.push(x, y, pr);
+}
+
+// «Нарисуй и задержи»: провёл линию и не отрываешь перо полсекунды —
+// линия становится прямой от начала до пера. Дальше конец можно двигать.
+const HOLD_MS = 500;
+const HOLD_SLOP_PX = 4;
+const STRAIGHT_MIN_PX = 24;
+
+function armHold(cur, e) {
+  const h = cur.hold;
+  if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) < HOLD_SLOP_PX) return;
+  clearTimeout(h?.timer);
+  cur.hold = {
+    x: e.clientX,
+    y: e.clientY,
+    timer: setTimeout(() => {
+      if (current !== cur || cur.straight) return;
+      const pts = cur.stroke.pts;
+      const end = cur.pending || pts.slice(-3);
+      const len = Math.hypot(end[0] - pts[0], end[1] - pts[1]);
+      if (len * cam.z < STRAIGHT_MIN_PX) return;
+      // Выпрямляем только почти прямое: кривую спроса или параболу, на конце
+      // которой задумался, не трогаем.
+      if (maxDeviation(pts, end) > Math.max(14 / cam.z, len * 0.12)) return;
+      let sum = 0;
+      for (let i = 2; i < pts.length; i += 3) sum += pts[i];
+      cur.straight = { x0: pts[0], y0: pts[1], pr: Math.round((sum / (pts.length / 3)) * 100) / 100 };
+      cur.stroke.sim = 0; // ширина ровная, без имитации нажима по скорости
+      straightenTo(cur, end[0], end[1]);
+      predicted = [];
+      cur.resend = true;
+      scheduleLiveSend();
+      liveDirty = true;
+    }, HOLD_MS),
+  };
+}
+
+function maxDeviation(pts, end) {
+  const [x0, y0] = pts;
+  const dx = end[0] - x0;
+  const dy = end[1] - y0;
+  const len = Math.hypot(dx, dy) || 1;
+  let max = 0;
+  for (let i = 0; i < pts.length; i += 3) {
+    max = Math.max(max, Math.abs((pts[i] - x0) * dy - (pts[i + 1] - y0) * dx) / len);
+  }
+  return max;
+}
+
+function straightenTo(cur, x, y) {
+  const { x0, y0, pr } = cur.straight;
+  const n = Math.max(2, Math.ceil(Math.hypot(x - x0, y - y0) / 4));
+  const pts = [];
+  for (let i = 0; i <= n; i++) pts.push(x0 + ((x - x0) * i) / n, y0 + ((y - y0) * i) / n, pr);
+  cur.stroke.pts = pts;
+  cur.pending = null;
+}
 
 function pressureOf(e) {
   // У мыши и некоторых перьев нажима нет (0 или 0.5) — тогда середина.
@@ -540,6 +630,12 @@ function flushLive() {
   liveSendTimer = 0;
   if (!provider || !current || current.kind !== 'ink') return;
   const s = current.stroke;
+  if (current.resend) {
+    // Выпрямленную линию отправляем целиком заново: у соседей она заменит кривую.
+    current.resend = false;
+    sendLiveStart();
+    return;
+  }
   if (s.pts.length > liveSentUpTo) {
     provider.sendLive({ k: 'p', id: s.id, pts: s.pts.slice(liveSentUpTo) });
     liveSentUpTo = s.pts.length;

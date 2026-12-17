@@ -119,6 +119,43 @@ try {
   await b.waitForFunction(() => window.__board.pageCount() === 2);
   check('новая страница появилась у обоих', true);
 
+  // «Нарисуй и задержи»: дрожащая почти прямая линия с паузой в конце
+  // становится ровной; кривая с такой же паузой остаётся кривой.
+  await a.click('button[aria-label="Ручка"]');
+  const lastStroke = (p) =>
+    p.evaluate(() => {
+      const all = Array.from(window.__board.doc.getMap('strokes').values());
+      const s = all.sort((u, v) => u.t - v.t).at(-1);
+      const [x0, y0] = s.pts;
+      const [x1, y1] = s.pts.slice(-3);
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+      let dev = 0;
+      for (let i = 0; i < s.pts.length; i += 3) {
+        dev = Math.max(dev, Math.abs((s.pts[i] - x0) * (y1 - y0) - (s.pts[i + 1] - y0) * (x1 - x0)) / len);
+      }
+      return { dev, id: s.id };
+    });
+  const drawAndHold = async (fy, wobble) => {
+    const before = await a.evaluate(() => window.__board.strokeCount());
+    const [sx, sy] = at(0.2, fy);
+    await a.mouse.move(sx, sy);
+    await a.mouse.down();
+    for (let i = 1; i <= 20; i++) await a.mouse.move(sx + i * 15, sy + wobble(i), { steps: 2 });
+    await a.waitForTimeout(800);
+    await a.mouse.up();
+    await a.waitForFunction((n) => window.__board.strokeCount() === n + 1, before);
+    return lastStroke(a);
+  };
+  const flat = await drawAndHold(0.85, (i) => (i % 2 ? 3 : -3));
+  check('почти прямая с паузой стала ровной', flat.dev < 0.5, `отклонение ${flat.dev.toFixed(2)}`);
+  await b.waitForFunction((id) => {
+    const s = window.__board.doc.getMap('strokes').get(id);
+    return s && s.pts.length >= 6;
+  }, flat.id);
+  check('ровная линия доехала до соседа', true);
+  const curve = await drawAndHold(0.95, (i) => -Math.sin((i / 20) * Math.PI) * 60);
+  check('кривая с паузой осталась кривой', curve.dev > 30, `отклонение ${curve.dev.toFixed(2)}`);
+
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
 } finally {
