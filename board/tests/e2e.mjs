@@ -496,6 +496,33 @@ try {
   await b.waitForTimeout(300);
   check('режим класса: замороженный лист не правится', (await count(b)) === frozenBefore);
 
+
+  // Запись урока: записать без звука, нарисовать, остановить, пересмотреть.
+  await a.evaluate(() => window.__board.goPage(0));
+  await a.click('button[aria-label="Запись урока: старт или прошлые записи"]');
+  await a.click('.popover button[aria-label="Начать запись без звука"]');
+  check('запись урока: идёт', await a.evaluate(() => window.__board.recording()));
+  await a.evaluate(() => window.__board.setTool('pen'));
+  const recArea = await a.locator('#live').boundingBox();
+  await stroke(a, recArea.x + 200, recArea.y + 300, recArea.x + 400, recArea.y + 320, 10);
+  await a.waitForTimeout(400);
+  await stroke(a, recArea.x + 200, recArea.y + 360, recArea.x + 400, recArea.y + 380, 10);
+  await a.waitForTimeout(300);
+  await a.click('button[aria-label="Остановить запись урока"]');
+  await a.waitForFunction(() => /сохранена/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 10000 }).then(
+    () => check('запись урока: сохранилась на сервере доски', true),
+    async () => check('запись урока: сохранилась на сервере доски', false, await a.textContent('.toast')),
+  );
+  await a.click('button[aria-label="Запись урока: старт или прошлые записи"]');
+  await a.waitForSelector('.reclist button');
+  await a.locator('.reclist button').first().click();
+  await a.waitForSelector('.player');
+  const startCount = await a.evaluate(() => { window.__board.player.seek(0); return window.__board.player.count(); });
+  const endCount = await a.evaluate(() => { window.__board.player.seek(1e9); return window.__board.player.count(); });
+  check('запись урока: перемотка показывает доску до и после', endCount === startCount + 2, `${startCount} → ${endCount}`);
+  await a.screenshot({ path: path.join(shotsDir, 'board-player.png') });
+  await a.click('.player button:has-text("Закрыть")');
+
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
 } finally {

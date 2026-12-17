@@ -257,3 +257,27 @@ test('место под картинки ограничено', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('запись урока: загрузка, список, отдача; чужой файл отклоняется', async () => {
+  const { encodeRec, encodeLog } = await import('../client/recording.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-rec-'));
+  const { board, port } = await startServer(dir);
+  try {
+    const rec = encodeRec({ title: 'Урок 17.12', startedAt: 1, dur: 2000, audioMime: '' }, encodeLog([[0, new Uint8Array([0, 0])]]), new Uint8Array([7, 7]));
+    const post = (body, room = ROOM) => fetch(`http://127.0.0.1:${port}/board/api/rec/${room}`, { method: 'POST', body });
+    const up = await post(rec);
+    assert.equal(up.status, 200);
+    const { id } = await up.json();
+    assert.match(id, /^[a-f0-9]{16}$/);
+    const list = await (await fetch(`http://127.0.0.1:${port}/board/api/rec/${ROOM}`)).json();
+    assert.deepEqual(list.recs.map((r) => [r.id, r.title, r.audio]), [[id, 'Урок 17.12', true]]);
+    const got = new Uint8Array(await (await fetch(`http://127.0.0.1:${port}/board/rec/${ROOM}/${id}.wrec`)).arrayBuffer());
+    assert.deepEqual([...got], [...rec]);
+    assert.equal((await post(Buffer.from('не запись'))).status, 415);
+    assert.equal((await post(rec, 'ab')).status, 400);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/board/rec/${ROOM}/..%2F..%2Fx.wrec`)).status, 404);
+  } finally {
+    await board.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

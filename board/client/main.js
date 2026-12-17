@@ -13,6 +13,7 @@ import {
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
 import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor, problemLayout } from './render.js';
 import { TEMPLATES, defaults as graphDefaults, paramsOf } from './graph.js';
+import { encodeRec, encodeLog, decodeRec, Replay } from './recording.js';
 import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.js';
 import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
 import { buildPdf } from './pdf-export.js';
@@ -1937,6 +1938,251 @@ pageMetaOf(doc).observe(() => {
   checkClassRound();
 });
 
+
+// ---------- Запись урока ----------
+//
+// Пишем журнал правок документа (Yjs) по времени и, если дали микрофон, голос.
+// Просмотр проигрывает журнал от снимка начала: линии появляются как на уроке,
+// стёртое — исчезает в свой момент. Файл .wrec хранит сервер доски
+// (BOARD/api/rec/<доска>), формат — client/recording.js.
+
+let recorder = null; // { startedAt, log, media, chunks, mime, timer }
+const REC_MAX_MS = 2 * 60 * 60 * 1000;
+
+function fmtTime(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, '0');
+  return `${h ? `${h}:` : ''}${mm}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function recMenu(box) {
+  box.appendChild(el('div', 'pop-title', 'Запись урока'));
+  const col = el('div', 'pop-col');
+  button(col, `${ICON.rec}<span class="txt2">Начать запись с голосом</span>`, 'Начать запись с голосом', false, () => {
+    closePopover();
+    startRecording(true);
+  });
+  button(col, `<span class="txt2">Начать запись без звука</span>`, 'Начать запись без звука', false, () => {
+    closePopover();
+    startRecording(false);
+  });
+  box.appendChild(col);
+  box.appendChild(el('div', 'pop-title', 'Прошлые записи'));
+  const list = el('div', 'pop-col reclist');
+  list.appendChild(el('div', 'muted pop-note', 'Загружаю…'));
+  box.appendChild(list);
+  fetch(`api/rec/${room}`)
+    .then((r) => r.json())
+    .then((data) => {
+      list.textContent = '';
+      if (!data.recs?.length) list.appendChild(el('div', 'muted pop-note', 'Записей пока нет'));
+      for (const r of data.recs || []) {
+        const b = button(list, '', `Смотреть запись ${r.title}`, false, () => {
+          closePopover();
+          openPlayer(r).catch((err) => toast(`Запись не открылась: ${err.message}`, 5000));
+        });
+        const t = el('span', 'txt2');
+        t.textContent = `${r.title} · ${fmtTime(r.dur)}${r.audio ? '' : ' · без звука'}`;
+        b.appendChild(t);
+      }
+    })
+    .catch(() => {
+      list.textContent = '';
+      list.appendChild(el('div', 'muted pop-note', 'Список записей не загрузился'));
+    });
+}
+
+const onRecUpdate = (update) => {
+  if (recorder) recorder.log.push([Date.now() - recorder.startedAt, update]);
+};
+
+async function startRecording(withVoice) {
+  if (recorder) return;
+  let media = null;
+  let mime = '';
+  if (withVoice && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+      media = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 48000 });
+    } catch {
+      toast('Микрофон не дали — пишу доску без звука', 3500);
+    }
+  }
+  recorder = { startedAt: Date.now(), log: [[0, Y.encodeStateAsUpdate(doc)]], media, chunks: [], mime: media?.mimeType || mime };
+  doc.on('update', onRecUpdate);
+  if (media) {
+    media.ondataavailable = (ev) => ev.data.size && recorder?.chunks.push(ev.data);
+    media.start(1000);
+  }
+  recorder.timer = setInterval(() => {
+    if (Date.now() - recorder.startedAt > REC_MAX_MS) stopRecording();
+    else renderToolbar();
+  }, 1000);
+  toast(media ? 'Идёт запись доски и голоса' : 'Идёт запись доски', 2500);
+  renderToolbar();
+}
+
+async function stopRecording() {
+  const r = recorder;
+  if (!r) return;
+  recorder = null;
+  clearInterval(r.timer);
+  doc.off('update', onRecUpdate);
+  renderToolbar();
+  if (r.media && r.media.state !== 'inactive') {
+    await new Promise((resolve) => {
+      r.media.onstop = resolve;
+      r.media.stop();
+    });
+    r.media.stream.getTracks().forEach((t) => t.stop());
+  }
+  const audio = r.chunks.length ? new Uint8Array(await new Blob(r.chunks).arrayBuffer()) : new Uint8Array();
+  const d = new Date(r.startedAt);
+  const title = `Урок ${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}, ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+  const file = encodeRec({ title, startedAt: r.startedAt, dur: Date.now() - r.startedAt, audioMime: audio.length ? r.mime : '' }, encodeLog(r.log), audio);
+  toast('Сохраняю запись…');
+  try {
+    const res = await fetch(`api/rec/${room}`, { method: 'POST', body: file });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `ответ ${res.status}`);
+    toast(`Запись «${title}» сохранена: открыть — кнопка «Запись»`, 4000);
+  } catch (err) {
+    toast(`Запись не сохранилась: ${err.message}`, 6000);
+  }
+}
+
+async function openPlayer(meta) {
+  toast('Открываю запись…');
+  const res = await fetch(`rec/${room}/${meta.id}.wrec`);
+  if (!res.ok) throw new Error(`ответ ${res.status}`);
+  const rec = decodeRec(new Uint8Array(await res.arrayBuffer()));
+  const replay = new Replay(rec.log);
+  const dur = rec.header.dur || rec.log.at(-1)?.[0] || 0;
+  const shade = el('div', 'player');
+  shade.setAttribute('role', 'dialog');
+  shade.setAttribute('aria-label', `Запись: ${rec.header.title}`);
+  const head = el('div', 'classgrid-head');
+  head.appendChild(Object.assign(el('b'), { textContent: rec.header.title || 'Запись урока' }));
+  const close = el('button', 'probgo', 'Закрыть');
+  close.type = 'button';
+  head.appendChild(close);
+  const stageBox = el('div', 'player-stage');
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
+  stageBox.appendChild(canvas);
+  const barEl = el('div', 'player-bar');
+  const play = el('button', 'player-play', ICON.play);
+  play.type = 'button';
+  play.setAttribute('aria-label', 'Смотреть');
+  const time = el('span', 'player-time');
+  const range = el('input');
+  range.type = 'range';
+  range.min = 0;
+  range.max = dur;
+  range.value = 0;
+  range.setAttribute('aria-label', 'Время записи');
+  const speed = el('button', null, '1×');
+  speed.type = 'button';
+  speed.setAttribute('aria-label', 'Скорость');
+  barEl.append(play, time, range, speed);
+  shade.append(head, stageBox, barEl);
+  document.body.appendChild(shade);
+  shade.tabIndex = -1;
+  shade.focus();
+
+  let audio = null;
+  let audioUrl = '';
+  if (rec.audio.length) {
+    audioUrl = URL.createObjectURL(new Blob([rec.audio], { type: rec.header.audioMime || 'audio/webm' }));
+    audio = new Audio(audioUrl);
+  }
+  // Часы просмотра: со звуком — время звука, без него — свои.
+  let pos = 0;
+  let playing = false;
+  let rate = 1;
+  let lastTick = 0;
+  let raf = 0;
+  const draw = () => {
+    const d = replay.seek(pos);
+    const pages = pageList(d);
+    const page = (replay.lastPage && pages.includes(replay.lastPage) ? replay.lastPage : pages[0]) || null;
+    const w = stageBox.clientWidth;
+    const h = stageBox.clientHeight;
+    const k = Math.min(w / PAGE_W, h / PAGE_H);
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(PAGE_W * k * ratio);
+    canvas.height = Math.round(PAGE_H * k * ratio);
+    canvas.style.width = `${PAGE_W * k}px`;
+    canvas.style.height = `${PAGE_H * k}px`;
+    const g = canvas.getContext('2d');
+    g.setTransform(k * ratio, 0, 0, k * ratio, 0, 0);
+    if (page) {
+      paintPage(g, d.getMap('pageMeta').get(page) || { bg: 'grid' }, k, draw, false);
+      for (const it of [...d.getMap('strokes').values()].filter((s) => s.page === page).sort((a, b) => (a.t || 0) - (b.t || 0))) {
+        paintItem(g, it, (s) => inkPath(s, true), () => {});
+      }
+    }
+    time.textContent = `${fmtTime(pos)} / ${fmtTime(dur)}`;
+    range.value = pos;
+  };
+  const tick = (now) => {
+    if (!playing) return;
+    if (audio) pos = audio.currentTime * 1000;
+    else pos += (now - lastTick) * rate;
+    lastTick = now;
+    if (pos >= dur) {
+      pos = dur;
+      setPlaying(false);
+    }
+    draw();
+    raf = requestAnimationFrame(tick);
+  };
+  const setPlaying = (on) => {
+    playing = on;
+    play.innerHTML = on ? ICON.pause : ICON.play;
+    play.setAttribute('aria-label', on ? 'Пауза' : 'Смотреть');
+    if (audio) {
+      if (on) audio.play().catch(() => {});
+      else audio.pause();
+    }
+    if (on) {
+      if (pos >= dur) pos = 0;
+      if (audio) audio.currentTime = pos / 1000;
+      lastTick = performance.now();
+      raf = requestAnimationFrame(tick);
+    } else cancelAnimationFrame(raf);
+  };
+  play.addEventListener('click', () => setPlaying(!playing));
+  range.addEventListener('input', () => {
+    pos = Number(range.value);
+    if (audio) audio.currentTime = pos / 1000;
+    draw();
+  });
+  speed.addEventListener('click', () => {
+    rate = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
+    speed.textContent = `${rate}×`.replace('.', ',');
+    if (audio) audio.playbackRate = rate;
+  });
+  const shut = () => {
+    setPlaying(false);
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    shade.remove();
+  };
+  close.addEventListener('click', shut);
+  shade.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Escape') shut();
+    if (ev.key === ' ' && ev.target === shade) {
+      ev.preventDefault();
+      setPlaying(!playing);
+    }
+  });
+  draw();
+  toast('', 1);
+  window.__board.player = { seek: (ms) => { pos = Math.min(dur, Math.max(0, ms)); draw(); }, count: () => replay.doc.getMap('strokes').size };
+}
+
 // ---------- Выгрузка в PDF ----------
 
 async function exportPdf() {
@@ -2305,6 +2551,12 @@ function renderToolbar() {
       renderToolbar();
     });
   if (!LOCAL_ONLY) {
+    const recBtn = button(right, recorder ? `${ICON.rec}<span class="rectime">${fmtTime(Date.now() - recorder.startedAt)}</span>` : `${ICON.rec}<span class="txt">Запись</span>`,
+      recorder ? 'Остановить запись урока' : 'Запись урока: старт или прошлые записи', !!recorder, (ev) => {
+        if (recorder) stopRecording();
+        else togglePopover(ev.currentTarget, recMenu);
+      });
+    recBtn.classList.add('recbtn');
     button(right, `${ICON.grid}<span class="txt">Класс</span>`, 'Режим класса: лист каждому ученику', false, (ev) => {
       togglePopover(ev.currentTarget, classMenu);
     });
@@ -2665,6 +2917,9 @@ const ICON = {
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></svg>',
   graph: '<svg viewBox="0 0 24 24"><path d="M4 3.5v16.5h16.5"/><path d="M7 7l11 10M7 17L18 7"/></svg>',
   grid: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',
+  rec: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="#dc2626" stroke="#dc2626"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
   problem: '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>',
@@ -2712,5 +2967,7 @@ window.__board = {
   goPage: (i) => scrollToPage(pageList(doc)[i]),
   currentMeta: () => pageMeta(doc, currentPage()),
   me: () => me,
+  recording: () => !!recorder,
+  stopRecording,
   textBox,
 };

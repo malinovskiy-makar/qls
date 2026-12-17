@@ -22,6 +22,11 @@
 //                                   перекодировал её через canvas; сервер проверяет
 //                                   сигнатуру и кладёт в DATA_DIR/assets/<sha256>.<ext>;
 //   GET  BASE/assets/<имя>          отдаёт загруженную картинку.
+//   POST BASE/api/rec/<комната>     запись урока одним файлом .wrec (до 64 МБ):
+//                                   «WREC1», длина заголовка, заголовок JSON,
+//                                   журнал правок Yjs по времени, звук;
+//   GET  BASE/api/rec/<комната>     список записей комнаты (заголовки);
+//   GET  BASE/rec/<комната>/<id>.wrec  сама запись.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -57,6 +62,9 @@ const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const UPLOADS_PER_WINDOW = 120;
 const UPLOAD_WINDOW_MS = 10 * 60 * 1000;
 const ASSET_RE = /^[a-f0-9]{40}\.(jpg|png)$/;
+const MAX_REC_BYTES = 64 * 1024 * 1024; // час голоса в opus ~ 30 МБ, журнал правок — единицы МБ
+const REC_ID_RE = /^[a-z0-9]{8,32}$/;
+const REC_MAGIC = Buffer.from('WREC1');
 const SIGNATURES = {
   'image/jpeg': { ext: 'jpg', magic: [0xff, 0xd8, 0xff] },
   'image/png': { ext: 'png', magic: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
@@ -181,6 +189,14 @@ export function createBoardServer({
   if (assetsDir) fs.mkdirSync(assetsDir, { recursive: true });
   let assetsBytes = 0;
   if (assetsDir) for (const f of fs.readdirSync(assetsDir)) assetsBytes += fs.statSync(path.join(assetsDir, f)).size;
+  // Записи уроков считаются в тот же предел места, что и картинки.
+  const recRoot = dataDir ? path.join(dataDir, 'rec') : null;
+  if (recRoot && fs.existsSync(recRoot)) {
+    for (const r of fs.readdirSync(recRoot)) {
+      const d = path.join(recRoot, r);
+      if (fs.statSync(d).isDirectory()) for (const f of fs.readdirSync(d)) assetsBytes += fs.statSync(path.join(d, f)).size;
+    }
+  }
   const uploadsByIp = new Map(); // адрес -> [времена загрузок]
 
   const getRoom = (name) => {
@@ -202,6 +218,16 @@ export function createBoardServer({
     }
     if (p.startsWith(`${base}/api/upload/`) && req.method === 'POST') {
       handleUpload(req, res, p.slice(`${base}/api/upload/`.length));
+      return;
+    }
+    if (p.startsWith(`${base}/api/rec/`)) {
+      const roomName = p.slice(`${base}/api/rec/`.length);
+      if (req.method === 'POST') handleRecUpload(req, res, roomName);
+      else listRecs(res, roomName);
+      return;
+    }
+    if (p.startsWith(`${base}/rec/`)) {
+      serveRec(res, p.slice(`${base}/rec/`.length));
       return;
     }
     if (p.startsWith(`${base}/assets/`)) {
@@ -306,6 +332,112 @@ export function createBoardServer({
       'x-content-type-options': 'nosniff',
     });
     fs.createReadStream(file).pipe(res);
+  }
+
+  // ---------- Записи уроков ----------
+
+  const recDir = dataDir ? path.join(dataDir, 'rec') : null;
+
+  // Заголовок записи: длина и JSON сразу после «WREC1». null — файл не наш.
+  function recHeader(buf) {
+    if (buf.length < 9 || !buf.subarray(0, 5).equals(REC_MAGIC)) return null;
+    const len = buf.readUInt32LE(5);
+    if (len > 64 * 1024 || 9 + len > buf.length) return null;
+    try {
+      const h = JSON.parse(buf.subarray(9, 9 + len).toString('utf8'));
+      if (!h || typeof h !== 'object' || !Number.isFinite(h.logLen) || !Number.isFinite(h.audioLen)) return null;
+      if (9 + len + h.logLen + h.audioLen !== buf.length) return null;
+      return h;
+    } catch {
+      return null;
+    }
+  }
+
+  function handleRecUpload(req, res, roomName) {
+    if (!recDir) return reply(res, 503, { error: 'хранилище не настроено' });
+    if (!ROOM_RE.test(roomName)) return reply(res, 400, { error: 'неверная доска' });
+    if (Number(req.headers['content-length'] || 0) > MAX_REC_BYTES) return reply(res, 413, { error: 'запись больше 64 МБ' });
+    const ip = clientIp(req);
+    const now = Date.now();
+    const recent = (uploadsByIp.get(ip) || []).filter((t) => now - t < UPLOAD_WINDOW_MS);
+    if (recent.length >= UPLOADS_PER_WINDOW) return reply(res, 429, { error: 'слишком много загрузок, подождите' });
+    if (assetsBytes > assetsLimitMb * 1024 * 1024) return reply(res, 507, { error: 'место на сервере доски закончилось' });
+    recent.push(now);
+    uploadsByIp.set(ip, recent);
+    const chunks = [];
+    let size = 0;
+    let aborted = false;
+    req.on('data', (c) => {
+      if (aborted) return;
+      size += c.length;
+      if (size > MAX_REC_BYTES) {
+        aborted = true;
+        reply(res, 413, { error: 'запись больше 64 МБ' });
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (aborted) return;
+      const buf = Buffer.concat(chunks);
+      if (!recHeader(buf)) return reply(res, 415, { error: 'это не запись доски' });
+      const id = crypto.randomBytes(8).toString('hex');
+      const dir = path.join(recDir, roomName);
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `${id}.wrec`);
+      fs.writeFileSync(`${file}.tmp`, buf);
+      fs.renameSync(`${file}.tmp`, file);
+      assetsBytes += buf.length;
+      reply(res, 200, { id });
+    });
+    req.on('error', () => {
+      aborted = true;
+    });
+  }
+
+  function listRecs(res, roomName) {
+    if (!ROOM_RE.test(roomName)) return reply(res, 400, { error: 'неверная доска' });
+    const dir = recDir && path.join(recDir, roomName);
+    const out = [];
+    if (dir && fs.existsSync(dir)) {
+      for (const f of fs.readdirSync(dir)) {
+        const id = f.replace(/\.wrec$/, '');
+        if (!f.endsWith('.wrec') || !REC_ID_RE.test(id)) continue;
+        // Заголовок — в первых килобайтах: файл целиком не читаем.
+        const fd = fs.openSync(path.join(dir, f), 'r');
+        const head = Buffer.alloc(70 * 1024);
+        const n = fs.readSync(fd, head, 0, head.length, 0);
+        fs.closeSync(fd);
+        const len = n >= 9 && head.subarray(0, 5).equals(REC_MAGIC) ? head.readUInt32LE(5) : -1;
+        if (len < 0 || 9 + len > n) continue;
+        try {
+          const h = JSON.parse(head.subarray(9, 9 + len).toString('utf8'));
+          out.push({ id, title: String(h.title || '').slice(0, 120), startedAt: h.startedAt, dur: h.dur, audio: h.audioLen > 0 });
+        } catch {
+          /* битый заголовок — пропускаем */
+        }
+      }
+    }
+    out.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+    reply(res, 200, { recs: out });
+  }
+
+  function serveRec(res, rest) {
+    const [roomName, file] = rest.split('/');
+    const id = String(file || '').replace(/\.wrec$/, '');
+    const full = recDir && ROOM_RE.test(roomName || '') && REC_ID_RE.test(id) && file === `${id}.wrec` ? path.join(recDir, roomName, file) : null;
+    if (!full || !fs.existsSync(full)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'cache-control': 'private, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+    });
+    fs.createReadStream(full).pipe(res);
   }
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
