@@ -115,6 +115,8 @@ const DEFAULTS = {
   marker: { color: HIGHLIGHT[0], size: 4 },
   shape: { color: INK[0], size: 2.5, shape: 'line', dash: false },
   text: { color: INK[0], size: 26 },
+  ask: {},
+  hand: {},
   eraser: { mode: 'part', size: 14, filter: { pen: true, pencil: true, marker: true, shape: true } },
 };
 const settings = loadSettings();
@@ -323,15 +325,18 @@ function drawLive() {
     setWorldTransform(lctx, pageIndex(current.page));
     lctx.save();
     lctx.strokeStyle = '#2563eb';
-    lctx.lineWidth = 1.5 / cam.z;
-    lctx.setLineDash([5 / cam.z, 4 / cam.z]);
+    lctx.lineWidth = (current.ask ? 3 : 1.5) / cam.z;
+    lctx.setLineDash(current.ask ? [] : [5 / cam.z, 4 / cam.z]);
+    if (current.ask) lctx.fillStyle = 'rgba(37,99,235,.06)';
     lctx.beginPath();
     lctx.moveTo(current.poly[0], current.poly[1]);
     for (let i = 2; i < current.poly.length; i += 2) lctx.lineTo(current.poly[i], current.poly[i + 1]);
     lctx.closePath();
+    if (current.ask) lctx.fill();
     lctx.stroke();
     lctx.restore();
   }
+  drawAskBox();
   drawSelection();
   if (!selection) hideSelectionMenu();
   // Круг ластика, пока им ведут.
@@ -447,6 +452,11 @@ liveCanvas.addEventListener('pointerdown', (e) => {
   const k = settings.kind;
   if (k === 'lasso') {
     startLassoOrMove(e, at);
+    return;
+  }
+  if (k === 'ask') {
+    clearSelection();
+    if (at) current = { kind: 'lasso', ask: true, pointerId: e.pointerId, page: at.page, poly: [at.x, at.y] };
     return;
   }
   if (selection) clearSelection();
@@ -591,6 +601,8 @@ function finish(e, cancelled) {
     // Случайный тычок фигурой — не фигура.
     if (Math.hypot(shape.x1 - shape.x0, shape.y1 - shape.y0) * cam.z >= 6) addItem(doc, shape, LOCAL);
     provider?.sendLive({ k: 'e', id: shape.id });
+  } else if (done.kind === 'lasso' && done.ask) {
+    finishAsk(done);
   } else if (done.kind === 'lasso') {
     finishLasso(done);
   } else if (done.kind === 'move') {
@@ -1372,6 +1384,206 @@ function buildGraphPanel(it) {
   }
 }
 
+
+// ---------- Синий ящик ----------
+//
+// Обвёл кусок листа — выбрал «объясни», «найди ошибку» или «в конспект». В
+// помощника уходит картинка ТОЛЬКО обведённого куска (и номер задачи, если её
+// карточка попала в обвод). Сервер: `catalog/board_ask.py`, вход и согласие на
+// помощника обязательны. Ответ видит только спросивший; на лист — по кнопке.
+
+let askBox = null; // { page, poly, box, image, pid, reply, mode, busy }
+const askPanel = document.createElement('div');
+askPanel.className = 'askpanel';
+askPanel.hidden = true;
+askPanel.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+askPanel.addEventListener('keydown', (ev) => ev.stopPropagation());
+stage.appendChild(askPanel);
+const ASK_MODES = [
+  ['explain', 'Объясни'],
+  ['mistake', 'Найди ошибку'],
+  ['notes', 'В конспект'],
+];
+
+function polyBox(poly) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i < poly.length; i += 2) {
+    x0 = Math.min(x0, poly[i]);
+    x1 = Math.max(x1, poly[i]);
+    y0 = Math.min(y0, poly[i + 1]);
+    y1 = Math.max(y1, poly[i + 1]);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+// Картинка обведённого: только то, что внутри обвода, на белом.
+function renderAskImage(page, poly, box) {
+  const k = Math.min(2, 1600 / Math.max(box.w, box.h, 1));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(box.w * k));
+  c.height = Math.max(1, Math.round(box.h * k));
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.setTransform(k, 0, 0, k, -box.x * k, -box.y * k);
+  g.beginPath();
+  g.moveTo(poly[0], poly[1]);
+  for (let i = 2; i < poly.length; i += 2) g.lineTo(poly[i], poly[i + 1]);
+  g.closePath();
+  g.clip();
+  const meta = pageMeta(doc, page);
+  if (meta.img) {
+    const rec = imageFor(meta.img.src, () => {});
+    if (rec.ok) g.drawImage(rec.img, 0, 0, PAGE_W, PAGE_H);
+  }
+  for (const it of sortedStrokes(doc)) if (it.page === page) paintItem(g, it, pathFor, () => {});
+  return c.toDataURL('image/png');
+}
+
+function finishAsk(c) {
+  const box = polyBox(c.poly);
+  if (box.w * cam.z < 16 || box.h * cam.z < 16) {
+    askBox = null;
+    askPanel.hidden = true;
+    return;
+  }
+  const pid = sortedStrokes(doc)
+    .filter((it) => it.page === c.page && kindOf(it) === 'problem')
+    .find((it) => {
+      const b = itemBBox(it);
+      return b.x < box.x + box.w && b.x + b.w > box.x && b.y < box.y + box.h && b.y + b.h > box.y;
+    })?.pid;
+  askBox = { page: c.page, poly: c.poly, box, pid, image: renderAskImage(c.page, c.poly, box), reply: '', mode: '', busy: false };
+  buildAskPanel();
+}
+
+function drawAskBox() {
+  if (!askBox) {
+    askPanel.hidden = true;
+    return;
+  }
+  const idx = pageIndex(askBox.page);
+  if (idx < 0) return;
+  setWorldTransform(lctx, idx);
+  lctx.save();
+  lctx.strokeStyle = '#2563eb';
+  lctx.lineWidth = 3 / cam.z;
+  lctx.fillStyle = 'rgba(37,99,235,.06)';
+  lctx.beginPath();
+  lctx.moveTo(askBox.poly[0], askBox.poly[1]);
+  for (let i = 2; i < askBox.poly.length; i += 2) lctx.lineTo(askBox.poly[i], askBox.poly[i + 1]);
+  lctx.closePath();
+  lctx.fill();
+  lctx.stroke();
+  lctx.restore();
+  const s = toScreen(askBox.page, askBox.box.x, askBox.box.y + askBox.box.h);
+  askPanel.hidden = false;
+  const w = askPanel.offsetWidth || 320;
+  askPanel.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x))}px`;
+  askPanel.style.top = `${Math.max(4, Math.min(viewH - (askPanel.offsetHeight || 60) - 4, s.y + 10))}px`;
+}
+
+function closeAsk() {
+  askBox = null;
+  askPanel.hidden = true;
+  liveDirty = true;
+}
+
+function buildAskPanel() {
+  askPanel.innerHTML = '';
+  const a = askBox;
+  if (!a) return;
+  const row = el('div', 'probopts');
+  for (const [mode, title] of ASK_MODES) {
+    const b = el('button', a.mode === mode ? 'on' : null, title);
+    b.type = 'button';
+    b.disabled = a.busy;
+    b.addEventListener('click', () => runAsk(mode));
+    row.appendChild(b);
+  }
+  const x = el('button', null, ICON.close || '×');
+  x.type = 'button';
+  x.setAttribute('aria-label', 'Закрыть синий ящик');
+  x.addEventListener('click', closeAsk);
+  row.appendChild(x);
+  askPanel.appendChild(row);
+  if (a.busy) askPanel.appendChild(el('div', 'probnote', 'Помощник думает…'));
+  if (a.error) {
+    const n = el('div', 'probnote bad');
+    n.textContent = a.error;
+    askPanel.appendChild(n);
+  }
+  if (a.reply) {
+    const n = el('div', 'probnote private');
+    n.textContent = `${a.reply}\n(видно только вам)`;
+    askPanel.appendChild(n);
+    const put = el('button', 'probgo', a.mode === 'notes' ? 'Положить в конспект на лист' : 'Положить на лист');
+    put.type = 'button';
+    put.addEventListener('click', () => {
+      placeAskReply();
+      closeAsk();
+    });
+    const tools = el('div', 'probopts');
+    tools.appendChild(put);
+    askPanel.appendChild(tools);
+  }
+  liveDirty = true;
+}
+
+async function runAsk(mode) {
+  const a = askBox;
+  if (!a || a.busy) return;
+  a.mode = mode;
+  a.busy = true;
+  a.error = '';
+  a.reply = '';
+  buildAskPanel();
+  try {
+    const { status, data } = await catalogJson('board-ask/', { mode, image: a.image, problem_id: a.pid || null });
+    if (status === 403 && data.error === 'login') a.error = 'Спросить помощника может только вошедший на сайте: войдите на weconomics и обновите доску.';
+    else if (status === 403) a.error = 'Нужно согласие на помощника: откройте любую задачу на сайте и примите его, потом обновите доску.';
+    else if (status !== 200) a.error = data.message || `Ответ ${status}`;
+    else if (data.error) a.error = data.message || 'Помощник сейчас недоступен.';
+    else a.reply = String(data.reply || '');
+  } catch (err) {
+    a.error = `Сайт не ответил: ${err.message}`;
+  }
+  a.busy = false;
+  if (askBox === a) buildAskPanel();
+}
+
+// Ответ на лист — обычный текст справа от обведённого (или под ним, если справа тесно).
+function placeAskReply() {
+  const a = askBox;
+  if (!a?.reply) return;
+  const fs = 16;
+  const lines = [];
+  for (const para of a.reply.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      if ((line + ' ' + word).length > 46 && line) {
+        lines.push(line);
+        line = word;
+      } else line = line ? `${line} ${word}` : word;
+    }
+    lines.push(line);
+  }
+  const text = (a.mode === 'notes' ? 'Конспект:\n' : '') + lines.join('\n');
+  const right = a.box.x + a.box.w + 16;
+  const fits = right + 46 * fs * 0.56 < PAGE_W;
+  const item = {
+    kind: 'text', id: newStrokeId(doc), page: a.page, x: fits ? right : a.box.x,
+    y: fits ? a.box.y : Math.min(PAGE_H - 40, a.box.y + a.box.h + 12), text, fs, color: '#1d4ed8',
+    ...(a.mode === 'notes' ? { note: true } : {}),
+  };
+  undo.stopCapturing();
+  addItem(doc, item, LOCAL);
+  redraw();
+}
+
 // ---------- Выгрузка в PDF ----------
 
 async function exportPdf() {
@@ -1690,6 +1902,7 @@ const TOOL_BUTTONS = [
   ['shape', 'Фигуры', 'S'],
   ['text', 'Текст', 'T'],
   ['hand', 'Двигать лист', 'H'],
+  ...(LOCAL_ONLY ? [] : [['ask', 'Синий ящик: обвести и спросить помощника', 'B']]),
 ];
 
 function renderToolbar() {
@@ -1810,6 +2023,8 @@ function renderOptions() {
   } else if (k === 'marker') {
     colorRow(optionsBar, HIGHLIGHT, t);
     sizeRow(optionsBar, SIZES.marker, t);
+  } else if (k === 'ask') {
+    hint('Обведите кусок листа: помощник объяснит, найдёт ошибку или сделает конспект. Видит только обведённое');
   } else if (k === 'eraser') {
     const m = group(optionsBar, 'seg');
     button(m, '<span class="txt2">Часть линии</span>', 'Ластик стирает только то, по чему прошёл', t.mode === 'part', () => setOpt({ mode: 'part' }));
@@ -1926,6 +2141,7 @@ document.addEventListener('pointerdown', (e) => {
 
 function setTool(kind) {
   if (editing) commitEditor();
+  if (kind !== 'ask' && askBox) closeAsk();
   if (kind !== 'lasso') clearSelection();
   settings.kind = kind;
   saveSettings();
@@ -2003,7 +2219,7 @@ function toast(text, ms = 0) {
   if (ms) toastTimer = setTimeout(() => (toastEl.hidden = true), ms);
 }
 
-const KEYS = { p: 'pen', n: 'pencil', m: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', h: 'hand' };
+const KEYS = { ...(LOCAL_ONLY ? {} : { b: 'ask' }), p: 'pen', n: 'pencil', m: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', h: 'hand' };
 document.addEventListener('keydown', (e) => {
   if (editing || e.target instanceof HTMLInputElement) return;
   const key = e.key.toLowerCase();
@@ -2068,6 +2284,7 @@ const ICON = {
   pencil: '<svg viewBox="0 0 24 24"><path d="M4 20l1.5-5L16 4.5l3.5 3.5L9 18.5 4 20zM14 6.5l3.5 3.5"/></svg>',
   marker: '<svg viewBox="0 0 24 24"><path d="M5 19h14M8 15l7-9 3 2-7 9H8z"/></svg>',
   eraser: '<svg viewBox="0 0 24 24"><path d="M9 19h10M5 15l8-9 6 5-7 8H8z"/></svg>',
+  ask: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="4" stroke="#2563eb" stroke-width="2.2"/><path d="M10 10.2a2 2 0 1 1 2.6 1.9c-.5.2-.6.6-.6 1.1M12 15.6v.1" stroke="#2563eb"/></svg>',
   lasso: '<svg viewBox="0 0 24 24"><path d="M7 17c-3-1.5-4-4-2.5-6.5C6.5 7 12 5.5 16 6.5s5 4 3 6.5-7 3.5-10 3"/><path d="M7 17c0 2 1 3 3 3" /></svg>',
   shape: '<svg viewBox="0 0 24 24"><rect x="3.5" y="11" width="9" height="9" rx="1"/><circle cx="16" cy="8" r="4.5"/></svg>',
   text: '<svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>',

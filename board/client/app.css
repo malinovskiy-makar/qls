@@ -7,7 +7,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #eceef1;
 body { display: flex; flex-direction: column; }
 #bar, #options { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px;
   padding-top: max(6px, env(safe-area-inset-top)); background: #fff; border-bottom: 1px solid #dde1e6; }
-#options { padding: 4px 8px; padding-top: 4px; background: #fafbfc; min-height: 50px; }
+#options { padding: 4px 8px; padding-top: 4px; background: #fafbfc; min-height: 50px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .group { display: flex; align-items: center; gap: 2px; padding-right: 6px; border-right: 1px solid #eceef1; }
 .group.right { margin-left: auto; border-right: 0; gap: 8px; }
 button { display: inline-flex; align-items: center; gap: 6px; min-width: 40px; height: 40px; padding: 0 8px;
@@ -83,9 +83,9 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .probrow-head { display: flex; gap: 6px; align-items: baseline; font-size: 14px; }
 .probrow-snip { font-size: 12.5px; color: #4b5563; margin-top: 2px; line-height: 1.35; }
 .chip-test { font-size: 11px; color: #1d4ed8; background: #dbeafe; border-radius: 6px; padding: 0 6px; }
-.probpanel { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: #fff;
+.probpanel, .askpanel { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: #fff;
   border: 1px solid #dde1e6; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.12); max-width: min(420px, calc(100vw - 8px)); font-size: 14px; }
-.probpanel[hidden] { display: none; }
+.probpanel[hidden], .askpanel[hidden] { display: none; }
 .probopts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .probopts button, .probopts a { font: inherit; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #111827; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
 .probopts input { font: inherit; min-height: 36px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; flex: 1 1 140px; min-width: 0; }
@@ -99,3 +99,6 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .probnote.private { background: #fffbeb; border-radius: 8px; padding: 6px 8px; }
 .graphrow { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #374151; min-width: 280px; }
 .graphrow input { width: 100%; min-height: 28px; }
+.askpanel { border-color: #93c5fd; }
+.askpanel .probopts button.on { background: #2563eb; border-color: #2563eb; color: #fff; }
+.askpanel .probopts button:disabled { opacity: .5; }

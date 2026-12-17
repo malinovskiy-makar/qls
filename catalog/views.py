@@ -1207,6 +1207,40 @@ def api_attempt(request):
 
 @require_POST
 @ai_consent_required
+def api_board_ask(request):
+    """Синий ящик доски `/board/`: вопрос помощнику про обведённый кусок.
+
+    Только вошедшему и с согласием на помощника. Тело JSON: `mode`
+    (`explain` / `mistake` / `notes`), `image` (data URL PNG или JPEG куска),
+    `problem_id` (необязательно: карточка задачи рядом). Ответ — `{reply}`;
+    отказ модели — 200 с `error` и человеческим текстом, как у чата.
+    """
+    from . import board_ask
+
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'login', 'message': 'Войдите на сайте, чтобы спросить помощника.'},
+                            status=403)
+    data = _json_body(request)
+    if not isinstance(data, dict):
+        data = {}
+    problem = None
+    if data.get('problem_id'):
+        try:
+            problem = _visible(Problem.objects.filter(pk=int(data['problem_id']))).first()
+        except (TypeError, ValueError):
+            problem = None
+    try:
+        reply = board_ask.ask(request.user, data.get('mode'), data.get('image'), problem)
+    except board_ask.BadRequest as exc:
+        return JsonResponse({'error': 'bad', 'message': str(exc)}, status=400)
+    except ai.AiUnavailable as exc:
+        message = LIMIT_TEXT % ai.daily_limit() if exc.kind == 'limit' else str(exc)
+        return JsonResponse({'error': exc.kind, 'message': message})
+    return JsonResponse({'reply': reply})
+
+
+@require_POST
+@ai_consent_required
 def api_chat(request):
     """Одна реплика помощника по задаче (ADR 0080, решение владельца 15.09.2026).
 

@@ -15,6 +15,7 @@ urlpatterns = [
     # Публичный API для модального окна
     path('api/problem/<int:pk>/',               views.catalog_api_problem, name='api_problem'),
     # Поиск для доски `/board/`: короткие строки, только видимое (docs/BOARD.md).
+    path('api/board-ask/',                      views.api_board_ask,      name='api_board_ask'),
     path('api/board-search/',                   views.catalog_api_board_search, name='api_board_search'),
     # Подсказки тегов для поля фильтра: тегов 552, списком их не показать.
     path('api/tags/',                           views.api_tags,           name='api_tags'),

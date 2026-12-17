@@ -350,6 +350,11 @@ try {
       seen.labels = JSON.parse(req.postData() || '{}').labels;
       return json({ correct: JSON.stringify(seen.labels) === '["б"]', attempt: 1 });
     }
+    if (u.pathname === '/catalog/api/board-ask/') {
+      const body = JSON.parse(req.postData() || '{}');
+      seen.ask = { mode: body.mode, png: String(body.image).startsWith('data:image/png;base64,'), pid: body.problem_id, csrf: req.headers()['x-csrftoken'] };
+      return json({ reply: 'Во второй строке MR записан неверно: MR = 100 − 2Q.' });
+    }
     if (u.pathname === '/catalog/api/solution/7/') return json({ html: '<div><b>Ответ:</b> $Q = 25$</div>' });
     return json({ error: 'nf' }, 404);
   });
@@ -413,6 +418,28 @@ try {
     async () => check('ползунок налога сдвинул график у соседа', false, JSON.stringify((await b.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'graph')))[0]?.p)),
   );
   await a.screenshot({ path: path.join(shotsDir, 'board-graph.png') });
+
+
+  // Синий ящик: обвести кусок с карточкой задачи → «Найди ошибку» → на лист.
+  await a.evaluate(() => window.__board.setTool('ask'));
+  const askArea = await a.locator("#live").boundingBox();
+  await a.mouse.move(askArea.x + 20, askArea.y + 20);
+  await a.mouse.down();
+  for (const [dx, dy] of [[700, 20], [700, 500], [20, 500], [20, 22]]) await a.mouse.move(askArea.x + dx, askArea.y + dy, { steps: 6 });
+  await a.mouse.up();
+  await a.waitForSelector('.askpanel:not([hidden]) button:has-text("Найди ошибку")');
+  const textsBefore = await b.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'text').length);
+  await a.click('.askpanel button:has-text("Найди ошибку")');
+  await a.waitForSelector('.askpanel .probnote.private');
+  check('синий ящик: ответ помощника виден спросившему', /MR записан неверно/.test(await a.textContent('.askpanel .probnote.private')));
+  check('синий ящик: ушли картинка PNG, режим, номер задачи и CSRF', seen.ask?.png && seen.ask.mode === 'mistake' && seen.ask.pid > 0 && seen.ask.csrf === 'tok123', JSON.stringify(seen.ask));
+  check('синий ящик: у соседа ответа нет, пока не положили', (await b.locator('.askpanel:not([hidden])').count()) === 0);
+  await a.click('.askpanel button:has-text("Положить на лист")');
+  await b.waitForFunction((n) => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'text').length > n, textsBefore).then(
+    () => check('синий ящик: ответ на листе у соседа', true),
+    () => check('синий ящик: ответ на листе у соседа', false),
+  );
+  await a.screenshot({ path: path.join(shotsDir, 'board-ask.png') });
 
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
