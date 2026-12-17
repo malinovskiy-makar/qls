@@ -106,6 +106,7 @@ try {
 
   // Ластик.
   await a.click('button[aria-label^="Ластик"]');
+  await a.click('button[aria-label="Ластик стирает линию целиком"]');
   [x, y] = at(0.5, 0.4);
   await a.mouse.move(x + 75, y - 30);
   await a.mouse.down();
@@ -114,10 +115,13 @@ try {
   await b.waitForFunction(() => window.__board.strokeCount() === 2);
   check('ластик стёр линию у обоих', true);
 
-  // Новая страница.
-  await a.click('button[aria-label="Добавить страницу в конец"]');
+  // Новая страница — через меню страницы.
+  await a.click('button[aria-label="Страница: фон, добавить, очистить"]');
+  await a.click('button[aria-label="Новая страница после этой"]');
   await b.waitForFunction(() => window.__board.pageCount() === 2);
   check('новая страница появилась у обоих', true);
+  // Возвращаемся к первой странице.
+  await a.evaluate(() => window.__board.goPage(0));
 
   // «Нарисуй и задержи»: дрожащая почти прямая линия с паузой в конце
   // становится ровной; кривая с такой же паузой остаётся кривой.
@@ -155,6 +159,163 @@ try {
   check('ровная линия доехала до соседа', true);
   const curve = await drawAndHold(0.95, (i) => -Math.sin((i / 20) * Math.PI) * 60);
   check('кривая с паузой осталась кривой', curve.dev > 30, `отклонение ${curve.dev.toFixed(2)}`);
+
+
+  // ---------- Версия для уроков ----------
+  const count = (p) => p.evaluate(() => window.__board.strokeCount());
+  const items = (p) => p.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()));
+  const stroke = async (p, x0, y0, x1, y1, steps = 12) => {
+    await p.mouse.move(x0, y0);
+    await p.mouse.down();
+    await p.mouse.move(x1, y1, { steps });
+    await p.mouse.up();
+  };
+
+  // Карандаш и маркер — свои инструменты.
+  await a.click('button[aria-label="Карандаш"]');
+  [x, y] = at(0.15, 0.05);
+  await stroke(a, x, y, x + 150, y + 10);
+  await a.click('button[aria-label="Маркер"]');
+  [x, y] = at(0.15, 0.12);
+  await stroke(a, x, y, x + 150, y);
+  await b.waitForFunction(() => {
+    const all = Array.from(window.__board.doc.getMap('strokes').values());
+    return all.some((s) => s.tool === 'pencil') && all.some((s) => s.tool === 'marker');
+  });
+  check('карандаш и маркер сохраняются своими инструментами', true);
+
+  // Ластик «часть линии»: из одной линии получаются два куска.
+  await a.click('button[aria-label="Ручка"]');
+  [x, y] = at(0.5, 0.05);
+  await stroke(a, x, y, x + 300, y, 20);
+  await a.waitForTimeout(100);
+  const before = await count(a);
+  await a.click('button[aria-label="Ластик"]');
+  await a.click('button[aria-label="Ластик стирает только то, по чему прошёл"]');
+  await stroke(a, x + 150, y - 30, x + 150, y + 30, 8);
+  await b.waitForFunction((n) => window.__board.strokeCount() === n + 1, before).then(
+    () => check('ластик «часть линии» разрезал линию на два куска у обоих', true),
+    async () => check('ластик «часть линии» разрезал линию на два куска у обоих', false, `было ${before}, стало ${await count(b)}`),
+  );
+
+  // Фильтр ластика: снимаем «Маркер» — линия маркера не стирается.
+  await a.click('button[aria-label="Ластик стирает: Маркер"]');
+  const beforeMarker = await count(a);
+  [x, y] = at(0.15, 0.12);
+  await stroke(a, x + 75, y + 30, x + 75, y + 4, 8);
+  await a.waitForTimeout(200);
+  const markerLeft = (await items(a)).filter((s) => s.tool === 'marker').length;
+  check('ластик с выключенным «Маркер» не трогает маркер', markerLeft === 1 && (await count(a)) === beforeMarker);
+  await a.click('button[aria-label="Ластик стирает: Маркер"]');
+
+  // Фигуры: стрелка и оси.
+  await a.click('button[aria-label="Фигуры"]');
+  await a.click('button[aria-label="Оси координат"]');
+  [x, y] = at(0.1, 0.25);
+  await stroke(a, x, y, x + 200, y + 150);
+  await a.click('button[aria-label="Стрелка"]');
+  await a.click('button[aria-label="Пунктирная линия"]');
+  [x, y] = at(0.5, 0.3);
+  await stroke(a, x, y, x + 120, y + 40);
+  await b.waitForFunction(() => {
+    const all = Array.from(window.__board.doc.getMap('strokes').values());
+    return all.some((s) => s.shape === 'axes') && all.some((s) => s.shape === 'arrow' && s.dash);
+  });
+  check('оси и пунктирная стрелка доехали до соседа', true);
+
+  // Текст.
+  await a.click('button[aria-label="Текст"]');
+  [x, y] = at(0.55, 0.55);
+  await a.mouse.click(x, y);
+  await a.keyboard.type('P = 100 - Q');
+  await a.keyboard.press('Escape');
+  await b.waitForFunction(() =>
+    Array.from(window.__board.doc.getMap('strokes').values()).some((s) => s.kind === 'text' && s.text === 'P = 100 - Q'),
+  );
+  check('текст появился у соседа', true);
+
+  // Лассо: обводим текст, тащим, удаляем клавишей.
+  await a.click('button[aria-label="Лассо: выделить и двигать"]');
+  const textItem = (await items(a)).find((s) => s.kind === 'text');
+  await a.mouse.move(x - 30, y - 25);
+  await a.mouse.down();
+  for (const [dx, dy] of [[260, -25], [260, 40], [-30, 40], [-30, -25]]) await a.mouse.move(x + dx, y + dy, { steps: 4 });
+  await a.mouse.up();
+  const selSize = await a.evaluate(() => window.__board.selectionSize());
+  check('лассо выделило текст', selSize === 1, `выделено ${selSize}`);
+  await stroke(a, x + 30, y, x + 30, y + 100, 6);
+  await b.waitForFunction((y0) => {
+    const t = Array.from(window.__board.doc.getMap('strokes').values()).find((s) => s.kind === 'text');
+    return t && t.y > y0 + 50;
+  }, textItem.y);
+  check('сдвиг лассо доехал до соседа', true);
+  await a.keyboard.press('Delete');
+  await b.waitForFunction(() => !Array.from(window.__board.doc.getMap('strokes').values()).some((s) => s.kind === 'text'));
+  check('Delete удалил выделенное у обоих', true);
+
+  // Картинка: загружается на сервер, у соседа тот же адрес.
+  const png = await a.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 300;
+    c.height = 200;
+    const g = c.getContext('2d');
+    g.fillStyle = '#2563eb';
+    g.fillRect(0, 0, 300, 200);
+    const b = await new Promise((r) => c.toBlob(r, 'image/png'));
+    return Array.from(new Uint8Array(await b.arrayBuffer()));
+  });
+  await a.setInputFiles('input[type=file]', { name: 'graph.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((s) => s.kind === 'image'), null, { timeout: 10000 });
+  const img = (await items(b)).find((s) => s.kind === 'image');
+  const imgRes = await fetch(new URL(img.src, url));
+  check('картинка загрузилась на сервер и есть у соседа', imgRes.ok && /^assets\//.test(img.src), `${img.src} → ${imgRes.status}`);
+
+  // PDF: две страницы — два новых листа с фоном.
+  const pdfPage = await ctxA.newPage();
+  await pdfPage.setContent('<h1>Задача 1</h1><p>Спрос Q = 100 - P</p><div style="page-break-after:always"></div><h1>Задача 2</h1>');
+  const pdfBytes = await pdfPage.pdf({ format: 'A4' });
+  await pdfPage.close();
+  const pagesBefore = await a.evaluate(() => window.__board.pageCount());
+  await a.setInputFiles('input[type=file]', { name: 'tasks.pdf', mimeType: 'application/pdf', buffer: pdfBytes });
+  await b.waitForFunction((n) => window.__board.pageCount() === n + 2, pagesBefore, { timeout: 20000 }).then(
+    () => check('PDF из двух страниц лёг двумя листами у обоих', true),
+    async () => check('PDF из двух страниц лёг двумя листами у обоих', false, `было ${pagesBefore}, стало ${await b.evaluate(() => window.__board.pageCount())}`),
+  );
+  const withBg = await b.evaluate(() => Array.from(window.__board.doc.getMap('pageMeta').values()).filter((m) => m.img).length);
+  check('у листов PDF есть картинка-фон', withBg === 2, `листов с фоном: ${withBg}`);
+
+  // Фон страницы.
+  await a.evaluate(() => window.__board.goPage(0));
+  await a.click('button[aria-label="Страница: фон, добавить, очистить"]');
+  const bgBtn = a.locator('button[aria-label="Фон: Линейка"]');
+  if (await bgBtn.count()) {
+    await bgBtn.click();
+    await b.waitForFunction(() => Array.from(window.__board.doc.getMap('pageMeta').values()).some((m) => m.bg === 'lines'));
+    check('фон «линейка» виден соседу', true);
+  } else {
+    await a.keyboard.press('Escape');
+    check('фон «линейка» виден соседу', false, 'текущая страница — PDF, меню фона скрыто');
+  }
+
+  // Выгрузка в PDF.
+  const [download] = await Promise.all([a.waitForEvent('download', { timeout: 20000 }), a.click('button[aria-label="Скачать всю доску в PDF"]')]);
+  const pdfFile = await download.path();
+  const head = fs.readFileSync(pdfFile).subarray(0, 5).toString();
+  const pageCountNow = await a.evaluate(() => window.__board.pageCount());
+  const pdfText = fs.readFileSync(pdfFile, 'latin1');
+  check('доска выгрузилась в PDF', head === '%PDF-' && pdfText.includes(`/Count ${pageCountNow}`), `${head}, страниц ${pageCountNow}`);
+
+  // «Следовать»: B нажимает на A — экран B идёт за A.
+  const aId = await a.evaluate(() => window.__board.doc.clientID);
+  await b.click('.person.other');
+  check('второй следует за первым', (await b.evaluate(() => window.__board.following())) === aId);
+  await b.click('.person.other');
+  check('повторное нажатие выключает следование', (await b.evaluate(() => window.__board.following())) === null);
+  await a.click('button[aria-label="Позвать всех к своему листу: их экран будет следовать за вашим"]');
+  await b.waitForFunction((id) => window.__board.following() === id, aId).then(
+    () => check('«Все ко мне» включило следование у второго', true),
+    () => check('«Все ко мне» включило следование у второго', false),
+  );
 
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));

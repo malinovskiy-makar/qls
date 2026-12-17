@@ -1,15 +1,19 @@
-// Интерфейс доски: перо, страницы, масштаб, совместная работа.
-// Прототип: проверяем качество пера и «живость» совместной работы.
+// Интерфейс доски: инструменты, страницы, масштаб, совместная работа.
+// Версия для уроков: ручка, карандаш, маркер, ластик двух видов, лассо,
+// фигуры, текст, картинки и PDF, выгрузка в PDF, «следовать за учителем».
 
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { Awareness } from 'y-protocols/awareness';
-import { getStroke } from 'perfect-freehand';
 import { BoardProvider } from './provider.js';
 import {
-  PAGE_W, PAGE_H, PAGE_GAP, pageList, ensureFirstPage, addPage, newStrokeId,
-  addStroke, eraseStrokes, makeUndoManager, sortedStrokes, strokesOf, pagesOf, hitStroke,
+  PAGE_W, PAGE_H, PAGE_GAP, pageList, ensureFirstPage, addPage, newStrokeId, addItem, eraseStrokes,
+  replaceItems, makeUndoManager, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
 } from './model.js';
+import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
+import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor } from './render.js';
+import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
+import { buildPdf } from './pdf-export.js';
 
 // localStorage бывает запрещён (встроенные окна, приватный режим) — не падаем.
 const store = {
@@ -50,7 +54,7 @@ const doc = new Y.Doc();
 const awareness = new Awareness(doc);
 
 let me = loadMe();
-awareness.setLocalState({ user: me, cursor: null });
+awareness.setLocalState({ user: me, cursor: null, view: null });
 
 let provider = null;
 let idbReady = Promise.resolve();
@@ -76,11 +80,45 @@ if (!LOCAL_ONLY) {
 
 const undo = makeUndoManager(doc, LOCAL);
 
-// ---------- Состояние интерфейса ----------
+// ---------- Инструменты и их настройки ----------
 
-const INK = ['#1d1d1f', '#2563eb', '#dc2626', '#16a34a'];
-const SIZES = [2, 3.5, 6];
-const tool = { kind: 'pen', color: INK[0], size: SIZES[1], even: false };
+const INK = ['#1d1d1f', '#6b7280', '#2563eb', '#dc2626', '#16a34a', '#ea580c', '#7c3aed', '#0891b2'];
+const HIGHLIGHT = ['#facc15', '#4ade80', '#f472b6', '#60a5fa', '#fb923c'];
+const SIZES = {
+  pen: [1.5, 2.5, 3.5, 5, 8],
+  pencil: [1.5, 2.5, 3.5, 5, 8],
+  marker: [2.5, 4, 6],
+  shape: [1.5, 2.5, 4],
+  text: [18, 26, 38, 56],
+  eraser: [6, 14, 30], // радиус в пикселях экрана
+};
+const SHAPES = [
+  ['line', 'Линия'],
+  ['arrow', 'Стрелка'],
+  ['rect', 'Прямоугольник'],
+  ['ellipse', 'Эллипс'],
+  ['axes', 'Оси координат'],
+];
+const ERASE_KINDS = [
+  ['pen', 'Ручка'],
+  ['pencil', 'Карандаш'],
+  ['marker', 'Маркер'],
+  ['shape', 'Фигуры'],
+];
+
+const DEFAULTS = {
+  kind: 'pen',
+  pen: { color: INK[0], size: 2.5, even: false },
+  pencil: { color: INK[1], size: 2.5 },
+  marker: { color: HIGHLIGHT[0], size: 4 },
+  shape: { color: INK[0], size: 2.5, shape: 'line', dash: false },
+  text: { color: INK[0], size: 26 },
+  eraser: { mode: 'part', size: 14, filter: { pen: true, pencil: true, marker: true, shape: true } },
+};
+const settings = loadSettings();
+const tool = () => settings[settings.kind] || {};
+const INK_TOOLS = new Set(['pen', 'pencil', 'marker']);
+
 let stylusOnly = store.get('weco-board-stylus') === '1';
 let stylusSeen = false;
 
@@ -97,11 +135,17 @@ const bctx = baseCanvas.getContext('2d');
 const lctx = liveCanvas.getContext('2d', { desynchronized: true }) || liveCanvas.getContext('2d');
 
 const pathCache = new Map(); // id линии -> Path2D в координатах страницы
-const remoteLive = new Map(); // id -> живой чужой штрих
-let current = null; // штрих, который рисую я
+const remoteLive = new Map(); // id -> живой чужой штрих или фигура
+let current = null; // то, что я сейчас делаю пером: линия, фигура, ластик, лассо, сдвиг
 let predicted = [];
+let selection = null; // { page, ids: Set } — выделенное лассо
+let editing = null; // { id, el } — текст, который сейчас набирают
+let following = null; // clientID того, за кем следую
 let baseDirty = true;
 let liveDirty = true;
+const redraw = () => {
+  baseDirty = liveDirty = true;
+};
 
 // ---------- Геометрия ----------
 
@@ -120,6 +164,11 @@ function toWorld(sx, sy) {
   return { x: sx / cam.z + cam.x, y: sy / cam.z + cam.y };
 }
 
+function toScreen(page, x, y) {
+  const idx = pageIndex(page);
+  return { x: (x - cam.x) * cam.z, y: (pageTop(idx) + y - cam.y) * cam.z };
+}
+
 function locate(wx, wy) {
   const pages = pageList(doc);
   const index = Math.floor(wy / (PAGE_H + PAGE_GAP));
@@ -129,8 +178,23 @@ function locate(wx, wy) {
   return { page: pages[index], index, x: wx, y: ly };
 }
 
+// Точка на конкретной странице, даже если перо ушло за её край.
+function onPage(page, e) {
+  const w = toWorld(...local(e));
+  return { x: w.x, y: w.y - pageTop(pageIndex(page)) };
+}
+
 function pageIndex(pageId) {
   return pageList(doc).indexOf(pageId);
+}
+
+// Страница, которая сейчас в середине экрана.
+function currentPage() {
+  const pages = pageList(doc);
+  if (!pages.length) return null;
+  const cy = cam.y + viewH / cam.z / 2;
+  const idx = Math.max(0, Math.min(pages.length - 1, Math.floor(cy / (PAGE_H + PAGE_GAP))));
+  return pages[idx];
 }
 
 function fitWidth() {
@@ -151,59 +215,35 @@ function clampCam() {
   cam.x = Math.max(minX, Math.min(maxX, cam.x));
 }
 
+function scrollToPage(id) {
+  const idx = pageIndex(id);
+  if (idx < 0) return;
+  cam.y = pageTop(idx) - 12 / cam.z;
+  clampCam();
+  cameraMoved();
+}
+
 // ---------- Отрисовка ----------
-
-function strokeOptions(s, last) {
-  const marker = s.tool === 'marker';
-  return {
-    size: marker ? s.size * 3 : s.size * 1.6,
-    thinning: marker ? 0 : s.th,
-    smoothing: 0.45,
-    // Небольшое выравнивание: сильное скругляет углы графиков и портит
-    // индексы, минусы и точки в формулах.
-    streamline: s.th === 0 ? 0.15 : 0.25,
-    simulatePressure: s.sim === 1,
-    last,
-  };
-}
-
-function pointsOf(flat) {
-  const out = new Array(flat.length / 3);
-  for (let i = 0, j = 0; i < flat.length; i += 3, j++) out[j] = [flat[i], flat[i + 1], flat[i + 2]];
-  return out;
-}
-
-function outlinePath(outline) {
-  const p = new Path2D();
-  if (!outline.length) return p;
-  p.moveTo(outline[0][0], outline[0][1]);
-  for (let i = 1; i < outline.length - 1; i++) {
-    const [x0, y0] = outline[i];
-    const [x1, y1] = outline[i + 1];
-    p.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
-  }
-  p.closePath();
-  return p;
-}
 
 function pathFor(s) {
   let p = pathCache.get(s.id);
   if (!p) {
-    p = outlinePath(getStroke(pointsOf(s.pts), strokeOptions(s, true)));
+    p = inkPath(s, true);
     pathCache.set(s.id, p);
   }
   return p;
 }
 
-function paintStroke(ctx, s, path) {
-  ctx.globalAlpha = s.tool === 'marker' ? 0.35 : 1;
-  ctx.fillStyle = s.color;
-  ctx.fill(path);
-  ctx.globalAlpha = 1;
-}
-
 function setWorldTransform(ctx, pageIdx) {
   ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, -cam.x * cam.z * dpr, (pageTop(pageIdx) - cam.y) * cam.z * dpr);
+}
+
+const onAssetLoad = () => redraw();
+
+// Элементы, которые сейчас рисуются не на основном слое (их тащат или правят).
+function hiddenOnBase(it) {
+  if (editing && editing.id === it.id) return true;
+  return current && current.kind === 'move' && selection && selection.ids.has(it.id);
 }
 
 function drawBase() {
@@ -213,53 +253,94 @@ function drawBase() {
   const pages = pageList(doc);
   const top = cam.y;
   const bottom = cam.y + viewH / cam.z;
-  const visible = new Set();
+  const visible = new Map();
   pages.forEach((id, i) => {
     const y0 = pageTop(i);
     if (y0 > bottom || y0 + PAGE_H < top) return;
-    visible.add(id);
+    visible.set(id, i);
     setWorldTransform(bctx, i);
-    bctx.fillStyle = '#ffffff';
-    bctx.shadowColor = 'rgba(0,0,0,0.08)';
-    bctx.shadowBlur = 8;
-    bctx.fillRect(0, 0, PAGE_W, PAGE_H);
-    bctx.shadowBlur = 0;
-    // Клетка, как в тетради по математике.
-    bctx.strokeStyle = '#e3e8ef';
-    bctx.lineWidth = 1 / cam.z;
-    bctx.beginPath();
-    for (let x = 25; x < PAGE_W; x += 25) {
-      bctx.moveTo(x, 0);
-      bctx.lineTo(x, PAGE_H);
-    }
-    for (let y = 25; y < PAGE_H; y += 25) {
-      bctx.moveTo(0, y);
-      bctx.lineTo(PAGE_W, y);
-    }
-    bctx.stroke();
+    paintPage(bctx, pageMeta(doc, id), cam.z, onAssetLoad);
   });
-  for (const s of sortedStrokes(doc)) {
-    if (!visible.has(s.page)) continue;
-    if (s.hidden) continue;
-    setWorldTransform(bctx, pageIndex(s.page));
-    paintStroke(bctx, s, pathFor(s));
+  for (const it of sortedStrokes(doc)) {
+    const idx = visible.get(it.page);
+    if (idx === undefined || hiddenOnBase(it)) continue;
+    setWorldTransform(bctx, idx);
+    paintItem(bctx, it, pathFor, onAssetLoad);
   }
 }
 
-function drawLiveStroke(s, extra) {
-  const idx = pageIndex(s.page);
-  if (idx < 0 || s.pts.length < 3) return;
-  const pts = pointsOf(s.pts);
-  if (extra && extra.length) pts.push(...extra);
+function drawLiveItem(it, extra) {
+  const idx = pageIndex(it.page);
+  if (idx < 0) return;
   setWorldTransform(lctx, idx);
-  paintStroke(lctx, s, outlinePath(getStroke(pts, strokeOptions(s, false))));
+  if (kindOf(it) === 'shape') {
+    paintShape(lctx, it);
+    return;
+  }
+  if (!it.pts || it.pts.length < 3) return;
+  paintInk(lctx, it, inkPath(it, false, extra));
+}
+
+function drawSelection() {
+  if (!selection) return;
+  const items = selectedItems();
+  if (!items.length) return;
+  const idx = pageIndex(selection.page);
+  if (idx < 0) return;
+  const t = current && current.kind === 'move' ? current : null;
+  if (t) {
+    // Перетаскиваемое рисуем на живом слое со сдвигом и масштабом.
+    setWorldTransform(lctx, idx);
+    for (const it of items) paintItem(lctx, transformItem(it, t.dx, t.dy, t.k, t.ox, t.oy), (s) => inkPath(s, true), onAssetLoad);
+  }
+  let box = selectionBox(items);
+  if (t) box = { x: t.ox + (box.x - t.ox) * t.k + t.dx, y: t.oy + (box.y - t.oy) * t.k + t.dy, w: box.w * t.k, h: box.h * t.k };
+  setWorldTransform(lctx, idx);
+  lctx.save();
+  lctx.strokeStyle = '#2563eb';
+  lctx.lineWidth = 1.5 / cam.z;
+  lctx.setLineDash([6 / cam.z, 4 / cam.z]);
+  lctx.strokeRect(box.x, box.y, box.w, box.h);
+  lctx.setLineDash([]);
+  lctx.fillStyle = '#fff';
+  const hs = HANDLE_PX / cam.z;
+  lctx.beginPath();
+  lctx.arc(box.x + box.w, box.y + box.h, hs / 2, 0, Math.PI * 2);
+  lctx.fill();
+  lctx.stroke();
+  lctx.restore();
+  placeSelectionMenu(box);
 }
 
 function drawLive() {
   lctx.setTransform(1, 0, 0, 1, 0, 0);
   lctx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
-  for (const s of remoteLive.values()) drawLiveStroke(s);
-  if (current && current.kind === 'ink') drawLiveStroke(current.stroke, predicted);
+  for (const s of remoteLive.values()) drawLiveItem(s);
+  if (current && (current.kind === 'ink' || current.kind === 'shape')) drawLiveItem(current.stroke, predicted);
+  if (current && current.kind === 'lasso' && current.poly.length >= 4) {
+    setWorldTransform(lctx, pageIndex(current.page));
+    lctx.save();
+    lctx.strokeStyle = '#2563eb';
+    lctx.lineWidth = 1.5 / cam.z;
+    lctx.setLineDash([5 / cam.z, 4 / cam.z]);
+    lctx.beginPath();
+    lctx.moveTo(current.poly[0], current.poly[1]);
+    for (let i = 2; i < current.poly.length; i += 2) lctx.lineTo(current.poly[i], current.poly[i + 1]);
+    lctx.closePath();
+    lctx.stroke();
+    lctx.restore();
+  }
+  drawSelection();
+  if (!selection) hideSelectionMenu();
+  // Круг ластика, пока им ведут.
+  if (current && current.kind === 'erase' && current.cursor) {
+    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    lctx.strokeStyle = 'rgba(0,0,0,.45)';
+    lctx.lineWidth = 1;
+    lctx.beginPath();
+    lctx.arc(current.cursor[0], current.cursor[1], eraserRadiusPx(), 0, Math.PI * 2);
+    lctx.stroke();
+  }
   // Чужие курсоры.
   for (const [id, state] of awareness.getStates()) {
     if (id === doc.clientID || !state.cursor || !state.user) continue;
@@ -281,6 +362,7 @@ function frame() {
   if (baseDirty) {
     baseDirty = false;
     drawBase();
+    if (editing) placeEditor();
   }
   if (liveDirty) {
     liveDirty = false;
@@ -301,7 +383,7 @@ function resize() {
     c.style.width = `${viewW}px`;
     c.style.height = `${viewH}px`;
   }
-  baseDirty = liveDirty = true;
+  redraw();
 }
 
 // ---------- Ввод ----------
@@ -311,14 +393,15 @@ let gesture = null;
 let liveSendTimer = 0;
 let liveSentUpTo = 0;
 let lastCursorSent = 0;
+const HANDLE_PX = 22;
 
 function isEraserInput(e) {
   // Кнопка-ластик на стилусе Wacom/Surface: buttons & 32.
-  return tool.kind === 'eraser' || (e.pointerType === 'pen' && (e.buttons & 32) === 32);
+  return settings.kind === 'eraser' || (e.pointerType === 'pen' && (e.buttons & 32) === 32);
 }
 
 function drawsWith(e) {
-  if (tool.kind === 'hand') return false;
+  if (settings.kind === 'hand') return false;
   if (e.pointerType === 'pen' || e.pointerType === 'mouse') return e.pointerType !== 'mouse' || e.button === 0;
   // Палец рисует, только если стилус не включён и стилуса ещё не было.
   return !(stylusOnly || stylusSeen);
@@ -326,44 +409,76 @@ function drawsWith(e) {
 
 liveCanvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  closePopover();
   if (e.pointerType === 'pen' && !stylusSeen) {
     stylusSeen = true;
     renderToolbar();
   }
-  liveCanvas.setPointerCapture(e.pointerId);
+  try {
+    liveCanvas.setPointerCapture(e.pointerId);
+  } catch {
+    /* синтетические события в тестах */
+  }
 
   // Пока ведём линию стилусом, ладонь и пальцы ничего не делают.
   if (current && e.pointerType === 'touch') return;
 
   if (!drawsWith(e)) {
-    if (e.pointerType === 'touch' || tool.kind === 'hand' || e.button === 1) {
+    if (e.pointerType === 'touch' || settings.kind === 'hand' || e.button === 1) {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       startGesture();
     }
     return;
   }
 
+  if (editing) commitEditor();
   const w = toWorld(...local(e));
   const at = locate(w.x, w.y);
-  if (!at) return;
   undo.stopCapturing();
 
   if (isEraserInput(e)) {
-    current = { kind: 'erase', pointerId: e.pointerId };
-    eraseAt(at);
+    current = { kind: 'erase', pointerId: e.pointerId, cursor: local(e) };
+    if (at) eraseAt(at);
+    liveDirty = true;
     return;
   }
+  const k = settings.kind;
+  if (k === 'lasso') {
+    startLassoOrMove(e, at);
+    return;
+  }
+  if (selection) clearSelection();
+  if (!at) return;
+  if (k === 'text') {
+    startText(at);
+    return;
+  }
+  if (k === 'shape') {
+    const t = settings.shape;
+    current = {
+      kind: 'shape',
+      pointerId: e.pointerId,
+      stroke: {
+        kind: 'shape', id: newStrokeId(doc), page: at.page, shape: t.shape, dash: t.dash,
+        color: t.color, size: t.size, x0: at.x, y0: at.y, x1: at.x, y1: at.y, name: me.name,
+      },
+    };
+    return;
+  }
+  if (!INK_TOOLS.has(k)) return;
+  const t = tool();
   const pressureInput = e.pointerType === 'pen';
+  const even = k === 'pen' && t.even;
   current = {
     kind: 'ink',
     pointerId: e.pointerId,
     stroke: {
       id: newStrokeId(doc),
       page: at.page,
-      tool: tool.kind === 'marker' ? 'marker' : 'pen',
-      color: tool.color,
-      size: tool.size,
-      th: tool.even ? 0 : pressureInput ? 0.6 : 0.45,
+      tool: k,
+      color: t.color,
+      size: t.size,
+      th: even || k === 'marker' ? 0 : k === 'pencil' ? 0.35 : pressureInput ? 0.6 : 0.45,
       sim: pressureInput ? 0 : 1,
       pts: [at.x, at.y, pressureOf(e)],
       name: me.name,
@@ -394,6 +509,28 @@ liveCanvas.addEventListener('pointermove', (e) => {
       const at = locate(p.x, p.y);
       if (at) eraseAt(at);
     }
+    current.cursor = local(e);
+    liveDirty = true;
+    return;
+  }
+  if (current.kind === 'lasso') {
+    for (const ev of list) {
+      const p = onPage(current.page, ev);
+      current.poly.push(p.x, p.y);
+    }
+    liveDirty = true;
+    return;
+  }
+  if (current.kind === 'move') {
+    moveSelection(e);
+    return;
+  }
+  if (current.kind === 'shape') {
+    const p = onPage(current.stroke.page, e);
+    Object.assign(current.stroke, { x1: p.x, y1: p.y });
+    current.resend = true;
+    scheduleLiveSend();
+    liveDirty = true;
     return;
   }
 
@@ -434,7 +571,7 @@ function finish(e, cancelled) {
   if (!current || current.pointerId !== e.pointerId) return;
   const done = current;
   clearTimeout(done.hold?.timer);
-  if (done.kind === 'ink') flushLive();
+  if (done.kind === 'ink' || done.kind === 'shape') flushLive();
   current = null;
   predicted = [];
   if (done.kind === 'ink') {
@@ -442,14 +579,22 @@ function finish(e, cancelled) {
     // Отменённое касание пальцем — случайность; у стилуса сохраняем, что успели.
     const keep = !(cancelled && e.pointerType === 'touch');
     if (done.pending) s.pts.push(...done.pending);
-    flushLive();
     if (keep) {
       const { name, ...stroke } = s;
-      addStroke(doc, stroke, LOCAL);
+      addItem(doc, stroke, LOCAL);
     }
     provider?.sendLive({ k: 'e', id: s.id });
+  } else if (done.kind === 'shape') {
+    const { name, ...shape } = done.stroke;
+    // Случайный тычок фигурой — не фигура.
+    if (Math.hypot(shape.x1 - shape.x0, shape.y1 - shape.y0) * cam.z >= 6) addItem(doc, shape, LOCAL);
+    provider?.sendLive({ k: 'e', id: shape.id });
+  } else if (done.kind === 'lasso') {
+    finishLasso(done);
+  } else if (done.kind === 'move') {
+    finishMove(done);
   }
-  liveDirty = true;
+  redraw();
 }
 
 liveCanvas.addEventListener('pointerup', (e) => finish(e, false));
@@ -540,16 +685,392 @@ function pressureOf(e) {
   return 0.5;
 }
 
-function eraseAt(at) {
-  const radius = 6 / cam.z;
-  const hit = [];
-  for (const s of strokesOf(doc).values()) {
-    if (s.page === at.page && hitStroke(s, at.x, at.y, radius)) hit.push(s.id);
-  }
-  if (hit.length) eraseStrokes(doc, hit, LOCAL);
+// ---------- Ластик ----------
+
+function eraserRadiusPx() {
+  return settings.eraser.size;
 }
 
-// Жесты пальцами: один палец — двигать, два — двигать и масштабировать.
+// Что ластик вообще трогает: текст и картинки — только лассо, как в GoodNotes.
+function erasable(it) {
+  const f = settings.eraser.filter;
+  const k = kindOf(it);
+  if (k === 'shape') return f.shape;
+  if (k === 'ink') return f[it.tool || 'pen'] !== false;
+  return false;
+}
+
+function eraseAt(at) {
+  const radius = eraserRadiusPx() / cam.z;
+  const part = settings.eraser.mode === 'part';
+  const remove = [];
+  const add = [];
+  for (const it of strokesOf(doc).values()) {
+    if (it.page !== at.page || !erasable(it) || !itemHit(it, at.x, at.y, radius)) continue;
+    if (part && kindOf(it) === 'ink') {
+      // Режем с запасом на толщину линии: иначе от толстой линии остаётся «край».
+      const pad = it.tool === 'marker' ? it.size * 1.5 : it.size * 0.6;
+      const pieces = cutInk(it.pts, at.x, at.y, radius + pad);
+      if (!pieces) continue;
+      remove.push(it.id);
+      for (const pts of pieces) add.push({ ...it, id: newStrokeId(doc), pts });
+    } else {
+      remove.push(it.id);
+    }
+  }
+  if (remove.length) replaceItems(doc, remove, add, LOCAL);
+}
+
+// ---------- Лассо и выделение ----------
+
+function selectedItems() {
+  if (!selection) return [];
+  const map = strokesOf(doc);
+  const out = [];
+  for (const id of selection.ids) {
+    const it = map.get(id);
+    if (it) out.push(it);
+  }
+  return out;
+}
+
+function selectionBox(items) {
+  return unionBox(items.map(itemBBox));
+}
+
+function startLassoOrMove(e, at) {
+  if (selection && at && at.page === selection.page) {
+    const items = selectedItems();
+    const box = items.length ? selectionBox(items) : null;
+    if (box) {
+      const hs = HANDLE_PX / cam.z;
+      const onHandle = Math.hypot(at.x - (box.x + box.w), at.y - (box.y + box.h)) <= hs;
+      const inside = at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h;
+      if (onHandle || inside) {
+        current = {
+          kind: 'move', pointerId: e.pointerId, scale: onHandle, start: at, box,
+          dx: 0, dy: 0, k: 1, ox: box.x, oy: box.y,
+        };
+        redraw();
+        return;
+      }
+    }
+  }
+  clearSelection();
+  if (!at) return;
+  current = { kind: 'lasso', pointerId: e.pointerId, page: at.page, poly: [at.x, at.y] };
+}
+
+function moveSelection(e) {
+  const p = onPage(selection.page, e);
+  const c = current;
+  if (c.scale) {
+    // Тянем правый нижний угол: масштаб от левого верхнего, пропорционально.
+    const k = Math.max((p.x - c.box.x) / c.box.w, (p.y - c.box.y) / c.box.h);
+    c.k = Math.max(0.1, Math.min(10, k));
+  } else {
+    c.dx = p.x - c.start.x;
+    c.dy = p.y - c.start.y;
+  }
+  liveDirty = true;
+}
+
+function finishMove(c) {
+  if (c.k === 1 && Math.abs(c.dx) < 0.5 && Math.abs(c.dy) < 0.5) return;
+  const moved = selectedItems().map((it) => transformItem(it, c.dx, c.dy, c.k, c.ox, c.oy));
+  for (const it of moved) pathCache.delete(it.id);
+  replaceItems(doc, [], moved, LOCAL);
+}
+
+function finishLasso(c) {
+  const ids = new Set();
+  for (const it of strokesOf(doc).values()) {
+    if (it.page === c.page && inLasso(it, c.poly)) ids.add(it.id);
+  }
+  // Тап лассо по картинке или тексту — выделить их.
+  if (!ids.size && c.poly.length <= 8) {
+    const [x, y] = c.poly;
+    const hit = sortedStrokes(doc).reverse().find((it) => it.page === c.page && itemHit(it, x, y, 4 / cam.z));
+    if (hit) ids.add(hit.id);
+  }
+  selection = ids.size ? { page: c.page, ids } : null;
+  renderOptions();
+}
+
+function clearSelection() {
+  if (!selection) return;
+  selection = null;
+  hideSelectionMenu();
+  renderOptions();
+  redraw();
+}
+
+function deleteSelection() {
+  const ids = [...(selection?.ids || [])];
+  if (ids.length) {
+    undo.stopCapturing();
+    eraseStrokes(doc, ids, LOCAL);
+  }
+  clearSelection();
+}
+
+function duplicateSelection() {
+  const items = selectedItems();
+  if (!items.length) return;
+  undo.stopCapturing();
+  const t = Date.now();
+  const copies = items.map((it, i) => ({ ...transformItem(it, 24, 24), id: newStrokeId(doc), t: t + i, author: doc.clientID }));
+  replaceItems(doc, [], copies, LOCAL);
+  selection = { page: selection.page, ids: new Set(copies.map((c) => c.id)) };
+  redraw();
+}
+
+function recolorSelection(color) {
+  const items = selectedItems().filter((it) => kindOf(it) !== 'image');
+  if (!items.length) return;
+  undo.stopCapturing();
+  replaceItems(doc, [], items.map((it) => ({ ...it, color })), LOCAL);
+}
+
+const selMenu = document.createElement('div');
+selMenu.className = 'selmenu';
+selMenu.hidden = true;
+stage.appendChild(selMenu);
+
+function buildSelectionMenu() {
+  selMenu.innerHTML = '';
+  const b = (html, title, fn) => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.innerHTML = html;
+    el.title = title;
+    el.setAttribute('aria-label', title);
+    el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    el.addEventListener('click', fn);
+    selMenu.appendChild(el);
+  };
+  b(ICON.copy, 'Копировать выделенное', duplicateSelection);
+  for (const c of INK.slice(0, 5)) {
+    b(`<span class="chip" style="--c:${c}"></span>`, `Перекрасить в ${c}`, () => recolorSelection(c));
+  }
+  b(ICON.trash, 'Удалить выделенное', deleteSelection);
+}
+
+function placeSelectionMenu(box) {
+  if (current && current.kind === 'move') {
+    selMenu.hidden = true;
+    return;
+  }
+  const s = toScreen(selection.page, box.x + box.w / 2, box.y);
+  if (!selMenu.firstChild) buildSelectionMenu();
+  selMenu.hidden = false;
+  const w = selMenu.offsetWidth || 260;
+  selMenu.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x - w / 2))}px`;
+  selMenu.style.top = `${Math.max(4, s.y - 52)}px`;
+}
+
+function hideSelectionMenu() {
+  selMenu.hidden = true;
+}
+
+// ---------- Текст ----------
+
+function startText(at) {
+  const hit = sortedStrokes(doc)
+    .reverse()
+    .find((it) => it.page === at.page && kindOf(it) === 'text' && itemHit(it, at.x, at.y, 4 / cam.z));
+  const t = settings.text;
+  const item = hit || {
+    kind: 'text', id: newStrokeId(doc), page: at.page, x: at.x, y: at.y - t.size * 0.6,
+    text: '', fs: t.size, color: t.color,
+  };
+  openEditor(item);
+}
+
+function openEditor(item) {
+  const el = document.createElement('textarea');
+  el.className = 'texteditor';
+  el.value = item.text;
+  el.spellcheck = false;
+  el.setAttribute('aria-label', 'Текст на доске');
+  stage.appendChild(el);
+  editing = { id: item.id, item, el };
+  el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+  el.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Escape') commitEditor();
+  });
+  el.addEventListener('input', placeEditor);
+  el.addEventListener('blur', () => setTimeout(() => editing && editing.el === el && commitEditor(), 0));
+  placeEditor();
+  redraw();
+  el.focus();
+}
+
+function placeEditor() {
+  if (!editing) return;
+  const { item, el } = editing;
+  const s = toScreen(item.page, item.x, item.y);
+  const fs = item.fs * cam.z;
+  el.style.left = `${s.x}px`;
+  el.style.top = `${s.y}px`;
+  el.style.fontSize = `${fs}px`;
+  el.style.lineHeight = String(TEXT_LINE);
+  el.style.color = item.color;
+  const lines = el.value.split('\n');
+  el.style.width = `${Math.max(4, ...lines.map((l) => l.length + 2)) * fs * 0.58}px`;
+  el.style.height = `${lines.length * fs * TEXT_LINE + 8}px`;
+}
+
+function commitEditor() {
+  if (!editing) return;
+  const { item, el } = editing;
+  editing = null;
+  const text = el.value.replace(/\s+$/, '');
+  el.remove();
+  const exists = strokesOf(doc).has(item.id);
+  undo.stopCapturing();
+  if (!text) {
+    if (exists) eraseStrokes(doc, [item.id], LOCAL);
+  } else if (text !== item.text || !exists) {
+    const { name, ...rest } = item;
+    replaceItems(doc, [], [{ ...rest, text, w: undefined }], LOCAL);
+  }
+  redraw();
+}
+
+// ---------- Картинки и PDF ----------
+
+const fileInput = document.createElement('input');
+fileInput.type = 'file';
+fileInput.accept = 'image/*,application/pdf';
+fileInput.multiple = true;
+fileInput.hidden = true;
+document.body.appendChild(fileInput);
+fileInput.addEventListener('change', () => {
+  const files = [...fileInput.files];
+  fileInput.value = '';
+  insertFiles(files);
+});
+
+async function insertFiles(files) {
+  for (const f of files) {
+    try {
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await insertPdf(f);
+      else if (f.type.startsWith('image/')) await insertImage(f);
+      else toast(`«${f.name}»: можно вставить картинку или PDF`, 4000);
+    } catch (err) {
+      toast(`Не получилось вставить «${f.name}»: ${err.message}`, 6000);
+    }
+  }
+}
+
+async function insertImage(file) {
+  toast('Загружаю картинку…');
+  const img = await decodeFile(file);
+  const enc = await encodeImage(img, img.naturalWidth, img.naturalHeight, { local: LOCAL_ONLY, png: file.type === 'image/png' });
+  const src = await storeImage(enc.blob, { local: LOCAL_ONLY, room });
+  const page = currentPage();
+  if (!page) return;
+  // Вписываем в видимую часть страницы, не больше 80 % ширины листа.
+  const k = Math.min((PAGE_W * 0.8) / enc.w, (PAGE_H * 0.5) / enc.h, 1);
+  const w = enc.w * k;
+  const h = enc.h * k;
+  const idx = pageIndex(page);
+  const vy = Math.max(0, Math.min(PAGE_H - h, cam.y + viewH / cam.z / 2 - pageTop(idx) - h / 2));
+  const item = { kind: 'image', id: newStrokeId(doc), page, x: (PAGE_W - w) / 2, y: vy, w, h, src };
+  undo.stopCapturing();
+  addItem(doc, item, LOCAL);
+  setTool('lasso');
+  selection = { page, ids: new Set([item.id]) };
+  toast('Картинка на доске: её можно двигать и менять размер за угол', 3000);
+  redraw();
+}
+
+async function insertPdf(file) {
+  toast('Открываю PDF…');
+  const after = pageIndex(currentPage()) + 1;
+  let first = null;
+  undo.stopCapturing();
+  await renderPdf(
+    file,
+    async (i, n, img, total) => {
+      toast(`PDF: страница ${i} из ${n}${total > n ? ` (больше ${MAX_PDF_PAGES} не берём)` : ''}`);
+      const src = await storeImage(img.blob, { local: LOCAL_ONLY, room });
+      const id = addPage(doc, LOCAL, { bg: 'blank', img: { src, w: img.w, h: img.h } }, after + i - 1);
+      if (!first) first = id;
+    },
+    { local: LOCAL_ONLY },
+  );
+  if (first) scrollToPage(first);
+  toast('PDF на доске: каждая страница — отдельный лист, писать можно поверх', 3500);
+}
+
+stage.addEventListener('dragover', (e) => e.preventDefault());
+stage.addEventListener('drop', (e) => {
+  e.preventDefault();
+  if (e.dataTransfer?.files?.length) insertFiles([...e.dataTransfer.files]);
+});
+document.addEventListener('paste', (e) => {
+  if (editing) return;
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+  if (files.length) {
+    e.preventDefault();
+    insertFiles(files);
+  }
+});
+
+// ---------- Выгрузка в PDF ----------
+
+async function exportPdf() {
+  const pages = pageList(doc);
+  const scale = 1.5;
+  const items = sortedStrokes(doc);
+  // Сначала дожидаемся всех картинок, иначе в PDF уйдут серые прямоугольники.
+  const srcs = new Set();
+  for (const id of pages) if (pageMeta(doc, id).img) srcs.add(pageMeta(doc, id).img.src);
+  for (const it of items) if (kindOf(it) === 'image') srcs.add(it.src);
+  toast('Готовлю PDF…');
+  await Promise.all(
+    [...srcs].map(
+      (src) =>
+        new Promise((resolve) => {
+          const rec = imageFor(src, () => {
+            resolve();
+            redraw();
+          });
+          if (rec.ok || rec.failed) resolve();
+        }),
+    ),
+  );
+  const out = [];
+  const c = document.createElement('canvas');
+  c.width = Math.round(PAGE_W * scale);
+  c.height = Math.round(PAGE_H * scale);
+  const g = c.getContext('2d');
+  for (let i = 0; i < pages.length; i++) {
+    toast(`Готовлю PDF: страница ${i + 1} из ${pages.length}`);
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    paintPage(g, pageMeta(doc, pages[i]), scale, () => {}, false);
+    for (const it of items) if (it.page === pages[i]) paintItem(g, it, pathFor, () => {});
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+    out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
+  }
+  const pdf = new Blob([buildPdf(out)], { type: 'application/pdf' });
+  const url = URL.createObjectURL(pdf);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `doska-${new Date().toISOString().slice(0, 10)}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast(`PDF готов: ${pages.length} стр.`, 3000);
+}
+
+// ---------- Жесты пальцами ----------
+
+// Один палец — двигать, два — двигать и масштабировать.
 function startGesture() {
   const pts = Array.from(touches.values());
   if (!pts.length) {
@@ -579,7 +1100,7 @@ function moveGesture() {
     cam.y = gesture.cam.y - (pts[0].y - gesture.pts[0].y) / gesture.cam.z;
   }
   clampCam();
-  baseDirty = liveDirty = true;
+  cameraMoved(true);
 }
 
 stage.addEventListener(
@@ -598,7 +1119,7 @@ stage.addEventListener(
       cam.y += e.deltaY / cam.z;
     }
     clampCam();
-    baseDirty = liveDirty = true;
+    cameraMoved(true);
   },
   { passive: false },
 );
@@ -607,16 +1128,66 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const clampZoom = (z) => Math.max(0.2, Math.min(6, z));
 
+// ---------- Камера: «следовать за» ----------
+
+let viewSendTimer = 0;
+function cameraMoved(byUser = false) {
+  if (byUser && following != null) stopFollowing();
+  redraw();
+  if (viewSendTimer) return;
+  viewSendTimer = setTimeout(() => {
+    viewSendTimer = 0;
+    awareness.setLocalStateField('view', {
+      cx: Math.round(cam.x + viewW / cam.z / 2),
+      cy: Math.round(cam.y + viewH / cam.z / 2),
+      w: Math.round(viewW / cam.z),
+    });
+  }, 150);
+}
+
+function follow(id) {
+  following = id;
+  applyFollow();
+  renderPeople();
+  const st = awareness.getStates().get(id);
+  toast(`Следую за: ${st?.user?.name || 'участник'}. Сдвиньте лист, чтобы перестать`, 3000);
+}
+
+function stopFollowing() {
+  following = null;
+  renderPeople();
+}
+
+function applyFollow() {
+  if (following == null) return;
+  const st = awareness.getStates().get(following);
+  if (!st) {
+    stopFollowing();
+    return;
+  }
+  if (!st.view) return;
+  cam.z = clampZoom(viewW / st.view.w);
+  cam.x = st.view.cx - viewW / cam.z / 2;
+  cam.y = st.view.cy - viewH / cam.z / 2;
+  clampCam();
+  redraw();
+}
+
+// «Все ко мне»: учитель зовёт, у остальных включается следование за ним.
+let lastSummon = new Map();
+function summonAll() {
+  awareness.setLocalStateField('summon', Date.now());
+  toast('Позвали всех к вашему листу', 2500);
+}
+
 // ---------- Живые штрихи и курсоры ----------
 
 function sendLiveStart() {
   if (!provider || !current) return;
   const s = current.stroke;
-  provider.sendLive({
-    k: 's', id: s.id, page: s.page, tool: s.tool, color: s.color, size: s.size, th: s.th, sim: s.sim,
-    name: s.name, pts: s.pts.slice(),
-  });
-  liveSentUpTo = s.pts.length;
+  const { name, ...rest } = s;
+  provider.sendLive({ k: 's', ...rest, name, pts: s.pts ? s.pts.slice() : undefined });
+  liveSentUpTo = s.pts ? s.pts.length : 0;
 }
 
 function scheduleLiveSend() {
@@ -628,15 +1199,15 @@ function scheduleLiveSend() {
 function flushLive() {
   clearTimeout(liveSendTimer);
   liveSendTimer = 0;
-  if (!provider || !current || current.kind !== 'ink') return;
+  if (!provider || !current || (current.kind !== 'ink' && current.kind !== 'shape')) return;
   const s = current.stroke;
   if (current.resend) {
-    // Выпрямленную линию отправляем целиком заново: у соседей она заменит кривую.
+    // Выпрямленную линию и фигуру отправляем целиком заново: у соседей она заменит прежнюю.
     current.resend = false;
     sendLiveStart();
     return;
   }
-  if (s.pts.length > liveSentUpTo) {
+  if (s.pts && s.pts.length > liveSentUpTo) {
     provider.sendLive({ k: 'p', id: s.id, pts: s.pts.slice(liveSentUpTo) });
     liveSentUpTo = s.pts.length;
   }
@@ -647,7 +1218,7 @@ function onRemoteLive(msg) {
     remoteLive.set(msg.id, { ...msg, seen: Date.now() });
   } else if (msg.k === 'p') {
     const s = remoteLive.get(msg.id);
-    if (s) {
+    if (s && s.pts) {
       s.pts.push(...msg.pts);
       s.seen = Date.now();
     }
@@ -681,86 +1252,103 @@ strokesOf(doc).observe((ev) => {
     if (change.action === 'delete' || change.action === 'update') pathCache.delete(id);
     if (change.action === 'add') remoteLive.delete(id);
   }
-  baseDirty = liveDirty = true;
+  if (selection) {
+    const map = strokesOf(doc);
+    for (const id of [...selection.ids]) if (!map.has(id)) selection.ids.delete(id);
+    if (!selection.ids.size) clearSelection();
+  }
+  redraw();
 });
 pagesOf(doc).observe(() => {
-  baseDirty = true;
+  redraw();
   renderToolbar();
 });
+pageMetaOf(doc).observe(redraw);
 awareness.on('change', () => {
   liveDirty = true;
+  // Кто-то позвал всех к себе — начинаем следовать (кроме самого зовущего).
+  for (const [id, st] of awareness.getStates()) {
+    if (id === doc.clientID || !st.summon) continue;
+    if (lastSummon.get(id) !== st.summon) {
+      const firstSeen = !lastSummon.has(id);
+      lastSummon.set(id, st.summon);
+      if (!firstSeen || Date.now() - st.summon < 15000) follow(id);
+    }
+  }
+  if (following != null) applyFollow();
   renderPeople();
 });
-undo.on('stack-item-added', renderToolbar);
-undo.on('stack-item-popped', renderToolbar);
+undo.on('stack-item-added', renderHistory);
+undo.on('stack-item-popped', renderHistory);
 
 // ---------- Панель инструментов ----------
 
 const bar = document.getElementById('bar');
+const optionsBar = document.getElementById('options');
+let popover = null;
+
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  return e;
+}
+
+function button(parent, label, title, active, onClick, extra) {
+  const b = el('button', null, label);
+  b.type = 'button';
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  if (active) b.classList.add('on');
+  b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  if (extra) extra(b);
+  b.addEventListener('click', onClick);
+  parent.appendChild(b);
+  return b;
+}
+
+function group(parent, cls) {
+  const g = el('div', `group ${cls || ''}`);
+  parent.appendChild(g);
+  return g;
+}
+
+const TOOL_BUTTONS = [
+  ['pen', 'Ручка', 'P'],
+  ['pencil', 'Карандаш', 'N'],
+  ['marker', 'Маркер', 'M'],
+  ['eraser', 'Ластик', 'E'],
+  ['lasso', 'Лассо: выделить и двигать', 'L'],
+  ['shape', 'Фигуры', 'S'],
+  ['text', 'Текст', 'T'],
+  ['hand', 'Двигать лист', 'H'],
+];
 
 function renderToolbar() {
-  const pages = pageList(doc).length;
   bar.innerHTML = '';
-  const group = (cls) => {
-    const g = document.createElement('div');
-    g.className = `group ${cls || ''}`;
-    bar.appendChild(g);
-    return g;
-  };
-  const btn = (g, label, title, active, onClick, extra) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.title = title;
-    b.setAttribute('aria-label', title);
-    b.innerHTML = label;
-    if (active) b.classList.add('on');
-    if (extra) extra(b);
-    b.addEventListener('click', onClick);
-    g.appendChild(b);
-    return b;
-  };
-
-  const tools = group();
-  btn(tools, ICON.pen, 'Ручка', tool.kind === 'pen' && !tool.even, () => setTool({ kind: 'pen', even: false }));
-  btn(tools, ICON.even, 'Ровная линия для формул', tool.kind === 'pen' && tool.even, () => setTool({ kind: 'pen', even: true }));
-  btn(tools, ICON.marker, 'Маркер', tool.kind === 'marker', () => setTool({ kind: 'marker' }));
-  btn(tools, ICON.eraser, 'Ластик (стирает линию целиком)', tool.kind === 'eraser', () => setTool({ kind: 'eraser' }));
-  btn(tools, ICON.hand, 'Двигать лист', tool.kind === 'hand', () => setTool({ kind: 'hand' }));
-
-  const colors = group();
-  for (const c of INK) {
-    btn(colors, '', `Цвет ${c}`, tool.color === c, () => setTool({ color: c }), (b) => {
-      b.classList.add('swatch');
-      b.style.setProperty('--c', c);
+  const tools = group(bar);
+  for (const [k, title, key] of TOOL_BUTTONS) {
+    button(tools, ICON[k], `${title} (${key})`, settings.kind === k, () => setTool(k), (b) => {
+      b.setAttribute('aria-label', title);
     });
   }
-  const sizes = group();
-  SIZES.forEach((sz, i) => {
-    btn(sizes, `<span class="dot" style="--s:${4 + i * 4}px"></span>`, `Толщина ${i + 1}`, tool.size === sz, () => setTool({ size: sz }));
+
+  const hist = group(bar, 'hist');
+  hist.id = 'hist';
+  renderHistory();
+
+  const insert = group(bar);
+  button(insert, `${ICON.image}<span class="txt">Вставить</span>`, 'Вставить картинку или PDF', false, () => fileInput.click());
+  const pages = pageList(doc).length;
+  button(insert, `${ICON.page}<span class="txt">Страница</span><span class="muted">${pages}</span>`, 'Страница: фон, добавить, очистить', false, (ev) => {
+    togglePopover(ev.currentTarget, pageMenu);
+  });
+  button(insert, `${ICON.download}<span class="txt">PDF</span>`, 'Скачать всю доску в PDF', false, () => {
+    exportPdf().catch((err) => toast(`PDF не получился: ${err.message}`, 5000));
   });
 
-  const hist = group();
-  const u = btn(hist, ICON.undo, 'Отменить своё (Ctrl+Z)', false, () => undo.undo());
-  u.disabled = undo.undoStack.length === 0;
-  const r = btn(hist, ICON.redo, 'Вернуть (Ctrl+Shift+Z)', false, () => undo.redo());
-  r.disabled = undo.redoStack.length === 0;
-
-  const page = group();
-  btn(page, `${ICON.plus}<span class="txt">Страница</span>`, 'Добавить страницу в конец', false, () => {
-    undo.stopCapturing();
-    addPage(doc, LOCAL);
-    const n = pageList(doc).length;
-    cam.y = pageTop(n - 1) - 12 / cam.z;
-    clampCam();
-    baseDirty = liveDirty = true;
-  });
-  const info = document.createElement('span');
-  info.className = 'muted';
-  info.textContent = `${pages} стр.`;
-  page.appendChild(info);
-
-  const right = group('right');
-  btn(right, `<span class="txt">${stylusOnly || stylusSeen ? 'Только стилус' : 'Палец рисует'}</span>`,
+  const right = group(bar, 'right');
+  button(right, `${stylusOnly || stylusSeen ? ICON.stylus : ICON.finger}<span class="txt">${stylusOnly || stylusSeen ? 'Только стилус' : 'Палец рисует'}</span>`,
     'Переключить: рисует ли палец. Со стилусом палец двигает лист', stylusOnly || stylusSeen, () => {
       if (stylusOnly || stylusSeen) {
         stylusOnly = false;
@@ -772,7 +1360,8 @@ function renderToolbar() {
       renderToolbar();
     });
   if (!LOCAL_ONLY) {
-    btn(right, `${ICON.link}<span class="txt">Ссылка</span>`, 'Скопировать ссылку на эту доску', false, async (ev) => {
+    button(right, `${ICON.summon}<span class="txt">Все ко мне</span>`, 'Позвать всех к своему листу: их экран будет следовать за вашим', false, summonAll);
+    button(right, `${ICON.link}<span class="txt">Ссылка</span>`, 'Скопировать ссылку на эту доску', false, async (ev) => {
       const b = ev.currentTarget;
       try {
         await navigator.clipboard.writeText(location.href);
@@ -782,53 +1371,231 @@ function renderToolbar() {
       }
     });
   }
-  const status = document.createElement('span');
-  status.id = 'status';
-  right.appendChild(status);
-  const people = document.createElement('span');
-  people.id = 'people';
-  right.appendChild(people);
+  right.appendChild(Object.assign(el('span'), { id: 'status' }));
+  right.appendChild(Object.assign(el('span'), { id: 'people' }));
   updateStatus();
   renderPeople();
+  renderOptions();
 }
 
-function setTool(patch) {
-  Object.assign(tool, patch);
-  if (patch.kind && patch.kind !== 'pen' && !('even' in patch)) tool.even = false;
-  liveCanvas.dataset.tool = tool.kind;
+function renderHistory() {
+  const hist = document.getElementById('hist');
+  if (!hist) return;
+  hist.innerHTML = '';
+  const u = button(hist, ICON.undo, 'Отменить своё (Ctrl+Z)', false, () => undo.undo());
+  u.disabled = undo.undoStack.length === 0;
+  const r = button(hist, ICON.redo, 'Вернуть (Ctrl+Shift+Z)', false, () => undo.redo());
+  r.disabled = undo.redoStack.length === 0;
+}
+
+function colorRow(parent, palette, t) {
+  const g = group(parent);
+  for (const c of palette) {
+    button(g, '', `Цвет ${c}`, t.color === c, () => setOpt({ color: c }), (b) => {
+      b.classList.add('swatch');
+      b.style.setProperty('--c', c);
+    });
+  }
+  // Свой цвет.
+  const custom = !palette.includes(t.color);
+  const lab = el('label', `swatch custom${custom ? ' on' : ''}`);
+  lab.title = 'Свой цвет';
+  lab.style.setProperty('--c', custom ? t.color : 'conic-gradient(red, yellow, lime, aqua, blue, magenta, red)');
+  const inp = el('input');
+  inp.type = 'color';
+  inp.value = /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#000000';
+  inp.setAttribute('aria-label', 'Свой цвет');
+  inp.addEventListener('change', () => setOpt({ color: inp.value }));
+  lab.appendChild(inp);
+  g.appendChild(lab);
+}
+
+function sizeRow(parent, sizes, t, label = 'Толщина') {
+  const g = group(parent);
+  sizes.forEach((sz, i) => {
+    const px = Math.round(4 + (i * 16) / Math.max(1, sizes.length - 1));
+    button(g, `<span class="dot" style="--s:${px}px"></span>`, `${label} ${i + 1}`, t.size === sz, () => setOpt({ size: sz }));
+  });
+}
+
+function renderOptions() {
+  optionsBar.innerHTML = '';
+  const k = settings.kind;
+  const t = tool();
+  if (k === 'pen' || k === 'pencil') {
+    colorRow(optionsBar, INK, t);
+    sizeRow(optionsBar, SIZES[k], t);
+    if (k === 'pen') {
+      const g = group(optionsBar);
+      button(g, `${ICON.even}<span class="txt">Ровная</span>`, 'Ровная линия без нажима — для формул', t.even, () => setOpt({ even: !t.even }));
+    }
+    hint('Задержите перо в конце прямой линии — она выпрямится');
+  } else if (k === 'marker') {
+    colorRow(optionsBar, HIGHLIGHT, t);
+    sizeRow(optionsBar, SIZES.marker, t);
+  } else if (k === 'eraser') {
+    const m = group(optionsBar, 'seg');
+    button(m, '<span class="txt2">Часть линии</span>', 'Ластик стирает только то, по чему прошёл', t.mode === 'part', () => setOpt({ mode: 'part' }));
+    button(m, '<span class="txt2">Линию целиком</span>', 'Ластик стирает линию целиком', t.mode === 'stroke', () => setOpt({ mode: 'stroke' }));
+    const sizes = group(optionsBar);
+    SIZES.eraser.forEach((sz, i) => {
+      button(sizes, `<span class="ring" style="--s:${8 + i * 7}px"></span>`, `Размер ластика ${i + 1}`, t.size === sz, () => setOpt({ size: sz }));
+    });
+    const f = group(optionsBar, 'chips');
+    f.appendChild(el('span', 'muted', 'Стирает:'));
+    for (const [key, title] of ERASE_KINDS) {
+      button(f, `<span class="txt2">${title}</span>`, `Ластик стирает: ${title}`, t.filter[key], () => {
+        setOpt({ filter: { ...t.filter, [key]: !t.filter[key] } });
+      }, (b) => b.classList.add('chip-btn'));
+    }
+    hint('Текст и картинки — лассо');
+  } else if (k === 'shape') {
+    const g = group(optionsBar);
+    for (const [s, title] of SHAPES) button(g, ICON[`sh_${s}`], title, t.shape === s, () => setOpt({ shape: s }));
+    const d = group(optionsBar);
+    button(d, `${ICON.dash}<span class="txt">Пунктир</span>`, 'Пунктирная линия', t.dash, () => setOpt({ dash: !t.dash }));
+    colorRow(optionsBar, INK, t);
+    sizeRow(optionsBar, SIZES.shape, t);
+  } else if (k === 'text') {
+    colorRow(optionsBar, INK, t);
+    sizeRow(optionsBar, SIZES.text, t, 'Размер текста');
+    hint('Нажмите на лист, чтобы писать; на текст — чтобы править');
+  } else if (k === 'lasso') {
+    hint(selection ? 'Тащите выделенное; угол — размер. Delete — удалить' : 'Обведите то, что нужно выделить, или нажмите на картинку');
+  } else if (k === 'hand') {
+    hint('Тащите лист; Ctrl + колесо или два пальца — масштаб');
+  }
+}
+
+function hint(text) {
+  optionsBar.appendChild(el('span', 'hint', text));
+}
+
+function pageMenu(box) {
+  const page = currentPage();
+  if (!page) return;
+  const meta = pageMeta(doc, page);
+  box.appendChild(el('div', 'pop-title', `Страница ${pageIndex(page) + 1} из ${pageList(doc).length}`));
+  if (!meta.img) {
+    const bgs = el('div', 'pop-row');
+    for (const [bg, title] of [['grid', 'Клетка'], ['lines', 'Линейка'], ['dots', 'Точки'], ['blank', 'Чистый']]) {
+      button(bgs, `<span class="txt2">${title}</span>`, `Фон: ${title}`, (meta.bg || 'grid') === bg, () => {
+        undo.stopCapturing();
+        setPageMeta(doc, page, { bg }, LOCAL);
+        closePopover();
+      });
+    }
+    box.appendChild(bgs);
+  }
+  const acts = el('div', 'pop-col');
+  button(acts, `${ICON.plus}<span class="txt2">Новая страница после этой</span>`, 'Новая страница после этой', false, () => {
+    undo.stopCapturing();
+    const id = addPage(doc, LOCAL, { bg: meta.img ? 'grid' : meta.bg || 'grid' }, pageIndex(page) + 1);
+    closePopover();
+    scrollToPage(id);
+  });
+  button(acts, `${ICON.eraser}<span class="txt2">Очистить страницу</span>`, 'Очистить страницу', false, () => {
+    closePopover();
+    if (!confirm('Стереть всё на этой странице? Отменить можно кнопкой «Отменить».')) return;
+    undo.stopCapturing();
+    clearPage(doc, page, LOCAL);
+  });
+  const del = button(acts, `${ICON.trash}<span class="txt2">Удалить страницу</span>`, 'Удалить страницу', false, () => {
+    closePopover();
+    if (!confirm('Удалить страницу вместе со всем, что на ней? Отменить можно кнопкой «Отменить».')) return;
+    undo.stopCapturing();
+    deletePage(page);
+  });
+  del.disabled = pageList(doc).length <= 1;
+  box.appendChild(acts);
+}
+
+function deletePage(page) {
+  const ids = [];
+  for (const [id, it] of strokesOf(doc)) if (it.page === page) ids.push(id);
+  doc.transact(() => {
+    const arr = pagesOf(doc);
+    for (let i = arr.length - 1; i >= 0; i--) if (arr.get(i) === page) arr.delete(i, 1);
+    const map = strokesOf(doc);
+    for (const id of ids) map.delete(id);
+  }, LOCAL);
+  clampCam();
+  redraw();
+}
+
+function togglePopover(anchor, fill) {
+  if (popover) {
+    const same = popover.anchor === anchor;
+    closePopover();
+    if (same) return;
+  }
+  const box = el('div', 'popover');
+  fill(box);
+  document.body.appendChild(box);
+  const r = anchor.getBoundingClientRect();
+  box.style.left = `${Math.max(4, Math.min(window.innerWidth - box.offsetWidth - 4, r.left))}px`;
+  box.style.top = `${r.bottom + 6}px`;
+  popover = { box, anchor };
+}
+
+function closePopover() {
+  if (!popover) return;
+  popover.box.remove();
+  popover = null;
+}
+document.addEventListener('pointerdown', (e) => {
+  if (popover && !popover.box.contains(e.target) && !popover.anchor.contains(e.target)) closePopover();
+});
+
+function setTool(kind) {
+  if (editing) commitEditor();
+  if (kind !== 'lasso') clearSelection();
+  settings.kind = kind;
+  saveSettings();
+  liveCanvas.dataset.tool = kind;
   renderToolbar();
 }
 
+function setOpt(patch) {
+  Object.assign(settings[settings.kind], patch);
+  saveSettings();
+  renderOptions();
+}
+
 function updateStatus() {
-  const el = document.getElementById('status');
-  if (!el) return;
+  const s = document.getElementById('status');
+  if (!s) return;
+  let cls;
+  let text;
   if (LOCAL_ONLY) {
-    el.className = 'status local';
-    el.textContent = 'Только это устройство';
-    return;
-  }
-  if (provider?.connected) {
-    el.className = 'status on';
-    el.textContent = provider.rtt == null ? 'В сети' : `В сети · ${provider.rtt} мс`;
+    cls = 'local';
+    text = 'Только это устройство';
+  } else if (provider?.connected) {
+    cls = 'on';
+    text = provider.rtt == null ? 'В сети' : `В сети · ${provider.rtt} мс`;
   } else {
-    el.className = 'status off';
-    el.textContent = 'Нет связи — всё сохранится';
+    cls = 'off';
+    text = 'Нет связи — всё сохранится';
   }
+  // На узком экране остаётся только цветная точка, текст — в подсказке.
+  s.className = `status ${cls}`;
+  s.title = text;
+  s.innerHTML = '<i class="sdot"></i><span class="stxt"></span>';
+  s.querySelector('.stxt').textContent = text;
 }
 
 function renderPeople() {
-  const el = document.getElementById('people');
-  if (!el) return;
-  el.innerHTML = '';
+  const box = document.getElementById('people');
+  if (!box) return;
+  box.innerHTML = '';
   for (const [id, state] of awareness.getStates()) {
     if (!state.user) continue;
-    const s = document.createElement('span');
-    s.className = 'person';
+    const s = el('span', 'person');
     s.style.setProperty('--c', state.user.color);
-    s.title = id === doc.clientID ? `${state.user.name} (вы)` : state.user.name;
     s.textContent = (state.user.name || '?').slice(0, 1).toUpperCase();
     if (id === doc.clientID) {
       s.classList.add('me');
+      s.title = `${state.user.name} (вы) — нажмите, чтобы подписаться иначе`;
       s.addEventListener('click', () => {
         const name = prompt('Как вас подписать на доске?', me.name);
         if (name && name.trim()) {
@@ -837,20 +1604,44 @@ function renderPeople() {
           awareness.setLocalStateField('user', me);
         }
       });
+    } else {
+      s.classList.add('other');
+      if (following === id) s.classList.add('following');
+      s.title = following === id ? `${state.user.name}: вы следуете — нажмите, чтобы перестать` : `${state.user.name}: нажмите, чтобы следовать за его экраном`;
+      s.addEventListener('click', () => (following === id ? stopFollowing() : follow(id)));
     }
-    el.appendChild(s);
+    box.appendChild(s);
   }
 }
 
+let toastTimer = 0;
+const toastEl = el('div', 'toast');
+toastEl.setAttribute('role', 'status');
+toastEl.hidden = true;
+document.body.appendChild(toastEl);
+function toast(text, ms = 0) {
+  toastEl.textContent = text;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  if (ms) toastTimer = setTimeout(() => (toastEl.hidden = true), ms);
+}
+
+const KEYS = { p: 'pen', n: 'pencil', m: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', h: 'hand' };
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+  if (editing || e.target instanceof HTMLInputElement) return;
+  const key = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'я')) {
     e.preventDefault();
     if (e.shiftKey) undo.redo();
     else undo.undo();
-  } else if (e.key === 'e' && !e.ctrlKey && !e.metaKey) {
-    setTool({ kind: 'eraser' });
-  } else if (e.key === 'p' && !e.ctrlKey && !e.metaKey) {
-    setTool({ kind: 'pen', even: false });
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
+    e.preventDefault();
+    deleteSelection();
+  } else if (e.key === 'Escape') {
+    clearSelection();
+    closePopover();
+  } else if (!e.ctrlKey && !e.metaKey && !e.altKey && KEYS[key]) {
+    setTool(KEYS[key]);
   }
 });
 
@@ -875,16 +1666,54 @@ function loadMe() {
   return fresh;
 }
 
+function loadSettings() {
+  const out = JSON.parse(JSON.stringify(DEFAULTS));
+  try {
+    const saved = JSON.parse(store.get('weco-board-tools') || 'null');
+    if (saved && typeof saved === 'object') {
+      if (typeof saved.kind === 'string' && saved.kind in DEFAULTS) out.kind = saved.kind;
+      for (const k of Object.keys(DEFAULTS)) {
+        if (k !== 'kind' && saved[k] && typeof saved[k] === 'object') Object.assign(out[k], saved[k]);
+      }
+    }
+  } catch {
+    /* настройки по умолчанию */
+  }
+  return out;
+}
+
+function saveSettings() {
+  store.set('weco-board-tools', JSON.stringify(settings));
+}
+
 const ICON = {
   pen: '<svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/></svg>',
-  even: '<svg viewBox="0 0 24 24"><path d="M4 17h16M4 12h10"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24"><path d="M4 20l1.5-5L16 4.5l3.5 3.5L9 18.5 4 20zM14 6.5l3.5 3.5"/></svg>',
   marker: '<svg viewBox="0 0 24 24"><path d="M5 19h14M8 15l7-9 3 2-7 9H8z"/></svg>',
   eraser: '<svg viewBox="0 0 24 24"><path d="M9 19h10M5 15l8-9 6 5-7 8H8z"/></svg>',
+  lasso: '<svg viewBox="0 0 24 24"><path d="M7 17c-3-1.5-4-4-2.5-6.5C6.5 7 12 5.5 16 6.5s5 4 3 6.5-7 3.5-10 3"/><path d="M7 17c0 2 1 3 3 3" /></svg>',
+  shape: '<svg viewBox="0 0 24 24"><rect x="3.5" y="11" width="9" height="9" rx="1"/><circle cx="16" cy="8" r="4.5"/></svg>',
+  text: '<svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>',
   hand: '<svg viewBox="0 0 24 24"><path d="M8 12V6a1.5 1.5 0 013 0v5V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v8a6 6 0 01-6 6h-1a6 6 0 01-5-3l-2.5-4a1.5 1.5 0 012.5-1.5L8 13"/></svg>',
+  even: '<svg viewBox="0 0 24 24"><path d="M4 17h16M4 12h10"/></svg>',
   undo: '<svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-2"/></svg>',
   redo: '<svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5M20 12H9a5 5 0 000 10h2"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></svg>',
+  image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>',
+  page: '<svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></svg>',
+  download: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  summon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M6 20c0-3.5 2.5-6 6-6s6 2.5 6 6M3 9l2 2-2 2M21 9l-2 2 2 2"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  stylus: '<svg viewBox="0 0 24 24"><path d="M14 4l6 6-9 9H5v-6z"/><path d="M12 6l6 6"/></svg>',
+  finger: '<svg viewBox="0 0 24 24"><path d="M9 11V5a1.5 1.5 0 013 0v6l4 .8a2 2 0 011.6 2.3L17 18a3 3 0 01-3 2.5h-2.5a3 3 0 01-2.4-1.2L6 15.5a1.4 1.4 0 012-2l1 1"/></svg>',
+  dash: '<svg viewBox="0 0 24 24"><path d="M3 12h3M10 12h4M18 12h3"/></svg>',
+  sh_line: '<svg viewBox="0 0 24 24"><path d="M5 19L19 5"/></svg>',
+  sh_arrow: '<svg viewBox="0 0 24 24"><path d="M5 19L19 5M11 5h8v8"/></svg>',
+  sh_rect: '<svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>',
+  sh_ellipse: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.5" ry="6"/></svg>',
+  sh_axes: '<svg viewBox="0 0 24 24"><path d="M5 3v16h16M3 5l2-2 2 2M19 17l2 2-2 2"/></svg>',
 };
 
 // ---------- Старт ----------
@@ -892,11 +1721,13 @@ const ICON = {
 new ResizeObserver(() => {
   resize();
   clampCam();
+  if (following != null) applyFollow();
 }).observe(stage);
 resize();
 fitWidth();
+cameraMoved();
 renderToolbar();
-liveCanvas.dataset.tool = tool.kind;
+liveCanvas.dataset.tool = settings.kind;
 requestAnimationFrame(frame);
 
 // Крючок для автотестов в браузере.
@@ -907,4 +1738,10 @@ window.__board = {
   pageCount: () => pageList(doc).length,
   remoteLiveCount: () => remoteLive.size,
   undo: () => undo.undo(),
+  selectionSize: () => selection?.ids.size || 0,
+  following: () => following,
+  setTool,
+  settings,
+  goPage: (i) => scrollToPage(pageList(doc)[i]),
+  textBox,
 };

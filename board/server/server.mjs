@@ -16,10 +16,17 @@
 //   10 живой штрих: JSON-строка, пересылается остальным в комнате как есть,
 //      НЕ сохраняется (в документ попадает только законченная линия);
 //   11 пинг: сервер возвращает то же сообщение отправителю (замер задержки).
+//
+// HTTP, кроме раздачи клиента:
+//   POST BASE/api/upload/<комната>  картинка (JPEG или PNG, до 8 МБ) — клиент уже
+//                                   перекодировал её через canvas; сервер проверяет
+//                                   сигнатуру и кладёт в DATA_DIR/assets/<sha256>.<ext>;
+//   GET  BASE/assets/<имя>          отдаёт загруженную картинку.
 
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import * as Y from 'yjs';
@@ -39,14 +46,28 @@ export const MSG_PING = 11;
 // Имя комнаты попадает в путь файла — поэтому только безопасные символы.
 const ROOM_RE = /^[A-Za-z0-9_-]{6,64}$/;
 // Одно сообщение больше этого — признак ошибки или злоупотребления.
-const MAX_MESSAGE_BYTES = 512 * 1024;
+const MAX_MESSAGE_BYTES = 8 * 1024 * 1024; // сдвиг лассо целой исписанной страницы — это мегабайты
 // Не больше стольких сообщений в секунду с одного соединения (перо шлёт ~25).
 const MAX_MESSAGES_PER_SECOND = 200;
 const SAVE_DEBOUNCE_MS = 1500;
+// Картинки: не больше 8 МБ за раз, не больше 120 загрузок за 10 минут с адреса
+// и не больше ASSETS_LIMIT_MB на диске всего — чтобы ссылку на доску нельзя
+// было превратить в бесплатный файлообменник и забить диск сервера.
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const UPLOADS_PER_WINDOW = 120;
+const UPLOAD_WINDOW_MS = 10 * 60 * 1000;
+const ASSET_RE = /^[a-f0-9]{40}\.(jpg|png)$/;
+const SIGNATURES = {
+  'image/jpeg': { ext: 'jpg', magic: [0xff, 0xd8, 0xff] },
+  'image/png': { ext: 'png', magic: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+};
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
@@ -151,10 +172,16 @@ export function createBoardServer({
   base = '/board',
   dataDir = null,
   log = () => {},
+  assetsLimitMb = Number(process.env.BOARD_ASSETS_LIMIT_MB || 2048),
 } = {}) {
   base = base.replace(/\/+$/, '');
   if (dataDir) fs.mkdirSync(dataDir, { recursive: true });
   const rooms = new Map();
+  const assetsDir = dataDir ? path.join(dataDir, 'assets') : null;
+  if (assetsDir) fs.mkdirSync(assetsDir, { recursive: true });
+  let assetsBytes = 0;
+  if (assetsDir) for (const f of fs.readdirSync(assetsDir)) assetsBytes += fs.statSync(path.join(assetsDir, f)).size;
+  const uploadsByIp = new Map(); // адрес -> [времена загрузок]
 
   const getRoom = (name) => {
     let room = rooms.get(name);
@@ -171,6 +198,14 @@ export function createBoardServer({
     if (p === `${base}/healthz`) {
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end(`ok rooms=${rooms.size}`);
+      return;
+    }
+    if (p.startsWith(`${base}/api/upload/`) && req.method === 'POST') {
+      handleUpload(req, res, p.slice(`${base}/api/upload/`.length));
+      return;
+    }
+    if (p.startsWith(`${base}/assets/`)) {
+      serveAsset(res, p.slice(`${base}/assets/`.length));
       return;
     }
     if (p === base) {
@@ -196,6 +231,82 @@ export function createBoardServer({
     });
     fs.createReadStream(file).pipe(res);
   });
+
+  function reply(res, status, body) {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  }
+
+  function clientIp(req) {
+    // За nginx настоящий адрес — в X-Real-IP (nginx перезаписывает его сам).
+    return String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
+  }
+
+  function handleUpload(req, res, roomName) {
+    const sig = SIGNATURES[String(req.headers['content-type'] || '').split(';')[0].trim()];
+    if (!assetsDir) return reply(res, 503, { error: 'хранилище не настроено' });
+    if (!ROOM_RE.test(roomName)) return reply(res, 400, { error: 'неверная доска' });
+    if (!sig) return reply(res, 415, { error: 'нужна картинка JPEG или PNG' });
+    const declared = Number(req.headers['content-length'] || 0);
+    if (declared > MAX_UPLOAD_BYTES) return reply(res, 413, { error: 'файл больше 8 МБ' });
+    const ip = clientIp(req);
+    const now = Date.now();
+    const recent = (uploadsByIp.get(ip) || []).filter((t) => now - t < UPLOAD_WINDOW_MS);
+    if (recent.length >= UPLOADS_PER_WINDOW) return reply(res, 429, { error: 'слишком много загрузок, подождите' });
+    if (assetsBytes > assetsLimitMb * 1024 * 1024) return reply(res, 507, { error: 'место для картинок закончилось' });
+    recent.push(now);
+    uploadsByIp.set(ip, recent);
+
+    const chunks = [];
+    let size = 0;
+    let aborted = false;
+    req.on('data', (c) => {
+      if (aborted) return;
+      size += c.length;
+      if (size > MAX_UPLOAD_BYTES) {
+        aborted = true;
+        reply(res, 413, { error: 'файл больше 8 МБ' });
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (aborted) return;
+      const buf = Buffer.concat(chunks);
+      if (buf.length < sig.magic.length || sig.magic.some((b, i) => buf[i] !== b)) {
+        return reply(res, 415, { error: 'содержимое не похоже на картинку' });
+      }
+      const name = `${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 40)}.${sig.ext}`;
+      const file = path.join(assetsDir, name);
+      if (!fs.existsSync(file)) {
+        const tmp = `${file}.tmp-${process.pid}-${now}`;
+        fs.writeFileSync(tmp, buf);
+        fs.renameSync(tmp, file);
+        assetsBytes += buf.length;
+      }
+      reply(res, 200, { src: `assets/${name}` });
+    });
+    req.on('error', () => {
+      aborted = true;
+    });
+  }
+
+  function serveAsset(res, name) {
+    const file = assetsDir && ASSET_RE.test(name) ? path.join(assetsDir, name) : null;
+    if (!file || !fs.existsSync(file)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': MIME[path.extname(file)],
+      // Имя — хеш содержимого: файл по этому адресу никогда не меняется.
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+    });
+    fs.createReadStream(file).pipe(res);
+  }
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
 

@@ -1,20 +1,25 @@
 // Модель документа доски: что и как лежит в Y.Doc.
 // Используется и интерфейсом, и тестами — поэтому без DOM.
 //
-//   pages   Y.Array<string>         идентификаторы страниц по порядку
-//   strokes Y.Map<id, Stroke>       законченные линии; линия не меняется,
-//                                   её можно только добавить или удалить
+//   pages    Y.Array<string>         идентификаторы страниц по порядку
+//   pageMeta Y.Map<pageId, Meta>     фон страницы: { bg: 'grid'|'lines'|'dots'|'blank',
+//                                    img?: { src, w, h } } — например, страница PDF
+//   strokes  Y.Map<id, Item>         всё, что на листах: линии, фигуры, текст,
+//                                    картинки (вид — поле kind, см. geom.js).
+//                                    Элемент не правят по частям: правка = новый
+//                                    объект под тем же id (сдвиг, перекраска).
 //
-// Stroke = {
+// Линия (kind нет) = {
 //   id, page,            // идентификатор и страница
 //   author,              // clientID автора (для «отменить только своё»)
-//   tool,                // 'pen' | 'marker'
+//   tool,                // 'pen' | 'pencil' | 'marker'
 //   color, size, th,     // цвет, толщина, сужение от нажима (0 = ровная линия)
 //   pts,                 // [x, y, нажим, x, y, нажим, …] в координатах страницы
 //   t                    // порядок рисования (для того, кто сверху)
 // }
 
 import * as Y from 'yjs';
+import { itemHit } from './geom.js';
 
 export const PAGE_W = 1000;
 export const PAGE_H = 1414;
@@ -23,6 +28,8 @@ export const FIRST_PAGE = 'p1';
 
 export const pagesOf = (doc) => doc.getArray('pages');
 export const strokesOf = (doc) => doc.getMap('strokes');
+export const pageMetaOf = (doc) => doc.getMap('pageMeta');
+export const BACKGROUNDS = ['grid', 'lines', 'dots', 'blank'];
 
 // Страницы без повторов: если два человека без связи одновременно создали
 // первую страницу, в массиве будет два 'p1' — показываем один.
@@ -44,10 +51,25 @@ export function ensureFirstPage(doc, origin) {
   }
 }
 
-export function addPage(doc, origin) {
-  const id = `p${doc.clientID.toString(36)}${Date.now().toString(36)}`;
-  doc.transact(() => pagesOf(doc).push([id]), origin);
+let pageCounter = 0;
+export function addPage(doc, origin, meta = null, index = null) {
+  pageCounter += 1;
+  const id = `p${doc.clientID.toString(36)}${Date.now().toString(36)}${pageCounter}`;
+  doc.transact(() => {
+    const pages = pagesOf(doc);
+    if (index == null || index >= pages.length) pages.push([id]);
+    else pages.insert(index, [id]);
+    if (meta) pageMetaOf(doc).set(id, meta);
+  }, origin);
   return id;
+}
+
+export function pageMeta(doc, id) {
+  return pageMetaOf(doc).get(id) || { bg: 'grid' };
+}
+
+export function setPageMeta(doc, id, patch, origin) {
+  doc.transact(() => pageMetaOf(doc).set(id, { ...pageMeta(doc, id), ...patch }), origin);
 }
 
 let counter = 0;
@@ -56,11 +78,37 @@ export function newStrokeId(doc) {
   return `${doc.clientID.toString(36)}-${Date.now().toString(36)}-${counter}`;
 }
 
+const round = (v) => Math.round(v * 10) / 10;
+
+function normalize(doc, item) {
+  const s = { ...item, author: item.author ?? doc.clientID, t: item.t ?? Date.now() };
+  if (s.pts) s.pts = s.pts.map(round);
+  return s;
+}
+
 export function addStroke(doc, stroke, origin) {
-  const s = { ...stroke, author: doc.clientID, t: stroke.t ?? Date.now() };
-  s.pts = s.pts.map((v) => Math.round(v * 10) / 10);
+  const s = normalize(doc, stroke);
   doc.transact(() => strokesOf(doc).set(s.id, s), origin);
   return s;
+}
+
+export const addItem = addStroke;
+
+// Одна правка — одно «отменить»: удалить одни элементы, положить другие
+// (новые или изменённые под прежним id).
+export function replaceItems(doc, removeIds, items, origin) {
+  const map = strokesOf(doc);
+  doc.transact(() => {
+    for (const id of removeIds) if (map.has(id)) map.delete(id);
+    for (const it of items) map.set(it.id, normalize(doc, it));
+  }, origin);
+}
+
+export function clearPage(doc, page, origin) {
+  const ids = [];
+  for (const [id, it] of strokesOf(doc)) if (it.page === page) ids.push(id);
+  if (ids.length) eraseStrokes(doc, ids, origin);
+  return ids.length;
 }
 
 export function eraseStrokes(doc, ids, origin) {
@@ -73,7 +121,7 @@ export function eraseStrokes(doc, ids, origin) {
 // Отмена только своих действий: UndoManager следит лишь за транзакциями
 // с нашим origin, чужие линии и стирания ему не видны.
 export function makeUndoManager(doc, origin) {
-  return new Y.UndoManager([strokesOf(doc), pagesOf(doc)], {
+  return new Y.UndoManager([strokesOf(doc), pagesOf(doc), pageMetaOf(doc)], {
     trackedOrigins: new Set([origin]),
     // Всё, что сделано за один жест (например, стирание провёл по пяти линиям),
     // отменяется одним нажатием; границу жеста ставит stopCapturing().
@@ -85,25 +133,5 @@ export function sortedStrokes(doc) {
   return Array.from(strokesOf(doc).values()).sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1));
 }
 
-// Расстояние от точки до линии (для ластика). Координаты страницы.
-export function hitStroke(stroke, x, y, radius) {
-  const p = stroke.pts;
-  const r = radius + (stroke.tool === 'marker' ? stroke.size * 1.5 : stroke.size / 2);
-  const r2 = r * r;
-  if (p.length === 3) return (p[0] - x) ** 2 + (p[1] - y) ** 2 <= r2;
-  for (let i = 0; i + 5 < p.length; i += 3) {
-    if (segDist2(x, y, p[i], p[i + 1], p[i + 3], p[i + 4]) <= r2) return true;
-  }
-  return false;
-}
-
-function segDist2(px, py, ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  let t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
-  t = Math.max(0, Math.min(1, t));
-  const cx = ax + t * dx;
-  const cy = ay + t * dy;
-  return (px - cx) ** 2 + (py - cy) ** 2;
-}
+// Касание ластиком (координаты страницы). Подробная геометрия — geom.js.
+export const hitStroke = itemHit;

@@ -190,3 +190,70 @@ test('чужое имя комнаты с опасными символами н
   assert.equal(result, 'error');
   await board.close();
 });
+
+// ---------- Картинки ----------
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+
+async function upload(port, body, type, room = ROOM) {
+  const res = await fetch(`http://127.0.0.1:${port}/board/api/upload/${room}`, {
+    method: 'POST',
+    headers: { 'content-type': type },
+    body,
+  });
+  return { status: res.status, json: await res.json().catch(() => null) };
+}
+
+test('картинка загружается, лежит под хешем и отдаётся навсегда кэшируемой', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-up-'));
+  const { board, port } = await startServer(dir);
+  try {
+    const up = await upload(port, PNG, 'image/png');
+    assert.equal(up.status, 200);
+    assert.match(up.json.src, /^assets\/[a-f0-9]{40}\.png$/);
+    const again = await upload(port, PNG, 'image/png');
+    assert.equal(again.json.src, up.json.src, 'тот же файл — тот же адрес, второй копии нет');
+    assert.equal(fs.readdirSync(path.join(dir, 'assets')).length, 1);
+    const res = await fetch(`http://127.0.0.1:${port}/board/${up.json.src}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    assert.match(res.headers.get('cache-control'), /immutable/);
+  } finally {
+    await board.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('загрузка отклоняет не-картинки, чужие типы, большие файлы и плохие имена', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-up-'));
+  const { board, port } = await startServer(dir);
+  try {
+    assert.equal((await upload(port, Buffer.from('<svg onload=alert(1)>'), 'image/svg+xml')).status, 415);
+    assert.equal((await upload(port, Buffer.from('<html>не png</html>'), 'image/png')).status, 415, 'сигнатура не PNG');
+    assert.equal((await upload(port, Buffer.alloc(9 * 1024 * 1024, 0xff), 'image/jpeg')).status, 413);
+    assert.equal((await upload(port, PNG, 'image/png', 'ab')).status, 400, 'короткое имя доски');
+    assert.equal((await upload(port, PNG, 'image/png', 'room%2F..%2Fx')).status, 400, 'слэш в имени доски');
+    for (const bad of ['assets/../testroom1.ybin', 'assets/x.png', 'assets/%2e%2e%2fpackage.json']) {
+      const res = await fetch(`http://127.0.0.1:${port}/board/${bad}`);
+      assert.equal(res.status, 404, bad);
+    }
+    assert.equal(fs.readdirSync(path.join(dir, 'assets')).length, 0);
+  } finally {
+    await board.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('место под картинки ограничено', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-up-'));
+  const board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir: dir, assetsLimitMb: 0 });
+  const port = await board.listen();
+  try {
+    assert.equal((await upload(port, PNG, 'image/png')).status, 200, 'первая влезает: лимит проверяется до записи');
+    const png2 = Buffer.concat([PNG, Buffer.from([9])]);
+    assert.equal((await upload(port, png2, 'image/png')).status, 507);
+  } finally {
+    await board.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

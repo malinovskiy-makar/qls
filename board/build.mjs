@@ -13,14 +13,37 @@ await esbuild.build({
   outfile: 'public/app.js',
   legalComments: 'none',
 });
+// pdf.js — отдельным файлом, чтобы не утяжелять доску для тех, кто не вставляет PDF.
+await esbuild.build({
+  entryPoints: ['client/pdf-entry.js'],
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  target: ['safari15', 'chrome100', 'firefox100'],
+  outfile: 'public/pdf.js',
+  legalComments: 'none',
+});
+fs.copyFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', 'public/pdf.worker.min.mjs');
 fs.copyFileSync('client/index.html', 'public/index.html');
 fs.copyFileSync('client/app.css', 'public/app.css');
 
 const js = fs.readFileSync('public/app.js', 'utf8').replace(/<\/script/gi, '<\\/script');
+// Код внутри <script type="text/plain"> читается обратно через textContent как есть.
+// Оборвать блок могут только «</script» и «<!--»: проверяем, что их нет.
+const embed = (f) => {
+  const src = fs.readFileSync(f, 'utf8');
+  if (/<\/script|<!--/i.test(src)) throw new Error(`${f}: внутри есть </script или <!-- — встроить как есть нельзя`);
+  return src;
+};
 const css = fs.readFileSync('client/app.css', 'utf8');
 const html = fs.readFileSync('client/index.html', 'utf8')
-  .replace('<title>Доска · Weconomics</title>', '<title>Доска Weconomics: проверка пера</title>\n<meta name="claude:search" content="Прототип рукописной доски-тетради в клетку для занятий по экономике. Пишете стилусом, пером графического планшета или мышью: ручка с нажимом, ровная линия для формул, маркер, ластик, страницы, масштаб жестами. Похоже на GoodNotes или онлайн-доску для репетитора; эта версия работает только на одном устройстве.">')
+  .replace('<title>Доска · Weconomics</title>', '<title>Доска Weconomics: проверка пера</title>\n<meta name="claude:search" content="Прототип рукописной доски-тетради в клетку для занятий по экономике. Пишете стилусом, пером графического планшета или мышью: ручка с нажимом, карандаш, маркер, ластик части линии, лассо, фигуры и оси для графиков, текст, картинки и PDF, выгрузка в PDF. Похоже на GoodNotes или онлайн-доску для репетитора; эта версия работает только на одном устройстве.">')
   .replace('<link rel="stylesheet" href="app.css">', `<style>${css}</style>`)
-  .replace('<script src="app.js"></script>', `<script>window.BOARD_LOCAL_ONLY = true;</script><script>${js}</script>`);
+  .replace('<script src="app.js"></script>', () =>
+    `<script>window.BOARD_LOCAL_ONLY = true;</script>` +
+    // pdf.js внутри страницы: без сервера его неоткуда догрузить.
+    `<script type="text/plain" id="emb-pdf">${embed('public/pdf.js')}</script>` +
+    `<script type="text/plain" id="emb-pdf-worker">${embed('public/pdf.worker.min.mjs')}</script>` +
+    `<script>${js}</script>`);
 fs.writeFileSync('public/standalone.html', html);
 console.log('board: собрано', fs.statSync('public/app.js').size, 'байт');
