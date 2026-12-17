@@ -1,0 +1,34 @@
+# Прототип доски на площадке dev.weconomics.ai (docs/BOARD.md).
+#
+# Запускается ИЗ ДЕВ-КЛОНА рядом с площадкой и только по решению владельца:
+#     cd /srv/weconomics/dev/app
+#     docker compose -f deploy/docker-compose.board-dev.yml up -d --build
+# Боевой проект этот файл не трогает. База и Redis доске не нужны:
+# доски лежат файлами в своём томе.
+name: weconomics-board-dev
+
+networks:
+  backend:
+    external: true
+    name: weconomics_backend
+
+volumes:
+  board_dev_data:
+
+services:
+  board-dev:
+    build:
+      context: ../board
+    image: weconomics-board:dev
+    container_name: weco-board-dev
+    restart: unless-stopped
+    # ports: НЕ ДОБАВЛЯТЬ — наружу ходит только nginx (см. docs/SERVER.md).
+    environment:
+      BOARD_BASE: /board
+    volumes:
+      - board_dev_data:/data
+    networks: [backend]
+    # Предел памяти: прототипу хватает ~100 МБ, предел — чтобы ошибка в нём
+    # не съела память боевого сайта на том же сервере.
+    mem_limit: 256m
+    cpus: 1.0

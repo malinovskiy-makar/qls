@@ -1,0 +1,24 @@
+{
+  "name": "weconomics-board",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Прототип совместной доски Weconomics: сервер синхронизации (Yjs) и клиент на Canvas",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server/server.mjs",
+    "test": "node --test --test-timeout=20000 --test-force-exit tests/*.test.mjs",
+    "e2e": "node tests/e2e.mjs"
+  },
+  "dependencies": {
+    "lib0": "^0.2.121",
+    "perfect-freehand": "^1.2.3",
+    "ws": "^8.23.3",
+    "y-indexeddb": "^9.0.12",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
