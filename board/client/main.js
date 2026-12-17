@@ -1057,10 +1057,25 @@ async function exportPdf() {
     out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
   }
   const pdf = new Blob([buildPdf(out)], { type: 'application/pdf' });
+  const filename = `doska-${new Date().toISOString().slice(0, 10)}.pdf`;
+  // Внутри страницы claude.ai обычная ссылка на скачивание не работает —
+  // там файл отдаётся через её собственное сохранение.
+  if (typeof window.claude?.use === 'function') {
+    const downloads = await window.claude.use('downloads').catch(() => null);
+    if (downloads) {
+      try {
+        await downloads.save({ filename, data: pdf });
+        toast(`PDF готов: ${pages.length} стр.`, 3000);
+      } catch (err) {
+        toast(err?.code === 'declined' ? 'Сохранение отменено' : `PDF не сохранился: ${err?.message || err}`, 4000);
+      }
+      return;
+    }
+  }
   const url = URL.createObjectURL(pdf);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `doska-${new Date().toISOString().slice(0, 10)}.pdf`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
