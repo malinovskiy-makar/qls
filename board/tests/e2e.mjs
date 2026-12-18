@@ -523,6 +523,31 @@ try {
   await a.screenshot({ path: path.join(shotsDir, 'board-player.png') });
   await a.click('.player button:has-text("Закрыть")');
 
+  // Личный слой: пометки «для себя» не уходят ни на сервер, ни соседу.
+  await a.evaluate(() => window.__board.setTool('pen'));
+  await a.click('button[aria-label="Мои пометки: видны только мне"]');
+  await a.click('.popover button[aria-label="Писать для себя"]');
+  check('личный слой: включён, лист в рамке', await a.evaluate(() => window.__board.privateMode() && document.getElementById('stage').classList.contains('private')));
+  const sharedA = await count(a);
+  const sharedB = await count(b);
+  const privArea = await a.locator('#live').boundingBox();
+  await stroke(a, privArea.x + 220, privArea.y + 420, privArea.x + 420, privArea.y + 440, 10);
+  await a.waitForTimeout(700);
+  check('личный слой: пометка легла в свой слой', (await a.evaluate(() => window.__board.privCount())) === 1);
+  check('личный слой: общий документ не изменился', (await count(a)) === sharedA && (await count(b)) === sharedB, `${await count(a)}/${sharedA} ${await count(b)}/${sharedB}`);
+  check('личный слой: соседу не пришло даже живой линии', (await b.evaluate(() => window.__board.remoteLiveCount())) === 0);
+  await a.screenshot({ path: path.join(shotsDir, 'board-private.png') });
+  await a.click('button[aria-label="Мои пометки: видны только мне"]');
+  await a.click('.popover button[aria-label="Вернуться к общему листу"]');
+  check('личный слой: вернулись к общему листу', !(await a.evaluate(() => window.__board.privateMode())));
+  await a.click('button[aria-label="Мои пометки: видны только мне"]');
+  await a.click('.popover button[aria-label="Скрыть или показать мои пометки"]');
+  check('личный слой: пометки скрыты', !(await a.evaluate(() => window.__board.showPrivate())));
+  await a.click('button[aria-label="Мои пометки: видны только мне"]');
+  await a.click('.popover button[aria-label="Стереть все мои пометки"]');
+  await a.click('.popover button[aria-label="Стереть все мои пометки"]');
+  check('личный слой: стёрто одной кнопкой', (await a.evaluate(() => window.__board.privCount())) === 0);
+
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
 } finally {

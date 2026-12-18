@@ -81,7 +81,21 @@ if (!LOCAL_ONLY) {
   Promise.race([idbReady, new Promise((r) => setTimeout(r, 800))]).then(() => ensureFirstPage(doc, LOCAL));
 }
 
-const undo = makeUndoManager(doc, LOCAL);
+// Личный слой: свои пометки ученика. Отдельный документ, живёт только в этом
+// браузере (IndexedDB) и на сервер не уходит никогда — учитель его не видит.
+const privDoc = new Y.Doc();
+try {
+  new IndexeddbPersistence(`weco-board-private-${room}`, privDoc);
+} catch {
+  /* без IndexedDB личный слой живёт до перезагрузки */
+}
+let privateMode = false;
+let showPrivate = true;
+const layer = () => (privateMode ? privDoc : doc);
+const sharedUndo = makeUndoManager(doc, LOCAL);
+const privUndo = makeUndoManager(privDoc, LOCAL);
+// Отмена действует на тот слой, в котором сейчас пишем.
+let undo = sharedUndo;
 
 // ---------- Инструменты и их настройки ----------
 
@@ -266,7 +280,8 @@ function drawBase() {
     setWorldTransform(bctx, i);
     paintPage(bctx, pageMeta(doc, id), cam.z, onAssetLoad);
   });
-  for (const it of sortedStrokes(doc)) {
+  const items = showPrivate ? [...sortedStrokes(doc), ...sortedStrokes(privDoc)] : sortedStrokes(doc);
+  for (const it of items) {
     const idx = visible.get(it.page);
     if (idx === undefined || hiddenOnBase(it)) continue;
     setWorldTransform(bctx, idx);
@@ -598,14 +613,14 @@ function finish(e, cancelled) {
     if (done.pending) s.pts.push(...done.pending);
     if (keep) {
       const { name, ...stroke } = s;
-      addItem(doc, stroke, LOCAL);
+      addItem(layer(), stroke, LOCAL);
     }
-    provider?.sendLive({ k: 'e', id: s.id });
+    if (!privateMode) provider?.sendLive({ k: 'e', id: s.id });
   } else if (done.kind === 'shape') {
     const { name, ...shape } = done.stroke;
     // Случайный тычок фигурой — не фигура.
-    if (Math.hypot(shape.x1 - shape.x0, shape.y1 - shape.y0) * cam.z >= 6) addItem(doc, shape, LOCAL);
-    provider?.sendLive({ k: 'e', id: shape.id });
+    if (Math.hypot(shape.x1 - shape.x0, shape.y1 - shape.y0) * cam.z >= 6) addItem(layer(), shape, LOCAL);
+    if (!privateMode) provider?.sendLive({ k: 'e', id: shape.id });
   } else if (done.kind === 'lasso' && done.ask) {
     finishAsk(done);
   } else if (done.kind === 'lasso') {
@@ -724,7 +739,7 @@ function eraseAt(at) {
   const part = settings.eraser.mode === 'part';
   const remove = [];
   const add = [];
-  for (const it of strokesOf(doc).values()) {
+  for (const it of strokesOf(layer()).values()) {
     if (it.page !== at.page || !erasable(it) || !itemHit(it, at.x, at.y, radius)) continue;
     if (part && kindOf(it) === 'ink') {
       // Режем с запасом на толщину линии: иначе от толстой линии остаётся «край».
@@ -737,14 +752,14 @@ function eraseAt(at) {
       remove.push(it.id);
     }
   }
-  if (remove.length) replaceItems(doc, remove, add, LOCAL);
+  if (remove.length) replaceItems(layer(), remove, add, LOCAL);
 }
 
 // ---------- Лассо и выделение ----------
 
 function selectedItems() {
   if (!selection) return [];
-  const map = strokesOf(doc);
+  const map = strokesOf(layer());
   const out = [];
   for (const id of selection.ids) {
     const it = map.get(id);
@@ -798,18 +813,18 @@ function finishMove(c) {
   if (c.k === 1 && Math.abs(c.dx) < 0.5 && Math.abs(c.dy) < 0.5) return;
   const moved = selectedItems().map((it) => transformItem(it, c.dx, c.dy, c.k, c.ox, c.oy));
   for (const it of moved) pathCache.delete(it.id);
-  replaceItems(doc, [], moved, LOCAL);
+  replaceItems(layer(), [], moved, LOCAL);
 }
 
 function finishLasso(c) {
   const ids = new Set();
-  for (const it of strokesOf(doc).values()) {
+  for (const it of strokesOf(layer()).values()) {
     if (it.page === c.page && inLasso(it, c.poly)) ids.add(it.id);
   }
   // Тап лассо по картинке или тексту — выделить их.
   if (!ids.size && c.poly.length <= 8) {
     const [x, y] = c.poly;
-    const hit = sortedStrokes(doc).reverse().find((it) => it.page === c.page && itemHit(it, x, y, 4 / cam.z));
+    const hit = sortedStrokes(layer()).reverse().find((it) => it.page === c.page && itemHit(it, x, y, 4 / cam.z));
     if (hit) ids.add(hit.id);
   }
   selection = ids.size ? { page: c.page, ids } : null;
@@ -828,7 +843,7 @@ function deleteSelection() {
   const ids = [...(selection?.ids || [])];
   if (ids.length) {
     undo.stopCapturing();
-    eraseStrokes(doc, ids, LOCAL);
+    eraseStrokes(layer(), ids, LOCAL);
   }
   clearSelection();
 }
@@ -839,7 +854,7 @@ function duplicateSelection() {
   undo.stopCapturing();
   const t = Date.now();
   const copies = items.map((it, i) => ({ ...transformItem(it, 24, 24), id: newStrokeId(doc), t: t + i, author: doc.clientID }));
-  replaceItems(doc, [], copies, LOCAL);
+  replaceItems(layer(), [], copies, LOCAL);
   selection = { page: selection.page, ids: new Set(copies.map((c) => c.id)) };
   redraw();
 }
@@ -848,7 +863,7 @@ function recolorSelection(color) {
   const items = selectedItems().filter((it) => kindOf(it) !== 'image');
   if (!items.length) return;
   undo.stopCapturing();
-  replaceItems(doc, [], items.map((it) => ({ ...it, color })), LOCAL);
+  replaceItems(layer(), [], items.map((it) => ({ ...it, color })), LOCAL);
 }
 
 // Панель под карточкой задачи (ответ, проверка) — см. «Задача из каталога».
@@ -907,7 +922,7 @@ function hideSelectionMenu() {
 // ---------- Текст ----------
 
 function startText(at) {
-  const hit = sortedStrokes(doc)
+  const hit = sortedStrokes(layer())
     .reverse()
     .find((it) => it.page === at.page && kindOf(it) === 'text' && itemHit(it, at.x, at.y, 4 / cam.z));
   const t = settings.text;
@@ -959,13 +974,13 @@ function commitEditor() {
   editing = null;
   const text = el.value.replace(/\s+$/, '');
   el.remove();
-  const exists = strokesOf(doc).has(item.id);
+  const exists = strokesOf(layer()).has(item.id);
   undo.stopCapturing();
   if (!text) {
-    if (exists) eraseStrokes(doc, [item.id], LOCAL);
+    if (exists) eraseStrokes(layer(), [item.id], LOCAL);
   } else if (text !== item.text || !exists) {
     const { name, ...rest } = item;
-    replaceItems(doc, [], [{ ...rest, text, w: undefined }], LOCAL);
+    replaceItems(layer(), [], [{ ...rest, text, w: undefined }], LOCAL);
   }
   redraw();
 }
@@ -1956,6 +1971,58 @@ function fmtTime(ms) {
   return `${h ? `${h}:` : ''}${mm}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// ---------- Личный слой ----------
+
+function setPrivate(on) {
+  commitEditor();
+  clearSelection();
+  privateMode = on;
+  if (on) showPrivate = true;
+  undo = on ? privUndo : sharedUndo;
+  stage.classList.toggle('private', on);
+  renderToolbar();
+  redraw();
+}
+
+function privMenu(box) {
+  box.appendChild(el('div', 'pop-title', 'Мои пометки'));
+  box.appendChild(el('div', 'muted pop-note', 'Видны только вам, на этом устройстве. Учитель и класс их не видят.'));
+  const col = el('div', 'pop-col');
+  button(col, `<span class="txt2">${privateMode ? 'Писать на общий лист' : 'Писать для себя'}</span>`,
+    privateMode ? 'Вернуться к общему листу' : 'Писать для себя', privateMode, () => {
+      closePopover();
+      setPrivate(!privateMode);
+    });
+  button(col, `<span class="txt2">${showPrivate ? 'Скрыть мои пометки' : 'Показать мои пометки'}</span>`,
+    'Скрыть или показать мои пометки', false, () => {
+      closePopover();
+      if (showPrivate && privateMode) setPrivate(false);
+      showPrivate = !showPrivate;
+      renderToolbar();
+      redraw();
+    });
+  const n = strokesOf(privDoc).size;
+  const wipe = button(col, `<span class="txt2">Стереть все мои пометки</span><span class="muted">${n}</span>`,
+    'Стереть все мои пометки', false, () => {
+      if (!wipe.dataset.sure) {
+        wipe.dataset.sure = '1';
+        wipe.querySelector('.txt2').textContent = 'Точно стереть? Нажмите ещё раз';
+        return;
+      }
+      closePopover();
+      // Без источника LOCAL: стирание целиком не отменяется по Ctrl+Z, как и просили.
+      privDoc.transact(() => {
+        const map = strokesOf(privDoc);
+        for (const id of [...map.keys()]) map.delete(id);
+      });
+      privUndo.clear();
+      renderHistory();
+      toast('Мои пометки стёрты', 2000);
+    });
+  wipe.disabled = n === 0;
+  box.appendChild(col);
+}
+
 function recMenu(box) {
   box.appendChild(el('div', 'pop-title', 'Запись урока'));
   const col = el('div', 'pop-col');
@@ -2188,7 +2255,7 @@ async function openPlayer(meta) {
 async function exportPdf() {
   const pages = pageList(doc);
   const scale = 1.5;
-  const items = sortedStrokes(doc);
+  const items = showPrivate ? [...sortedStrokes(doc), ...sortedStrokes(privDoc)] : sortedStrokes(doc);
   // Сначала дожидаемся всех картинок, иначе в PDF уйдут серые прямоугольники.
   const srcs = new Set();
   for (const id of pages) if (pageMeta(doc, id).img) srcs.add(pageMeta(doc, id).img.src);
@@ -2362,7 +2429,7 @@ function summonAll() {
 // ---------- Живые штрихи и курсоры ----------
 
 function sendLiveStart() {
-  if (!provider || !current) return;
+  if (privateMode || !provider || !current) return;
   const s = current.stroke;
   const { name, ...rest } = s;
   provider.sendLive({ k: 's', ...rest, name, pts: s.pts ? s.pts.slice() : undefined });
@@ -2378,7 +2445,7 @@ function scheduleLiveSend() {
 function flushLive() {
   clearTimeout(liveSendTimer);
   liveSendTimer = 0;
-  if (!provider || !current || (current.kind !== 'ink' && current.kind !== 'shape')) return;
+  if (privateMode || !provider || !current || (current.kind !== 'ink' && current.kind !== 'shape')) return;
   const s = current.stroke;
   if (current.resend) {
     // Выпрямленную линию и фигуру отправляем целиком заново: у соседей она заменит прежнюю.
@@ -2432,7 +2499,7 @@ strokesOf(doc).observe((ev) => {
     if (change.action === 'add') remoteLive.delete(id);
   }
   if (selection) {
-    const map = strokesOf(doc);
+    const map = strokesOf(layer());
     for (const id of [...selection.ids]) if (!map.has(id)) selection.ids.delete(id);
     if (!selection.ids.size) clearSelection();
   }
@@ -2458,8 +2525,19 @@ awareness.on('change', () => {
   checkClassRound();
   renderPeople();
 });
-undo.on('stack-item-added', renderHistory);
-undo.on('stack-item-popped', renderHistory);
+for (const u of [sharedUndo, privUndo]) {
+  u.on('stack-item-added', renderHistory);
+  u.on('stack-item-popped', renderHistory);
+}
+strokesOf(privDoc).observe((ev) => {
+  for (const [id, change] of ev.changes.keys) if (change.action !== 'add') pathCache.delete(id);
+  if (selection) {
+    const map = strokesOf(layer());
+    for (const id of [...selection.ids]) if (!map.has(id)) selection.ids.delete(id);
+    if (!selection.ids.size) clearSelection();
+  }
+  redraw();
+});
 
 // ---------- Панель инструментов ----------
 
@@ -2551,6 +2629,10 @@ function renderToolbar() {
       renderToolbar();
     });
   if (!LOCAL_ONLY) {
+    const priv = button(right, `${ICON.eyeoff}<span class="txt">${privateMode ? 'Пишу для себя' : 'Для себя'}</span>`,
+      'Мои пометки: видны только мне', privateMode, (ev) => togglePopover(ev.currentTarget, privMenu));
+    priv.classList.add('privbtn');
+    if (!showPrivate) priv.classList.add('off');
     const recBtn = button(right, recorder ? `${ICON.rec}<span class="rectime">${fmtTime(Date.now() - recorder.startedAt)}</span>` : `${ICON.rec}<span class="txt">Запись</span>`,
       recorder ? 'Остановить запись урока' : 'Запись урока: старт или прошлые записи', !!recorder, (ev) => {
         if (recorder) stopRecording();
@@ -2920,6 +3002,7 @@ const ICON = {
   rec: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="#dc2626" stroke="#dc2626"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
+  eyeoff: '<svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 20 20 4"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
   problem: '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>',
@@ -2970,4 +3053,8 @@ window.__board = {
   recording: () => !!recorder,
   stopRecording,
   textBox,
+  privCount: () => strokesOf(privDoc).size,
+  privateMode: () => privateMode,
+  showPrivate: () => showPrivate,
+  setPrivate,
 };
