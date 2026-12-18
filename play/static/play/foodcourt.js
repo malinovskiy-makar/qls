@@ -157,20 +157,21 @@
   function animate(h) {
     var left = {}; Object.keys(h.res).forEach(function (k) { left[k] = h.res[k].q; });
     var n = Math.max(h.log[0].length, h.log[1].length), i = 0;
+    var step = Math.min(120, Math.floor(2500 / Math.max(1, n)));  // весь раунд — не дольше ~2,5 с
     var tick = function () {
-      if (i >= n) { setTimeout(function () { S.phase = 'result'; render(); }, fast ? 0 : 500); return; }
+      if (i >= n) { setTimeout(function () { S.phase = 'result'; render(); }, fast ? 0 : 300); return; }
       [0, 1].forEach(function (L) {
         var who = h.log[L][i], el = document.getElementById('q' + L + '-' + i); if (!el) return;
         if (!who) { el.classList.add('left'); return; }
         var t = document.getElementById('t-' + who), a = el.getBoundingClientRect(), b = t.getBoundingClientRect();
         el.style.transform = 'translate(' + (b.left + b.width / 2 - a.left - 8) + 'px,' + (b.top + 20 - a.top) + 'px) scale(.6)';
-        setTimeout(function () { el.classList.add('gone'); }, fast ? 0 : 250);
+        setTimeout(function () { el.classList.add('gone'); }, fast ? 0 : 200);
         left[who]--; document.getElementById('s-' + who).textContent = left[who] ? left[who] + ' шт' : 'всё!';
         if (!left[who]) t.classList.add('closed');
       });
-      i++; setTimeout(tick, fast ? 0 : 220);
+      i++; setTimeout(tick, fast ? 0 : step);
     };
-    setTimeout(tick, fast ? 0 : 400);
+    setTimeout(tick, fast ? 0 : 200);
   }
   function table(rows) {
     return '<table class="pl-table"><thead><tr><th>Фудтрак</th><th>Место</th><th>Цена</th><th>Продал</th><th>Прибыль</th></tr></thead><tbody>' + rows.map(function (m) {

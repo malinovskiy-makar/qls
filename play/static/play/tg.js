@@ -54,6 +54,13 @@
 
   document.documentElement.classList.add('in-tg');
 
+  // Внутри Telegram страницы сайта (Wecon Rush, вход, олимпиады) — часть
+  // мини-аппа: шапку сайта и кружки в углу прячем, у Telegram своя шапка
+  // и своя стрелка «Назад». Стиль ставится в <head> до отрисовки, без мигания.
+  var st = document.createElement('style');
+  st.textContent = '.in-tg .site-nav,.in-tg .tg-fab{display:none!important}';
+  document.head.appendChild(st);
+
   // Тема: Telegram кладёт цвета в адрес при первом открытии. Берём только
   // «светлый или тёмный», свои цвета сайт рисует своими токенами.
   try {
