@@ -10,11 +10,13 @@
   {% include '_favicon.html' %}
   {% include '_metrika.html' %}
 
-  <!-- KaTeX -->
+  <!-- KaTeX. Блок — чтобы экраны без формул (мини-апп /play/) не тянули 300 КБ. -->
+  {% block katex %}
   <link rel="stylesheet" href="{% static 'vendor/katex-0.16.9/katex.min.css' %}">
   <script defer src="{% static 'vendor/katex-0.16.9/katex.min.js' %}"></script>
   <script defer src="{% static 'vendor/katex-0.16.9/contrib/auto-render.min.js' %}"
           onload="initKaTeX()"></script>
+  {% endblock %}
 
   <style>
 /* Цветовые токены — в общем партиале _tokens.html (свет + тьма). */
@@ -132,7 +134,7 @@ button:focus-visible {
 <body{% block body_attrs %}{% endblock %}>
 {% include '_metrika_noscript.html' %}
 
-{% include '_nav.html' %}
+{% block nav %}{% include '_nav.html' %}{% endblock %}
 
 {% comment %}
 Класс полосы — блок: страница задачи шире общей полосы (ADR 0078, `pd-wrap`),
@@ -196,11 +198,10 @@ document.addEventListener('DOMContentLoaded', function () {
 кружок Telegram в правом нижнем углу (ADR 0076). html2canvas нужен только
 здесь — снимок экрана снимается на клиенте, в момент нажатия.
 {% endcomment %}
-<script src="{% static 'vendor/html2canvas-1.4.1/html2canvas.min.js' %}"></script>
 {% include '_cookie_bar.html' %}
 {% comment %}Подвал с документами и метка версии — только где он нужен (решение владельца 29.10.2026, Notion «Решения»): главная, профиль, /legal/, вход, регистрация, «Почти готово». Список — в `templates/_site_footer.html`. По умолчанию пусто.{% endcomment %}
 {% block site_footer %}{% endblock %}
-{% include '_feedback.html' %}
+{% block feedback %}<script defer src="{% static 'vendor/html2canvas-1.4.1/html2canvas.min.js' %}"></script>{% include '_feedback.html' %}{% endblock %}
 {% include '_track.html' %}
 {% include '_problem_report.html' %}
 </body>

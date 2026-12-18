@@ -1,0 +1,78 @@
+/* Мини-апп: общие стили. Только токены из templates/_tokens.html — своих
+   цветов нет (DESIGN.md, часть 1; замечание дизайнера 17.12 про лишние цвета). */
+.pl-wrap{max-width:640px;margin:0 auto;padding:12px 16px 32px}
+.pl-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  max-width:640px;margin:0 auto;padding:12px 16px 4px}
+.pl-bar a{color:var(--text);text-decoration:none;font-weight:700}
+.pl-bar .pl-me{font-size:var(--fs-meta);color:var(--text2);font-weight:600}
+.in-tg .pl-back{display:none}
+.pl-h1{font-size:clamp(26px,7vw,34px);line-height:var(--lh-tight);margin:8px 0 4px;font-weight:700}
+.pl-lead{color:var(--text2);margin:0 0 16px}
+.pl-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);
+  padding:16px;margin:0 0 12px}
+.pl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pl-tile{display:flex;flex-direction:column;gap:6px;min-height:120px;padding:16px;border-radius:var(--r-card);
+  background:var(--surface);border:1px solid var(--border);color:var(--text);text-decoration:none}
+.pl-tile:hover{border-color:var(--accent)}
+.pl-tile:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.pl-tile .qi{width:28px;height:28px;color:var(--accent-ink)}
+.pl-tile b{font-size:17px;line-height:var(--lh-tight)}
+.pl-tile span{font-size:var(--fs-meta);color:var(--text2)}
+.pl-tile.wide{grid-column:1/-1;flex-direction:row;align-items:center;min-height:0;gap:14px}
+.pl-tile.wide .pl-t{display:flex;flex-direction:column;gap:2px;flex:1}
+.pl-streak{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--amber-ink)}
+.pl-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;
+  border:0;border-radius:var(--r-pill);background:var(--btn-bg);color:var(--on-btn);font:inherit;font-weight:700;
+  text-decoration:none;cursor:pointer}
+.pl-btn:hover{background:var(--btn-bg-hover)}
+.pl-btn.ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.pl-btn:disabled{opacity:.5;cursor:default}
+.pl-btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.pl-row{display:flex;flex-wrap:wrap;gap:10px}
+.pl-row>.pl-btn{flex:1 1 130px}
+.pl-muted{color:var(--text2);font-size:var(--fs-meta)}
+.pl-note{background:var(--surface-2);border-radius:var(--r);padding:10px 12px;margin:10px 0}
+.pl-ok{color:var(--green-ink)}.pl-bad{color:var(--error-ink)}
+.pl-table{width:100%;border-collapse:collapse}
+.pl-table td,.pl-table th{padding:8px 4px;border-bottom:1px solid var(--border-soft);text-align:right}
+.pl-table td:first-child,.pl-table th:first-child{text-align:left}
+.pl-table th{font-size:var(--fs-meta);color:var(--text2);font-weight:600}
+.pl-table tr.me td{font-weight:700;color:var(--accent-ink)}
+.pl-input{font:inherit;font-size:16px;min-height:48px;padding:0 12px;border-radius:var(--r);border:1px solid var(--border);
+  background:var(--surface);color:var(--text);width:100%}
+.pl-input:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+label.pl-l{display:block;font-size:var(--fs-meta);color:var(--text2);margin:10px 0 4px}
+@media(max-width:380px){.pl-grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.pl-wrap *{animation:none!important;transition:none!important}}
+/* Фудкорт */
+.fc-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+.fc-pill{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-pill);padding:4px 12px;font-weight:700;white-space:nowrap}
+.fc-coin{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:var(--amber);vertical-align:-.05em;margin-left:3px}
+.fc-map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.fc-event{grid-column:1/-1;background:var(--amber-tint);border:1px solid var(--amber-border);color:var(--text);border-radius:var(--r);padding:8px 12px}
+.fc-loc{display:flex;flex-direction:column;gap:8px;min-height:250px;padding:10px;text-align:left;font:inherit;color:var(--text);
+  background:var(--surface);border:2px solid var(--border);border-radius:var(--r-card);cursor:pointer}
+.fc-loc.sel{border-color:var(--accent)}
+.fc-loc:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.fc-lh{font-size:15px}
+.fc-q{display:flex;flex-wrap:wrap;gap:3px;min-height:40px;align-content:flex-start}
+.fc-b{width:16px;height:22px;position:relative;transition:transform .35s ease,opacity .35s ease}
+.fc-b::before{content:"";position:absolute;left:4px;top:0;width:8px;height:8px;border-radius:50%;background:var(--c)}
+.fc-b::after{content:"";position:absolute;left:1px;top:9px;width:14px;height:12px;border-radius:7px 7px 3px 3px;background:var(--c)}
+.fc-b.gone{opacity:0}.fc-b.left{opacity:.25;transform:translateY(8px)}
+.fc-legend{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:13px;color:var(--text2)}
+.fc-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:3px}
+.fc-trucks{margin-top:auto;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.fc-t{position:relative;width:86px;text-align:center;font-size:13px;font-weight:700}
+.fc-t svg{display:block;width:86px;height:58px}
+.fc-tag{display:inline-block;margin-bottom:2px;background:var(--text);color:var(--bg);border-radius:var(--r-pill);padding:1px 10px;font-weight:700}
+.fc-st{display:block;font-size:12px;color:var(--text2)}
+.fc-t.closed svg{opacity:.45}.fc-t.ghost{opacity:.8}
+.fc-panel{display:grid;gap:12px;margin-top:12px}
+.fc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
+.fc-step{display:flex;align-items:center;gap:6px}
+.fc-step .pl-btn{width:48px;padding:0;font-size:22px}
+.fc-step output{font-size:24px;font-weight:700;min-width:2.2ch;text-align:center}
+.fc-big{font-size:22px;font-weight:700;margin:0 0 8px}
+.fc-h2{font-size:24px;line-height:var(--lh-tight);margin:0 0 10px}
+.pl-wrap a:not(.pl-btn):not(.pl-tile){color:var(--accent-ink)}

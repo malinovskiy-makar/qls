@@ -132,6 +132,8 @@ urlpatterns = [
     path('legal/', include('legal.urls')),
     # Справочник олимпиад: даты туров, льготы вузов, комплекты заданий.
     path('olympiads/', include('olympiads.urls')),
+    # Мини-апп: короткие форматы под телефон и Telegram (ветка мини-аппа, 18.12.2026).
+    path('play/', include('play.urls')),
     # Тренажёр 1 тура «Высшей пробы»: таймер и автопроверка.
     path('vp/', include('vp.urls')),
 ]

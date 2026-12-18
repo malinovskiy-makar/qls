@@ -5849,6 +5849,9 @@ body.on-final .rush-wrap { max-width: 1160px; }
     // Нет ссылки (сеть подвела) — делиться нечем.
     $('btn-share').hidden = !(shareInfo && shareInfo.url);
     $('share-note').hidden = $('btn-share').hidden;
+    var chal = $('btn-challenge');
+    chal.hidden = !(!setRun && shareInfo && shareInfo.code);
+    if (!chal.hidden) chal.href = '/play/challenge/' + encodeURIComponent(shareInfo.code) + '/';
   }
 
   /* ── «Ход раунда»: кривая счёта и лента вопросов ── */
@@ -7331,7 +7334,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
 кружок Telegram в правом нижнем углу (ADR 0076). html2canvas нужен только
 здесь — снимок экрана снимается на клиенте, в момент нажатия.
 {% endcomment %}
-<script src="{% static 'vendor/html2canvas-1.4.1/html2canvas.min.js' %}"></script>
+<script defer src="{% static 'vendor/html2canvas-1.4.1/html2canvas.min.js' %}"></script>
 {% include '_cookie_bar.html' %}
 {% comment %}Подвал с документами и метка версии — только где он нужен (решение владельца 29.10.2026, Notion «Решения»): главная, профиль, /legal/, вход, регистрация, «Почти готово». Список — в `templates/_site_footer.html`. По умолчанию пусто.{% endcomment %}
 {% block site_footer %}{% endblock %}

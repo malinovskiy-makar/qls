@@ -86,6 +86,7 @@ INSTALLED_APPS = [
     'game',
     # Справочник олимпиад по экономике: даты, льготы, комплекты заданий.
     'olympiads',
+    'play',
     # Тренажёр 1 тура олимпиады «Высшая проба» (ADR 0124): пункты теста чужого
     # формата живут отдельно от банка задач.
     'vp',
@@ -1013,3 +1014,10 @@ DATA_RETENTION_MONTHS = int(os.environ.get('DATA_RETENTION_MONTHS', '12'))
 # CI было зелено, и расхождение перестало быть сигналом поломки.
 # Подробности и сторож — config/test_runner.py, config/tests/test_env_isolation.py.
 TEST_RUNNER = 'config.test_runner.EnvIsolatedRunner'
+
+# ─── Мини-апп /play/ (18.12.2026) ──────────────────────────────────────────
+# Включён ли мини-апп у бота в BotFather (Main Mini App). Пока выключено,
+# ссылки «позвать друга» ведут на сайт; включено — на t.me/<бот>?startapp=…,
+# и друг сразу попадает в мини-апп. Включать ПОСЛЕ настройки в BotFather,
+# иначе ссылки t.me откроют чат бота без мини-аппа.
+PLAY_TG_MINIAPP = (not _TESTING) and os.environ.get('PLAY_TG_MINIAPP', '0') == '1'

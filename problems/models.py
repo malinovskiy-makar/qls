@@ -2320,3 +2320,6 @@ from .models_social import SocialAccount  # noqa: E402,F401
 
 # Справочник школ для подсказок онбординга (раунд 2, 30.10.2026).
 from .models_schools import School  # noqa: E402,F401
+
+# Мини-апп /play/ (18.12.2026): прогнозы проходного, Фудкорт, напоминания.
+from .models_play import CutoffGuess, FoodcourtResult, PlayReminder  # noqa: E402,F401

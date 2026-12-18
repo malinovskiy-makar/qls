@@ -1,0 +1,23 @@
+{% extends 'play/base.html' %}
+{% block title %}Оцени шансы{% endblock %}
+{% block content %}
+<h1 class="pl-h1">Оцени шансы</h1>
+<p class="pl-lead">Москва, ВсОШ по экономике: прошёл бы твой балл за муниципальный этап на регион в прошлые годы?</p>
+<form method="get" class="pl-card">
+  <label class="pl-l" for="chg">Класс</label>
+  <select class="pl-input" id="chg" name="grade">{% for g in grades %}<option value="{{ g }}"{% if g == grade %} selected{% endif %}>{{ g }} класс</option>{% endfor %}</select>
+  <label class="pl-l" for="chs">Твой балл из 100</label>
+  <input class="pl-input" id="chs" name="score" type="number" inputmode="numeric" min="0" max="100" value="{{ score }}" required>
+  <button class="pl-btn" type="submit" style="width:100%;margin-top:12px">Проверить</button>
+</form>
+{% if result %}
+<div class="pl-card">
+  <p style="margin:0 0 8px;font-size:20px"><b>Прошёл бы в {{ result.passed }} из {{ result.total }} лет</b></p>
+  <table class="pl-table"><thead><tr><th>Год</th><th>Проходной</th><th>Разница</th></tr></thead><tbody>
+  {% for y in result.years %}<tr><td>{{ y.year }}</td><td>{{ y.cutoff }}</td><td class="{% if y.passed %}pl-ok{% else %}pl-bad{% endif %}">{% if y.gap > 0 %}+{% endif %}{{ y.gap }}</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="pl-muted" style="margin:8px 0 0">Это не вероятность: пять лет — мало, а проходной каждый год свой. Источник: {{ source }}.</p>
+</div>
+<a class="pl-btn" href="{% url 'play:cutoff' %}">Угадать проходной 2027</a>
+{% endif %}
+{% endblock %}

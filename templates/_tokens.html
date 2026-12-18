@@ -20,6 +20,7 @@
   решений — не переписаны заново, это точечная правка одних значений.
 {% endcomment %}{% load static %}
 <script>(function(){try{if(localStorage.getItem('theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}})();</script>
+{# Мост к Telegram Mini Apps (мини-апп /play/): вне Telegram ничего не делает. Стоит здесь, потому что этот файл первым входит в <head> каждой публичной страницы, а внутри мини-аппа человек ходит и по игре, и по олимпиадам. #}<script src="{% static 'play/tg.js' %}"></script>
 <style>
 /* ── MONTSERRAT ────────────────────────────────────────────────────────
    Пять начертаний из восемнадцати присланных: четыре прямых (400/500/600/700)

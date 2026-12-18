@@ -1,0 +1,37 @@
+{% extends 'play/base.html' %}
+{% block title %}Вызов{% endblock %}
+{% block content %}
+<h1 class="pl-h1">Побей мой результат</h1>
+<div class="pl-card">
+  <p style="margin:0 0 4px"><b>{{ mode_title }}</b> · {{ result.score }} очков · верных {{ result.correct_count }} из {{ result.total_count }}</p>
+  <p class="pl-muted" style="margin:0">Друг получит ровно эти вопросы в том же порядке. Попытка одна, ссылка живёт неделю.</p>
+</div>
+{% if gset %}
+  <label class="pl-l" for="ch-link">Ссылка для друга</label>
+  <input class="pl-input" id="ch-link" value="{{ link }}" readonly>
+  <div class="pl-row" style="margin-top:12px">
+    <a class="pl-btn" href="{{ tg_share }}">{% include '_icon.html' with name='telegram' %}Отправить в Telegram</a>
+    <button class="pl-btn ghost" type="button" id="ch-copy">{% include '_icon.html' with name='copy' %}Скопировать</button>
+  </div>
+  <p style="margin-top:16px"><a href="{% url 'game:set_page' gset.code %}">Доска вызова: кто сколько набрал</a></p>
+{% elif possible %}
+  <form method="post">{% csrf_token %}
+    <button class="pl-btn" type="submit" style="width:100%">{% include '_icon.html' with name='duel' %}Создать вызов</button>
+  </form>
+{% else %}
+  <p class="pl-note">Из этого раунда вызов не собрать: это уже набор или дуэль. Поделись ссылкой на сам набор.</p>
+{% endif %}
+{% endblock %}
+{% block extra_js %}
+<script>
+{
+  const b = document.getElementById('ch-copy');
+  if (b) b.addEventListener('click', () => {
+    const v = document.getElementById('ch-link').value;
+    (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(
+      () => { b.lastChild.textContent = 'Скопировано'; },
+      () => { const i = document.getElementById('ch-link'); i.select(); });
+  });
+}
+</script>
+{% endblock %}

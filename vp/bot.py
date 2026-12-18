@@ -53,6 +53,12 @@ TEXTS = {
 
 CHECK = 'check'
 
+#: Метка кода привязки из мини-аппа (`play.reminders.LINK_SLUG`, копия ради
+#: отсутствия импорта play → vp → play) и ответ бота на неё.
+PLAY_LINK_SLUG = 'play-reminders'
+PLAY_LINKED = ('Готово: Telegram привязан к аккаунту Weconomics. Напоминания приходят только '
+               'о том, что ты включил на сайте, отключить можно там же.')
+
 #: Повтор `update_id` не обрабатывается сутки: вебхук и опрос шлют его заново после сбоя.
 DEDUP_SECONDS = 24 * 3600
 
@@ -150,6 +156,11 @@ def _start(chat_id, sender, code):
     user = row.user
     link, moved = _link(user, sender)
     tail = ('\n\n' + TEXTS['moved']) if moved else ''
+    if row.slug == PLAY_LINK_SLUG:
+        # Привязка из мини-аппа (`play/reminders.py`): подписка на канал и
+        # стена варианта тут ни при чём — только подтвердить привязку.
+        _send(chat_id, PLAY_LINKED + tail)
+        return
     subscribed = check_link(link)
     if subscribed:
         _send(chat_id, TEXTS['hello'] + '\n\n' + _ready_text(user) + tail)
