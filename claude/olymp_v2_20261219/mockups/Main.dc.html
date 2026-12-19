@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Олимпиады по экономике</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&amp;family=Unbounded:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+%%THEME%%
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.chip{background:var(--sf2);color:var(--tx2);font-size:13px;line-height:1;padding:7px 10px;border-radius:999px}
+.solve{display:inline-flex;align-items:center;gap:5px;background:var(--acc-sf);color:var(--acc-tx);font-weight:600;font-size:13px;line-height:1;padding:6px 10px 6px 8px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--ring)}
+.soon{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+@media (max-width:960px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.soon{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.grid{grid-template-columns:minmax(0,1fr)}.soon{grid-template-columns:minmax(0,1fr)}.wide{grid-template-columns:minmax(0,1fr)!important}}
+</style>
+</helmet>
+<div class="th {{themeClass}}">
+%%NAV%%
+<main style="max-width: 1200px; margin: 0 auto; padding: 40px 24px 80px; box-sizing: border-box">
+
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+<div>
+<h1 class="h" style="font-size: 40px; line-height: 1.1">Олимпиады по экономике</h1>
+</div>
+</div>
+
+<sc-if value="{{resume}}" hint-placeholder-val="{{true}}">
+<a href="Take.dc.html" class="card" style="margin-top: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding: 16px 18px 16px 16px; border-radius: 18px; background: var(--sf); box-shadow: var(--lift); text-decoration: none; color: var(--tx)">
+<span aria-hidden="true" style="flex: none; width: 52px; height: 52px; border-radius: 14px; background: var(--mid-sf); color: var(--mid); display: grid; place-items: center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2.5"></path><path d="M9.5 2.5h5"></path></svg></span>
+<span style="display: flex; flex-direction: column; gap: 3px; min-width: 220px; flex: 1">
+<span style="font-weight: 600; font-size: 17px">Вы не закончили вариант</span>
+<span style="color: var(--tx2); font-size: 15px">ВсОШ, региональный этап 2025/26, 9 класс. Решено 5 из 8, таймер идёт: осталось <b style="color: var(--tx); font-variant-numeric: tabular-nums">1:12</b></span>
+</span>
+<span class="btn b-main" style="flex: none">Продолжить</span>
+</a>
+</sc-if>
+
+<section aria-labelledby="soon-h" style="margin-top: 32px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px">
+<h2 id="soon-h" class="h" style="font-size: 18px">Ближайшее</h2>
+<a href="Calendar.dc.html" class="btn b-sec" style="min-height: 40px; font-size: 14px">Весь календарь
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></a>
+</div>
+<ol class="soon" style="list-style: none; margin: 0; padding: 0">
+<sc-for list="{{soon}}" as="e" hint-placeholder-count="5">
+<li style="background: var(--sf2); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+<span class="h" style="font-size: 20px; line-height: 1.15">{{e.date}}</span>
+<span style="font-weight: 600; font-size: 16px">{{e.name}}</span>
+<span style="color: var(--tx2); font-size: 14px; line-height: 1.35">{{e.stage}}</span>
+</li>
+</sc-for>
+</ol>
+</section>
+
+<sc-for list="{{sections}}" as="s" hint-placeholder-count="5">
+<section style="margin-top: 48px">
+<h2 class="h" style="font-size: 24px; margin-bottom: 16px">{{s.title}}</h2>
+
+<sc-if value="{{s.hero}}" hint-placeholder-val="{{false}}">
+<a href="Olympiad.dc.html" class="card wide" style="display: grid; grid-template-columns: 380px minmax(0,1fr); gap: 0; background: var(--sf); border-radius: 20px; box-shadow: var(--lift); text-decoration: none; color: var(--tx); overflow: hidden">
+<div style="background: #FFFFFF; display: flex; align-items: center; justify-content: center; height: 200px; padding: 40px; box-sizing: border-box; box-shadow: inset -1px 0 0 rgba(20,20,31,.06)"><img src="{{s.hero.logo}}" alt="Знак ВсОШ по экономике" style="max-width: 100%; max-height: 76px; object-fit: contain"></div>
+<div style="padding: 28px 32px; display: flex; flex-direction: column; justify-content: center; gap: 10px">
+<div style="display: flex; align-items: center; gap: 12px"><span class="h" style="font-size: 30px">ВсОШ</span>
+<button type="button" class="tip" data-tip="{{tipOff}}" aria-label="Добавить ВсОШ в мои олимпиады" aria-pressed="false" style="margin-left: auto; width: 44px; height: 44px; border-radius: 12px; border: 0; background: var(--sf2); color: var(--tx2); display: grid; place-items: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"></path></svg></button></div>
+<span style="color: var(--tx2); font-size: 16px">Всероссийская олимпиада школьников</span>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px"><span class="solve"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13.5 6.5l4 4"></path></svg>Решать на сайте</span><span class="chip" style="font-weight: 600; color: var(--tx)">Государственная</span><span class="chip">9–11 класс</span></div>
+</div>
+</a>
+</sc-if>
+
+<div class="grid">
+<sc-for list="{{s.items}}" as="o" hint-placeholder-count="3">
+<a href="{{o.href}}" class="card" style="position: relative; display: flex; flex-direction: column; background: var(--sf); border-radius: 18px; box-shadow: var(--lift); text-decoration: none; color: var(--tx); overflow: hidden">
+<div style="height: 168px; background: {{o.plate}}; display: flex; align-items: center; justify-content: center; padding: {{o.pad}}; box-sizing: border-box; box-shadow: inset 0 -1px 0 rgba(20,20,31,.06)">
+<sc-if value="{{o.logo}}" hint-placeholder-val="{{true}}"><img src="{{o.logo}}" alt="{{o.alt}}" style="width: 100%; height: 100%; object-fit: {{o.fit}}"></sc-if>
+<sc-if value="{{o.mono}}" hint-placeholder-val="{{false}}"><span class="h" style="font-size: 22px; line-height: 1.25; color: #14141F; text-align: center; max-width: 280px">{{o.mono}}</span></sc-if>
+<sc-if value="{{o.portrait}}" hint-placeholder-val="{{false}}"><span style="display: flex; align-items: center; gap: 20px; padding: 0 28px"><img src="{{o.portrait}}" alt="" style="width: 104px; height: 104px; border-radius: 26px; flex: none; box-shadow: 0 0 0 2px rgba(255,255,255,.55), 0 10px 24px -8px rgba(10,30,90,.55)"><span class="h" style="font-size: 20px; line-height: 1.25; color: #FFFFFF">Олимпиада имени В. И. Вернадского</span></span></sc-if>
+</div>
+<div style="padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px; flex: 1">
+<div style="display: flex; align-items: flex-start; gap: 8px">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<span class="h" style="font-size: 20px; line-height: 1.2">{{o.name}}</span>
+<sc-if value="{{o.subject}}" hint-placeholder-val="{{false}}"><span style="color: var(--acc-tx); font-weight: 600; font-size: 14px">{{o.subject}}</span></sc-if>
+</div>
+<button type="button" class="tip" data-tip="{{o.tip}}" aria-label="{{o.starLabel}}" aria-pressed="{{o.starred}}" onClick="{{o.toggle}}" style="margin: -6px -8px 0 auto; flex: none; width: 40px; height: 40px; border-radius: 10px; border: 0; background: transparent; color: {{o.starColor}}; display: grid; place-items: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="{{o.starFill}}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"></path></svg></button>
+</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto">
+<sc-if value="{{o.solve}}" hint-placeholder-val="{{false}}"><span class="solve"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13.5 6.5l4 4"></path></svg>Решать на сайте</span></sc-if>
+<span class="chip" style="font-weight: 600; color: var(--tx)">{{o.level}}</span>
+<span class="chip">{{o.grades}}</span>
+<sc-if value="{{o.off}}" hint-placeholder-val="{{false}}"><span style="background: var(--sf2); color: var(--tx3); font-size: 13px; padding: 5px 10px; border-radius: 999px">{{o.off}}</span></sc-if>
+</div>
+</div>
+</a>
+</sc-for>
+</div>
+</section>
+</sc-for>
+
+<section aria-label="Новые олимпиады" style="margin-top: 48px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px 24px; border-radius: 18px; background: var(--sf2)">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span class="h" style="font-size: 18px">Список растёт</span>
+<span style="color: var(--tx2); font-size: 15px">Скоро добавим ещё олимпиады и варианты. Не нашли свою?</span>
+</div>
+<a href="#" class="btn b-sec" style="font-size: 15px">Подсказать олимпиаду</a>
+</section>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"resume":{"editor":"boolean","default":true},"$preview":{"width":1280,"height":3200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const A = %%ASSETS%%;
+    const W = '#FFFFFF';
+    const lv = {
+      1: ['I уровень', 'var(--acc-sf)', 'var(--acc-tx)'],
+      2: ['II уровень', 'var(--acc-sf)', 'var(--acc-tx)'],
+      3: ['III уровень', 'var(--acc-sf)', 'var(--acc-tx)'],
+      0: ['Вне перечня', 'var(--sf2)', 'var(--tx2)'],
+      9: ['Международная', 'var(--sf2)', 'var(--tx2)']
+    };
+    const starred = this.state.starred || { vp: true };
+    const card = (id, name, logo, level, grades, extra) => {
+      const x = Object.assign({ plate: W, pad: '28px 36px', fit: 'contain', subject: '', mono: '', off: '', solve: false, portrait: '' }, extra || {});
+      const on = !!starred[id];
+      return Object.assign(x, {
+        id, name, logo, grades, alt: 'Знак: ' + name, href: id === 'vp' ? 'OlympiadVP.dc.html' : 'Olympiad.dc.html',
+        level: lv[level][0], lvlBg: lv[level][1], lvlTx: lv[level][2],
+        starred: on ? 'true' : 'false', starFill: on ? 'currentColor' : 'none',
+        starColor: on ? 'var(--org)' : 'var(--tx3)',
+        starLabel: (on ? 'Убрать из моих: ' : 'В мои олимпиады: ') + name,
+        tip: on ? 'В ваших олимпиадах. Напомним о сроках в Telegram или на почту' : 'Добавьте в свои, и мы напомним за 3 дня до конца регистрации и накануне этапа',
+        toggle: (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } this.setState({ starred: Object.assign({}, starred, { [id]: !on }) }); }
+      });
+    };
+    const full = { pad: '0', fit: 'cover' };
+    return {
+      themeClass: this.props.dark ? 'dark' : '',
+      tipOff: 'Добавьте в свои, и мы напомним за 3 дня до конца регистрации и накануне этапа',
+      resume: this.props.resume !== false,
+      soon: [
+        { date: '20–25 дек', name: 'Сибириада', stage: 'Первый отборочный этап, онлайн' },
+        { date: 'до 23 дек', name: 'DANO', stage: 'Проектный тур заключительного этапа' },
+        { date: '17 янв', name: 'Сибириада', stage: 'Второй отборочный этап' },
+        { date: 'до 24 янв', name: 'Плехановская', stage: 'Отборочный этап' },
+        { date: '26 янв', name: 'ВсОШ', stage: 'Региональный этап' }
+      ],
+      sections: [
+        { title: 'Главная олимпиада страны', hero: { logo: A['vseros-econ'] }, items: [] },
+        { title: 'I уровень', hero: null, items: [
+          card('vp', 'Высшая проба', A.vp, 1, '9–11 класс', { pad: '22px 40px', solve: true }),
+          card('vp-fin', 'Высшая проба', A.vp, 1, '9–11 класс', { pad: '22px 40px', subject: 'Финансовая грамотность', solve: true }),
+          card('vernadsky', 'Вернадский', '', 1, '9–11 класс', { plate: 'linear-gradient(135deg,#3B6EF5,#2F5BD8)', pad: '0', portrait: A['vernadsky-icon'] })
+        ] },
+        { title: 'II уровень', hero: null, items: [
+          card('vp-ob', 'Высшая проба', A.vp, 2, '9–11 класс', { pad: '22px 40px', subject: 'Основы бизнеса', solve: true }),
+          card('spbgu', 'СПбГУ', A.spbgu, 2, '8–11 класс', { pad: '28px 24px' }),
+          card('mis', 'Миссия выполнима', A['uni-fa'], 2, '8–11 класс', { pad: '30px 28px' })
+        ] },
+        { title: 'III уровень', hero: null, items: [
+          card('mosh', 'МОШ', A.mosh, 3, '7–11 класс', { pad: '44px 56px', solve: true }),
+          card('mosh-fin', 'МОШ', A.mosh, 3, '9–11 класс', { pad: '44px 56px', subject: 'Финансовая грамотность', solve: true }),
+          card('pleh', 'Плехановская', A.rea, 3, '8–11 класс', { pad: '40px 48px' }),
+          card('ranepa', 'РАНХиГС', A.ranepa, 3, '10–11 класс', { pad: '30px 32px' })
+        ] },
+        { title: 'Вне перечня', hero: null, items: [
+          card('ieo', 'IEO', A.ieo, 9, '9–11 класс', { pad: '28px' }),
+          card('dano', 'DANO', A.dano, 0, '9–11 класс', { plate: '#333333', pad: '0 12px', fit: 'contain' }),
+          card('nes', 'Конкурс РЭШ', A.nes, 0, '10–11 класс', { pad: '36px 40px' }),
+          card('sb', 'Сибириада', A.sb, 0, '7–11 класс', { plate: '#1E2A4A', pad: '18px' }),
+          card('och', 'Открытый чемпионат', A.och, 0, '7–11 класс', { pad: '26px' }),
+          card('kondrat', 'Кондратьевская', '', 0, '5–11 класс', { plate: '#EEF2F7', mono: 'Олимпиада имени Н.\u00A0Д.\u00A0Кондратьева' }),
+          card('kolokolnikov', 'Колокольникова', A.kolokolnikov, 0, '7–8 класс', { plate: '#2B3E8F', pad: '10px', fit: 'contain' }),
+          card('volnc', 'ВолНЦ РАН', A.volnc, 0, '9–11 класс', { pad: '20px', off: 'В 2026/27 не проводится' })
+        ] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -523,11 +523,13 @@ body.o2-body :focus-visible{outline:2px solid var(--o2-acc);outline-offset:2px}
   .o2-takebar__time .om-timer{font-size:18px}
   .o2-body .om.om-list .om-taskpane{scroll-margin-top:120px}
 }
-/* «Сфотографировать» — только там, где есть камера под пальцем: на узком окне
-   компьютера кнопка открывала бы обычный выбор файла. */
-@media (hover:hover) and (pointer:fine){
+/* «Сфотографировать» — только на узком экране. Сенсорный ноутбук с Windows сообщает
+   pointer:coarse, и прежнее правило по указателю показывало на нём телефонные кнопки
+   без QR (19.12). Решает ширина: шире 720 px — QR и «Выбрать файлы». */
+@media (min-width:721px){
   .o2-body .om .om-ways .om-phone-only{display:none!important}
   .o2-body .om .om-ways .om-qrway.om-desk-only{display:flex!important}
+  .o2-body .om .om-ways:has(.om-qrway){grid-template-columns:repeat(2,minmax(0,1fr))}
   .o2-body .om .om-ways .om-drop .om-desk-only{display:inline-flex!important}
 }
 /* Полоса тура вплотную под шапкой сайта; задание и ответ — одна карточка. */

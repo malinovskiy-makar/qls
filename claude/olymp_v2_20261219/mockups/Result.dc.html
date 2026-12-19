@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Результат варианта</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&amp;family=Unbounded:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+%%THEME%%
+.parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.next{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:14px;background:var(--sf2)}
+.seg button{min-height:40px;padding:0 14px;border:0;border-radius:10px;font:500 15px 'Golos Text',sans-serif;cursor:pointer;background:transparent;color:var(--tx2)}
+.seg button[aria-pressed="true"]{background:var(--sf);color:var(--tx);font-weight:600;box-shadow:var(--lift)}
+.topic{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:var(--sf2);text-decoration:none;font-size:14px;color:var(--tx)!important}.topic:hover{background:var(--acc-sf)}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--ln2);border-top-color:var(--acc);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.aihead{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:var(--acc-sf);color:var(--tx2);font-size:14px;line-height:1.5}.aihead svg{color:var(--acc-tx)}
+.aihead.warn{background:var(--mid-sf)}.aihead.warn svg{color:var(--mid)}
+.sheet{width:44px;height:56px;border-radius:6px;background:#FBFAF6;box-shadow:inset 0 0 0 1px var(--ln2);display:flex;flex-direction:column;gap:5px;padding:8px 6px;box-sizing:border-box}.sheet span{height:2px;background:rgba(20,20,31,.45)}
+.sheet.blur .sq{height:3px;background:rgba(20,20,31,.3);filter:blur(1.2px);transform:skewX(-14deg)}.sheet.blur{box-shadow:inset 0 0 0 2px var(--mid)}
+.unread{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:center;padding:12px 14px;border-radius:12px;background:var(--mid-sf);font-size:14px;color:var(--tx2);line-height:1.5}
+.qm{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--mid);color:var(--sf);font-weight:700}
+.past{display:flex;align-items:flex-end;gap:10px;height:158px;position:relative;margin-top:14px}
+.past .col{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:6px;font-size:13px;color:var(--tx2);font-variant-numeric:tabular-nums}
+.past .bar{width:100%;max-width:56px;border-radius:8px 8px 4px 4px;background:var(--sf3)}.past .col.win .bar{background:var(--acc)}.past .col.win{color:var(--tx);font-weight:600}
+.past .me{position:absolute;left:0;right:0;border-top:2px dashed var(--org);pointer-events:none}
+.past .me .tag{position:absolute;right:0;top:-26px;white-space:nowrap;background:var(--org);color:var(--on-org);font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px}
+.weak{display:grid;grid-template-columns:minmax(0,1fr) 72px 210px;gap:12px 20px;align-items:center;padding:16px 20px;border-top:1px solid var(--ln)}
+@media (max-width:960px){.parts{grid-template-columns:repeat(2,minmax(0,1fr))}.next{grid-template-columns:minmax(0,1fr)}}
+</style>
+</helmet>
+<div class="th {{themeClass}}">
+%%NAV%%
+<main style="max-width: 1000px; margin: 0 auto; padding: 28px 24px 80px; box-sizing: border-box">
+<nav aria-label="Путь" style="font-size: 14px; color: var(--tx3)"><a href="Main.dc.html" style="text-decoration: none">Олимпиады</a> <span aria-hidden="true">/</span> <a href="Olympiad.dc.html" style="text-decoration: none">ВсОШ</a> <span aria-hidden="true">/</span> Результат</nav>
+<h1 class="h" style="font-size: 30px; margin-top: 16px">Региональный этап 2025/26, 9 класс</h1>
+<p style="margin: 8px 0 0; color: var(--tx2)">Сдано 19 декабря в 16:50, решали 2 ч 18 мин из 3 ч</p>
+
+<section aria-label="Итог" style="margin-top: 24px; background: var(--sf); border-radius: 20px; box-shadow: var(--lift); padding: 28px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px">
+<div><span class="h" style="font-size: 64px; line-height: 1; font-variant-numeric: tabular-nums">{{total}}</span><span style="font-size: 22px; color: var(--tx2); margin-left: 8px">из 100</span></div>
+<p style="margin: 0 0 6px; flex: 1 1 320px; font-size: 17px">{{gapText}}</p>
+</div>
+<div style="position: relative; margin-top: 28px; height: 14px; border-radius: 7px; background: var(--sf3)">
+<div style="position: absolute; left: 0; top: 0; bottom: 0; width: {{totalW}}; border-radius: 7px; background: var(--acc)"></div>
+<div style="position: absolute; left: 78%; top: -8px; bottom: -8px; width: 2px; background: var(--tx)"></div>
+</div>
+<div style="position: relative; height: 40px; font-size: 14px; color: var(--tx2)">
+<span style="position: absolute; left: 0; top: 8px">0</span>
+<span style="position: absolute; left: 78%; top: 8px; transform: translateX(-50%); white-space: nowrap; color: var(--tx); font-weight: 600">78, проходной на заключительный в 2026</span>
+<span style="position: absolute; right: 0; top: 8px">100</span>
+</div>
+
+<div class="parts" style="margin-top: 12px">
+<sc-for list="{{parts}}" as="p" hint-placeholder-count="4">
+<div style="background: var(--sf2); border-radius: 14px; padding: 14px 16px">
+<div style="font-size: 14px; color: var(--tx2)">{{p.name}}</div>
+<div style="margin-top: 4px"><span class="h" style="font-size: 22px; font-variant-numeric: tabular-nums">{{p.got}}</span><span style="color: var(--tx2)"> из {{p.max}}</span></div>
+<div style="margin-top: 10px; height: 6px; border-radius: 3px; background: var(--sf3)"><div style="height: 6px; border-radius: 3px; width: {{p.w}}; background: var(--acc)"></div></div>
+</div>
+</sc-for>
+</div>
+<div style="margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--ln)">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px">
+<h2 class="h" style="font-size: 18px; margin: 0">Ваш балл и проходные прошлых лет</h2>
+<span style="font-size: 14px; color: var(--tx2)">9 класс, в процентах от максимума: до 2024 года шкала была 200 баллов</span>
+</div>
+<p style="margin: 8px 0 0; font-size: 16px">{{pastText}}</p>
+<div class="past" role="img" aria-label="{{pastAria}}">
+<div class="me" style="bottom: {{meBottom}}"><b class="tag">{{meLabel}}</b></div>
+<sc-for list="{{past}}" as="y" hint-placeholder-count="7"><div class="col {{y.cls}}"><span>{{y.v}}</span><div class="bar" style="height: {{y.h}}px"></div><span style="font-size: 14px">{{y.y}}</span></div></sc-for>
+</div>
+</div>
+</section>
+
+<section aria-labelledby="map-h" style="margin-top: 36px">
+<h2 id="map-h" class="h" style="font-size: 22px">Задания</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px">
+<sc-for list="{{chips}}" as="c" hint-placeholder-count="18"><a href="{{c.href}}" aria-label="{{c.label}}" style="width: 44px; height: 40px; border-radius: 10px; display: grid; place-items: center; font: 600 13px Unbounded, sans-serif; text-decoration: none; background: {{c.bg}}; color: {{c.tx}}">{{c.n}}</a></sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size: 14px; color: var(--tx2)">
+<span><span style="display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--ok-sf); box-shadow: inset 0 0 0 1px var(--ok); vertical-align: -1px"></span> Верно</span>
+<span><span style="display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--mid-sf); box-shadow: inset 0 0 0 1px var(--mid); vertical-align: -1px"></span> Частично</span>
+<span><span style="display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--bad-sf); box-shadow: inset 0 0 0 1px var(--bad); vertical-align: -1px"></span> Неверно</span>
+<span><span style="display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--sf2); box-shadow: inset 0 0 0 1px var(--ln2); vertical-align: -1px"></span> Без ответа</span>
+<sc-if value="{{aiOn}}" hint-placeholder-val="{{true}}"><span><span style="display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--acc-sf); box-shadow: inset 0 0 0 1px var(--acc); vertical-align: -1px"></span> Проверяется</span></sc-if>
+</div>
+
+<div class="seg" role="group" aria-label="Какие задания показать" style="margin-top: 24px"><sc-for list="{{filters}}" as="f" hint-placeholder-count="3"><button type="button" aria-pressed="{{f.on}}" onClick="{{f.pick}}">{{f.label}}</button></sc-for></div>
+
+<div style="margin-top: 14px; background: var(--sf); border-radius: 18px; box-shadow: var(--lift); overflow: hidden">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+<div id="{{r.anchor}}" style="border-top: 1px solid var(--ln)">
+<button type="button" onClick="{{r.toggle}}" aria-expanded="{{r.open}}" style="width: 100%; display: grid; grid-template-columns: 56px minmax(0, 1fr) 120px 20px; gap: 12px; align-items: center; padding: 14px 18px; border: 0; background: transparent; color: var(--tx); text-align: left; cursor: pointer; font: 500 15px 'Golos Text', sans-serif">
+<span class="h" style="font-size: 15px">{{r.n}}</span>
+<span style="display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--tx2)"><span>Ваш ответ: <b style="color: var(--tx)">{{r.mine}}</b></span><span>Верный: <b style="color: var(--tx)">{{r.right}}</b></span></span>
+<span style="justify-self: end; background: {{r.bg}}; color: {{r.tx}}; font-weight: 600; font-size: 14px; padding: 4px 10px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums">{{r.pts}}</span>
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="transform: {{r.rot}}; color: var(--tx3)"><path d="M6 9l6 6 6-6"></path></svg>
+</button>
+<sc-if value="{{r.isOpen}}" hint-placeholder-val="{{false}}"><div style="padding: 0 18px 18px 86px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; color: var(--tx2); line-height: 1.55">
+<sc-if value="{{r.why}}" hint-placeholder-val="{{true}}"><p style="margin: 0; white-space: pre-line">{{r.why}}</p></sc-if>
+<sc-if value="{{r.crit}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-direction: column; gap: 6px; background: var(--sf2); border-radius: 12px; padding: 14px 16px">
+<sc-for list="{{r.crit}}" as="k" hint-placeholder-count="4"><label style="display: flex; gap: 12px; align-items: center; cursor: pointer; min-height: 32px"><input type="checkbox" checked="{{k.on}}" onChange="{{k.flip}}" style="width: 20px; height: 20px; accent-color: var(--acc)"><span style="flex: 1">{{k.t}}</span><b style="color: var(--tx); font-variant-numeric: tabular-nums; white-space: nowrap">{{k.p}}</b></label></sc-for>
+<div style="font-size: 14px; margin-top: 4px"><a href="#">Решение жюри, PDF</a></div>
+</div></sc-if>
+<sc-if value="{{r.ai}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-direction: column; gap: 10px">
+<div class="aihead {{r.aiTone}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"></path><path d="M8.5 12l2.5 2.5 4.5-5"></path></svg><div><b style="display: block; color: var(--tx)">{{r.aiTitle}}</b><span>{{r.aiText}}</span></div></div>
+<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><sc-for list="{{r.sheets}}" as="f" hint-placeholder-count="2"><span class="sheet {{f.cls}}"><span style="width: 90%"></span><span style="width: 70%"></span><span style="width: 84%"></span><span class="sq" style="width: 60%"></span><span class="sq" style="width: 78%"></span></span></sc-for><span style="font-size: 14px">{{r.sheetsLabel}}</span></div>
+<sc-if value="{{r.unread}}" hint-placeholder-val="{{false}}"><div class="unread" role="note"><span class="qm" aria-hidden="true">?</span><div style="flex: 1 1 260px"><b style="display: block; color: var(--tx)">Не смогли разобрать почерк</b>{{r.unread}}</div><div style="display: flex; gap: 8px; flex-wrap: wrap"><button type="button" class="btn b-sec" style="min-height: 40px; font-size: 14px">Переснять лист</button><button type="button" class="btn b-sec" style="min-height: 40px; font-size: 14px">Дописать текстом</button></div></div></sc-if>
+<div style="background: var(--sf2); border-radius: 12px; overflow: hidden">
+<sc-for list="{{r.ai}}" as="k" hint-placeholder-count="4"><div style="display: grid; grid-template-columns: 28px minmax(0,1fr) auto; gap: 4px 12px; align-items: start; padding: 12px 16px; border-top: {{k.bt}}">
+<span aria-label="{{k.vl}}" style="width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: {{k.bg}}; color: {{k.tx}}">{{k.icon}}</span>
+<div><div style="color: var(--tx); font-weight: 600">{{k.t}}</div><div style="font-size: 14px; margin-top: 2px">{{k.why}}</div></div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px"><b style="color: var(--tx); font-variant-numeric: tabular-nums; white-space: nowrap">{{k.p}}</b><sc-if value="{{k.canDispute}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{k.dispute}}" style="border: 0; background: transparent; color: var(--link); font: 500 14px 'Golos Text', sans-serif; cursor: pointer; padding: 4px 0; text-decoration: underline">Оспорить</button></sc-if></div>
+<sc-if value="{{k.chat}}" hint-placeholder-val="{{false}}"><div style="grid-column: 2 / -1; display: flex; flex-direction: column; gap: 8px; margin-top: 6px">
+<div style="align-self: flex-end; max-width: 80%; background: var(--acc-sf); color: var(--tx); border-radius: 12px 12px 4px 12px; padding: 8px 12px; font-size: 14px">Я проверил условие второго порядка на втором листе, π″ = −4.</div>
+<div style="max-width: 85%; background: var(--sf); color: var(--tx); border-radius: 12px 12px 12px 4px; padding: 8px 12px; font-size: 14px; box-shadow: var(--lift)">Вижу на листе 2 запись π″ = −4 &lt; 0. По критерию K3 это проверка максимума. Балл может поставить только человек, отправить ему?</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><button type="button" class="btn b-sec" style="min-height: 36px; font-size: 14px">Отправить на проверку человеку</button></div>
+</div></sc-if>
+</div></sc-for>
+</div>
+<div style="font-size: 14px"><a href="#">{{r.aiLink}}</a></div>
+</div></sc-if>
+<sc-if value="{{r.pending}}" hint-placeholder-val="{{false}}"><div style="display: flex; align-items: center; gap: 10px; background: var(--sf2); border-radius: 12px; padding: 12px 16px; color: var(--tx)"><span class="spin" aria-hidden="true"></span>Проверяем фото по критериям жюри, обычно это занимает пару минут</div></sc-if>
+<a href="#" class="topic"><span style="color: var(--tx2)">Тема</span> <b>{{r.topic}}</b><span style="color: var(--tx2)">{{r.topicN}} в каталоге</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></a>
+</div></sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section aria-labelledby="weak-h" style="margin-top: 36px">
+<h2 id="weak-h" class="h" style="font-size: 22px">Подтянуть темы</h2>
+<div style="margin-top: 14px; background: var(--sf); border-radius: 18px; box-shadow: var(--lift); overflow: hidden">
+<sc-for list="{{weak}}" as="w" hint-placeholder-count="3">
+<div class="weak" style="border-top: {{w.bt}}">
+<div style="min-width: 0"><div style="font-weight: 600; font-size: 16px">{{w.t}}</div><div style="color: var(--tx2); font-size: 14px; margin-top: 2px">{{w.where}}</div></div>
+<div style="text-align: right; font-variant-numeric: tabular-nums"><div class="h" style="font-size: 18px; color: var(--bad)">−{{w.lost}}</div><div style="font-size: 13px; color: var(--tx2)">{{w.lostWord}}</div></div>
+<a href="#" class="btn b-sec" style="font-size: 14px; min-height: 40px; justify-content: center">{{w.n}} в каталоге</a>
+</div>
+</sc-for>
+</div>
+<div class="next" style="margin-top: 12px; grid-template-columns: repeat(2, minmax(0, 1fr))">
+<a href="Take.dc.html" class="card" style="background: var(--sf); border-radius: 16px; box-shadow: var(--lift); padding: 18px; text-decoration: none; color: var(--tx); display: flex; flex-direction: column; gap: 6px"><b style="font-size: 16px">Следующий вариант</b><span style="color: var(--tx2); font-size: 14px">Региональный этап 2024/25, 9 класс</span></a>
+<a href="Olympiad.dc.html" class="card" style="background: var(--sf); border-radius: 16px; box-shadow: var(--lift); padding: 18px; text-decoration: none; color: var(--tx); display: flex; flex-direction: column; gap: 6px"><b style="font-size: 16px">Вернуться к ВсОШ</b><span style="color: var(--tx2); font-size: 14px">Региональный этап пройдёт 26 января</span></a>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"ai":{"editor":"boolean","default":true},"crit":{"editor":"boolean","default":true},"$preview":{"width":1280,"height":3500}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state;
+    const open = Object.assign({ '4.1': true, '4.3': true }, st.open || {});
+    const filter = st.filter || 'all';
+    const S = {
+      ok: ['var(--ok-sf)', 'var(--ok)', 'верно'], mid: ['var(--mid-sf)', 'var(--mid)', 'частично'],
+      bad: ['var(--bad-sf)', 'var(--bad)', 'неверно'], none: ['var(--sf2)', 'var(--tx2)', 'без ответа'], wait: ['var(--acc-sf)', 'var(--acc-tx)', 'проверяется']
+    };
+    const C = [['Выражены PD и PS через количество поездок', 4], ['Записана прибыль службы', 4], ['Найден оптимум и проверено условие максимума', 6], ['Пункт б: учтена минимальная выплата', 6]];
+    const ck = st.ck || [true, true, true, false];
+    const self41 = C.reduce((a, c, i) => a + (ck[i] ? c[1] : 0), 0);
+    const AI = this.props.ai ?? true;
+    const CRIT = this.props.crit ?? true;
+    const AIC = [['Выражены PD и PS через число поездок', 4, 4, 'ok', 'Лист 1: PD = 400 − Q, PS = Q + 100.'],
+                 ['Записана прибыль службы', 4, 4, 'ok', 'π = (PD − PS)·Q записана верно.'],
+                 ['Найден оптимум и проверено условие максимума', 6, 4, 'part', CRIT ? 'Q = 75 найдено. Проверки условия максимума не видно, а критерий K3 её требует.' : 'Q = 75 найдено верно. Не видно, почему это максимум.'],
+                 ['Пункт б: учтена минимальная выплата', 6, 0, 'miss', 'Пункт б не решён.']];
+    const ai41 = AIC.reduce((a, c) => a + c[2], 0);
+    const V = { ok: ['✓', 'var(--ok-sf)', 'var(--ok)', 'выполнено'], part: ['½', 'var(--mid-sf)', 'var(--mid)', 'частично'], miss: ['✕', 'var(--bad-sf)', 'var(--bad)', 'не выполнено'], unread: ['?', 'var(--mid-sf)', 'var(--mid)', 'не прочитано'] };
+    const disp = st.disp ?? 2;
+    const aiRows = AIC.map((c, i) => ({ t: (CRIT ? 'K' : 'Шаг ') + (i + 1) + '. ' + c[0], p: (CRIT ? '' : '≈ ') + c[2] + ' из ' + c[1], why: c[4], icon: V[c[3]][0], bg: V[c[3]][1], tx: V[c[3]][2], vl: V[c[3]][3], bt: i ? '1px solid var(--ln)' : '0',
+      chat: disp === i, canDispute: true, dispute: () => this.setState({ disp: disp === i ? -1 : i }) }));
+    const A43 = [['K1. Записано равновесие до введения налога', 5, 5, 'ok', 'Лист 1, верх: Q = 40, P = 60.'],
+                 ['K2. Найдены цены покупателя и продавца после налога', 7, 3, 'part', 'Цена покупателя найдена, цена продавца на листе не читается.'],
+                 ['K3. Посчитаны налоговые сборы и потери благосостояния', 8, 0, 'unread', 'Лист 1, нижняя половина: почерк не разобрать, эту часть не оценивали.']];
+    const ai43 = A43.reduce((a, c) => a + c[2], 0);
+    const rows43 = A43.map((c, i) => ({ t: c[0], p: c[3] === 'unread' ? 'не оценено' : c[2] + ' из ' + c[1], why: c[4], icon: V[c[3]][0], bg: V[c[3]][1], tx: V[c[3]][2], vl: V[c[3]][3], bt: i ? '1px solid var(--ln)' : '0', chat: false, canDispute: c[3] !== 'unread', dispute: () => {} }));
+    const AIX = {
+      '4.1': { rows: aiRows, title: CRIT ? 'Проверено ИИ строго по критериям жюри' : 'Официальных критериев к этой задаче нет',
+        text: CRIT ? 'Балл ставится только за пункты из критериев. Если не согласны с пунктом, оспорьте его: ИИ объяснит оценку, а спорный балл посмотрит человек.' : 'Жюри не публиковало критерии. ИИ сверил решение с авторским по шагам и отметил ошибки, поэтому балл ориентировочный.',
+        tone: CRIT ? '' : 'warn', label: 'Ваше решение: текст и 2 листа', link: CRIT ? 'Критерии и решение жюри, PDF' : 'Авторское решение, PDF', sheets: [{ cls: '' }, { cls: '' }], unread: '' },
+      '4.3': { rows: rows43, title: 'Проверено ИИ строго по критериям жюри', text: 'Оценили всё, что удалось прочитать. Остальное проверим заново, когда пришлёте новое фото или допишете текстом.',
+        tone: '', label: 'Ваше решение: 1 лист', link: 'Критерии и решение жюри, PDF', sheets: [{ cls: 'blur' }],
+        unread: 'Нижнюю половину листа 1 не прочитать: строки сливаются. Баллы за критерий K3 пока не начислены.' }
+    };
+    const TOP = { '1.3': ['Спрос и выручка', '48 задач'], '1.4': ['Деньги и банки', '31 задача'], '2.3': ['Производственные возможности', '27 задач'], '2.4': ['Производственные возможности', '27 задач'], '2.5': ['Издержки фирмы', '40 задач'],
+      '3.2': ['Эластичность', '36 задач'], '3.3': ['Рынок труда', '22 задачи'], '3.5': ['Налоги', '29 задач'], '4.1': ['Монополия', '34 задачи'], '4.2': ['Внешняя торговля', '25 задач'], '4.3': ['Налоги', '29 задач'] };
+    const R = [
+      ['1.1', 'ok', 'Г', 'Г', 2, 2, 'Премию 2025 года получили Мокир, Агийон и Хауитт за объяснение роста, который движут инновации.'],
+      ['1.2', 'ok', 'Б', 'Б', 2, 2, ''],
+      ['1.3', 'none', 'нет', 'В, 100', 0, 2, 'При цене выше 2 покупает только первая группа: TR = P(20 − P), максимум 100 при P = 10.\nПри цене до 2 покупают обе группы: TR = P(28 − 5P), на этом участке максимум 36 при P = 2.\nСравниваем: 100 больше 36.'],
+      ['1.4', 'bad', 'А', 'В', 0, 2, ''],
+      ['1.5', 'ok', 'В', 'В', 2, 2, ''],
+      ['2.1', 'ok', 'А, В', 'А, В', 3, 3, ''],
+      ['2.2', 'ok', 'Б, Г', 'Б, Г', 3, 3, ''],
+      ['2.3', 'none', 'нет', 'А, Г', 0, 3, ''],
+      ['2.4', 'mid', 'Б', 'Б, Д', 1, 3, 'Выбран один из двух верных ответов, лишних нет: 1 балл из 3.'],
+      ['2.5', 'none', 'нет', 'В', 0, 3, ''],
+      ['3.1', 'ok', '4', '4', 3, 3, ''],
+      ['3.2', 'none', 'нет', '1200', 0, 3, 'Эластичность e = −(1/2)·P/Q. При Q = 200 и e = −3 получаем P = 1200.'],
+      ['3.3', 'none', 'нет', '150', 0, 3, ''],
+      ['3.4', 'ok', '493', '493', 3, 3, ''],
+      ['3.5', 'none', 'нет', '3900', 0, 3, ''],
+      ['4.1', 'mid', AI ? 'текст и 2 листа' : 'решение текстом', 'в разборе', AI ? ai41 : self41, 20, ''],
+      ['4.2', AI ? 'wait' : 'none', AI ? '1 лист' : 'нет', 'в разборе', 0, 20, ''],
+      ['4.3', AI ? 'mid' : 'none', AI ? '1 лист' : 'нет', 'в разборе', AI ? ai43 : 0, 20, '']
+    ];
+    const PAST = [['2020', 200, 129], ['2021', 200, 76], ['2022', 200, 138], ['2023', 200, 112], ['2024', 100, 76], ['2025', 100, 78], ['2026', 100, 78]];
+    const TOTAL = R.reduce((a, r) => a + r[4], 0);
+    const crit = C.map((c, i) => ({ t: c[0], p: c[1] + ' б.', on: !!ck[i], flip: () => { const n = ck.slice(); n[i] = !n[i]; this.setState({ ck: n }); } }));
+    const shown = R.filter(r => filter === 'all' || (filter === 'lost' ? (r[4] < r[5] && r[1] !== 'wait') : filter === 'ok' ? r[1] === 'ok' : r[1] === 'none'));
+    const sum = (p) => R.filter(r => r[0][0] === p).reduce((a, r) => [a[0] + r[4], a[1] + r[5]], [0, 0]);
+    const parts = ['1', '2', '3', '4'].map(p => { const [g, m] = sum(p); return { name: 'Часть ' + p, got: g, max: m, w: Math.round(g / m * 100) + '%' }; });
+    return {
+      themeClass: this.props.dark ? 'dark' : '', aiOn: AI,
+      past: PAST.map(([y, max, v]) => { const pc = Math.round(v / max * 100); return { y, v: max === 200 ? v + '/200' : String(v), h: Math.round(pc * 1.2), cls: TOTAL >= pc ? 'win' : '' }; }),
+      meBottom: Math.round(TOTAL * 1.2 + 26) + 'px', meLabel: 'Вы, ' + TOTAL, pastText: (() => { const w = PAST.filter(([y, max, v]) => TOTAL >= Math.round(v / max * 100)).map(r => r[0]); return w.length ? 'С таким результатом вы прошли бы на заключительный в ' + w.join(' и ') + ' году. В 2026 проходной был 78.' : 'Ни в одном из последних лет этого не хватило бы. Ближе всего проходной 2021 года.'; })(),
+      pastAria: 'Ваш балл ' + TOTAL + ' из 100. Проходные по годам: ' + PAST.map(([y, max, v]) => y + ' ' + v + ' из ' + max).join(', '),
+      parts,
+      total: R.reduce((a, r) => a + r[4], 0), totalW: R.reduce((a, r) => a + r[4], 0) + '%',
+      gapText: (() => { const t = R.reduce((a, r) => a + r[4], 0); const g = 78 - t; return (t >= 78 ? 'Выше проходного на заключительный.' : 'До проходного на заключительный не хватило ' + g + ' ' + ((g % 10 === 1 && g % 100 !== 11) ? 'балла' : 'баллов') + '.') + (AI ? ' Задача 4.2 ещё проверяется.' : ''); })(),
+      weak: [['Монополия', '1.3, 4.1', 2 + 20 - (AI ? ai41 : self41), '34 задачи'], ['Эластичность', '3.2', 3, '36 задач'], ['Производственные возможности', '2.3, 2.4', 5, '27 задач']].map((w, i) => ({ t: w[0], where: (w[1].indexOf(',') > 0 ? 'Задания ' : 'Задание ') + w[1], lost: w[2], lostWord: (w[2] % 10 === 1 && w[2] % 100 !== 11) ? 'балл' : ((w[2] % 10 >= 2 && w[2] % 10 <= 4 && (w[2] % 100 < 12 || w[2] % 100 > 14)) ? 'балла' : 'баллов'), n: w[3], bt: i ? '1px solid var(--ln)' : '0' })),
+      chips: R.map(r => ({ n: r[0], href: '#r' + r[0].replace('.', '-'), label: 'Задание ' + r[0] + ', ' + S[r[1]][2], bg: S[r[1]][0], tx: S[r[1]][1] })),
+      filters: [['all', 'Все'], ['ok', 'Верные'], ['lost', 'Где потеряны баллы'], ['none', 'Без ответа']].map(([k, l]) => ({ label: l, on: k === filter ? 'true' : 'false', pick: () => this.setState({ filter: k }) })),
+      rows: shown.map(r => {
+        const o = !!open[r[0]];
+        return { n: r[0], anchor: 'r' + r[0].replace('.', '-'), mine: r[2], right: r[3], pts: r[1] === 'wait' ? 'проверяется' : r[4] + ' из ' + r[5],
+          bg: S[r[1]][0], tx: S[r[1]][1], open: o ? 'true' : 'false', isOpen: o, rot: o ? 'rotate(180deg)' : 'none',
+          why: r[6] || ((r[1] === 'wait' || (AI && AIX[r[0]])) ? '' : 'Разбор этого задания есть в решениях жюри.'),
+          crit: r[0] === '4.1' && !AI ? crit : null, pending: r[1] === 'wait',
+          ...(() => { const x = AI && AIX[r[0]]; return x ? { ai: x.rows, aiTitle: x.title, aiText: x.text, aiTone: x.tone, sheetsLabel: x.label, aiLink: x.link, sheets: x.sheets, unread: x.unread } : { ai: null, sheets: [], unread: '' }; })(),
+          topic: (TOP[r[0]] || ['Олимпиадная экономика', '120 задач'])[0], topicN: (TOP[r[0]] || ['', '120 задач'])[1],
+          toggle: () => this.setState({ open: Object.assign({}, open, { [r[0]]: !o }) }) };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>
