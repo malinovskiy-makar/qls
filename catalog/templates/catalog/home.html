@@ -7,7 +7,8 @@
 Первый экран: лозунг и окно помощника (адрес — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос
 уходит в поиск каталога, и это написано под окном). Три главы по лозунгу: «Решай» (умный поиск, числа, карта тем, Wecon Rush),
 «Разбирайся» (подсказки, помощник, решение; тесты без таймера; «Графики»), «Побеждай» (олимпиады
-и «Что нового»). Ниже — команда и соцсети.
+и «Что нового»). Ниже — соцсети. Раздел «Кто делает Weconomics» снят 19.12.2026 до хороших фото
+(решение владельца в треде «Редизайн главной»); данные команды ждут в catalog/home_data.py.
 
 ⚠️ ПАЛИТРА И ШРИФТЫ НОВЫЕ ТОЛЬКО ЗДЕСЬ. Стили — static/home/home.css, все правила внутри обёртки
 `.h6` (это `<main>`), цвета — токены --home-* из _tokens.html. Шапка, подвал и окно cookie — общие
@@ -196,20 +197,14 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
  <div class="bar" aria-hidden="true"><i></i></div>
 </section>
 
-<section class="sub wrap team" id="team" aria-labelledby="team-t">
- <h2 id="team-t">Кто делает Weconomics</h2>
- {% if team_intro %}<p class="team-l">{{ team_intro }}</p>{% endif %}
- <div class="ppl">
-  {% for p in team %}<figure><div class="ph">{% if p.photo %}<img src="{% static p.photo %}" alt="{{ p.name }}" width="480" height="600" loading="lazy">{% else %}<span>{{ p.name|first }}</span>{% endif %}</div><figcaption><b>{{ p.name }}</b>{% if p.role %}<span>{{ p.role }}</span>{% endif %}</figcaption></figure>
-  {% endfor %}
- </div>
- {% if socials %}<h3 class="soc-t">Где нас читать</h3>
+{% if socials %}<section class="sub wrap socs" id="socials" aria-labelledby="soc-t">
+ <h2 class="soc-t" id="soc-t">Где нас читать</h2>
  <div class="soc">
   {% for s in socials %}<a href="{{ s.url }}" class="{{ s.key }}" rel="noopener" target="_blank"><span class="k">{{ s.label }}{% if s.key == 'ig' %}<sup>*</sup>{% endif %}</span><b>{{ s.handle }}</b><span class="d">{{ s.about }}</span></a>
   {% endfor %}
  </div>
- {% for s in socials %}{% if s.key == 'ig' %}<p class="soc-note"><sup>*</sup>Instagram принадлежит компании Meta, которая признана экстремистской организацией и&nbsp;запрещена в&nbsp;России.</p>{% endif %}{% endfor %}{% endif %}
-</section>
+ {% for s in socials %}{% if s.key == 'ig' %}<p class="soc-note"><sup>*</sup>Instagram принадлежит компании Meta, которая признана экстремистской организацией и&nbsp;запрещена в&nbsp;России.</p>{% endif %}{% endfor %}
+</section>{% endif %}
 <nav class="rail" id="rail" aria-label="Главы"><a href="#ch1">Решай</a><a href="#ch2">Разбирайся</a><a href="#ch3">Побеждай</a></nav>
 <div class="fmap" id="fmap" role="dialog" aria-label="Карта тем" aria-hidden="true"><canvas id="fcv"></canvas><div class="fmap-top"><span>Карта тем · {{ map_stats.themes }}&nbsp;{{ map_stats.themes|plural_ru:"тема,темы,тем" }}, {{ map_stats.tags }}&nbsp;{{ map_stats.tags|plural_ru:"тег,тега,тегов" }}</span><a href="/catalog/map/">Открыть в&nbsp;каталоге&nbsp;→</a><button type="button" id="fclose" aria-label="Закрыть карту">×</button></div><p class="fmap-hint">Тяни, чтобы вращать. Нажми на&nbsp;точку, чтобы открыть тему в&nbsp;каталоге</p><div class="fmap-tip" id="ftip"></div></div>
 {% endblock %}

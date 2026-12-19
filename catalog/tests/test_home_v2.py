@@ -160,6 +160,14 @@ class HomePageTests(TestCase):
         self.assertIn('href="https://www.tiktok.com/t/ZPL7h6mAn"', html)
         self.assertIn('признана экстремистской организацией', html)
 
+    def test_team_section_is_gone_but_socials_stay(self):
+        """Раздел команды снят 19.12.2026 до хороших фото; соцсети остаются своим разделом."""
+        html = self.client.get('/').content.decode()
+        self.assertNotIn('Кто делает Weconomics', html)
+        self.assertNotIn('id="team"', html)
+        self.assertIn('id="socials"', html)
+        self.assertIn('Где нас читать', html)
+
     def test_social_without_url_is_hidden_with_its_footnote(self):
         only_tg = tuple(s for s in home_data.SOCIALS if s['key'] == 'tg')
         with mock.patch.object(home_data, 'SOCIALS', only_tg):
