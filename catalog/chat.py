@@ -105,6 +105,8 @@ def chat_provider():
 
 def is_available():
     """Есть ли карточка чата вообще: поставщик чата настроен (правило нуля)."""
+    if getattr(settings, 'AI_PLACEHOLDER', False):
+        return False
     try:
         return chat_provider().is_available()
     except KeyError:

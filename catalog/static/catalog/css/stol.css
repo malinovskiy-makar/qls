@@ -942,6 +942,9 @@ body.stol-is-focus .desk { --rail-col: 0px; --help-col: 0px; --top: 0px; }
 .step small { display: block; font-size: 12.5px; color: var(--text2); margin-top: 2px; line-height: 1.35; }
 .step--main { background: var(--accent-tint); border-color: var(--accent-ring); }
 .step--main > .qi { color: var(--accent-ink); }
+/* Заглушка ИИ (AI_PLACEHOLDER): ступень видна, но не нажимается и не подсвечивается. */
+.step--soon { cursor: default; border-style: dashed; }
+.step--soon:hover { border-color: var(--border); }
 
 .help-feed { display: flex; flex-direction: column; gap: 10px; }
 .help-feed:empty { display: none; }

@@ -1598,6 +1598,7 @@ def _problem_context(request, problem):
         'show_how':     show_how,
         'ai_available': ai_available,
         'chat_available': chat_available,
+        'ai_placeholder': settings.AI_PLACEHOLDER,
         # Нет согласия на помощника → панель показывает его вместо поля ввода.
         'ai_consent':   not ai_consent_missing(request.user),
         'hint_total':   hint_total,

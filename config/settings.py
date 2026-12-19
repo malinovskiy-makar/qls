@@ -431,6 +431,11 @@ AI_FAKE_DELAY_SECONDS = float(os.environ.get('AI_FAKE_DELAY_SECONDS', '0').strip
 # переписывает в текст модель зрения, а разговор ведёт текстовая — тот же
 # приём, что ADR 0081. Пустая модель зрения — модель чата видит сама, и
 # картинки уходят прямо в неё.
+# Заглушка ИИ (сведение для dev 19.12.2026): ИИ-помощник в работе, на сайте
+# вместо окна ИИ — плашка «скоро», модель не вызывается вовсе (ни чат, ни
+# проверка). Здесь по умолчанию выключена — тесты и разработка как раньше;
+# в settings_production.py — ВКЛЮЧЕНА, пока владелец не скажет AI_PLACEHOLDER=0.
+AI_PLACEHOLDER = os.environ.get('AI_PLACEHOLDER', '0').strip() == '1'
 CATALOG_CHAT_PROVIDER = os.environ.get('CATALOG_CHAT_PROVIDER', 'glm').strip()
 CATALOG_CHAT_MODEL = os.environ.get('CATALOG_CHAT_MODEL', 'glm-5.3').strip()
 CATALOG_CHAT_VISION_MODEL = os.environ.get(

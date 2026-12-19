@@ -37,12 +37,12 @@
 
   <div class="help-body" id="help-body">
     {% comment %}Лестница — только если в ней есть хоть одна ступень (правило нуля): без подсказок, решения и ИИ пустой рамки нет.{% endcomment %}
-    {% if hint_total or chat_available or test or part_answers or sol.has_any %}
+    {% if hint_total or chat_available or ai_placeholder or test or part_answers or sol.has_any %}
     <div class="help-ladder" id="help-ladder"{% if help_used %} hidden{% endif %}>
       {% comment %}Совет один раз (решение владельца 24.09.2026): сервер рисует и карточку, и ⓘ в шапке скрытыми, `stol_task.js` открывает одно из двух по ключу `weco_help_tip_seen` в браузере. Текст — тот же, что у ⓘ.{% endcomment %}
       {% if chat_available and user.is_authenticated %}<div class="help-tipcard" id="help-tipcard" hidden>{% include '_icon.html' with name='info' %}<div><p>История чата в этой задаче сохраняется. Выделите фрагмент условия или ответа ИИ, чтобы обсудить именно его.</p><button type="button" class="help-tipcard-ok" id="help-tip-ok">Понятно</button></div></div>{% endif %}
       {% if hint_total %}<button type="button" class="step step--main" data-step="hint">{% include '_icon.html' with name='bulb' %}<span><b>Подсказка 1 из {{ hint_total }}</b><small>Поможет сделать первый шаг</small></span></button>{% endif %}
-      {% if chat_available %}<button type="button" class="step" data-step="ai">{% include '_icon.html' with name='sparkle' %}<span><b>Спросить ИИ</b><small>Обсуждение и проверка вашего решения</small></span></button>{% endif %}
+      {% if chat_available %}<button type="button" class="step" data-step="ai">{% include '_icon.html' with name='sparkle' %}<span><b>Спросить ИИ</b><small>Обсуждение и проверка вашего решения</small></span></button>{% elif ai_placeholder %}<button type="button" class="step step--soon" disabled aria-disabled="true">{% include '_icon.html' with name='sparkle' %}<span><b>ИИ-помощник · скоро</b><small>Готовим помощника олимпиадника</small></span></button>{% endif %}
       {% if test %}
       <button type="button" class="step" data-step="reveal">{% include '_icon.html' with name='check' %}<span><b>Показать ответ</b><small>верный вариант и разбор «почему так»</small></span></button>
       {% else %}

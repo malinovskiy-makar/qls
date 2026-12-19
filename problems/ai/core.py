@@ -91,6 +91,8 @@ def _provider():
 
 def is_available():
     """Можно ли обращаться к модели вообще."""
+    if _setting('AI_PLACEHOLDER', False):
+        return False
     try:
         return _provider().is_available()
     except KeyError:
@@ -99,6 +101,9 @@ def is_available():
 
 def unavailable_reason():
     """Почему нельзя — человеческими словами, без слова «эксепшн»."""
+    if _setting('AI_PLACEHOLDER', False):
+        return ('ИИ-помощник скоро появится. Пока всё остальное работает '
+                'как обычно — соберите домашку вручную, поиск и фильтры на месте.')
     try:
         return _provider().unavailable_reason()
     except KeyError as error:
