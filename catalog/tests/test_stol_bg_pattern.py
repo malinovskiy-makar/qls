@@ -37,8 +37,13 @@ class PatternPerViewTests(TestCase):
             self.assertIn('data-bg-pattern="off"', body_tag(self.client.get(url)), url)
 
     def test_problem_and_other_pages_keep_the_pattern(self):
-        for url in (reverse('catalog:problem_detail', args=[self.problem.pk]), '/'):
-            self.assertNotIn('data-bg-pattern', body_tag(self.client.get(url)), url)
+        self.assertNotIn('data-bg-pattern',
+                         body_tag(self.client.get(reverse('catalog:problem_detail', args=[self.problem.pk]))))
+
+    def test_home_draws_its_own_pattern(self):
+        # Главная 19.12.2026 рисует свой узор в новой палитре (static/home/home.js),
+        # общий слой прежних цветов под ним выключен.
+        self.assertIn('data-bg-pattern="off"', body_tag(self.client.get('/')))
 
 
 class PatternSwitchSourceTests(SimpleTestCase):

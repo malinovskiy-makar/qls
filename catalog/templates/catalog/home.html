@@ -1,322 +1,217 @@
-{% extends 'catalog/base.html' %}{% load static %}
+{% extends 'catalog/base.html' %}{% load static ru %}
 
 {% block title %}Weconomics{% endblock %}
 
+{% comment %}
+НОВАЯ ГЛАВНАЯ (19.12.2026, тред «Редизайн главной»; макет redesign/home6 в общей папке проекта).
+Первый экран: лозунг и окно помощника (адрес — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос
+уходит в поиск каталога, и это написано под окном). Три главы по лозунгу: «Решай» (умный поиск, числа, карта тем, Wecon Rush),
+«Разбирайся» (подсказки, помощник, решение; тесты без таймера; «Графики»), «Побеждай» (олимпиады
+и «Что нового»). Ниже — соцсети. Раздел «Кто делает Weconomics» снят 19.12.2026 до хороших фото
+(решение владельца в треде «Редизайн главной»); данные команды ждут в catalog/home_data.py.
+
+⚠️ ПАЛИТРА И ШРИФТЫ НОВЫЕ ТОЛЬКО ЗДЕСЬ. Стили — static/home/home.css, все правила внутри обёртки
+`.h6` (это `<main>`), цвета — токены --home-* из _tokens.html. Шапка, подвал и окно cookie — общие
+сайта; на главной им подменены только токены (блок extra_style ниже).
+⚠️ Числа, даты, льготы и олимпиады — живые, из catalog/home_data.py (правило нуля: нет данных —
+нет блока). Вопросы Wecon Rush и строки теста — образцы вида, а не данные банка.
+{% endcomment %}
+
+{% block body_attrs %} class="home6" data-bg-pattern="off"{% endblock %}
+{% block main_class %}h6{% endblock %}
+
+{% block extra_head %}
+<link rel="preload" href="{% static 'fonts/unbounded-cyr.woff2' %}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{% static 'fonts/golos-cyr.woff2' %}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{% static 'home/home.css' %}">
+{% endblock %}
+
 {% block extra_style %}
-/* ── Главная страница ───────────────────────────────── */
-
-/* ⚠️ ЭТОТ БЛОК СТИЛЕЙ ПРИХОДИТ ТОЛЬКО С ЛЕНДИНГА, поэтому правило для общей
-   обёртки здесь безопасно: на других страницах его просто нет.
-   Ширина 1160 вместо общих 860 — ради пяти карточек в один ряд. При 860
-   карточка выходила 150 px, и описание ломалось на шесть строк.
-   Отступы обёртки завязаны на высоту окна: на большом экране остаются
-   прежними, на ноутбучном ужимаются. Кегли при этом НЕ ТРОГАЮТСЯ —
-   экономим на воздухе, а не на тексте (владелец жаловался на мелкий шрифт,
-   и прошлая сессия специально поднимала размеры до 16/14/13). */
-.page-wrap {
-  max-width: 1160px;
-  padding-top: clamp(10px, 2.4vh, 40px);
-  padding-bottom: clamp(10px, 2.2vh, 80px);
+/* Шапка, подвал и окно cookie на главной — в новой палитре: подменяем их токены, а не правила. */
+body.home6 {
+  --bg: var(--home-bg); --surface: var(--home-surface); --surface-2: var(--home-bg);
+  --text: var(--home-text); --text2: var(--home-text-2); --text3: var(--home-text-2);
+  --border: var(--home-line); --nav-bg: var(--home-header); --nav-accent: var(--home-on-header-link);
+  --brand-amber: var(--home-accent); --brand-amber-hover: var(--home-accent-h); --brand-amber-ink: var(--home-on-accent);
+  --font-ui: 'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--home-bg);
 }
-
-.home-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding-top: clamp(2px, 1.6vh, 48px);
-}
-
-/* ⚠️ ЗДЕСЬ «ЦАРСКИЙ» ЛОГОТИП, А НЕ НАЗВАНИЕ ШРИФТОМ. Лендинг — публичная
-   поверхность, и знак на ней должен быть тем самым, нарисованным, а не
-   набранным Montserrat. Ширина ограничена, высота производная: замок
-   горизонтально-вертикальный (845×451), и задавать обе стороны значит
-   растянуть его. */
-.home-logo {
-  /* ⚠️ ТРЕТЬЕ ОГРАНИЧЕНИЕ — ПО ВЫСОТЕ ОКНА, И ОНО ЗДЕСЬ ГЛАВНОЕ. Знак
-     горизонтально-вытянутый (845×451), то есть каждые 100 px ширины стоят
-     53 px высоты — на невысоком ноутбуке он один съедал треть экрана. На
-     мониторе 47vh больше 420 и не действует вовсе: там всё как было. */
-  width: min(420px, 76vw, 44vh);
-  height: auto;
-  display: block;
-  /* ⚠️ БУКВЫ «economics» ИДУТ ЗА ТЕМОЙ, И ЭТО НЕ ПРИДИРКА. В присланном
-     файле они залиты тёмным #2b2b29 — на кремовом это правильно, а на
-     тёмном фоне слово исчезает: на снимке тёмной темы от него оставался
-     призрак. Поэтому знак вставлен разметкой, а буквы красятся
-     currentColor. Росчерк W остаётся фирменной бирюзой в ОБЕИХ темах —
-     так и в макете 06, а он тёмный. */
-  color: var(--text);
-}
-
-.home-slogan {
-  margin-top: clamp(4px, 1.1vh, 10px);
-  font-size: 16px;
-  color: var(--text2);
-}
-
-/* ── Поиск ──────────────────────────────────────────── */
-.home-search {
-  margin-top: clamp(16px, 3.1vh, 36px);
-  width: 100%;
-  max-width: 560px;
-  position: relative;
-}
-.home-search input {
-  background: var(--surface);
-  color: var(--text);
-  width: 100%;
-  height: 52px;
-  padding: 0 116px 0 20px;
-  font-size: 16px;
-  font-family: inherit;
-  border: 1.5px solid var(--border);
-  border-radius: 26px;
-  outline: none;
-  transition: border-color .15s, box-shadow .15s;
-}
-/* ⚠️ КОЛЬЦО ФОКУСА НЕЙТРАЛЬНОЕ (сессия 7, фаза 6). Форма ореола прежняя
-   (3px halo, как предписывает DESIGN.md), меняется только цвет: акцент
-   оставлен навигации и мелочам. Малиновый ореол на главном поле — крупное
-   акцентное пятно, и именно его владелец просил убрать. */
-.home-search input:focus {
-  border-color: var(--focus);
-  box-shadow: 0 0 0 3px var(--focus-ring);
-}
-.home-search button {
-  position: absolute;
-  right: 6px; top: 6px;
-  height: 40px;
-  padding: 0 22px;
-  font-size: 14px;
-  font-weight: 600;
-  font-family: inherit;
-  /* ⚠️ ЯНТАРНАЯ, А НЕ ГРАФИТОВАЯ — ИСКЛЮЧЕНИЕ, ВЫБРАННОЕ ПО ЗАМЕРУ.
-     Владелец просил кнопку ярче, а правило проекта требует от текста на
-     крупной сплошной кнопке порога AAA (7,0). Разбор пяти вариантов показал,
-     что «ярко» и AAA совместимы, просто не в тех парах, что пробовали:
-       бирюза #00797a + белый          5,23  — не проходит
-       янтарь #d6a525 + --text #2d2d2d 6,08  — не проходит
-       янтарь #d6a525 + #1d1a16        7,65  — проходит  ← взято
-       бирюза #005f60 + белый          7,48  — проходит, но в тёмной теме
-                                              к полю всего 1,93 и сливается
-     Порог не понижен и тест не тронут: он сторожит токены --btn-bg/--on-btn,
-     а здесь своя пара. Против поля кнопка даёт 2,19 в светлой и 6,39 в
-     тёмной. Территория янтаря лендинг разрешает — поверхность публичная,
-     и та же пара стоит на кнопке входа в шапке. */
-  color: var(--brand-amber-ink);
-  background: var(--brand-amber);
-  border: none;
-  border-radius: 20px;
-  cursor: pointer;
-  transition: background .15s;
-}
-.home-search button:hover { background: var(--brand-amber-hover); }
-
-/* ── Статистика ─────────────────────────────────────── */
-/* ⚠️ СЕТКА, А НЕ FLEX. У flex с общим отступом блоки разной ширины, и
-   середина СРЕДНЕГО блока не совпадает с серединой страницы: «29» стояло
-   заметно левее центра. Три равные колонки ставят её ровно по центру. */
-.home-stats {
-  margin-top: clamp(18px, 3.2vh, 44px);
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
-  text-align: center;
-}
-/* Знак «+» мельче числа и прижат к верху: масса числа не уезжает вправо. */
-.stat-plus { font-size: .6em; vertical-align: top; margin-left: 1px; }
-.stat-num {
-  font-size: 30px;
-  font-weight: 700;
-  color: var(--text);
-}
-.stat-label {
-  margin-top: 2px;
-  font-size: 14px;
-  color: var(--text2);
-}
-
-/* ── Карточки ───────────────────────────────────────── */
-/* Пять разделов в один ряд. Ширина ряда — вся обёртка: при 720 px
-   карточка выходила 128 px и заголовок «Графический калькулятор» вставал
-   в три строки. */
-.home-cards {
-  margin-top: clamp(18px, 3.2vh, 48px);
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 14px;
-  width: 100%;
-}
-.home-card {
-  display: block;
-  padding: clamp(13px, 2.2vh, 24px) 14px;
-  /* Рамка янтарём — как в макете 06. Лендинг публичный, и правило
-     территории брендовый янтарь здесь прямо разрешает. */
-  border: 1.5px solid var(--brand-amber);
-  border-radius: 12px;
-  text-decoration: none;
-  color: var(--text);
-  /* ⚠️ ЗАЛИВКА СВЕТЛАЯ, ЦВЕТ ЖИВЁТ В КОНТУРЕ. Песочный --surface-info давал
-     к фону страницы 1,056 — карточка не отделялась от фона, и команда
-     дизайна назвала это кашей. Цвет карточки с содержимым --surface даёт
-     1,128 в светлой и 1,198 в тёмной при пороге 1,10: карточка читается
-     как отдельный предмет, а брендовый янтарь остаётся рамкой. */
-  background: var(--surface);
-  transition: border-color .15s, box-shadow .15s, transform .15s;
-}
-.home-card:hover {
-  border-color: var(--accent);
-  box-shadow: 0 4px 16px rgba(0,0,0,.10);
-  transform: translateY(-2px);
-}
-/* Иконка карточки: единый line-SVG в акценте на тинте (язык чипов),
-   вместо разнородных эмодзи — «инструмент, а не игрушка» (PRODUCT.md). */
-.card-icon {
-  width: 46px;
-  height: 46px;
-  margin: 0 auto;
-  border-radius: 12px;
-  background: var(--accent-tint);
-  color: var(--accent-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background .15s, color .15s;
-}
-.card-icon svg { display: block; }
-.home-card:hover .card-icon { background: var(--accent); color: var(--on-btn); }
-.card-title {
-  /* min-height + центрирование выравнивает старт описаний при 1- и 2-строчных заголовках */
-  margin-top: 14px;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.25;
-  min-height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.card-desc {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--text2);
-  line-height: 1.4;
-}
-
-/* Ниже 1040 px пять карточек в ряд становятся уже 180 px и описание
-   рассыпается — ряд ломается на 3 + 2. Оба целевых ноутбука (1440 и 1366)
-   до этого порога не доходят и держат один ряд. */
-@media (max-width: 1040px) {
-  .home-cards { grid-template-columns: repeat(3, 1fr); }
-}
-@media (max-width: 640px) {
-  .home-cards { grid-template-columns: 1fr; }
-
-  .home-title { font-size: 34px; }
-}
+body.home6 > main.h6 { display: block; max-width: none; padding: 0; margin: 0; }
+/* Полоса между страницей и подвалом с документами, как была на прежней главной. */
+body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
 {% endblock %}
 
 {% block content %}
-<div class="home-wrap">
-
-  <h1 style="margin:0">
-    {% include '_wordmark.html' %}
-  </h1>
-  <p class="home-slogan">Решай. Разбирайся. Побеждай.</p>
-
-  <form class="home-search" action="/catalog/" method="get">
-    {% comment %}
-      ⚠️ Плейсхолдер печатается сам — общим партиалом
-      `_typing_placeholder.html` (блок extra_js), фразы — в
-      `catalog/placeholder_phrases.py`. В разметке лежит ПЕРВЫЙ запрос
-      целиком: он же остаётся статичным при «уменьшить движение» и он же
-      виден, если скрипт не отработал.
-      ⚠️ Многострочный {# … #} здесь НЕ РАБОТАЕТ: он однострочный, и всё
-      его содержимое вываливается на экран текстом. Проверено снимком.
-    {% endcomment %}
-    <input type="text" name="q" id="home-q" placeholder="{{ home_phrases.0.text }}" autofocus
-           autocomplete="off">
-    <button type="submit">Найти</button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><path id="w" d="M642.06,563.96c9.65,1.3,15.72-.48,19.34-2.17,33.6-15.63,8.24-93.38,37.43-103.25,2.14-.72,3.83-.83,5.3-.92,24.32-1.49,34.63,33.17,63.93,69.23,27.28,33.6,58.57,53.06,60.78,51.53,2.03-1.41-18.43-22.03-38.6-59.01-16.15-29.63-16.83-41.72-10.59-51.07,4.66-6.99,15.87-16.47,26.02-14.71,6.87,1.19,10.37,7.02,11.57,9.35,31,43.4,144.89,207.42,94.41,246.1-7.23,5.54-15.9,7.02-16.7,7.15-70.06,11.23-131.7-170.43-170.73-161.74-35.48,7.89-9.21,164.15-41.35,172.71-21.2,5.64-67.95-52.92-168.45-268.5-2.35-17.39-.72-27.19,4.86-29.42,14.43-5.76,55.36,39.16,122.78,134.73Z"/></defs></svg>
+<div class="pat" aria-hidden="true" id="pat"></div>
+<section class="hero wrap" id="hero">
+ <svg class="mark" viewBox="508 424 421 309" aria-hidden="true"><path d="M642.06,563.96c9.65,1.3,15.72-.48,19.34-2.17,33.6-15.63,8.24-93.38,37.43-103.25,2.14-.72,3.83-.83,5.3-.92,24.32-1.49,34.63,33.17,63.93,69.23,27.28,33.6,58.57,53.06,60.78,51.53,2.03-1.41-18.43-22.03-38.6-59.01-16.15-29.63-16.83-41.72-10.59-51.07,4.66-6.99,15.87-16.47,26.02-14.71,6.87,1.19,10.37,7.02,11.57,9.35,31,43.4,144.89,207.42,94.41,246.1-7.23,5.54-15.9,7.02-16.7,7.15-70.06,11.23-131.7-170.43-170.73-161.74-35.48,7.89-9.21,164.15-41.35,172.71-21.2,5.64-67.95-52.92-168.45-268.5-2.35-17.39-.72-27.19,4.86-29.42,14.43-5.76,55.36,39.16,122.78,134.73Z" id="markpath"/></svg>
+ <h1 class="say" aria-label="Решай. Разбирайся. Побеждай. Олимпиады по экономике">
+  <span><b>Решай<em>.</em></b></span><span><b>Разбирайся<em>.</em></b></span><span><b>Побеждай<em>.</em></b></span>
+ </h1>
+ {% comment %}Окно помощника. Адрес эндпоинта — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос уходит
+    в поиск каталога, и под окном честно написано, что помощник ещё учится. Договор — home.js.{% endcomment %}
+ <div class="under">
+  <form class="ask" id="askf" action="/catalog/" method="get"{% if assistant_url %} data-endpoint="{{ assistant_url }}"{% endif %}>
+   {% if assistant_url %}{% csrf_token %}{% endif %}
+   <div class="ask-top"><span class="ask-k" id="ask-k"><i aria-hidden="true"></i>Помощник Weconomics</span>{% if not assistant_url %}<span class="ask-s">в&nbsp;разработке</span>{% endif %}<button type="button" class="ask-new" id="asknew" hidden>Новый разговор</button></div>
+   <div class="ask-log" id="asklog" aria-live="polite" hidden></div>
+   <div class="ask-row"><input name="q" type="text" id="ask" placeholder="Спроси о&nbsp;задачах или подготовке" aria-labelledby="ask-k" autocomplete="off" autofocus><button type="submit">Спросить</button></div>
+   <div class="ask-chips" id="askchips" role="group" aria-label="Примеры вопросов">
+    <button type="button" data-q="Найди задачи на эластичность спроса">Найди задачи на&nbsp;эластичность</button>
+    <button type="button" data-q="Составь план подготовки к ВсОШ на месяц">Составь план к&nbsp;ВсОШ</button>
+    <button type="button" data-q="Объясни, кто на самом деле платит налог">Объясни, кто платит налог</button>
+    <button type="button" data-q="Я в 9 классе. С чего начать подготовку?">Я в&nbsp;9 классе, с&nbsp;чего начать?</button>
+   </div>
   </form>
+  {% if not assistant_url %}<p class="ask-note">Помощник ещё учится. Пока по&nbsp;вопросу откроются подходящие задачи каталога.</p>{% endif %}
+ </div>
+ <a class="cue" href="#ch1" aria-label="Дальше: что есть на сайте"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5 12 19l6.5-6.5"/></svg></a>
+</section>
 
-  {% comment %}
-    Порядок задан владельцем 04.09: задач в базе → тем → олимпиад.
-    Знак «+» вынесен отдельным мелким span: в общей строке он утяжелял
-    число справа, и «25+» переставало стоять по центру своей колонки.
-  {% endcomment %}
-  <div class="home-stats">
-    <div class="stat">
-      <div class="stat-num">{{ problems_count }}</div>
-      <div class="stat-label">задач в базе</div>
-    </div>
-    <div class="stat">
-      <div class="stat-num">{{ topics_count }}</div>
-      <div class="stat-label">тем</div>
-    </div>
-    <div class="stat">
-      <div class="stat-num">{{ olympiads_count }}<span class="stat-plus">+</span></div>
-      <div class="stat-label">олимпиад</div>
-    </div>
+{# ═══ 1. РЕШАЙ: умный поиск, числа, карта тем, Wecon Rush ═══ #}
+<section class="ch wrap" id="ch1" aria-labelledby="ch1-t">
+ <h2 class="ch-w" id="ch1-t">Решай<em>.</em></h2>
+ <p class="ch-l">Олимпиадные задачи по&nbsp;экономике собраны в&nbsp;одном месте. Ищи как удобно: по&nbsp;смыслу или по&nbsp;словам, по&nbsp;описанию или по&nbsp;темам.</p>
+ <form class="search" action="/catalog/" method="get" role="search">
+  <label class="search-k" for="q">Умный поиск<span>попробуй</span></label>
+  <div class="search-row"><input name="q" type="search" id="q" placeholder="{{ home_phrases.0.text }}" autocomplete="off"><button type="submit">Найти</button></div>
+ </form>
+ <div class="nums">
+  <a href="/catalog/"><b>{{ problems_count }}</b><span>{{ problems_n|plural_ru:"задача,задачи,задач" }} в&nbsp;каталоге</span></a>
+  {% if solutions_n %}<a href="/catalog/?has_solution=1"><b>{{ solutions_count }}</b><span>с&nbsp;разобранным решением</span></a>{% endif %}
+  <a href="/catalog/map/"><b>{{ map_stats.themes }}</b><span>{{ map_stats.themes|plural_ru:"тема,темы,тем" }} в&nbsp;пяти блоках</span></a>
+  {% if olympiads_n %}<a href="/olympiads/"><b>{{ olympiads_n }}</b><span>{{ olympiads_n|plural_ru:"олимпиада,олимпиады,олимпиад" }} в&nbsp;справочнике</span></a>{% endif %}
+ </div>
+</section>
+
+<section class="sub wrap orb" id="orb" aria-labelledby="orb-t" data-src="{% url 'catalog:topic_map_data' %}">
+ <div>
+  <h2 id="orb-t">Вся экономика на&nbsp;одной карте</h2>
+  <p>{{ map_stats.themes }} {{ map_stats.themes|plural_ru:"тема,темы,тем" }} и&nbsp;{{ map_stats.tags }} {{ map_stats.tags|plural_ru:"тег,тега,тегов" }} связаны между собой.</p>
+  <div class="orb-a"><button class="obtn" id="oopen" type="button">Попробовать 3D-карту</button></div>
+ </div>
+ <div class="orb-c" id="orbc"><canvas id="ocv" aria-label="Карта тем, крутится. Нажми, чтобы развернуть на весь экран" role="img"></canvas><div class="orb-tip" id="otip"></div></div>
+</section>
+
+<section class="sub wrap" id="rush" aria-labelledby="rush-t">
+ <div class="rush">
+  <div class="rush-l">
+   <span class="k">WECON RUSH</span>
+   <h2 id="rush-t">Решай на&nbsp;скорость</h2>
+   <div class="big" id="rbig">1&nbsp;минута<em>.</em></div>
+   <div class="clock" aria-hidden="true"><i id="rclock"></i></div>
+   <ul>
+    <li><b>Дуэль.</b> Кинь ссылку другу и&nbsp;решайте один набор наперегонки</li>
+    <li><b>Вызов дня.</b> Один набор на&nbsp;всех и&nbsp;общая таблица</li>
+   </ul>
+   <div class="cta">
+    <div class="mm" role="group" aria-label="Сколько у тебя минут" id="mm"><button type="button" aria-pressed="true">1</button><button type="button" aria-pressed="false">2</button><button type="button" aria-pressed="false">5</button><button type="button" aria-pressed="false">10</button><span>мин</span></div>
+    <a class="obtn" href="/game/">Играть</a>
+   </div>
   </div>
+  <div class="rq" id="rq" aria-live="polite"></div>
+ </div>
+</section>
 
-  {% comment %}
-    Пять разделов, порядок задан владельцем. Иконки — единый line-SVG 24×24,
-    fill none / stroke currentColor / ширина штриха 1,75 / скруглённые концы.
-    Три старые сохранены у своих карточек; две новые (секундомер и календарь)
-    нарисованы по той же метрике, а не взяты из чужого набора.
-    Маршруты сверены по urls.py: все пять существуют.
-    ⚠️ /calc2/ и /calendar/ требуют входа — гость с лендинга попадёт на
-    страницу входа. Это не поломка, но и не решение этой сессии.
-  {% endcomment %}
-  <div class="home-cards">
-    <a class="home-card" href="/catalog/">
-      <div class="card-icon">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.6C10.4 5.5 7.9 5 4 5v12.5c3.9 0 6.4.5 8 1.5 1.6-1 4.1-1.5 8-1.5V5c-3.9 0-6.4.5-8 1.6Z"/><path d="M12 6.6v12.4"/></svg>
-      </div>
-      <div class="card-title">Умный каталог задач</div>
-      <div class="card-desc">Поиск задач по темам и сложности с интерактивной картой</div>
-    </a>
-    <a class="home-card" href="/calc2/">
-      <div class="card-icon">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M7.5 13.5 11 9l3 2 3.5-5"/></svg>
-      </div>
-      <div class="card-title">Графический калькулятор</div>
-      <div class="card-desc">Стройте графики и разбирайте экономические модели</div>
-    </a>
-    <a class="home-card" href="/game/">
-      <div class="card-icon">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3h5"/><path d="M12 3v3"/><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v3.5l2.4 1.7"/></svg>
-      </div>
-      <div class="card-title">Wecon Rush</div>
-      <div class="card-desc">Решайте в условиях ограниченного времени и бросьте вызов друзьям</div>
-    </a>
-    <a class="home-card" href="/calendar/">
-      <div class="card-icon">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="3.5"/><path d="M8.5 3.2v3.4"/><path d="M15.5 3.2v3.4"/><path d="M4 9.8h16"/><circle cx="9" cy="14.2" r="1.15" fill="currentColor" stroke="none"/></svg>
-      </div>
-      <div class="card-title">Календарь олимпиадника</div>
-      <div class="card-desc">Следите за отборами, турами и важными дедлайнами</div>
-    </a>
-    <a class="home-card" href="{% url 'catalog:random_problem' %}">
-      <div class="card-icon">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.8" cy="8.8" r="1.15" fill="currentColor" stroke="none"/><circle cx="15.2" cy="15.2" r="1.15" fill="currentColor" stroke="none"/><circle cx="15.2" cy="8.8" r="1.15" fill="currentColor" stroke="none"/><circle cx="8.8" cy="15.2" r="1.15" fill="currentColor" stroke="none"/></svg>
-      </div>
-      <div class="card-title">Случайная задача</div>
-      <div class="card-desc">Откройте случайную задачу и начните решать прямо сейчас</div>
-    </a>
+{# ═══ 2. РАЗБИРАЙСЯ: три кита помощи, тесты без таймера, «Графики» ═══ #}
+<section class="ch wrap" id="ch2" aria-labelledby="ch2-t">
+ <h2 class="ch-w" id="ch2-t">Разбирайся<em>.</em></h2>
+ <p class="ch-l">Застрял? Weconomics не&nbsp;выдаст ответ сразу, а&nbsp;подведёт к&nbsp;нему по&nbsp;шагам.</p>
+ <ol class="whales" id="whales">
+  <li><i>1</i><h3>Подсказки</h3><p>Сначала намёк, а&nbsp;не&nbsp;ответ. Подсказки открываются по&nbsp;одной, сколько нужно, столько и&nbsp;берёшь.</p></li>
+  <li><i>2</i><h3>ИИ-помощник</h3><p>Спроси прямо в&nbsp;задаче. Помощник видит условие и&nbsp;объясняет непонятный шаг, а&nbsp;не&nbsp;решает за&nbsp;тебя.</p></li>
+  <li class="sol"><i>3</i><h3>Решение</h3><p>Полный разбор, когда хочешь сверить ответ или увидеть другой путь.</p></li>
+ </ol>
+ <div class="cat">
+  <p>Так устроена каждая задача в&nbsp;каталоге.</p>
+  <a class="obtn big" href="/catalog/">Открыть каталог задач</a>
+ </div>
+</section>
+
+<section class="sub wrap tests" id="tests" aria-labelledby="tests-t">
+ <div>
+  <span class="k">ТЕСТЫ БЕЗ ТАЙМЕРА</span>
+  <h2 id="tests-t">Тест за&nbsp;тестом, в&nbsp;своём темпе</h2>
+  <ul>
+   <li><b>Без таймера.</b> Решаешь, пока не&nbsp;будешь уверен</li>
+   <li><b>Без конца.</b> Закончил тест, и&nbsp;следующий по&nbsp;той&nbsp;же теме уже готов</li>
+   <li><b>Работа над ошибками.</b> К&nbsp;каждой ошибке разбор, помощник объяснит непонятный шаг</li>
+  </ul>
+  <a class="obtn" href="/catalog/?type=test">Решать тесты</a>
+ </div>
+ <div class="sheet" aria-label="Пример: проверка теста">
+  <div class="ok"><i>✓</i>Эластичность спроса по&nbsp;цене</div>
+  <div class="ok"><i>✓</i>Потоварный налог</div>
+  <div class="no"><i>✗</i>Излишек производителя<em>Разбор</em></div>
+  <div class="ok"><i>✓</i>Модель Курно</div>
+  <div class="no"><i>✗</i>КПВ двух стран<em>Разбор</em></div>
+ </div>
+</section>
+
+<section class="sub wrap" id="mkt" aria-label="Рынок с налогом, как в «Графиках»">
+ <div class="cv2">
+  <div class="cv2-bar"><span class="cv2-k">Совершенная конкуренция</span><b>Налоги и&nbsp;субсидии</b><span class="cv2-f"><i>D</i>: <i>P</i>&nbsp;=&nbsp;100&nbsp;−&nbsp;<i>Q</i></span><span class="cv2-f"><i>S</i>: <i>P</i>&nbsp;=&nbsp;<i>Q</i></span><span class="cv2-f"><i>t</i>&nbsp;=&nbsp;<b id="tv">20</b></span><a class="cv2-go" href="/calc2/">Открыть в&nbsp;Графиках</a></div>
+  <div class="cv2-body">
+   <svg viewBox="0 0 900 470" id="msvg" role="img" aria-label="Спрос, предложение и налог, как в Графиках. Ручку налога можно тянуть"></svg>
+   <div class="cv2-out">
+    <div><span>Излишек покупателей</span><b id="vcs">800</b></div>
+    <div><span>Излишек продавцов</span><b id="vps">800</b></div>
+    <div><span>Налог в&nbsp;бюджет</span><b id="vtx">800</b></div>
+    <div class="dw"><span>Потери общества</span><b id="vdw">100</b></div>
+   </div>
   </div>
+ </div>
+ <p class="note">Это модель из&nbsp;«Графиков»: там&nbsp;же монополия, потолок цены и&nbsp;другие сюжеты.</p>
+</section>
 
-</div>
+{# ═══ 3. ПОБЕЖДАЙ: олимпиады и «Что нового» ═══ #}
+<section class="ch wrap" id="ch3" aria-labelledby="ch3-t">
+ <h2 class="ch-w" id="ch3-t">Побеждай<em>.</em></h2>
+ <p class="ch-l">Weconomics готовит к&nbsp;олимпиадам: даты туров, льготы вузов и&nbsp;варианты прошлых лет в&nbsp;условиях настоящего тура.</p>
+</section>
+{% if home_olympiads %}
+<section class="wrap ol" id="ol" aria-labelledby="ol-t">
+ <div class="pick" id="ol-t" role="group" aria-label="К какой олимпиаде готовишься"><span>Я&nbsp;готовлюсь&nbsp;к</span>{% for o in home_olympiads %}<button type="button" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}" data-o="{{ o.slug }}">{{ o.label }}</button>{% endfor %}</div>
+ <div class="olg">
+  <div><p class="ol-what" id="olwhat"></p><div class="ol-big" id="olbig"></div></div>
+  <div class="gives" id="olgives-box"><h3>ЧТО ДАЁТ ДИПЛОМ</h3><ul id="olgives"></ul></div>
+  <div class="trn"><div><h3>ТРЕНАЖЁР ОЛИМПИАДЫ</h3><p id="oltrn"></p></div><div class="tn" id="oltn"></div><a class="obtn" id="olgo" href="/olympiads/">Пройти на&nbsp;время</a></div>
+ </div>
+ <div class="tl2" id="tl" aria-hidden="true"></div>
+ {% if olympiad_names %}<div class="mq" aria-label="Олимпиады в справочнике"><div id="mq">{% for _ in "ab" %}{% for n in olympiad_names %}<span>{{ n }}</span>{% endfor %}{% endfor %}</div></div>{% endif %}
+ <p class="ol-all"><a class="obtn big line" href="/olympiads/">Все олимпиады, даты и&nbsp;льготы</a></p>
+</section>
+{{ home_ol|json_script:"home-ol" }}
+{% endif %}
+
+<section class="news" id="news" aria-labelledby="news-t">
+ <div class="wrap news-head"><h2 id="news-t">Что нового</h2><div class="arr"><button type="button" id="nprev" aria-label="Назад">←</button><button type="button" id="nnext" aria-label="Вперёд">→</button></div></div>
+ <div class="track" id="track" tabindex="0" aria-label="Новости, листаются вбок">
+  <a class="card" href="/olympiads/"><span class="tag site">На сайте</span><span class="when">Олимпиады</span><h3>Календарь сезона</h3><p>Даты туров, льготы вузов и&nbsp;задачи прошлых лет по&nbsp;каждой олимпиаде в&nbsp;одном разделе.</p><span class="more">Открыть&nbsp;→</span></a>
+  <a class="card" href="/catalog/map/"><span class="tag site">На сайте</span><span class="when">Каталог</span><h3>Карта тем</h3><p>{{ map_stats.themes }} {{ map_stats.themes|plural_ru:"тема,темы,тем" }} и&nbsp;{{ map_stats.tags }} {{ map_stats.tags|plural_ru:"тег,тега,тегов" }} в&nbsp;пяти блоках: микро, макро, финансы, математика и&nbsp;прочее. Нажми на&nbsp;тему, и&nbsp;откроются её задачи.</p><span class="more">Открыть карту&nbsp;→</span></a>
+  <a class="card" href="/game/"><span class="tag site">На сайте</span><span class="when">Wecon Rush</span><h3>Дуэли на&nbsp;скорость</h3><p>Короткие задачи на&nbsp;время. Кинь ссылку другу и&nbsp;решайте один набор наперегонки.</p><span class="more">Сыграть&nbsp;→</span></a>
+  <a class="card" href="/game/daily/"><span class="tag site">На сайте</span><span class="when">Wecon Rush</span><h3>Вызов дня</h3><p>Один набор на&nbsp;всех на&nbsp;сутки и&nbsp;общая таблица. Завтра будет новый.</p><span class="more">Принять вызов&nbsp;→</span></a>
+  <a class="card" href="/calc2/"><span class="tag site">На сайте</span><span class="when">Графики</span><h3>Готовые сценарии</h3><p>Налог, потолок цены, монополия и&nbsp;другие сюжеты строятся в&nbsp;один клик, дальше двигай кривые сам.</p><span class="more">Открыть Графики&nbsp;→</span></a>
+ </div>
+ <div class="bar" aria-hidden="true"><i></i></div>
+</section>
+
+{% if socials %}<section class="sub wrap socs" id="socials" aria-labelledby="soc-t">
+ <h2 class="soc-t" id="soc-t">Где нас читать</h2>
+ <div class="soc">
+  {% for s in socials %}<a href="{{ s.url }}" class="{{ s.key }}" rel="noopener" target="_blank"><span class="k">{{ s.label }}{% if s.key == 'ig' %}<sup>*</sup>{% endif %}</span><b>{{ s.handle }}</b><span class="d">{{ s.about }}</span></a>
+  {% endfor %}
+ </div>
+ {% for s in socials %}{% if s.key == 'ig' %}<p class="soc-note"><sup>*</sup>Instagram принадлежит компании Meta, которая признана экстремистской организацией и&nbsp;запрещена в&nbsp;России.</p>{% endif %}{% endfor %}
+</section>{% endif %}
+<nav class="rail" id="rail" aria-label="Главы"><a href="#ch1">Решай</a><a href="#ch2">Разбирайся</a><a href="#ch3">Побеждай</a></nav>
+<div class="fmap" id="fmap" role="dialog" aria-label="Карта тем" aria-hidden="true"><canvas id="fcv"></canvas><div class="fmap-top"><span>Карта тем · {{ map_stats.themes }}&nbsp;{{ map_stats.themes|plural_ru:"тема,темы,тем" }}, {{ map_stats.tags }}&nbsp;{{ map_stats.tags|plural_ru:"тег,тега,тегов" }}</span><a href="/catalog/map/">Открыть в&nbsp;каталоге&nbsp;→</a><button type="button" id="fclose" aria-label="Закрыть карту">×</button></div><p class="fmap-hint">Тяни, чтобы вращать. Нажми на&nbsp;точку, чтобы открыть тему в&nbsp;каталоге</p><div class="fmap-tip" id="ftip"></div></div>
 {% endblock %}
 
 {% block extra_js %}
-{% comment %}
-Бегущая подсказка — ОДНА реализация на главную и каталог
-(`templates/_typing_placeholder.html`); здесь только подключение.
-{% endcomment %}
-{% include "_typing_placeholder.html" with el_id="home-q" phrases=home_phrases %}
+{% include "_typing_placeholder.html" with el_id="q" phrases=home_phrases %}
+<script src="{% static 'home/home.js' %}" defer></script>
 {% endblock %}
 
-{# Подвал с документами — здесь он нужен (решение 29.10.2026, `_site_footer.html`). #}
 {% block site_footer %}{% include '_site_footer.html' %}{% endblock %}

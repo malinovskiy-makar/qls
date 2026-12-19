@@ -47,7 +47,10 @@ class GuestOpenPagesTests(TestCase):
         адрес в шаблоне с открытым маршрутом, тупик вернулся бы молча.
         """
         home = self.client.get('/').content.decode()
-        for href in ('/calc2/', '/calendar/', '/game/', '/catalog/'):
+        # Главная 19.12.2026 больше не ведёт в календарь занятий: её ссылки —
+        # каталог, карта, тесты, «Графики», игра, вызов дня и олимпиады.
+        for href in ('/calc2/', '/game/', '/game/daily/', '/catalog/',
+                     '/catalog/map/', '/olympiads/'):
             self.assertIn('href="%s"' % href, home,
                           'на лендинге нет карточки на %s' % href)
             self.assertEqual(self.client.get(href).status_code, 200,

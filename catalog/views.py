@@ -3,6 +3,7 @@ import json
 import re
 import time
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
@@ -19,7 +20,7 @@ from problems import problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
-from . import attachments, attempts, chat, filters, map_numbers, progress, search_log, seo, testplay
+from . import attachments, attempts, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
 )
@@ -143,26 +144,6 @@ def _fmt_number(n):
     return f'{n:,}'.replace(',', ' ')
 
 
-# ⚠️ ВРЕМЕННО ЗАШИТО ДО ЗАЛИВКИ ТАКСОНОМИИ v2 — ВЕРНУТЬ НА ЖИВОЙ ПОДСЧЁТ.
-# Решение владельца (01.09.2026): на лендинге стоят эти два числа, хотя база
-# сегодня даёт другие. Оба расхождения известны и приняты осознанно:
-#
-#   «олимпиад 25+» — в базе 25 источников, но не все они олимпиады: там есть
-#   Школково, Айлав и другие сборники. Слово поменялось на понятное посетителю,
-#   а число округлено вперёд знаком «+», чтобы не обещать точность, которой у
-#   новой формулировки нет.
-#
-#   «тем 29» — число тем таксономии v2, которая ещё НЕ ЗАЛИТА. Живой подсчёт по
-#   старому списку CANONICAL даёт 23, и ровно 23 показывает фильтр каталога. То
-#   есть до прогона обогащения главная и фильтр расходятся, и это ожидаемо.
-#
-# ЧТО СДЕЛАТЬ ПОСЛЕ ПРОГОНА ОБОГАЩЕНИЯ: удалить обе константы и вернуть в
-# `home()` живые запросы — они лежат там же, строкой ниже, в комментарии.
-# Знак «+» рисует шаблон отдельным span, поэтому здесь только число.
-LANDING_OLYMPIADS = '25'
-LANDING_TOPICS = '29'
-
-
 def textbook(request):
     """«Учебник» — заглушка «Скоро».
 
@@ -188,25 +169,29 @@ def home(request):
     считаются тем же запросом, которым каталог наполняет свой список
     фильтра. Иначе числа снова разъедутся при первой правке одной из сторон.
     """
-    visible = Problem.objects.filter(
-        status=Problem.Status.PUBLISHED,
-        needs_quality_review=False,
-        hidden_pending_review=False,
-        content_status=Problem.ContentStatus.OK,
-    )
+    # Новая главная (19.12.2026): три главы «Решай. Разбирайся. Побеждай.».
+    # Все числа, даты и льготы — живые, из `catalog/home_data.py`; прежние
+    # константы «25+ олимпиад» и «29 тем» сняты: темы и теги считает карта
+    # (`_map_stats`), олимпиады — справочник.
+    numbers = home_data.counts()
+    stats = _map_stats()
+    cards = home_data.olympiad_cards()
     context = {
         # Живое число — оно и верное, и проверяемое ссылкой «Каталог задач».
-        'problems_count': _fmt_number(visible.count()),
-        # ⚠️ Два числа ниже — временные константы, см. блок над функцией.
-        # Живой подсчёт, к которому надо вернуться после таксономии v2:
-        #   'olympiads_count': (Source.objects
-        #                       .filter(references__problem__status=Problem.Status.PUBLISHED)
-        #                       .distinct().count()),
-        #   'topics_count':    Topic.objects.filter(name__in=CANONICAL).count(),
-        'olympiads_count': LANDING_OLYMPIADS,
-        'topics_count':    LANDING_TOPICS,
+        'problems_count':  _fmt_number(numbers['problems']),
+        'problems_n':      numbers['problems'],
+        'solutions_count': _fmt_number(numbers['with_solution']),
+        'solutions_n':     numbers['with_solution'],
+        'olympiads_n':     numbers['olympiads'],
+        'map_stats':       stats,
+        'home_olympiads':  cards,
+        # Переключатель олимпиад рисует скрипт: те же карточки JSON-ом.
+        'home_ol':         {'cards': cards, 'timeline': home_data.timeline()},
+        'olympiad_names':  home_data.olympiad_names(),
+        'socials':         home_data.socials(),
         # Бегущая подсказка поля — общий партиал, фразы из одной константы.
         'home_phrases':    HOME_PHRASES,
+        'assistant_url':   settings.HOME_ASSISTANT_URL,
         'seo_title':       seo.HOME_TITLE,
         'seo_description': seo.HOME_DESCRIPTION,
     }
