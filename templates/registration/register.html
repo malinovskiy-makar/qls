@@ -33,7 +33,6 @@
 {% include '_metrika_noscript.html' %}
 {% comment %}Шапки сайта на входе и регистрации нет (раунд 4): только полоса с логотипом.{% endcomment %}
 {% block site_nav %}{% include 'registration/_auth_top.html' %}{% endblock %}
-{% include 'registration/_auth_fb.html' %}
 <main class="au-main{% block main_class %}{% endblock %}">{% block card %}
   <section class="au-pitch" aria-label="Как устроен вход">
     <h1 class="au-pitch-h ob-anim-up">Настройте сайт <em>под себя за минуту</em></h1>
@@ -125,8 +124,8 @@
 {% endblock %}</main>
 
 {% comment %}
-Обратная связь беты: кнопка «Проблема или предложение» в шапке, окно и
-кружок Telegram в правом нижнем углу (ADR 0076). html2canvas нужен только
+Кружок Telegram в правом нижнем углу (ADR 0076). Круга «Проблема или
+предложение» на регистрации нет с 19.12.2026 (комментарий владельца «удалить»). html2canvas нужен только
 здесь — снимок экрана снимается на клиенте, в момент нажатия.
 {% endcomment %}
 <script src="{% static 'vendor/html2canvas-1.4.1/html2canvas.min.js' %}"></script>

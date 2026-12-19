@@ -221,19 +221,12 @@
   // Переключатель темы: шапка сайта здесь спрятана, кнопка жмёт её скрытый
   // переключатель — реализация темы на сайте одна (`_theme_toggle.html`).
   var themeButton = $('vp-theme');
-  function paintTheme() {
-    if (themeButton) {
-      themeButton.textContent =
-        document.documentElement.getAttribute('data-theme') === 'dark' ? '☀' : '☾';
-    }
-  }
+  // Значок (луна / солнце) переключает CSS по `data-theme` — `_theme_icon.html`.
   if (themeButton) {
     themeButton.addEventListener('click', function () {
       var site = $('theme-toggle');
       if (site) { site.click(); }
-      paintTheme();
     });
-    paintTheme();
   }
 
   // ================================================ 5. автосохранение пачкой

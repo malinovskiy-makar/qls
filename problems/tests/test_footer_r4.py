@@ -60,8 +60,12 @@ class FooterPagesTests(TestCase):
             html = self.get(url, user)
             self.assertEqual(html.count(FOOTER), 1, url)
             self.assertEqual(html.count(VERSION), 1, url)
-            for href in ('/legal/', '/legal/privacy/', '/legal/terms/', '/legal/recommendations/'):
-                self.assertIn('href="%s"' % href, html.split(FOOTER, 1)[1], url)
+            # 19.12.2026: в подвале одна ссылка «Документы»; политика, соглашение и
+            # рекомендации — на странице документов и в профиле.
+            foot = html.split(FOOTER, 1)[1].split('</p>', 1)[0]
+            self.assertIn('href="/legal/"', foot, url)
+            for href in ('/legal/privacy/', '/legal/terms/', '/legal/recommendations/'):
+                self.assertNotIn('href="%s"' % href, foot, url)
             self.assertIn('data-cookie-settings', html, url)
             self.assertIn('class="legal-foot-age"', html, url)
 

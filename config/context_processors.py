@@ -91,8 +91,11 @@ def _menu(request):
     # ⚠️ МЕТКА NEW ГАСНЕТ САМА ПО `vp.config.NEW_BADGE_UNTIL`, ОТДЕЛЬНО ОТ СЕЗОННОСТИ ПУНКТА:
     # оставят пункт после тура — «новое» вместе с ним не останется. Подпись «Тренажёр ВП», а не
     # «Высшая проба»: слово «тренажёр» говорит, что внутри можно решать (решение 22.09.2026).
-    from vp.visibility import section_open_for
-    if section_open_for(request):       # VP_SECTION_PUBLIC=0 — пункта нет (16.12.2026)
+    # ⚠️ 19.12.2026 (комментарий владельца «скрыть вп раздел»): при выключенном разделе пункта
+    # нет ни у кого, и у персонала тоже. Персонал по-прежнему открывает `/vp/` по адресу
+    # (`section_gate`), но в шапке раздела не видит — шапка у всех одна, как на бою.
+    from vp.visibility import section_public
+    if section_public():                # VP_SECTION_PUBLIC=0 — пункта нет (16.12.2026)
         add('/vp/', 'Тренажёр ВП', is_new=timezone.localdate() < NEW_BADGE_UNTIL,
             namespace='vp')
     add('/calc2/', 'Графики', path_has='calc2')

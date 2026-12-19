@@ -429,14 +429,17 @@ class WebvisorTests(TestCase):
                 # Вошедшего Вебвизор не пишет вовсе (часть Б); класс остаётся
                 # вторым рубежом на случай, если правило когда-нибудь ослабят.
                 self.assertIn('webvisor: false', self._init_line(html))
-                chip = re.search(r'<a class="([^"]*)" href="/profile/">(.*?)</a>', html, re.S)
-                self.assertIsNotNone(chip, 'нет плашки профиля в шапке')
+                # Уголок профиля (19.12.2026): круг и меню с именем — в одной обёртке,
+                # и класс Вебвизора стоит на ней, то есть на всём, что видно в углу.
+                chip = re.search(r'<div class="([^"]*)">\s*<button type="button" class="nav-user"(.*?)</form>',
+                                 html, re.S)
+                self.assertIsNotNone(chip, 'нет уголка профиля в шапке')
                 classes = chip.group(1).split()
-                self.assertIn('nav-user', classes)
+                self.assertIn('nav-user-wrap', classes)
                 self.assertIn('ym-hide-content', classes)
                 self.assertIn(self.NAME, chip.group(2))
                 self.assertIn('ИП', chip.group(2))
-                # Имя в шапке — единственное место на странице, где оно видно.
+                # Имя в меню профиля — единственное место на странице, где оно видно.
                 self.assertEqual(html.count(self.NAME), 1)
                 self.assertNotIn(self.NAME, recorded_text(html))
 
