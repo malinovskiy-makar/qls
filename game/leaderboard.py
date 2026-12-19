@@ -137,14 +137,35 @@ def mark_me(rows, user):
     return out
 
 
+def _top_key(mode, period, metric, limit=TOP_LIMIT):
+    return '%s:%s:%s:%s:%d' % (CACHE_PREFIX, mode, period, metric, limit)
+
+
 def top(mode, period, metric, limit=TOP_LIMIT):
-    u"""Верхушка доски. Кэшируется на минуту: строки у всех одинаковые."""
-    key = '%s:%s:%s:%s:%d' % (CACHE_PREFIX, mode, period, metric, limit)
+    u"""Верхушка доски. Кэшируется на минуту: строки у всех одинаковые.
+
+    ⚠️ Свежий зачётный раунд сбрасывает кэш своего режима (`invalidate`):
+    минутный кэш без сброса прятал только что поставленный рекорд.
+    """
+    key = _top_key(mode, period, metric, limit)
     rows = cache.get(key)
     if rows is None:
         rows = _rows(mode, period, metric, limit)
         cache.set(key, rows, CACHE_TTL)
     return rows
+
+
+def invalidate(mode):
+    u"""Сбросить кэш верхушки всех досок режима. Зовёт `views._save_result`,
+    когда сохранён ЗАЧЁТНЫЙ раунд.
+
+    ⚠️ ЗАЧЕМ (19.12.2026). Строка «я» считается живым запросом, а верхушка
+    жила в кэше минуту. Игрок, только что обогнавший лидера, видел «Вы ·
+    1 место» внизу и прежнего лидера наверху без себя в списке — и читал
+    это как «попытка не засчиталась».
+    """
+    cache.delete_many([_top_key(mode, period, metric)
+                       for period in PERIODS for metric in METRICS])
 
 
 def my_row(user, mode, period, metric):

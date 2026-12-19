@@ -376,9 +376,11 @@ class ClientTests(TestCase):
         u"""Без потолка чертёж съедает экран и варианты уходят под сгиб."""
         self.assertIn('max-height: 34vh', self.src)
 
-    def test_mode_card_mock_is_the_audit_one(self):
-        self.assertIn("kind === 'audit'", self.src)
-        self.assertIn('mock-audit', self.src)
+    def test_mode_card_says_what_the_audit_is(self):
+        u"""Пример вопроса на стартовом экране убран (разбор владельца
+        19.12.2026); суть режима карточка говорит словами."""
+        self.assertIn(u'найди первый неверный шаг в чужом решении', self.src)
+        self.assertNotIn('mock-audit', self.src)
 
 
 @override_settings(GAME_FIGURE_ENABLED=False, GAME_GENERATED_ENABLED=False)

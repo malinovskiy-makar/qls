@@ -428,7 +428,6 @@ body.on-start .rush-wrap { max-width: none; padding: 0; }
 .st-run { padding: 22px 26px 24px; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 .st-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
 .st-wm { margin: 0; line-height: 1.1; font-size: inherit; }
-.st-pitch { margin: 0; font-size: 14px; color: var(--text2); }
 /* Знак W: высота = высота заглавных (cap-height Montserrat 700 ≈ 0,7em),
    сидит на базовой линии, вплотную к «ECON» — WECON одно слово. Ширина
    считается из плотного bbox: 411,00 / 298,78 = 1,3756. */
@@ -451,88 +450,57 @@ body.on-start .rush-wrap { max-width: none; padding: 0; }
 .rush-logo--start { font-size: 24px; letter-spacing: -.5px; }
 .rush-logo--start .bolt .qi { width: 18px; height: 18px; vertical-align: -2px; }
 
-/* Вкладки режимов: клик ТОЛЬКО выбирает режим, раунд начинает «Играть». */
-.mtabs { display: grid; grid-template-columns: repeat(var(--tabs, 4), minmax(0, 1fr)); gap: 10px; }
+/* Карточки режимов: клик ТОЛЬКО выбирает режим, раунд начинает «Играть».
+   ⚠️ 19.12.2026 (разбор владельца): крупные плитки выбора, как в лобби игры,
+   без номеров клавиш — клавиши 1–4 работают, но экран о них не кричит. */
+.mtabs { display: grid; grid-template-columns: repeat(var(--tabs, 4), minmax(0, 1fr)); gap: 12px;
+         flex: 1; min-height: 150px; max-height: 210px; }
 .mtab {
   font: inherit; color: var(--text);
-  height: 58px; min-width: 0;
-  display: flex; align-items: center; gap: 10px;
-  padding: 0 14px;
-  border: 1.5px solid var(--border); border-radius: 12px;
+  min-height: 0; min-width: 0;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
+  padding: 16px 18px;
+  border: 1.5px solid var(--border); border-radius: 14px;
   background: var(--surface-2);
   text-align: left; cursor: pointer;
-  transition: border-color .12s, background .12s, box-shadow .12s;
+  transition: border-color var(--t), background var(--t), box-shadow var(--t);
 }
 .mtab:hover { border-color: var(--accent); }
 .mtab.is-on { border-color: var(--accent); background: var(--accent-tint);
               box-shadow: 0 0 0 3px var(--accent-ring); }
 .mtab.is-off { opacity: .55; cursor: not-allowed; }
 .mtab.is-off:hover { border-color: var(--border); }
-.mtab .key {
-  width: 20px; height: 20px; flex: none;
-  display: flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border); border-radius: 6px;
-  font-size: 11.5px; font-weight: 700; color: var(--text3);
-}
-.mtab.is-on .key { border-color: var(--accent); color: var(--accent-ink); }
-.mtab-i { display: inline-flex; flex: none; }
-.mtab-i .qi { width: 18px; height: 18px; }
-.mtab-txt { min-width: 0; }
-.mtab-t { display: block; font-size: 15.5px; font-weight: 700; line-height: 1.15; }
-.mtab-m { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.15; color: var(--text3);
+.mtab-i { display: inline-flex; flex: none; color: var(--text2); }
+.mtab.is-on .mtab-i { color: var(--accent-ink); }
+.mtab-i .qi { width: 28px; height: 28px; }
+.mtab-txt { flex: 1; min-width: 0; max-width: 100%; display: flex; flex-direction: column; }
+.mtab-t { display: block; font-size: 21px; font-weight: 700; line-height: 1.15; letter-spacing: -.2px; }
+.mtab-k { display: block; margin-top: 6px; font-size: 13.5px; font-weight: 500; line-height: 1.3; color: var(--text2); }
+.mtab-m { display: block; margin-top: auto; padding-top: 8px; font-size: 13px; line-height: 1.2; color: var(--text3);
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
           font-variant-numeric: tabular-nums; }
 
-/* Панель выбранного режима: суть, условия, число вопросов, рекорд, пример. */
-.detail {
-  display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 22px;
-  padding: 18px 20px; min-height: 176px;
-  border: 1px solid var(--border-soft); border-radius: 12px;
+/* Полоса запуска (19.12.2026): что сейчас запускаешь — слева, одна крупная
+   кнопка — справа, в конце взгляда. Прижата к низу карточки. */
+.launch {
+  margin-top: auto;
+  display: flex; align-items: center; gap: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-soft);
 }
-.detail-main { min-width: 0; }
-.detail-kind { margin: 0; font-size: 17px; font-weight: 600; }
-.terms { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 12px 28px; margin-top: 14px; }
-.term-l { display: block; font-size: 11.5px; font-weight: 600; letter-spacing: .04em;
-          text-transform: uppercase; color: var(--text3); }
-.term-v { display: flex; align-items: center; gap: 3px; min-height: 36px; margin-top: 2px;
-          font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.term-lives .qi { width: 24px; height: 24px; color: var(--error); flex: none; }
-.term-lives small { margin-left: 6px; font-size: 13px; font-weight: 600; color: var(--text2); }
+.launch-info { flex: 1; min-width: 0; }
+.terms { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 0;
+         font-size: 15px; color: var(--text2); }
+.term-v { font-size: 17px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+.term-lives { display: inline-flex; gap: 2px; }
+.term-lives .qi { width: 20px; height: 20px; color: var(--error); flex: none; }
 .detail-pool { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
-               margin: 14px 0 0; font-size: 13px; color: var(--text2); }
-.detail-pool b { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+               margin: 6px 0 0; font-size: 13px; color: var(--text3); }
+.detail-pool b { font-weight: 700; color: var(--text2); font-variant-numeric: tabular-nums; }
 .detail-pool .low { color: var(--error); }
 .detail-rec { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--accent-ink); }
 .detail-rec .qi { width: 14px; height: 14px; }
 .detail-rec i { font-style: normal; font-weight: 500; color: var(--text3); }
-
-/* Один пример вопроса — у выбранного режима. */
-.mock { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-width: 0;
-        padding: 14px; border-radius: 10px; background: var(--surface-2); }
-.mock-q { font-size: 12px; color: var(--text3); }
-.mock-body > div { display: flex; flex-direction: column; gap: 8px; }
-.mock-opt { height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
-            border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
-.mock-opt i { width: 9px; height: 9px; flex: none; border: 1.5px solid var(--text3); border-radius: 50%; }
-.mock-opt i.sq { border-radius: 2px; }
-.mock-opt i.on { background: var(--accent); border-color: var(--accent); }
-.mock-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.mock-yn { height: 30px; display: flex; align-items: center; justify-content: center;
-           border: 1.5px solid var(--border); border-radius: 6px; background: var(--surface);
-           font-size: 12.5px; font-weight: 600; color: var(--text3); }
-.mock-yn.on { border-color: var(--accent); color: var(--accent-ink); }
-.mock-num { height: 30px; display: flex; align-items: center; padding: 0 10px;
-            border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
-            font-size: 13px; color: var(--text2); }
-.mock-num i { display: inline-block; width: 1.5px; height: 14px; margin-left: 2px; background: var(--text); }
-.mock-chart { position: relative; height: 54px; border-left: 1.5px solid var(--text3);
-              border-bottom: 1.5px solid var(--text3); }
-.mock-chart i { position: absolute; left: 8%; right: 10%; top: 45%; border-top: 2px solid var(--accent); transform: rotate(-14deg); }
-.mock-chart b { position: absolute; right: 22%; top: 28%; width: 8px; height: 8px; border-radius: 50%; background: var(--error); }
-.mock-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.mock-steps span { height: 16px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); }
-.mock-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.mock-tiles span { height: 34px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 
 /* Сервер честно отказался начинать раунд — спокойная строка, не alert(). */
 .start-notice {
@@ -581,27 +549,26 @@ body.on-start .rush-wrap { max-width: none; padding: 0; }
 .filter-note { align-self: flex-start; margin: -6px 0 0; padding: 3px 8px; border-radius: 6px;
                font-size: 12.5px; color: var(--amber-ink); background: var(--amber-tint); }
 
-/* Строка действия: одна большая кнопка. */
-.cta { display: flex; align-items: center; gap: 18px; margin-top: auto; }
+/* Кнопка старта — главная на экране: самая крупная и единственная
+   залитая брендовым цветом (в новой палитре он станет оранжевым). */
 .play {
-  font: inherit;
-  height: 58px; min-width: 260px;
-  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  padding: 0 30px;
-  border: 0; border-radius: 12px;
-  background: var(--btn-bg); color: var(--on-btn);
-  font-size: 17px; font-weight: 700; cursor: pointer;
+  font: inherit; flex: none;
+  height: 64px; min-width: 300px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+  padding: 0 28px;
+  border: 0; border-radius: 14px;
+  background: var(--brand-amber); color: var(--brand-amber-ink);
+  font-size: 19px; font-weight: 800; cursor: pointer;
+  transition: background var(--t), transform var(--t);
 }
-.play:hover { background: var(--btn-bg-hover); }
+.play:hover { background: var(--brand-amber-hover); }
+.play:active { transform: translateY(1px); }
+.play:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .play:disabled { opacity: .5; cursor: default; }
-.play .qi { width: 18px; height: 18px; }
-.cta-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text3); }
-.cta-hint kbd { font: inherit; font-weight: 700; color: var(--text2);
-                border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; }
+.play .qi { width: 20px; height: 20px; }
+.play-key { font: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
+            padding: 2px 6px; border-radius: 5px; border: 1px solid currentColor; opacity: .55; }
 .cta-guest { display: none; }
-.quota { margin: 0 0 0 auto; text-align: right; font-size: 13px; color: var(--text2); }
-.quota b { display: block; font-size: 18px; font-weight: 800; line-height: 1.1; color: var(--text);
-           font-variant-numeric: tabular-nums; }
 
 /* ── Зона B: таблица / статистика ── */
 .st-side { position: relative; display: flex; flex-direction: column; gap: 12px;
@@ -673,8 +640,6 @@ svg.medal { width: 24px; height: 24px; display: block; }
 .lb-pinned .lb-row .pl { font-weight: 700; color: var(--accent-ink); }
 .lb-empty { margin: 0; padding: 20px 8px; border: 1px dashed var(--border); border-radius: 9px;
             text-align: center; font-size: 13.5px; color: var(--text2); }
-.lb-total { margin: 0; font-size: 12px; color: var(--text3); }
-.lb-total:empty { display: none; }
 .lb-foot { margin: auto 0 0; font-size: 13px; color: var(--text2); }
 .lb-foot a { font-weight: 600; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .ms-rows { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
@@ -759,31 +724,24 @@ svg.medal { width: 24px; height: 24px; display: block; }
   .st-run { gap: 12px; padding: 16px 14px; }
   .st-head { display: block; }
   .rush-logo--start { font-size: 22px; }
-  .st-pitch { margin-top: 2px; font-size: 13px; }
   .mtabs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .mtab { height: 56px; gap: 8px; padding: 0 10px; }
-  .mtab .key { display: none; }
-  .mtab-t { font-size: 15px; }
+  .mtabs { flex: none; min-height: 0; max-height: none; }
+  .mtab { min-height: 92px; gap: 6px; padding: 10px 12px; }
+  .mtab-k { margin-top: 2px; font-size: 12px; }
+  .mtab-i .qi { width: 18px; height: 18px; }
+  .mtab-t { font-size: 15.5px; }
   .mtab-m { font-size: 12px; }
-  .detail { grid-template-columns: minmax(0, 1fr); min-height: 0; padding: 12px 14px; }
-  .mock { display: none; }
-  .detail-kind { font-size: 15.5px; }
-  .terms { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-  .term-l { font-size: 11px; }
-  .term-v { min-height: 0; font-size: 18px; }
-  .term-lives .qi { width: 20px; height: 20px; }
-  .term-lives small { display: none; }
-  .detail-pool { margin-top: 10px; gap: 4px 12px; font-size: 12.5px; }
+  .terms { font-size: 13px; gap: 4px 12px; }
+  .detail-pool { gap: 4px 12px; font-size: 12.5px; }
   .filters { gap: 6px; }
   .filters-lab { width: 100%; font-size: 12.5px; }
   .fsum { height: 36px; max-width: 100%; padding: 0 11px; font-size: 12.5px; }
   .filters-edit { margin-left: 0; height: 36px; font-size: 12.5px; }
   .filters-reset { height: 36px; }
-  .cta { flex-direction: column; align-items: stretch; gap: 10px; }
-  .play { width: 100%; min-width: 0; height: 56px; border-radius: 14px; font-size: 18px; }
-  .cta-hint { display: none; }
+  .launch { flex-direction: column; align-items: stretch; gap: 12px; padding-top: 14px; }
+  .play { width: 100%; min-width: 0; height: 58px; font-size: 18px; }
+  .play-key { display: none; }
   .cta-guest { display: block; margin: -4px 0 0; text-align: center; font-size: 12px; color: var(--text3); }
-  .quota { margin: 0; text-align: center; }
   .st-side { gap: 10px; padding: 14px; }
   .how-pop { top: 56px; right: 14px; max-width: calc(100% - 28px); }
   .band { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -802,7 +760,7 @@ svg.medal { width: 24px; height: 24px; display: block; }
 }
 /* На тач-устройствах подсказка клавиш не нужна при любой ширине. */
 @media (hover: none) {
-  .cta-hint { display: none; }
+  .play-key { display: none; }
 }
 
 /* ── Панель «Мои рекорды» (08.09.2026) ──────────────────────────────
@@ -2419,8 +2377,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
   var MISTAKES_RUN_SIZE = CFG.mistakes_run_size;  // размер целевого забега (config.py)
 
   /* Подписи карточек режимов (сама механика — только из CFG.modes).
-     mock — какой макет виджета ответа нарисовать на карточке: тип вопроса
-     объясняется картинкой, а не абзацем текста. */
+     kind — суть режима словами: какой вид задач ждёт игрока. */
   /* ⚠️ ИКОНКИ, А НЕ ЭМОДЗИ (сессия 9, фаза 11). Эмодзи рисует система:
      одна и та же «🔥» выглядит по-разному на Windows, macOS и Android,
      всегда цветная мимо палитры и не подчиняется теме. Картинки берём из
@@ -2428,17 +2385,12 @@ body.on-final .rush-wrap { max-width: 1160px; }
      разметка через `_icon.html`. */
   var ICONS = window.QLS_ICONS || {};
   var MODE_META = {
-    bullet:  { icon: 'bolt',   kind: 'Данетки: Верно или Неверно',
-               mock: 'toggle' },
-    blitz:   { icon: 'flame',  kind: 'Один верный ответ',
-               mock: 'radio' },
-    rapid:   { icon: 'target', kind: 'Несколько верных ответов',
-               mock: 'check' },
-    classic: { icon: 'keypad', kind: 'Числовой ответ без решения',
-               mock: 'input' },
+    bullet:  { icon: 'bolt',   kind: 'Данетки: Верно или Неверно' },
+    blitz:   { icon: 'flame',  kind: 'Один верный ответ' },
+    rapid:   { icon: 'target', kind: 'Несколько верных ответов' },
+    classic: { icon: 'keypad', kind: 'Числовой ответ без решения' },
     figure:  { icon: 'chart',
-               kind: 'как разбор у доски: найди первый неверный шаг в чужом решении',
-               mock: 'audit' }
+               kind: 'как разбор у доски: найди первый неверный шаг в чужом решении' }
   };
   var MODE_ORDER = ['bullet', 'blitz', 'rapid', 'classic', 'figure'];
 
@@ -2674,35 +2626,6 @@ body.on-final .rush-wrap { max-width: 1160px; }
      ⚠️ КЛИК ПО ВКЛАДКЕ ТОЛЬКО ВЫБИРАЕТ РЕЖИМ (решение владельца 17.09.2026):
      раунд начинают кнопка «Играть» и Enter. */
 
-  /* Макет виджета ответа — статичная картинка выбранного режима.
-     Показать «данетку» дешевле, чем описать её словами. */
-  function buildMock(kind) {
-    var box = document.createElement('div');
-    var html = '';
-    if (kind === 'toggle') {
-      html = '<div class="mock-two"><span class="mock-yn on">Верно</span>'
-        + '<span class="mock-yn">Неверно</span></div>';
-    } else if (kind === 'input') {
-      html = '<div class="mock-num">12,5<i></i></div>';
-    } else if (kind === 'audit') {
-      box.className = 'mock-audit';
-      html = '<div class="mock-chart"><i></i><b></b></div>'
-        + '<div class="mock-steps"><span></span><span></span><span></span><span></span></div>';
-    } else if (kind === 'tiles') {
-      html = '<div class="mock-tiles"><span></span><span></span><span></span><span></span></div>';
-    } else {
-      // radio (один верный) и check (несколько верных) — разная фигура
-      // маркера и разное число «выбранных»: в рапиде их два.
-      var isCheck = kind === 'check';
-      (isCheck ? [1, 0, 1] : [1, 0, 0]).forEach(function (on) {
-        html += '<div class="mock-opt"><i class="' + (isCheck ? 'sq' : '')
-          + (on ? ' on' : '') + '"></i></div>';
-      });
-    }
-    box.innerHTML = html;
-    return box;
-  }
-
   /* ⚠️ `poolCounts` — счётчики ПОД ТЕКУЩИМ ФИЛЬТРОМ (их обновляет
      refreshCounts). `CFG.pool_counts` — весь пул режима: по нему сервер
      решает, рисовать ли вкладку вообще. */
@@ -2747,9 +2670,13 @@ body.on-final .rush-wrap { max-width: 1160px; }
       if (!m || !CFG.pool_counts[key]) return;
       var tab = grid.querySelector('.mtab[data-mode="' + key + '"]');
       if (!tab) return;
-      var meta = MODE_META[key] || { icon: '', kind: '', mock: 'radio' };
+      var meta = MODE_META[key] || { icon: '', kind: '' };
       var icon = tab.querySelector('.mtab-i');
       if (icon && !icon.innerHTML) icon.innerHTML = ICONS[meta.icon] || '';
+      // Суть режима словами — на самой карточке: выбирая режим, игрок
+      // сравнивает виды задач, а не только минуты.
+      var kind = tab.querySelector('.mtab-k');
+      if (kind) kind.textContent = meta.kind;
       var avail = availFor(key);
       var playable = isPlayable(key);
       tab.querySelector('.mtab-n').textContent = avail.toLocaleString('ru-RU');
@@ -2760,7 +2687,6 @@ body.on-final .rush-wrap { max-width: 1160px; }
       tab.setAttribute('aria-checked', on ? 'true' : 'false');
       tab.tabIndex = on ? 0 : -1;
     });
-    $('key-last').textContent = String(Math.max(1, shownModes().length));
     paintModeDetail();
     paintPracticeBand();
     // Таблица и статистика — всегда в режиме, выбранном слева. `LB` объявлен
@@ -2778,13 +2704,13 @@ body.on-final .rush-wrap { max-width: 1160px; }
   function paintModeDetail() {
     var m = CFG.modes[mode];
     if (!m || !$('mode-detail')) return;
-    var meta = MODE_META[mode] || { kind: '', mock: 'radio' };
-    $('detail-kind').textContent = meta.kind;
+    var meta = MODE_META[mode] || { kind: '' };
     $('term-time').textContent = durationText(m.duration);
     $('term-bonus').textContent = formatSec(m.time_correct);
     // Запас жизней — теми же иконками, что в игре.
-    $('term-lives').innerHTML = new Array(m.lives + 1).join(ICONS.heart_fill || '')
-      + '<small>ошибка стоит жизни</small>';
+    $('term-lives').innerHTML = new Array(m.lives + 1).join(ICONS.heart_fill || '');
+    $('term-lives').setAttribute('aria-label',
+      m.lives + ' ' + plural(m.lives, ['жизнь', 'жизни', 'жизней']));
 
     var avail = availFor(mode);
     var pool = $('detail-pool');
@@ -2812,17 +2738,8 @@ body.on-final .rush-wrap { max-width: 1160px; }
         + (server ? '' : '<i>· на этом устройстве</i>');
     }
 
-    var mock = $('mode-mock');
-    mock.innerHTML = '';
-    mock.appendChild(buildMock(meta.mock));
-
     $('play-label').textContent = 'Играть · ' + m.title;
     $('play-btn').disabled = !isPlayable(mode);
-    var quota = $('quota-num');
-    if (quota && CFG.ranked_quota) {
-      quota.textContent = ((CFG.ranked_quota.used || {})[mode] || 0)
-        + ' из ' + CFG.ranked_quota.max;
-    }
     $('lb-title').textContent = m.title;
     var msTitle = document.getElementById('ms-title');
     if (msTitle) msTitle.textContent = m.title;
@@ -3888,8 +3805,6 @@ body.on-final .rush-wrap { max-width: 1160px; }
     }
     // Своя строка — внизу всегда, когда она есть: место, дата, счёт.
     if (d.me) pin.appendChild(lbRowNode(d.me, true));
-    $('lb-total').textContent = d.total_players
-      ? 'Игроков в таблице: ' + d.total_players.toLocaleString('ru-RU') : '';
   }
 
   function loadBoard() {
@@ -5568,7 +5483,12 @@ body.on-final .rush-wrap { max-width: 1160px; }
     summary = localSummary();
     if (window.weco) weco.track('game_end', { mode: mode, reason: endReason, score: score, answered: answered, correct: correctCount });
     function done() {
-      renderModeTabs();  // освежить рекорд и квоту к возврату на старт
+      renderModeTabs();  // освежить рекорд к возврату на старт
+      /* ⚠️ ДОСКА ПЕРЕЗАПРАШИВАЕТСЯ ПОСЛЕ КАЖДОГО РАУНДА (19.12.2026).
+         renderModeTabs тянет её только при смене режима, а страница не
+         перезагружается: вернувшись на старт, игрок видел доску с момента
+         открытия страницы — без своего нового результата. */
+      if ($('lb-card')) { LB.mode = mode; loadBoard(); }
       paintFinal();
       // История нужна двум карточкам. Тянем ПОСЛЕ отрисовки: экран итога не
       // имеет права ждать этот запрос, карточки появятся, когда ответ придёт.
