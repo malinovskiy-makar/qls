@@ -327,7 +327,8 @@ try {
     await sp2.setViewportSize({ width: 1600, height: 900 });
     check('d.nav_staff_measure_is_worst_case', await sp2.evaluate(() =>
       !!document.querySelector('nav.site-nav > .nav-links .nav-link.is-new .nav-flag')
-      && document.querySelector('.nav-user span:last-child').textContent.trim() === 'Преподаватель Пробный'));
+      // 19.12.2026: имени в шапке нет (уголок профиля — круг и меню), худший случай — метка NEW.
+      && !document.querySelector('.nav-user span:last-child:not(.nav-ava)')));
     const violations = [];
     let rowFrom = null, nameFrom = null, minRow = Infinity, minName = Infinity;
     for (let w = 700; w <= 1920; w += 1) {
@@ -337,7 +338,7 @@ try {
         nav.style.width = 'max-content';
         const need = nav.getBoundingClientRect().width;
         nav.style.width = '';
-        const name = nav.querySelector('.nav-user span:last-child');
+        const name = nav.querySelector('.nav-user span:last-child:not(.nav-ava)');
         return {
           need,
           row: getComputedStyle(nav.querySelector(':scope > .nav-links')).display !== 'none',
@@ -351,7 +352,7 @@ try {
       if (m.name) minName = Math.min(minName, slack); else minRow = Math.min(minRow, slack);
       if (slack < (m.name ? NAME_MARGIN : ROW_MARGIN)) violations.push({ w, need: Math.round(m.need * 10) / 10, name: m.name });
     }
-    check('d.nav_staff_row_margin', violations.length === 0 && rowFrom !== null && nameFrom !== null,
+    check('d.nav_staff_row_margin', violations.length === 0 && rowFrom !== null,
       { violations: violations.slice(0, 6), count: violations.length, rowFrom, nameFrom,
         minRow: Math.round(minRow * 10) / 10, minName: Math.round(minName * 10) / 10 });
     await staffCtx.close();

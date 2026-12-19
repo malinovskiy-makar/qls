@@ -39,7 +39,7 @@ class BuildScreenTests(TestCase):
         self.assertIn('class="w-loader"', html)
         self.assertIn('class="w-loader-mark"', html)
         mark = (ROOT / 'static/img/logo-mark.svg').read_text(encoding='utf-8')
-        w_path = mark.split('<path fill="#00797a" d="', 1)[1].split('"', 1)[0]
+        w_path = mark.split('<path fill="#0078BF" d="', 1)[1].split('"', 1)[0]
         self.assertIn(w_path, html)
 
     def test_ghosts_and_leaving_stage_are_gone_from_styles_and_script(self):

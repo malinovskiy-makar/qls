@@ -525,35 +525,53 @@ class LogoutTests(TestCase):
         self.assertNotIn('class="nav-user', html)
 
     def test_header_form_is_post_with_csrf(self):
+        # С 19.12.2026 выход — пункт меню профиля, а не кнопка в шапке.
         self.client.force_login(self.user)
         html = self.client.get('/catalog/').content.decode('utf-8')
-        form = html.split('<form class="nav-logout"', 1)[1].split('</form>', 1)[0]
-        self.assertIn('method="post"', form)
+        menu = html.split('id="nav-menu"', 1)[1]
+        form = menu.split('<form method="post" action="/logout/">', 1)[1].split('</form>', 1)[0]
         self.assertIn('csrfmiddlewaretoken', form)
+        self.assertIn('>Выйти', form.replace('\n', '').replace(' ', ''))
+        self.assertNotIn('class="nav-logout"', html)
 
 
 class ProfileChipTests(TestCase):
-    """Плашка профиля: круг с инициалами и имя, всё — одна ссылка."""
+    """Уголок профиля (19.12.2026): в шапке круг с инициалами — кнопка, а имя, «Профиль»,
+    «Сообщить о проблеме», «Документы» и «Выйти» — в меню по клику на круг."""
+
+    def _corner(self, user):
+        self.client.force_login(user)
+        html = self.client.get('/catalog/').content.decode('utf-8')
+        button = html.split('class="nav-user"', 1)[1].split('</button>', 1)[0]
+        menu = html.split('id="nav-menu"', 1)[1].split('</form>', 1)[0]
+        return html, button, menu
 
     def test_initials_from_first_and_last_name(self):
         user = User.objects.create_user(username='nav_chip', password=PASSWORD,
                                         role='student', first_name='Иван',
                                         last_name='Петров')
-        self.client.force_login(user)
-        html = self.client.get('/catalog/').content.decode('utf-8')
-        chip = html.split('<a class="nav-user', 1)[1].split('</a>', 1)[0]
-        self.assertIn('ИП', chip)
-        self.assertIn('Иван Петров', chip)
-        self.assertIn('href="/profile/"', html.split('<a class="nav-user', 1)[0][-40:]
-                      + '<a class="nav-user' + chip)
+        html, button, menu = self._corner(user)
+        self.assertIn('ИП', button)
+        self.assertNotIn('Иван Петров', button)          # имени в шапке нет
+        self.assertIn('aria-expanded="false"', html.split('class="nav-user"', 1)[1][:200])
+        self.assertIn('Иван Петров', menu)
+        self.assertIn('nav_chip', menu)                   # логин под именем
+        self.assertIn('href="/profile/"', menu)
+        self.assertIn('data-fb-open', menu)
 
     def test_initials_fall_back_to_username(self):
         user = User.objects.create_user(username='zebra', password=PASSWORD,
                                         role='student')
-        self.client.force_login(user)
-        html = self.client.get('/catalog/').content.decode('utf-8')
-        chip = html.split('<a class="nav-user', 1)[1].split('</a>', 1)[0]
-        self.assertIn('Z', chip)
+        html, button, menu = self._corner(user)
+        self.assertIn('Z', button)
+        # Имя совпадает с логином — второй строкой его не повторяем.
+        self.assertNotIn('nav-menu-login', menu)
+
+    def test_no_feedback_button_in_header(self):
+        user = User.objects.create_user(username='nav_nofb', password=PASSWORD, role='student')
+        html, _, _ = self._corner(user)
+        self.assertNotIn('class="fb-btn', html)
+        self.assertNotIn('Проблема или предложение</span>', html)
 
 
 class NavMarkupTests(TestCase):

@@ -38,7 +38,7 @@
       <span class="vp-count"><span class="vp-count-w">отвечено </span><b id="vp-answered">{{ answered_count }}</b> из {{ total }}</span>
       <span class="vp-save" id="vp-save-state" role="status">✓ сохранено</span>
       {# Шапка сайта на этом экране спрятана, а тему переключать надо: кнопка жмёт её скрытый переключатель (реализация одна на сайт). #}
-      <button type="button" class="vp-icon-btn" id="vp-theme" aria-label="Сменить тему" title="Светлая / тёмная тема">☾</button>
+      <button type="button" class="vp-icon-btn" id="vp-theme" aria-label="Сменить тему" title="Светлая / тёмная тема">{% include '_theme_icon.html' %}</button>
       <button type="button" class="vp-btn" id="vp-submit">Сдать<span class="vp-wide-only">&nbsp;работу</span></button>
     </div>
   </div>
