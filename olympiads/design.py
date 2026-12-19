@@ -178,6 +178,16 @@ def home_card(row):
     }
 
 
+def _section_title(code, title, cards):
+    """«II уровень · перечень 2026/27»: сезон, если он у всех карточек раздела один."""
+    if code == 'other':
+        return title
+    years = {c['row'].get('level_year') for c in cards}
+    if len(years) == 1 and None not in years and '' not in years:
+        return '{} · перечень {}'.format(title, years.pop())
+    return title
+
+
 def home_sections(rows):
     """Главная по макету: ВсОШ отдельно сверху, дальше по уровням перечня.
 
@@ -198,7 +208,7 @@ def home_sections(rows):
     order = {slug: i for i, slug in enumerate(HOME_ORDER)}
     for code in buckets:
         buckets[code].sort(key=lambda c: order.get(c['olympiad'].slug, len(order)))
-    sections = [{'title': title, 'cards': buckets[code]}
+    sections = [{'title': _section_title(code, title, buckets[code]), 'cards': buckets[code]}
                 for code, title in LEVEL_SECTIONS if buckets[code]]
     return hero, sections
 
@@ -559,11 +569,15 @@ def diploma_panels(olympiad):
 def level_fact(olympiad, level):
     if olympiad.kind == Olympiad.Kind.VSOSH:
         return 'Государственная, выше перечня'
+    # Аудит 19.12: уровень меняется от сезона к сезону (МОШ II → III,
+    # Плехановская III → II), поэтому сезон перечня подписан всегда.
+    year = getattr(level, 'academic_year', '') or ''
     if level and getattr(level, 'level', None):
-        return '{} уровень перечня'.format({1: 'I', 2: 'II', 3: 'III'}.get(level.level, level.level))
+        return '{} уровень перечня {}'.format(
+            {1: 'I', 2: 'II', 3: 'III'}.get(level.level, level.level), year).strip()
     if olympiad.kind == Olympiad.Kind.INTERNATIONAL:
         return 'Международная'
-    return 'Вне перечня'
+    return 'Вне перечня {}'.format(year).strip()
 
 
 def result_extras(olympiad, variant, scored, max_score, both=None):
