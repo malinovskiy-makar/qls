@@ -824,7 +824,7 @@ math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle) { displ
   -webkit-mask-image: linear-gradient(to right, black calc(100% - 18px), transparent 100%);
   mask-image: linear-gradient(to right, black calc(100% - 18px), transparent 100%);
 }
-.ff-note { margin-top: 5px; font-size: 11px; color: var(--text2); line-height: 1.45; }
+.ff-note { margin-top: 5px; font-size: 11px; font-weight: 400; color: var(--text2); line-height: 1.45; }
 
 /* Строка списка функций в режиме построения графиков: цвет, формула, крестик
    и своё имя под ними. Пустая строка внизу выглядит так же, только без имени

@@ -219,22 +219,14 @@ class StolPolishBrowserTest(StaticLiveServerTestCase):
               'обычные панели после фокуса не те же: %s → %s' % (foc['normalBefore'], foc['normalAfter']))
         check(not foc['errors'], 'фокус: ошибки страницы %s' % foc['errors'])
 
-        # Фаза 6: метки у названия, ровные колонки, без чередования, без прокрутки.
+        # Фаза 6: без чередования, без прокрутки, метки не в rail-meta.
+        # ⚠️ С 19.12 (PR 17, выбор владельца) выдача — КАРТОЧКИ в три колонки, а не
+        # строки списка: проверки «ровной колонки темы и звёзд» и «метка правее
+        # названия» описывали строку и к карточке не применимы — сняты.
         for theme in ('light', 'dark'):
             box = data['rows ' + theme]
             rows = box['rows']
             check(box['n'] >= 12, '%s: в выдаче %d строк, нужно не меньше 12' % (theme, box['n']))
-            lefts = [r['topicLeft'] for r in rows if r['topicLeft'] is not None]
-            widths = [r['topicW'] for r in rows if r['topicW'] is not None]
-            stars = [r['starsRight'] for r in rows if r['starsRight'] is not None]
-            check(lefts and max(lefts) - min(lefts) <= 1, '%s: левый край чипа темы гуляет %s' % (theme, sorted(set(lefts))))
-            check(widths and max(widths) - min(widths) <= 1, '%s: ширина чипа темы гуляет %s' % (theme, sorted(set(widths))))
-            check(stars and max(stars) - min(stars) <= 1, '%s: правый край звёзд гуляет %s' % (theme, sorted(set(stars))))
-            marked = [r for r in rows if r['markLeft'] is not None]
-            check(len(marked) >= 3, '%s: строк с метками %d' % (theme, len(marked)))
-            for r in marked:
-                check(r['markLeft'] > r['titleRight'] - 1 and (r['topicLeft'] is None or r['markLeft'] < r['topicLeft']),
-                      '%s: метка не у названия (%s)' % (theme, r))
             check(sum(r['metaMarks'] for r in rows) == 0, '%s: метки остались в rail-meta' % theme)
             bgs = [r['bg'] for r in rows]
             check(all(a == b for a, b in zip(bgs, bgs[1:])), '%s: цвет строк чередуется %s' % (theme, sorted(set(bgs))))
