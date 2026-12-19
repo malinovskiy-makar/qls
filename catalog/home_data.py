@@ -208,9 +208,11 @@ SOCIALS = (
     {'key': 'tg', 'label': 'Telegram', 'handle': '@weconomics_ru',
      'url': 'https://t.me/weconomics_ru',
      'about': 'Разборы задач, даты олимпиад, новости сайта'},
-    {'key': 'tt', 'label': 'TikTok', 'handle': '', 'url': '',
+    {'key': 'tt', 'label': 'TikTok', 'handle': 'Weconomics',
+     'url': 'https://www.tiktok.com/t/ZPL7h6mAn',
      'about': 'Экономика за минуту'},
-    {'key': 'ig', 'label': 'Instagram', 'handle': '', 'url': '',
+    {'key': 'ig', 'label': 'Instagram', 'handle': '@weconomics.ai',
+     'url': 'https://www.instagram.com/weconomics.ai/',
      'about': 'Задачи и жизнь команды'},
 )
 

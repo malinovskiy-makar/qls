@@ -7,6 +7,7 @@
 выходит на экран заглушкой.
 """
 from datetime import date, timedelta
+from unittest import mock
 
 from django.test import TestCase
 
@@ -151,7 +152,20 @@ class HomePageTests(TestCase):
         for stub in ('@ссылка', 'роль, одна строка', 'href="#"', 'Здесь будет'):
             self.assertNotIn(stub, html)
         self.assertIn('href="https://t.me/weconomics_ru"', html)
-        self.assertNotIn('TikTok', html)
+
+    def test_instagram_card_carries_the_meta_footnote(self):
+        """Instagram на странице — значит, рядом сноска про Meta (запрещена в России)."""
+        html = self.client.get('/').content.decode()
+        self.assertIn('href="https://www.instagram.com/weconomics.ai/"', html)
+        self.assertIn('href="https://www.tiktok.com/t/ZPL7h6mAn"', html)
+        self.assertIn('признана экстремистской организацией', html)
+
+    def test_social_without_url_is_hidden_with_its_footnote(self):
+        only_tg = tuple(s for s in home_data.SOCIALS if s['key'] == 'tg')
+        with mock.patch.object(home_data, 'SOCIALS', only_tg):
+            html = self.client.get('/').content.decode()
+        self.assertNotIn('Instagram', html)
+        self.assertNotIn('экстремистской', html)
 
     def test_template_comments_never_reach_the_page(self):
         """Многострочный {# #} Django не считает комментарием и печатает на экран (поймано 19.12)."""
