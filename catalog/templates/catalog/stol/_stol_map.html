@@ -65,13 +65,13 @@
                       <button type="button" class="tmap-theme-row" data-open="theme" data-theme="{{ t.n }}" aria-expanded="false">
                         <span class="tmap-arrow" aria-hidden="true"></span>
                         <span class="tmap-theme-name">{{ t.title }}</span>
-                        {% if t.count %}<span class="tmap-theme-cnt" title="{{ t.count }} задач по тегам темы">{{ t.count }}</span>{% else %}<span class="tmap-theme-cnt tmap-cnt--none" title="счётчик задач у тегов темы не задан">–</span>{% endif %}
+                        {% if t.count %}<span class="tmap-theme-cnt" title="{{ t.count }} задач каталога по теме">{{ t.count }}</span>{% else %}<span class="tmap-theme-cnt tmap-cnt--none" title="этой темы в каталоге нет">–</span>{% endif %}
                       </button>
                       <div class="tmap-theme-body" hidden>
                         {% for g in t.tags %}
                           <button type="button" class="tmap-tag-row" data-go-tag="{{ g.id }}">
                             <span class="tmap-tag-name">{{ g.label }}</span>
-                            {% if g.count %}<span class="tmap-tag-cnt">{{ g.count }}</span>{% else %}<span class="tmap-tag-cnt tmap-cnt--none" title="счётчика нет, тег размечается вручную">–</span>{% endif %}
+                            {% if g.count %}<span class="tmap-tag-cnt" title="{{ g.count }} задач каталога с тегом">{{ g.count }}</span>{% else %}<span class="tmap-tag-cnt tmap-cnt--none" title="этого тега в каталоге нет">–</span>{% endif %}
                           </button>
                         {% endfor %}
                       </div>

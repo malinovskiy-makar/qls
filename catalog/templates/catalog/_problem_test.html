@@ -22,11 +22,11 @@
   </ul>
 
   <div class="tq-msg tq-msg--wrong" id="msg-wrong" role="status">
-    {% include '_icon.html' with name='close' %}<span><b>Не то</b> {% if test.multi %}какой-то вариант лишний или чего-то не хватает{% else %}попробуйте другой вариант{% endif %}</span>
+    {% include '_icon.html' with name='close' %}<span><b>Не то.</b> {% if test.multi %}Какой-то вариант лишний или чего-то не хватает{% else %}Попробуйте другой вариант{% endif %}</span>
     <span class="cnt" id="msg-cnt" hidden></span>
   </div>
   <div class="tq-msg tq-msg--ok" id="msg-ok" role="status">{% include '_icon.html' with name='check' %}<b id="ok-sub">Верно</b></div>
-  <div class="tq-msg tq-msg--show" id="msg-show" role="status">{% include '_icon.html' with name='info' %}<span><b>Правильный ответ: <span id="show-labels"></span>.</b> Ниже видно, что вы отмечали и что надо было.</span></div>
+  <div class="tq-msg tq-msg--show" id="msg-show" role="status">{% include '_icon.html' with name='info' %}<span><b>Правильный ответ: <span id="show-labels"></span>.</b> <span id="show-tail">Ниже видно, что вы отмечали и что надо было.</span></span></div>
 
   <div class="tq-row" id="row-play">
     <button class="btn btn--main" type="button" id="check-btn" disabled>Проверить</button>
