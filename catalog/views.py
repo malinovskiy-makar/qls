@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.http import urlencode
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
 from legal.guards import ai_consent_missing, ai_consent_required
@@ -1206,6 +1207,40 @@ def api_attempt(request):
 
 @require_POST
 @ai_consent_required
+def api_board_ask(request):
+    """Синий ящик доски `/board/`: вопрос помощнику про обведённый кусок.
+
+    Только вошедшему и с согласием на помощника. Тело JSON: `mode`
+    (`explain` / `mistake` / `notes`), `image` (data URL PNG или JPEG куска),
+    `problem_id` (необязательно: карточка задачи рядом). Ответ — `{reply}`;
+    отказ модели — 200 с `error` и человеческим текстом, как у чата.
+    """
+    from . import board_ask
+
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'login', 'message': 'Войдите на сайте, чтобы спросить помощника.'},
+                            status=403)
+    data = _json_body(request)
+    if not isinstance(data, dict):
+        data = {}
+    problem = None
+    if data.get('problem_id'):
+        try:
+            problem = _visible(Problem.objects.filter(pk=int(data['problem_id']))).first()
+        except (TypeError, ValueError):
+            problem = None
+    try:
+        reply = board_ask.ask(request.user, data.get('mode'), data.get('image'), problem)
+    except board_ask.BadRequest as exc:
+        return JsonResponse({'error': 'bad', 'message': str(exc)}, status=400)
+    except ai.AiUnavailable as exc:
+        message = LIMIT_TEXT % ai.daily_limit() if exc.kind == 'limit' else str(exc)
+        return JsonResponse({'error': exc.kind, 'message': message})
+    return JsonResponse({'reply': reply})
+
+
+@require_POST
+@ai_consent_required
 def api_chat(request):
     """Одна реплика помощника по задаче (ADR 0080, решение владельца 15.09.2026).
 
@@ -2046,10 +2081,122 @@ def catalog_api_problem(request, pk):
         'difficulty_str': '★' * d + '☆' * (5 - d),
         'topics':         topics,
         'problem_type':   problem.problem_type,
+        'is_test':        problem.problem_type in problem_types.TEST_TYPE_VALUES,
         'has_solution':   bool(problem.solution) and not problem.solution_needs_review,
         'sources':        [ref.source.name for ref in refs],
         'source_links':   [{'name': ref.source.name, 'url': source_url(ref)} for ref in refs],
     })
+
+
+#: Строк в выдаче поиска доски. Доске нужен короткий список «взять на лист».
+BOARD_SEARCH_LIMIT = 12
+_BOARD_ID_QUERY = re.compile(r'^#?\s*(\d{1,9})$')
+
+
+@ensure_csrf_cookie
+def catalog_api_board_search(request):
+    """Поиск задач для доски (`/board/`): JSON, только видимое каталогу.
+
+    Тот же поиск, что у каталога (`hybrid.search`: по словам, а где включено —
+    и по смыслу), но ответ — короткие строки для списка: номер, заголовок,
+    начало условия, сложность, темы, тест или нет. Полный текст доска берёт
+    из `api/problem/<id>/`, где стоит счёт разных задач (ADR 0129); здесь
+    условие обрезано, как на карточке каталога, поэтому счёта нет.
+
+    Запрос «#123» или «123» — задача по номеру, если она видима.
+
+    `ensure_csrf_cookie`: доска живёт на том же сайте (`/board/`), но страницу
+    отдаёт не Django, и куки `csrftoken` у человека может не быть. Без неё
+    проверка теста с доски (`api/test-check/`, POST) получила бы 403.
+    """
+    from . import hybrid
+
+    query = (request.GET.get('q') or '').strip()[:200]
+    if not query:
+        return JsonResponse({'error': 'empty', 'results': []}, status=400)
+    match = _BOARD_ID_QUERY.match(query)
+    if match:
+        ids = [int(match.group(1))]
+    else:
+        ids = [hit['id'] for hit in hybrid.search(query, limit=BOARD_SEARCH_LIMIT,
+                                                  content_kind='all')]
+    found = {p.pk: p for p in _visible(Problem.objects.filter(pk__in=ids))
+             .prefetch_related('topics')}
+    results = []
+    for pid in ids:
+        problem = found.get(pid)
+        if problem is None:
+            continue
+        results.append(_board_row(problem))
+    return JsonResponse({'results': results})
+
+
+def _board_row(problem):
+    snippet = re.sub(r'\s+', ' ', problem.statement or '').strip()
+    return {
+        'id': problem.pk,
+        'title': problem.title or f'Задача #{problem.pk}',
+        'snippet': snippet[:160] + ('…' if len(snippet) > 160 else ''),
+        'difficulty': problem.difficulty or 0,
+        'topics': [t.name for t in problem.topics.all()][:3],
+        'is_test': problem.problem_type in problem_types.TEST_TYPE_VALUES,
+    }
+
+
+#: Кандидатов на одно место домашки: «Заменить» листает их по кругу.
+BOARD_HOMEWORK_CANDIDATES = 6
+
+
+def catalog_api_board_homework(request):
+    """Домашка по уроку на доске: четыре места и кандидаты на каждое.
+
+    `?ids=4812,977` — задачи, которые были на доске; `&wrong=4812` — те, где
+    тест на доске не сошёлся. Места: «на ошибку» (похожая на несошедшуюся),
+    «перенос» (похожая из другой темы), «сложнее» (та же тема, сложнее),
+    «повторение» (та же тема, не сложнее). Только видимое каталогу и без
+    задач, что уже были на доске. Ответа и решения в строках нет.
+
+    Учеников доска не знает, поэтому «старая тема ученика» здесь не
+    считается: это место — «повторение» темы урока.
+    """
+    def ints(name):
+        out = []
+        for chunk in (request.GET.get(name) or '').split(',')[:20]:
+            if chunk.strip().isdigit():
+                out.append(int(chunk))
+        return out
+
+    on_board = list(_visible(Problem.objects.filter(pk__in=ints('ids')))
+                    .prefetch_related('topics', 'similar_problems'))
+    if not on_board:
+        return JsonResponse({'error': 'empty', 'slots': []}, status=400)
+    wrong = set(ints('wrong'))
+    seen = {p.pk for p in on_board}
+    topics = {t.pk for p in on_board for t in p.topics.all()}
+    level = max((p.difficulty or 0) for p in on_board)
+    base = _visible(Problem.objects.exclude(pk__in=seen)).prefetch_related('topics')
+
+    def similar_to(problems):
+        ids = [s.pk for p in problems for s in p.similar_problems.all() if s.pk not in seen]
+        rows = {p.pk: p for p in base.filter(pk__in=ids)}
+        return [rows[i] for i in dict.fromkeys(ids) if i in rows]
+
+    failed = [p for p in on_board if p.pk in wrong] or on_board
+    near = similar_to(failed)
+    transfer = [p for p in similar_to(on_board) if not topics & {t.pk for t in p.topics.all()}]
+    same_topic = base.filter(topics__in=topics).distinct()
+    harder = list(same_topic.filter(difficulty__gt=level).order_by('difficulty', 'pk')[:BOARD_HOMEWORK_CANDIDATES])
+    repeat = list(same_topic.filter(difficulty__lte=max(level, 1)).order_by('-difficulty', 'pk')[:BOARD_HOMEWORK_CANDIDATES])
+    slots = [
+        ('mistake', 'на ошибку', near),
+        ('transfer', 'перенос', transfer or near[1:]),
+        ('harder', 'сложнее', harder),
+        ('repeat', 'повторение', repeat),
+    ]
+    return JsonResponse({'slots': [
+        {'kind': kind, 'label': label, 'candidates': [_board_row(p) for p in rows[:BOARD_HOMEWORK_CANDIDATES]]}
+        for kind, label, rows in slots
+    ]})
 
 
 def problem_figure_svg(request, pk):
