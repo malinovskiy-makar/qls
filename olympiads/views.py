@@ -179,6 +179,7 @@ def olympiad_detail(request, slug):
             'flow': design.stage_flow(context['stages_summary'], page['facts']['nearest']),
             'ben_rows': ben_rows, 'ben_year': ben_year,
             'pass_panels': design.pass_panels(rows8),
+            'pass_note': design.pass_note(design.pass_panels(rows8)),
             'dip_panels': design.diploma_panels(olympiad),
         })
     return render(request, design.tpl('detail.html'), context)
@@ -248,6 +249,12 @@ def calendar(request):
         context['cal'] = design.calendar_months(season)
         context['mine_list'] = ([lane['olympiad'] for lane in navigator.calendar_season(
             year, user=user, only_mine=True)['lanes']] if user else [])
+        # Панель «Мои олимпиады» (макет Calendar): все олимпиады раздела чипами,
+        # отмеченные — залиты; клик ставит или снимает звёздочку (POST на follow).
+        mine_ids = {o.pk for o in context['mine_list']}
+        context['all_chips'] = [{'olympiad': o, 'name': design.display_name(o),
+                                 'on': o.pk in mine_ids}
+                                for o in design.chip_order(navigator.visible_olympiads())]
     return render(request, design.tpl('calendar.html'), context)
 
 

@@ -10,15 +10,16 @@
 <div class="om om-result{% if dispute %} om-with-chat{% endif %}">
   <div class="om-result__main">
   {% if o2 %}
-  <nav class="o2-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a><span aria-hidden="true">/</span><a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a><span aria-hidden="true">/</span><a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }}, {{ info.grades }}</a><span aria-hidden="true">/</span><span>{{ info.label }}</span></nav>
-  <h1 class="o2-res-h1">Результат: {{ info.label }}</h1>
-  <p class="o2-res-sub">Сдано {% if attempt.with_timer %}на время{% else %}без таймера{% endif %}{% if attempt.is_auto_submitted %}, время вышло{% endif %}{% if attempt.with_timer and spent %}, {{ spent }} из {{ info.minutes_label }}{% endif %}</p>
+  <nav class="o2-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a><span aria-hidden="true">/</span><a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a><span aria-hidden="true">/</span><a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }}, {{ info.grades }}</a><span aria-hidden="true">/</span><span>Результат</span></nav>
+  <h1 class="o2-res-h1">{{ res_title }}</h1>
+  <p class="o2-res-sub">Сдано {{ attempt.submitted_at|date:"j E в H:i" }}{% if attempt.is_auto_submitted %}, время вышло{% endif %}{% if attempt.with_timer and spent %}, решали {{ spent }} из {{ info.minutes_label }}{% elif not attempt.with_timer %}, без таймера{% endif %}</p>
   <div class="om-res-top{% if both %} om-res-top--two{% endif %}">
     <section class="k-card om-pad o2-score">
-      <div class="o2-score__k">Ваш балл{% if both %} за {{ info.label }}{% endif %}</div>
-      <div class="o2-score__n">{{ scored|score }}<small>{{ max_score|of_max }}</small></div>
+      {% if both %}<div class="o2-score__k">Ваш балл за {{ info.label }}</div>{% endif %}
+      <div class="o2-score__top"><div class="o2-score__n">{{ scored|score }}<small>{{ max_score|of_max }}</small></div><p class="o2-score__say">{{ res_note }}</p></div>
       {% if not both and res2.pct is not None %}{% include 'olympiads/v2/_res_scale.html' %}{% endif %}
-      <div class="meta">{% if any_ai %}Проверено ИИ по критериям жюри{% endif %}{% if pending and ai_on %}{% if any_ai %}, {% endif %}ждут проверки: {{ pending }}{% elif pending %}Без балла: {{ pending }}, сверьте с разбором и критериями жюри{% endif %}</div>
+      {% if res_parts %}<div class="o2-rparts">{% for p in res_parts %}<div class="o2-rpart"><span class="o2-rpart__t">{{ p.title }}</span><b>{{ p.score|score }}<small> из {{ p.max|score }}</small></b><i><i style="width: {{ p.pct }}%;"></i></i></div>{% endfor %}</div>{% endif %}
+      {% if pending and not ai_on %}<div class="meta">Без балла: {{ pending }}, сверьте с разбором и критериями жюри</div>{% endif %}
       {% if info.editorial_note %}<p class="meta om-mt10">{{ info.editorial_note }}.</p>{% endif %}
     </section>
     {% if both %}
@@ -33,9 +34,11 @@
   {% if res2.bars %}
   <section class="k-card om-pad om-mt14 o2-past">
     <h2 class="o2-h3">Ваш балл и проходные прошлых лет</h2>
+    <p class="o2-past__sub">{{ res2.pass.grade }} класс, в процентах от максимума: шкала этапа менялась по годам</p>
+    {% if res_verdict %}<p class="o2-past__say">{{ res_verdict }}</p>{% endif %}
     <div class="o2-past__chart" role="img" aria-label="Проходной на заключительный этап, {{ res2.pass.grade }} класс, в процентах от максимума: {% for b in res2.bars %}{{ b.year }} год {{ b.pct }} %{% if not forloop.last %}, {% endif %}{% endfor %}. Ваш результат {{ res2.pct }} %.">
       <div class="o2-past__me" style="bottom: {{ res2.me_h }}px;"><span>Вы, {{ res2.pct }} %</span></div>
-      {% for b in res2.bars %}<div class="o2-past__col"><b>{{ b.pct }} %</b><i style="height: {{ b.h }}px;"></i><span>{{ b.year }}</span></div>{% endfor %}
+      {% for b in res2.bars %}<div class="o2-past__col{% if res2.pct >= b.pct %} is-pass{% endif %}"><b>{{ b.pct }} %</b><i style="height: {{ b.h }}px;"></i><span>{{ b.year }}</span></div>{% endfor %}
     </div>
   </section>
   {% endif %}
@@ -78,28 +81,43 @@
   </section>
   {% endif %}
 
+  {% if o2 %}
+  <section class="o2-rtasks" aria-labelledby="o2-rt-h">
+    <h2 class="o2-rtasks__h" id="o2-rt-h">Задания</h2>
+    <div class="o2-rchips">{% for row in rows %}<a class="o2-rchip is-{{ row.res_cls }}" href="#r-{{ row.problem.pk }}" data-open-row>{{ row.number_label }}</a>{% endfor %}</div>
+    <ul class="o2-rlegend">{% for code, label in res_legend %}<li><i class="is-{{ code }}" aria-hidden="true"></i>{{ label }}</li>{% endfor %}</ul>
+    <input type="radio" class="sr-only o2-rf o2-rf--all" name="o2-rf" id="o2-rf-all" checked>
+    <input type="radio" class="sr-only o2-rf o2-rf--ok" name="o2-rf" id="o2-rf-ok">
+    <input type="radio" class="sr-only o2-rf o2-rf--lost" name="o2-rf" id="o2-rf-lost">
+    <input type="radio" class="sr-only o2-rf o2-rf--none" name="o2-rf" id="o2-rf-none">
+    <div class="o2-rtabs" role="group" aria-label="Показать задания"><label for="o2-rf-all">Все</label><label for="o2-rf-ok">Верные</label><label for="o2-rf-lost">Где потеряны баллы</label><label for="o2-rf-none">Без ответа</label></div>
+    <div class="k-card o2-rlist">
+    {% for row in rows %}
+    <details class="o2-rrow is-{{ row.res_cls }}" id="r-{{ row.problem.pk }}"{% if dispute.check.problem_id == row.problem.pk %} open{% endif %}>
+      <summary class="o2-rrow__sum"><span class="o2-rrow__n">{{ row.number_label }}</span><span class="o2-rrow__a"><span>Ваш ответ: <b>{{ row.given_label }}</b></span><span>Верный: <b>{{ row.correct_label }}</b></span></span>{% if stats %}<span class="meta o2-rrow__med">{% if row.median is not None %}медиана {{ row.median|score }}{% endif %}</span>{% endif %}<span class="o2-rpill is-{{ row.res_cls }}">{% if row.res_cls == 'wait' %}{% if row.status.code == 'failed' %}не проверено{% else %}проверяется{% endif %}{% elif row.score is not None %}{{ row.score|score }}{{ row.max_score|of_max }}{% else %}0{{ row.max_score|of_max }}{% endif %}</span>{% include 'olympiads/_ico.html' with name='down' %}</summary>
+      <div class="om-res-body o2-rrow__body">{% if row.problem.title|task_title %}<p class="o2-rrow__t">{{ row.problem.title|task_title }}</p>{% endif %}{% include 'olympiads/_result_body.html' %}</div>
+    </details>
+    {% endfor %}
+    </div>
+  </section>
+  {% if res_topics %}
+  <section class="o2-rtopics" aria-labelledby="o2-rtp-h">
+    <h2 class="o2-rtasks__h" id="o2-rtp-h">Подтянуть темы</h2>
+    <div class="k-card o2-rlist">{% for t in res_topics %}<div class="o2-rtopic"><div class="o2-rtopic__t"><b>{{ t.topic.name }}</b><span class="meta">{{ t.numbers_label }}</span></div><div class="o2-rtopic__l"><b>−{{ t.lost|score }}</b><span class="meta">{{ t.lost_word }}</span></div><a class="k-btn k-btn--plain k-btn--sm" href="{% url 'catalog:problem_list' %}?topic={{ t.topic.pk }}">Задачи по теме</a></div>{% endfor %}</div>
+  </section>
+  {% endif %}
+  <div class="o2-rnext">
+    <form method="post" action="{% url 'olympiads:training_start' olympiad.slug variant.pk %}" class="o2-rnext__c">{% csrf_token %}<input type="hidden" name="timer" value="0"><button type="submit"><b>Решить ещё раз без времени</b><span class="meta">{{ res_title }}</span></button></form>
+    <a class="o2-rnext__c" href="{% url 'olympiads:detail' olympiad.slug %}"><b>Вернуться к {{ olympiad.name_short }}</b><span class="meta">Все туры и сезоны</span></a>
+    {% if solutions_pdf %}<a class="o2-rnext__c" href="{{ solutions_pdf.href }}" target="_blank" rel="noopener"><b>Разборы тура</b><span class="meta">Решения жюри, PDF</span></a>{% endif %}
+  </div>
+  {% else %}
   <section class="k-card om-mt14 om-res-tasks">
     <div class="om-res-hd meta"><span class="om-grow"></span>{% if stats %}<span class="om-res-c">медиана других</span>{% endif %}<span class="om-res-c">у вас</span><span class="om-res-c om-res-c--act"></span></div>
     {% for row in rows %}
     <details class="om-res-row"{% if dispute.check.problem_id == row.problem.pk %} open{% endif %}>
       <summary class="om-res-sum"><span class="om-stepno" aria-hidden="true">{{ row.number_label }}</span><span class="om-grow om-res-t">{{ row.problem.title|task_title|default:"Задание" }}</span>{% if stats %}<span class="om-res-c meta">{% if row.median is not None %}{{ row.median|score }}{{ row.max_score|of_max }}{% else %}—{% endif %}</span>{% endif %}<span class="om-res-c om-res-me{% if row.status.code == 'no_work' or row.status.code == 'failed' %} meta{% endif %}">{% if row.status %}{{ row.status.label|nodots }}{% else %}—{% endif %}</span><span class="om-res-c om-res-c--act meta">Критерии</span></summary>
-      <div class="om-res-body">
-        {% if row.check and row.check.status == 'done' %}
-          {% for group in row.check_parts %}
-          {% if group.part %}<div class="cr-part"><span class="om-grow">{{ group.part }})</span><span class="om-score{% if group.score == group.max %} om-score--full{% endif %}">{{ group.score|score }} из {{ group.max|score }}</span></div>{% endif %}
-          {% for c in group.rows %}<div class="om-crit{% if dispute.code == c.code and dispute.check.problem_id == row.problem.pk %} om-crit--on{% endif %}"><span><span class="math-content">{{ c.text }}</span>{% if c.why and c.verdict != 'ok' %}<span class="om-crit__why">{{ c.why }}</span>{% endif %}</span><span class="om-score{% if c.score == c.max %} om-score--full{% elif c.score == 0 %} om-score--zero{% endif %}">{{ c.score|score }} из {{ c.max|score }}</span></div>{% endfor %}
-          {% endfor %}
-          {% if row.check.approximate %}<p class="meta">{% if not row.criteria and not row.review_pending %}Официальных критериев нет, оценка ориентировочная{% else %}Оценка ориентировочная: критерии не разобраны по баллам{% endif %}</p>{% endif %}
-          {% if row.check.summary %}<p class="meta om-mt10">{{ row.check.summary }}</p>{% endif %}
-        {% elif row.status.code == 'failed' %}<p class="meta">Не проверено: {% if row.check.status == 'unavailable' %}ИИ сейчас недоступен{% else %}проверка не удалась{% endif %} — балл не поставлен.</p>
-        <form method="post" action="{% url 'olympiads:training_recheck' olympiad.slug variant.pk %}" class="om-mt10">{% csrf_token %}<input type="hidden" name="problem" value="{{ row.problem.pk }}"><button type="submit" class="k-btn k-btn--main k-btn--sm">Проверить ещё раз</button></form>
-        {% elif row.status.code == 'no_work' %}<p class="meta">Решения нет — задание не проверялось, 0 баллов.</p>
-        {% elif row.comment %}<p class="meta">{{ row.comment }}</p>{% endif %}
-        {% if row.review_pending %}<p class="meta">Разбор этого задания ещё сверяется с оригиналом.</p>{% elif not ai_on and row.status.code == 'pending' %}<p class="meta">Разбор и критерии жюри — для самопроверки.</p>{% endif %}
-        {% if row.criteria and not row.check %}<details class="om-det"><summary class="om-row"><span class="om-grow om-det__t">Критерии жюри</span>{% include 'olympiads/_ico.html' with name='down' %}</summary><div class="math-content om-ref">{% include "catalog/_math_text.html" with text=row.criteria problem=row.problem %}</div></details>{% endif %}
-        {% if row.reference %}<details class="om-det"><summary class="om-row"><span class="om-grow om-det__t">Разбор задачи</span>{% include 'olympiads/_ico.html' with name='down' %}</summary><div class="math-content om-ref">{% include "catalog/_math_text.html" with text=row.reference problem=row.problem %}</div></details>{% endif %}
-        {% if row.check.status == 'done' and chat_on and user.is_authenticated and attempt.user_id == user.pk %}<div class="om-mt10"><a class="k-btn k-btn--plain k-btn--sm om-dispute-btn" href="?dispute={{ row.problem.pk }}#dispute">Оспорить оценку</a></div>{% endif %}
-      </div>
+      <div class="om-res-body">{% include 'olympiads/_result_body.html' %}</div>
     </details>
     {% endfor %}
   </section>
@@ -109,9 +127,21 @@
     <form method="post" action="{% url 'olympiads:training_start' olympiad.slug variant.pk %}">{% csrf_token %}<input type="hidden" name="timer" value="0"><button type="submit" class="k-btn k-btn--plain">Решить ещё раз без времени</button></form>
     {% if solutions_pdf %}<a class="k-btn k-btn--plain" href="{{ solutions_pdf.href }}" target="_blank" rel="noopener">Разборы тура</a>{% endif %}
   </div>
+  {% endif %}
   </div>
   {% if dispute %}{% with back=request.path dispute_number=dispute.number %}{% include 'olympiads/_dispute_panel.html' %}{% endwith %}{% endif %}
 </div>
+{% if o2 %}
+<script>
+(function () {
+  function open(id) { var d = document.getElementById(id); if (d && d.tagName === 'DETAILS') d.open = true; }
+  document.querySelectorAll('[data-open-row]').forEach(function (a) {
+    a.addEventListener('click', function () { open(a.getAttribute('href').slice(1)); });
+  });
+  if (location.hash) open(location.hash.slice(1));
+})();
+</script>
+{% endif %}
 {% if waiting %}
 <script>
 (function () {

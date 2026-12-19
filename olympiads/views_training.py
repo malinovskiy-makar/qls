@@ -299,7 +299,10 @@ def training_take(request, slug, pk):
             'criteria': criteria,
             'review_pending': review_pending,
             'has_criteria': bool(pos and pos.has_criteria),
-            'phone': _phone_way(request, attempt, problem, kind, locked),
+            # Новый вид: у теста с полем ответа («тест: числовой ответ») нет
+            # блока «Решение» — только поле, как на холсте Take; QR ему не нужен.
+            'phone': (None if design.enabled() and problem_types.is_test(problem.problem_type)
+                      else _phone_way(request, attempt, problem, kind, locked)),
             # Поля краткого ответа — ТОЛЬКО У ТЕСТА (день 30.10, У2): по типу
             # задачи, а не по наличию эталона. У развёрнутой задачи ответ на
             # пункт — не обязательно число, ей — только «Решение»: фото или
@@ -315,14 +318,18 @@ def training_take(request, slug, pk):
     # В сумму «17 из 24 за два задания» — только проверенные: «ждёт проверки» не ноль.
     done_rows = [r for r in rows if r['result'] is not None
                  and not r['result'].is_pending]
+    groups = []
     if design.enabled():
         for row in rows:
+            row['take_kind'] = design.take_kind(row)
             row['ai_state'] = _ai_state(attempt, row, request.user)
+        groups = design.take_groups(rows)
     info = navigator.tour_info(variant)
     context = _base_context(olympiad, variant, request)
     context.update({
         'attempt': attempt,
         'rows': rows,
+        'groups': groups,
         'current': current,
         'take_title': design.take_title(olympiad, info),
         'empty_numbers': [r['number'] for r in rows
@@ -352,7 +359,7 @@ def _ai_state(attempt, row, user):
     `nocrit` — критериев нет, будет разбор; `off` — проверка выключена.
     """
     from . import ai_check
-    if row['is_test']:
+    if row['is_test'] or row.get('take_kind') == 'short':
         return ''
     if not ai_check.enabled():
         return 'off'
@@ -854,6 +861,21 @@ def training_result(request, slug, pk):
     if design.enabled():   # новый раздел (OLYMPIADS_V2): шкала с проходным и столбцы прошлых лет
         context['res2'] = design.result_extras(olympiad, variant, context.get('scored'),
                                                context.get('max_score'), both)
+        # Макет Result: плитки состояний, «Ваш ответ / Верный», части и темы.
+        from collections import Counter
+        sheet_counts = Counter(attempt.uploads.values_list('problem_id', flat=True))
+        design.result_rows(context['rows'], sheet_counts)
+        context.update({
+            'res_parts': design.result_parts(context['rows']),
+            'res_topics': design.result_topics(context['rows']),
+            'res_legend': design.RESULT_LEGEND,
+            'res_verdict': design.pass_verdict(context['res2']),
+        })
+        waiting_nums = [r['number_label'] for r in context['rows'] if r['res_cls'] == 'wait']
+        context['res_title'] = design.result_title(info, variant)
+        context['res_note'] = design.score_note(context['res2'], context.get('scored'),
+                                                context.get('max_score'), waiting_nums,
+                                                context['any_ai'])
     return render(request, 'olympiads/training_result.html', context)
 
 

@@ -1,6 +1,6 @@
-{% comment %}Шкала результата: доля от максимума и отметка проходного прошлого года (если он известен).{% endcomment %}
+{% load olymp_tags %}{% comment %}Шкала результата (макет Result): доля от максимума, отметка проходного прошлого года с подписью, 0 и максимум по краям.{% endcomment %}
 <div class="o2-scale" role="img" aria-label="{{ res2.pct }} % от максимума{% if res2.pass %}, проходной {{ res2.pass.year }} года {{ res2.pass.pct }} %{% endif %}">
   <div class="o2-scale__track"><i style="width: {{ res2.pct }}%;"></i>{% if res2.pass %}<b class="o2-scale__mark" style="left: {{ res2.pass.pct }}%;"></b>{% endif %}</div>
-  {% if res2.pass %}<div class="o2-scale__note">{% if res2.gap >= 0 %}<span class="o2-scale__ok">Выше проходного {{ res2.pass.year }} года</span>{% else %}До проходного {{ res2.pass.year }} года не хватает {{ res2.gap|stringformat:"d"|cut:"-" }} % от максимума{% endif %}<span class="meta">Проходной {{ res2.pass.year }}: {{ res2.pass.value }} из {{ res2.pass.max }}</span></div>
-  {% elif res2.partial %}<div class="o2-scale__note"><span class="meta">Проходной считается по сумме всех туров этапа. Сдайте второй тур, чтобы сравнить.</span></div>{% endif %}
+  <div class="o2-scale__ticks" aria-hidden="true"><span>0</span>{% if res2.pass %}<span class="o2-scale__pl{% if res2.pass.pct > 60 %} is-end{% endif %}" style="left: {{ res2.pass.pct }}%;"><b>{{ res2.pass.here }}</b>, проходной на заключительный в {{ res2.pass.year }}</span>{% endif %}<span>{{ res2.top|score }}</span></div>
+  {% if res2.partial %}<div class="o2-scale__note"><span class="meta">Проходной считается по сумме всех туров этапа. Сдайте второй тур, чтобы сравнить.</span></div>{% endif %}
 </div>

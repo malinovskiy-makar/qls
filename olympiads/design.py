@@ -156,6 +156,13 @@ def display_name(olympiad):
     return olympiad.name_short
 
 
+def chip_order(olympiads):
+    """Чипы «Мои олимпиады» в календаре: ВсОШ, затем порядок главной; профили не отдельно."""
+    rank = {slug: i for i, slug in enumerate(HOME_ORDER)}
+    items = [o for o in olympiads if not profile_of(o)[0]]
+    return sorted(items, key=lambda o: (o.kind != 'vsosh', rank.get(o.slug, len(rank)), o.name_short))
+
+
 def home_card(row):
     olympiad = row['olympiad']
     base, subject = profile_of(olympiad)
@@ -240,6 +247,50 @@ def take_title(olympiad, info):
     if any(ch.isdigit() for ch in info['label']):
         parts.append(info['label'].lower())
     return ', '.join(p for p in parts if p)
+
+
+# Части тура (макет Take): «Часть 1, один ответ» в сетке номеров и
+# «Часть 1  один ответ, 2 балла» над заданиями. Вид части — по виду заданий.
+PART_SHORT = {'radio': 'один ответ', 'checkbox': 'несколько ответов',
+              'short': 'краткий ответ', 'full': 'задачи'}
+PART_RULE = {'radio': 'один ответ', 'checkbox': 'все верные ответы',
+             'short': 'только ответ', 'full': 'полное решение'}
+
+
+def take_kind(row):
+    """Вид задания на экране тура: radio, checkbox, short (только поле ответа) или full."""
+    if row['is_test']:
+        return row['kind']
+    return 'short' if row['answer_fields'] else 'full'
+
+
+def take_groups(rows):
+    """Задания тура по частям: номер «1.3» — часть 1.
+
+    Части — только если номер с точкой у КАЖДОГО задания и частей больше
+    одной; иначе одна группа «Задания» без заголовка (МОШ: 1…30).
+    """
+    from .templatetags.olymp_tags import points_label
+    groups = []
+    for row in rows:
+        num = str(row['number'])
+        key = num.split('.', 1)[0] if '.' in num else ''
+        if not groups or groups[-1]['key'] != key:
+            groups.append({'key': key, 'rows': []})
+        groups[-1]['rows'].append(row)
+    if len(groups) < 2 or any(not g['key'] for g in groups):
+        return [{'key': '', 'title': '', 'short': 'Задания', 'rule': '', 'rows': list(rows)}]
+    for g in groups:
+        kinds = {take_kind(r) for r in g['rows']}
+        kind = kinds.pop() if len(kinds) == 1 else ''
+        points = {r['points'] for r in g['rows']}
+        g['title'] = 'Часть ' + g['key']
+        g['short'] = g['title'] + (', ' + PART_SHORT[kind] if kind else '')
+        rule = [PART_RULE[kind]] if kind else []
+        if len(points) == 1 and None not in points:
+            rule.append(points_label(points.pop()))
+        g['rule'] = ', '.join(rule)
+    return groups
 
 
 # ── Страница олимпиады (макет Olympiad) ─────────────────────────────────
@@ -430,6 +481,28 @@ def pass_panels(score_rows):
     return panels
 
 
+def pass_note(panels):
+    """Сноска под столбцами (макет Olympiad): что значит высота и когда менялась шкала.
+
+    Смена максимума — по самим данным: год последнего старого максимума и
+    первого нового. Шкала не менялась — только первая фраза.
+    """
+    if not panels:
+        return ''
+    by_year = {}
+    for p in panels:
+        for b in p['bars']:
+            by_year.setdefault(b['year'], b['max'])
+    years = sorted(by_year)
+    note = 'Высота столбца показывает долю от максимума.'
+    changes = [(a, b) for a, b in zip(years, years[1:]) if by_year[a] != by_year[b]]
+    if len(changes) == 1:
+        a, b = changes[0]
+        note += ' По {} год этап оценивали из {} баллов, с {} года из {}.'.format(
+            a, _num(by_year[a]), b, _num(by_year[b]))
+    return note
+
+
 def diploma_panels(olympiad):
     """Пороги дипломов заключительного этапа — ТОЛЬКО из базы.
 
@@ -484,6 +557,7 @@ def result_extras(olympiad, variant, scored, max_score, both=None):
     if total is None or not top:
         return out
     out['pct'] = max(0, min(100, round(100 * float(total) / float(top))))
+    out['top'] = top
     stage = getattr(variant.stage, 'code', '') if variant.stage_id else ''
     grades = [g.grade for g in variant.grades.all()]
     if stage != 'reg' or len(grades) != 1:
@@ -501,12 +575,169 @@ def result_extras(olympiad, variant, scored, max_score, both=None):
         return out
     last = cells[-1]
     out['pass'] = {'year': last['year'], 'pct': last['pct'], 'value': last['value'],
-                   'max': last['max_value'], 'grade': grades[0]}
+                   'max': last['max_value'], 'grade': grades[0],
+                   'here': round(float(last['pct']) * float(top) / 100)}
     out['gap'] = out['pct'] - last['pct']
     out['bars'] = [{'year': c['year'], 'pct': c['pct'], 'h': max(6, round(c['pct'] * 1.6)),
                     'v': c['value'], 'max': c['max_value']} for c in cells]
     out['me_h'] = round(out['pct'] * 1.6)
     return out
+
+
+#: Состояние задания на экране результата (макет Result): цвет плитки и балла.
+RESULT_LEGEND = (('ok', 'Верно'), ('part', 'Частично'), ('bad', 'Неверно'),
+                 ('none', 'Без ответа'), ('wait', 'Проверяется'))
+
+
+def _answer_letters(raw, options):
+    """Значения вариантов теста → буквы «А, В», как в туре; чужое значение — как есть."""
+    from .templatetags.olymp_tags import opt_letter
+    order = {o['value']: i + 1 for i, o in enumerate(options)}
+    vals = [v.strip() for v in str(raw or '').split(',') if v.strip()]
+    return ', '.join(opt_letter(order[v]) if v in order else v for v in vals)
+
+
+def result_rows(rows, sheet_counts):
+    """Строки заданий для экрана результата (макет Result): состояние, «Ваш ответ» и «Верный».
+
+    Только раскладка уже посчитанного движком: баллы, статус, ответы. У теста
+    ответ буквами вариантов, у развёрнутого — «текст и 2 листа», верный — «в разборе».
+    """
+    from problems.assignment_rows import item_answer_form
+    for row in rows:
+        code = (row.get('status') or {}).get('code')
+        score, top = row.get('score'), row.get('max_score')
+        if code in ('waiting', 'pending', 'failed'):
+            cls = 'wait'
+        elif code == 'no_work' or (not row.get('answered') and not sheet_counts.get(row['problem'].pk)
+                                   and not (row.get('solution_given') or '').strip()):
+            cls = 'none'
+        elif score is not None and top and score >= top:
+            cls = 'ok'
+        elif score:
+            cls = 'part'
+        else:
+            cls = 'bad'
+        row['res_cls'] = cls
+        if problem_types_is_test(row['problem']):
+            _kind, options = item_answer_form(row['item'])
+            given = ', '.join(p['given'] for p in row['parts'] if p['given'].strip())
+            correct = ', '.join(str(p['correct'] or '') for p in row['parts'] if p['correct'])
+            row['given_label'] = _answer_letters(given, options) or 'нет'
+            row['correct_label'] = _answer_letters(correct, options) or '—'
+        else:
+            sheets = sheet_counts.get(row['problem'].pk, 0)
+            bits = []
+            if (row.get('solution_given') or '').strip():
+                bits.append('текст')
+            if sheets:
+                bits.append('{} {}'.format(sheets, _plural(sheets, 'лист', 'листа', 'листов')))
+            row['given_label'] = ' и '.join(bits) or 'нет'
+            row['correct_label'] = 'в разборе'
+    return rows
+
+
+def problem_types_is_test(problem):
+    from problems import problem_types
+    return problem_types.is_test(problem.problem_type)
+
+
+def _plural(n, one, few, many):
+    n = abs(int(n)) % 100
+    if 11 <= n <= 14:
+        return many
+    return {1: one, 2: few, 3: few, 4: few}.get(n % 10, many)
+
+
+def result_parts(rows):
+    """Карточки «Часть 1: 6 из 10» над шкалой — по тем же частям, что в туре."""
+    groups = []
+    for row in rows:
+        num = str(row.get('number_label') or row['number'])
+        key = num.split('.', 1)[0] if '.' in num else ''
+        if not key:
+            return []          # номера без частей (МОШ: 1…30) — карточек нет
+        if not groups or groups[-1]['key'] != key:
+            groups.append({'key': key, 'score': 0.0, 'max': 0.0})
+        groups[-1]['score'] += float(row.get('score') or 0)
+        groups[-1]['max'] += float(row.get('max_score') or 0)
+    if len(groups) < 2:
+        return []
+    return [{'title': 'Часть ' + g['key'], 'score': g['score'], 'max': g['max'],
+             'pct': round(100 * g['score'] / g['max']) if g['max'] else 0} for g in groups]
+
+
+def result_topics(rows, limit=3):
+    """«Подтянуть темы»: темы, где потеряно больше всего баллов (только проверенные задания)."""
+    lost = {}
+    for row in rows:
+        if row.get('res_cls') in ('ok', 'wait') or row.get('max_score') is None:
+            continue
+        miss = float(row['max_score']) - float(row.get('score') or 0)
+        if miss <= 0:
+            continue
+        for topic in row['problem'].topics.all():
+            entry = lost.setdefault(topic.pk, {'topic': topic, 'lost': 0.0, 'numbers': []})
+            entry['lost'] += miss
+            entry['numbers'].append(str(row.get('number_label') or row['number']))
+    top = sorted(lost.values(), key=lambda e: (-e['lost'], e['topic'].name))[:limit]
+    for e in top:
+        e['lost_word'] = _plural(round(e['lost']), 'балл', 'балла', 'баллов')
+        e['numbers_label'] = ('Задание ' if len(e['numbers']) == 1 else 'Задания ') + ', '.join(e['numbers'])
+    return top
+
+
+def result_title(info, variant):
+    """«Региональный этап 2025/26, 10 класс» (+ «, 2 тур», если туров несколько)."""
+    from . import navigator
+    title = '{} {}, {}'.format(navigator.stage_title(variant.stage), info['season'], info['grades'])
+    if variant.tour:
+        title += ', ' + info['label'].lower()
+    return title
+
+
+def score_note(res2, scored, max_score, waiting_nums, any_ai):
+    """Фраза рядом с большим баллом: сколько не хватило до проходного, что ещё проверяется."""
+    bits = []
+    passed = (res2 or {}).get('pass')
+    if passed and max_score and res2.get('pct') is not None and not res2.get('partial'):
+        need = float(passed['pct']) * float(max_score) / 100 - float(scored or 0)
+        if need > 0:
+            need = round(need)
+            bits.append('До проходного на заключительный не хватило {} {}.'.format(
+                need, _plural(need, 'балла', 'баллов', 'баллов')))
+        else:
+            bits.append('Это не ниже проходного на заключительный в {} году.'.format(passed['year']))
+    if waiting_nums:
+        if len(waiting_nums) == 1:
+            bits.append('Задача {} ещё проверяется.'.format(waiting_nums[0]))
+        else:
+            bits.append('Задачи {} ещё проверяются.'.format(', '.join(waiting_nums)))
+    elif any_ai:
+        bits.append('Развёрнутые решения проверил ИИ по критериям жюри.')
+    return ' '.join(bits)
+
+
+def pass_verdict(res2):
+    """Фраза под заголовком графика: в каком году такой балл прошёл бы."""
+    if not res2 or not res2.get('bars') or res2.get('pct') is None:
+        return ''
+    years = [b['year'] for b in res2['bars'] if res2['pct'] >= b['pct']]
+    last = res2['bars'][-1]
+    tail = 'В {} проходной был {} из {}.'.format(last['year'], _num(last['v']), _num(last['max']))
+    if not years:
+        return 'С таким результатом не прошли бы ни в одном из этих лет. ' + tail
+    if len(years) == 1:
+        head = 'С таким результатом вы прошли бы на заключительный в {} году.'.format(years[0])
+    else:
+        head = 'С таким результатом вы прошли бы на заключительный в {} годах.'.format(
+            ', '.join(str(y) for y in years[:-1]) + ' и ' + str(years[-1]))
+    return head + ' ' + tail
+
+
+def _num(v):
+    f = float(v)
+    return str(int(f)) if f == int(f) else str(round(f, 1)).replace('.', ',')
 
 
 MONTH_SHORT = ('янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен',
@@ -548,7 +779,7 @@ def calendar_months(season, today=None):
     import datetime
     from .navigator import CAL_MONTH_FULL, months_in_text
     today = today or datetime.date.today()
-    rows, past, undated = [], 0, []
+    rows, past, undated, past_rows = [], 0, [], []
     for lane in season['lanes']:
         olympiad = lane['olympiad']
         _base, subject = profile_of(olympiad)
@@ -558,6 +789,7 @@ def calendar_months(season, today=None):
                 continue
             reg = len(bar['events']) == 2 or event.kind in ('registration_open', 'registration_close')
             soft = bar['kind'] != 'ok'
+            gone = False
             hint = 'ожидается'
             if soft:
                 span = months_in_text(event.approx_text, season['year'])
@@ -580,10 +812,10 @@ def calendar_months(season, today=None):
                 start = event.date_start
                 end = (bar['events'][1].date_start if len(bar['events']) == 2
                        else event.date_end or start)
-                if end < today:
-                    past += 1
-                    continue
-                if event.kind == 'registration_close' or start < today:
+                gone = end < today
+                if gone:
+                    key, date = start, _span(start, end)
+                elif event.kind == 'registration_close' or start < today:
                     key, date = end, 'до\u00a0' + _day(end)
                 else:
                     key, date = start, _span(start, end)
@@ -594,10 +826,40 @@ def calendar_months(season, today=None):
                 what = stage or 'Олимпиада'
             if subject:
                 what += ', ' + subject.lower()
+            if not soft and gone:
+                # Прошедшее подтверждённое — в свёрнутый список «Прошедшие этапы» (макет Calendar).
+                past += 1
+                past_rows.append({'start': key, 'date': date, 'name': display_name(olympiad),
+                                  'logo': logo(olympiad), 'olympiad': olympiad, 'what': what})
+                continue
             rows.append({'start': key, 'date': date, 'soft': soft, 'hint': hint, 'olympiad': olympiad,
                          'name': display_name(olympiad), 'logo': logo(olympiad),
                          'what': what, 'reg': reg, 'followed': lane['followed']})
-        if not lane['bars'] and lane['undated']:
+        # Ориентир без месяца, но с числом («Предварительно 14.02.2027») на сетку
+        # полос не попадает (`months_in_text` ищет месяц словом), а дата в нём есть:
+        # показываем её строкой «предварительно», иначе событие пропадало молча.
+        left = []
+        for item in lane['undated']:
+            event = item['event']
+            exact = _text_day(event.approx_text) if event.kind != 'results' else None
+            if exact is None:
+                left.append(item)
+                continue
+            day, until = exact
+            if day < today:
+                past += 1
+                continue
+            stage = stage_title(event.stage if getattr(event, 'stage_id', None) else None)
+            reg = event.kind in ('registration_open', 'registration_close')
+            what = ('Регистрация' + (' на ' + stage[:1].lower() + stage[1:] if stage else '')
+                    if reg else (stage or 'Олимпиада'))
+            if subject:
+                what += ', ' + subject.lower()
+            rows.append({'start': day, 'date': ('до\u00a0' if until else '') + _day(day),
+                         'soft': True, 'hint': 'предварительно', 'olympiad': olympiad,
+                         'name': display_name(olympiad), 'logo': logo(olympiad),
+                         'what': what, 'reg': reg, 'followed': lane['followed']})
+        if not lane['bars'] and left and len(left) == len(lane['undated']):
             undated.append(_with_subject(olympiad))
     rows.sort(key=lambda r: (r['start'], r['soft'], r['name']))
     months = []
@@ -607,8 +869,9 @@ def calendar_months(season, today=None):
             months.append({'title': title, 'rows': []})
         months[-1]['rows'].append(r)
     undated += [_with_subject(o) for o in season['without']]
+    past_rows.sort(key=lambda r: (r['start'], r['name']))
     return {'months': months, 'past': past, 'undated': undated,
-            'rows': rows}
+            'rows': rows, 'past_rows': past_rows}
 
 
 def _text_day(text):
