@@ -339,6 +339,14 @@ class ScoreTests(TestCase):
 class PreviewTextTests(SimpleTestCase):
     """Превью — сырой TeX для KaTeX (решение 17.09.2026), не текст-заменитель."""
 
+    def test_display_only_environments_become_inline(self):
+        """`\\begin{equation*}` строчной формулой KaTeX не набирает (19.12.2026)."""
+        self.assertEqual(
+            tex_preview('Издержки: $$\n\\begin{equation*}\n TC = Q + 1\n\\end{equation*}\n$$ Найдите.'),
+            'Издержки: $TC = Q + 1$ Найдите.')
+        self.assertEqual(tex_preview(r'$$\begin{align*} a&=1\end{align*}$$'),
+                         r'$\begin{aligned} a&=1\end{aligned}$')
+
     def test_formulas_stay_tex_and_display_becomes_inline(self):
         self.assertEqual(tex_preview(r'Доля $\frac{a}{b}$ и \(x \le 3\).'),
                          r'Доля $\frac{a}{b}$ и $x \le 3$.')

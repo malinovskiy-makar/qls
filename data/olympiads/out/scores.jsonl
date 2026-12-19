@@ -13,9 +13,71 @@
 {"slug": "vseros", "stage_code": "reg", "year": 2022, "grade": 9, "score_type": "pass_to_final", "value": 138, "max_value": 200, "scope": "federal", "source": "prohodnye-2021-22"}
 {"slug": "vseros", "stage_code": "reg", "year": 2022, "grade": 10, "score_type": "pass_to_final", "value": 157, "max_value": 200, "scope": "federal", "source": "prohodnye-2021-22"}
 {"slug": "vseros", "stage_code": "reg", "year": 2022, "grade": 11, "score_type": "pass_to_final", "value": 176, "max_value": 200, "scope": "federal", "source": "prohodnye-2021-22"}
-{"slug": "vseros", "stage_code": "reg", "year": 2021, "grade": 9, "score_type": "pass_to_final", "value": 76, "max_value": 200, "scope": "federal", "source": "prohodnye-2020-21"}
-{"slug": "vseros", "stage_code": "reg", "year": 2021, "grade": 10, "score_type": "pass_to_final", "value": 76, "max_value": 200, "scope": "federal", "source": "prohodnye-2020-21"}
-{"slug": "vseros", "stage_code": "reg", "year": 2021, "grade": 11, "score_type": "pass_to_final", "value": 76, "max_value": 200, "scope": "federal", "source": "prohodnye-2020-21"}
+{"slug": "vseros", "stage_code": "reg", "year": 2021, "grade": 9, "score_type": "pass_to_final", "value": 122, "max_value": 200, "scope": "federal", "source": "prohodnye-2020-21"}
+{"slug": "vseros", "stage_code": "reg", "year": 2021, "grade": 10, "score_type": "pass_to_final", "value": 128, "max_value": 200, "scope": "federal", "source": "prohodnye-2020-21"}
+{"slug": "vseros", "stage_code": "reg", "year": 2021, "grade": 11, "score_type": "pass_to_final", "value": 156, "max_value": 200, "scope": "federal", "source": "prohodnye-2020-21"}
 {"slug": "vseros", "stage_code": "reg", "year": 2020, "grade": 9, "score_type": "pass_to_final", "value": 129, "max_value": 200, "scope": "federal", "source": "prohodnye-2019-20"}
 {"slug": "vseros", "stage_code": "reg", "year": 2020, "grade": 10, "score_type": "pass_to_final", "value": 154, "max_value": 200, "scope": "federal", "source": "prohodnye-2019-20"}
 {"slug": "vseros", "stage_code": "reg", "year": 2020, "grade": 11, "score_type": "pass_to_final", "value": 154, "max_value": 200, "scope": "federal", "source": "prohodnye-2019-20"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 5, "score_type": "winner", "value": 61, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 5, "score_type": "prize", "value": 42, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 6, "score_type": "winner", "value": 73, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 6, "score_type": "prize", "value": 50, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 7, "score_type": "winner", "value": 84, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 7, "score_type": "prize", "value": 54, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 8, "score_type": "winner", "value": 61, "max_value": 95, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 8, "score_type": "prize", "value": 50, "max_value": 95, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 9, "score_type": "winner", "value": 72, "max_value": 115, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 9, "score_type": "prize", "value": 52, "max_value": 115, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 10, "score_type": "winner", "value": 74, "max_value": 120, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 10, "score_type": "prize", "value": 48, "max_value": 120, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 11, "score_type": "winner", "value": 74, "max_value": 120, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2021, "grade": 11, "score_type": "prize", "value": 55, "max_value": 120, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2021"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 5, "score_type": "winner", "value": 50, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 5, "score_type": "prize", "value": 36, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 6, "score_type": "winner", "value": 59, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 6, "score_type": "prize", "value": 44, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 7, "score_type": "winner", "value": 56, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 7, "score_type": "prize", "value": 44, "max_value": 100, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 8, "score_type": "winner", "value": 101, "max_value": 150, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 8, "score_type": "prize", "value": 66, "max_value": 150, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 9, "score_type": "winner", "value": 102, "max_value": 150, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 9, "score_type": "prize", "value": 80, "max_value": 150, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 10, "score_type": "winner", "value": 118, "max_value": 150, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 10, "score_type": "prize", "value": 90, "max_value": 150, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 11, "score_type": "winner", "value": 103, "max_value": 150, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2022, "grade": 11, "score_type": "prize", "value": 80, "max_value": 150, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2022"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 5, "score_type": "winner", "value": 120, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 5, "score_type": "prize", "value": 85, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 6, "score_type": "winner", "value": 125, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 6, "score_type": "prize", "value": 102, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 7, "score_type": "winner", "value": 135, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 7, "score_type": "prize", "value": 73, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 8, "score_type": "winner", "value": 95, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 8, "score_type": "prize", "value": 62, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 9, "score_type": "winner", "value": 116, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 9, "score_type": "prize", "value": 94, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 10, "score_type": "winner", "value": 100, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 10, "score_type": "prize", "value": 85, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 11, "score_type": "winner", "value": 85, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2024, "grade": 11, "score_type": "prize", "value": 75, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2024"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 7, "score_type": "winner", "value": 70, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 7, "score_type": "prize", "value": 40, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 8, "score_type": "winner", "value": 65, "max_value": 180, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 8, "score_type": "prize", "value": 32, "max_value": 180, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 9, "score_type": "winner", "value": 68, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 9, "score_type": "prize", "value": 45, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 10, "score_type": "winner", "value": 80, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 10, "score_type": "prize", "value": 55, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 11, "score_type": "winner", "value": 82, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2025, "grade": 11, "score_type": "prize", "value": 65, "max_value": 160, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2025"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 7, "score_type": "winner", "value": 58, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 7, "score_type": "prize", "value": 31, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 8, "score_type": "winner", "value": 62, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 8, "score_type": "prize", "value": 41, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 9, "score_type": "winner", "value": 92, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 9, "score_type": "prize", "value": 66, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 10, "score_type": "winner", "value": 75, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 10, "score_type": "prize", "value": 51, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 11, "score_type": "winner", "value": 71, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}
+{"slug": "mosh", "stage_code": "final", "year": 2026, "grade": 11, "score_type": "prize", "value": 61, "max_value": null, "scope": "federal", "region": "", "source": "mosh-econ-diplomas-2026"}

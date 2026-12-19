@@ -3,7 +3,7 @@
 {"slug": "vernadsky", "academic_year": "2025/26", "kind": "stage", "stage_code": "qual", "date_start": "2026-03-01", "date_status": "confirmed", "source": "vernadsky-2025-26"}
 {"slug": "vernadsky", "academic_year": "2025/26", "kind": "stage", "stage_code": "final", "date_start": "2026-04-11", "date_status": "confirmed", "source": "vernadsky-2025-26"}
 {"slug": "vseros", "academic_year": "2026/27", "kind": "stage", "stage_code": "sch", "date_status": "awaiting", "approx_text": "сентябрь–октябрь; точные даты назначает каждый субъект своим приказом", "source": "vos"}
-{"slug": "vseros", "academic_year": "2026/27", "kind": "stage", "stage_code": "mun", "date_status": "awaiting", "approx_text": "ноябрь–декабрь; точные даты назначает каждый субъект своим приказом", "source": "vos"}
+{"slug": "vseros", "academic_year": "2026/27", "kind": "stage", "stage_code": "mun", "date_status": "awaiting", "approx_text": "ноябрь – до 25.12.2026 по Порядку; точные даты назначает каждый субъект своим приказом", "source": "vos"}
 {"slug": "vseros", "academic_year": "2026/27", "kind": "stage", "stage_code": "reg", "date_start": "2027-01-26", "date_status": "confirmed", "source": "vos-prikaz-692"}
 {"slug": "vseros", "academic_year": "2026/27", "kind": "stage", "stage_code": "final", "date_start": "2027-03-17", "date_end": "2027-03-24", "date_status": "confirmed", "source": "vos-prikaz-845"}
 {"slug": "dano", "academic_year": "2026/27", "kind": "registration_open", "date_start": "2026-08-31", "date_status": "confirmed", "source": "dano-2026-27"}
