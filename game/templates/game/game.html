@@ -5568,7 +5568,17 @@ body.on-final .rush-wrap { max-width: 1160px; }
     summary = localSummary();
     if (window.weco) weco.track('game_end', { mode: mode, reason: endReason, score: score, answered: answered, correct: correctCount });
     function done() {
+      // Квота зачётных — со слов сервера (`ranked_today` у зачётного итога).
+      if (summary && summary.ranked_today != null && CFG.ranked_quota) {
+        CFG.ranked_quota.used = CFG.ranked_quota.used || {};
+        CFG.ranked_quota.used[mode] = Math.min(summary.ranked_today, CFG.ranked_quota.max);
+      }
       renderModeTabs();  // освежить рекорд и квоту к возврату на старт
+      /* ⚠️ ДОСКА ПЕРЕЗАПРАШИВАЕТСЯ ПОСЛЕ КАЖДОГО РАУНДА (19.12.2026).
+         renderModeTabs тянет её только при смене режима, а страница не
+         перезагружается: вернувшись на старт, игрок видел доску с момента
+         открытия страницы — без своего нового результата. */
+      if ($('lb-card')) { LB.mode = mode; loadBoard(); }
       paintFinal();
       // История нужна двум карточкам. Тянем ПОСЛЕ отрисовки: экран итога не
       // имеет права ждать этот запрос, карточки появятся, когда ответ придёт.

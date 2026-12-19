@@ -3201,6 +3201,10 @@ def _save_result(request, state, summary):
                 continue
         if result is None:
             return None      # не смогли сохранить — забег важнее ссылки
+        if result.ranked:
+            # Новый зачётный раунд должен быть виден на доске сразу, а не
+            # через минуту кэша (см. `leaderboard.invalidate`).
+            lb.invalidate(result.mode)
         state['result_code'] = result.code
         run_state.save_run(request, state)
         if gset is not None:

@@ -372,3 +372,42 @@ class AntiCheatTests(RunHelper):
             self.client.session[run_state.RUN_ID_KEY])
         self.assertTrue(state.get('issued_at'))
         self.assertTrue(state.get('started_at'))
+
+
+class BoardFreshAfterRankedRunTests(RunHelper):
+    u"""⚠️ «НАБРАЛ БОЛЬШЕ ЛИДЕРА, А В ТАБЛИЦЕ МЕНЯ НЕТ» (19.12.2026).
+
+    Верхушка доски кэшируется на минуту (`leaderboard.top`), а строка «я»
+    считается живым запросом. Пока кэш жил, только что сыгранный зачётный
+    раунд не попадал в список: «Вы · 1 место» внизу и чужой лидер вверху, а
+    самого игрока в списке нет. Теперь сохранение зачётного раунда сбрасывает
+    кэш доски его режима.
+    """
+
+    def test_new_ranked_run_shows_up_in_a_cached_board(self):
+        from django.core.cache import cache
+        from game import leaderboard as lb
+        cache.clear()
+        rival = User.objects.create_user(username='lider', password='pw12345')
+        GameResult.objects.create(code=make_result_code(), mode='blitz',
+                                  user=rival, score=1, correct_count=5,
+                                  ranked=True, is_unfiltered=True,
+                                  economy_version=config.ECONOMY_VERSION)
+        # Доску кто-то открыл — верхушка легла в кэш.
+        for period in ('week', 'all'):
+            self.assertEqual([r['username'] for r in lb.top('blitz', period, 'score')],
+                             ['lider'])
+        self.login()
+        d = self.play()
+        self.assertTrue(d['summary']['ranked'])
+        for period in ('week', 'all'):
+            names = [r['username'] for r in lb.top('blitz', period, 'score')]
+            self.assertEqual(names, ['igrok', 'lider'], period)
+
+    def test_unranked_run_does_not_touch_the_cache(self):
+        u"""Незачётный раунд доску не меняет — и кэш ему сбрасывать незачем."""
+        from unittest import mock
+        self.login()
+        with mock.patch('game.leaderboard.invalidate') as inv:
+            self.play(correct=2)          # меньше RANKED_MIN_CORRECT
+        inv.assert_not_called()
