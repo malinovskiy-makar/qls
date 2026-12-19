@@ -26,6 +26,12 @@ class HiddenSectionTests(TestCase):
         self.client.force_login(staff)
         self.assertEqual(self.client.get(reverse('vp:index')).status_code, 200)
 
+    def test_staff_has_no_menu_item_either(self):
+        # 19.12.2026, «скрыть вп раздел»: шапка у персонала та же, что у всех.
+        staff = get_user_model().objects.create_user('vpstaff2', password='x', is_staff=True)
+        self.client.force_login(staff)
+        self.assertNotIn('Тренажёр ВП', self.client.get('/catalog/').content.decode())
+
     def test_no_menu_item_and_no_sitemap_rows(self):
         html = self.client.get('/catalog/').content.decode()
         self.assertNotIn('Тренажёр ВП', html)

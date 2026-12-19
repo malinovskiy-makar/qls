@@ -160,6 +160,13 @@ html:has(body.vp-focus) { scroll-padding-top: calc(var(--vp-bar-h, 64px) + 16px)
 .vp-clock.is-warn .vp-timer, .vp-clock.is-warn .vp-timer-cap { color: var(--amber); font-weight: 700; }
 .vp-clock.is-danger .vp-timer, .vp-clock.is-danger .vp-timer-cap { color: var(--error); font-weight: 700; }
 .vp-bar-side { min-width: 300px; display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+/* Значок темы — тот же, что в шапке сайта (`_theme_icon.html`, правила — в `_nav.html`). */
+.theme-ico { position: relative; display: block; width: 18px; height: 18px; }
+.theme-ico svg { position: absolute; inset: 0; transition: opacity .2s ease, transform .3s ease; }
+.theme-ico-sun { opacity: 0; transform: rotate(-60deg) scale(.6); }
+[data-theme="dark"] .theme-ico-moon { opacity: 0; transform: rotate(60deg) scale(.6); }
+[data-theme="dark"] .theme-ico-sun { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .theme-ico svg { transition: none; } }
 .vp-icon-btn {
   font: inherit; font-size: 17px; line-height: 1; width: 40px; height: 40px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;

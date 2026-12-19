@@ -792,6 +792,21 @@
     <p class="pf-hint pf-hint--block">Чтобы получать письма, <a class="pf-consent-link" href="/account/email/?next=%2Fprofile%2F%3Ftab%3Ddata">подтвердите почту</a>.</p>
     {% endif %}
   </div>{% endif %}
+
+  {% comment %}
+  Документы (19.12.2026, комментарий владельца «соглашения убрать, только чтобы в профиле
+  они были»): ссылки, которые раньше стояли в подвале каждой страницы, живут здесь.
+  {% endcomment %}
+  <div class="card pf-card pf-card--docs" id="pf-docs">
+    <h2 class="pf-h2">Документы</h2>
+    <div class="pf-consent-row pf-docs-row">
+      <a class="pf-consent-link" href="{% url 'legal:document' 'privacy' %}">Политика обработки данных</a>
+      <a class="pf-consent-link" href="{% url 'legal:document' 'terms' %}">Пользовательское соглашение</a>
+      <a class="pf-consent-link" href="{% url 'legal:document' 'recommendations' %}">Рекомендательные технологии</a>
+      <a class="pf-consent-link" href="{% url 'legal:document' 'cookies' %}">Политика cookie</a>
+      <a class="pf-consent-link" href="{% url 'legal:index' %}">Все документы</a>
+    </div>
+  </div>
 </div>
 
 {% comment %}
