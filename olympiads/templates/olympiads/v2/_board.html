@@ -1,0 +1,33 @@
+{% comment %}Холст для решения (базовый, 19.12.2026): ручка, маркер, ластик, линия,
+оси координат, четыре цвета, отмена и повтор. Штрихи хранятся в браузере
+(localStorage) до отправки; «Добавить как лист» превращает холст в картинку
+PNG и загружает её тем же адресом, что и фото (`training_upload`), — дальше
+лист живёт как обычный лист решения. Поведение — static/olympiads/o2_board.js.
+Без JS холста нет: остаются фото и текст. Контекст: row, attempt.{% endcomment %}
+<div class="om-sol__board o2-board" data-o2-board data-item="{{ row.item.pk }}" data-key="o2board:{{ attempt.pk }}:{{ row.item.pk }}">
+  <div class="o2-board__bar" role="toolbar" aria-label="Инструменты холста">
+    <div class="o2-board__grp" role="group" aria-label="Инструмент">
+      <button type="button" class="o2-tool" data-tool="pen" aria-pressed="true" title="Ручка"><svg class="o2-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><span class="o2-sr">Ручка</span></button>
+      <button type="button" class="o2-tool" data-tool="marker" aria-pressed="false" title="Маркер"><svg class="o2-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l-4 5h6l2-2"/><path d="M9 15l7-11 4 3-7 11z"/></svg><span class="o2-sr">Маркер</span></button>
+      <button type="button" class="o2-tool" data-tool="line" aria-pressed="false" title="Прямая линия"><svg class="o2-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5"/></svg><span class="o2-sr">Прямая линия</span></button>
+      <button type="button" class="o2-tool" data-tool="axes" aria-pressed="false" title="Оси координат"><svg class="o2-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v16h16"/><path d="M3 5l2-2 2 2M19 17l2 2-2 2"/></svg><span class="o2-sr">Оси координат</span></button>
+      <button type="button" class="o2-tool" data-tool="eraser" aria-pressed="false" title="Ластик"><svg class="o2-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h12"/><path d="M4.5 15.5l9-9 6 6-7.5 7.5H9z"/></svg><span class="o2-sr">Ластик</span></button>
+    </div>
+    <div class="o2-board__grp" role="group" aria-label="Цвет">
+      <button type="button" class="o2-color o2-color--ink" data-color="--o2-ink-canvas" aria-pressed="true"><span class="o2-sr">Чёрный</span></button>
+      <button type="button" class="o2-color o2-color--blue" data-color="--o2-ink-blue" aria-pressed="false"><span class="o2-sr">Синий</span></button>
+      <button type="button" class="o2-color o2-color--red" data-color="--o2-ink-red" aria-pressed="false"><span class="o2-sr">Красный</span></button>
+      <button type="button" class="o2-color o2-color--green" data-color="--o2-ink-green" aria-pressed="false"><span class="o2-sr">Зелёный</span></button>
+    </div>
+    <div class="o2-board__grp">
+      <button type="button" class="o2-tool" data-act="undo" title="Отменить" disabled><svg class="o2-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><span class="o2-sr">Отменить</span></button>
+      <button type="button" class="o2-tool" data-act="redo" title="Повторить" disabled><svg class="o2-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg><span class="o2-sr">Повторить</span></button>
+      <button type="button" class="o2-tool" data-act="clear" title="Очистить холст"><svg class="o2-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg><span class="o2-sr">Очистить холст</span></button>
+    </div>
+  </div>
+  <div class="o2-board__paper"><canvas class="o2-board__cv" aria-label="Холст для решения: рисуйте мышью, пальцем или пером"></canvas></div>
+  <div class="o2-board__ft">
+    <span class="o2-small" data-board-state role="status">Рисунок сохраняется в этом браузере, пока вы не добавите его в решение.</span>
+    <button type="button" class="o2-btn o2-btn--acc o2-btn--s" data-act="send">Добавить как лист решения</button>
+  </div>
+</div>

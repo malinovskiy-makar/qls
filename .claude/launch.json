@@ -190,6 +190,16 @@
         "$env:YANDEX_METRIKA_ID='12345678'; $env:GLM_API_KEY='dummy-local-check'; & 'venv313/Scripts/python.exe' manage.py runserver 8000 --noreload"
       ],
       "port": 8000
+    },
+    {
+      "name": "olymp-v2",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "$env:OLYMPIADS_PUBLIC='1'; $env:OLYMPIADS_V2='1'; $env:OLYMPIAD_AI_CHECK='1'; $env:OLYMPIAD_AI_NO_CRITERIA='1'; $env:AI_PROVIDER='glm'; $env:AI_MODEL='glm-5.3-flash'; & 'venv313/Scripts/python.exe' manage.py runserver 8440 --noreload"
+      ],
+      "port": 8440
     }
   ]
 }

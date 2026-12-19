@@ -407,6 +407,14 @@ AI_GENERATOR_DAILY_LIMIT = int(os.environ.get('AI_GENERATOR_DAILY_LIMIT', '30').
 # умолчанию, что в settings_check.py; у настоящих поставщиков не читается.
 # ⚠️ Задержка — ТОЛЬКО у `fake`: «медленный подставной ИИ» держит воркер,
 # как настоящий вызов 5–25 с, но бесплатно (стенд «Сайт не встаёт»).
+# Общий поставщик и модель слоя ИИ — из окружения, только если заданы. Не заданы —
+# как было: умолчания `problems/ai/core.py`. Нужно локально, когда ключ есть
+# только у Z.ai: AI_PROVIDER=glm, AI_MODEL=glm-5.3-flash (она же читает фото
+# листов; glm-5.3 картинок не принимает) — см. claude/olymp_v2_20261219/README.md.
+if os.environ.get('AI_PROVIDER', '').strip():
+    AI_PROVIDER = os.environ['AI_PROVIDER'].strip()
+if os.environ.get('AI_MODEL', '').strip():
+    AI_MODEL = os.environ['AI_MODEL'].strip()
 AI_FAKE_REPLY = os.environ.get('QLS_FAKE_REPLY', '{"rows": [], "note": ""}')
 AI_FAKE_DELAY_SECONDS = float(os.environ.get('AI_FAKE_DELAY_SECONDS', '0').strip() or 0)
 
@@ -907,6 +915,17 @@ GAME_FIGURE_ENABLED = os.environ.get('GAME_FIGURE_ENABLED', '') == '1'
 # владельца). Раздел собран целиком, но показывать его публике рано.
 # Персонал видит настоящие экраны и без флага — иначе разработка встанет.
 OLYMPIADS_PUBLIC = os.environ.get('OLYMPIADS_PUBLIC', '0') == '1'
+
+# Новый стиль раздела «Олимпиады» (19.12.2026): шрифты Unbounded и Golos Text,
+# бело-синяя палитра, главная карточками с логотипами, окно «Как будете решать»,
+# холст для решения. ПО УМОЛЧАНИЮ ВЫКЛЮЧЕН до приёмки владельцем: выключен —
+# раздел выглядит как раньше. Локально: OLYMPIADS_V2=1 в .env.
+# Шаблоны — olympiads/templates/olympiads/v2/, выбор — olympiads/design.py.
+OLYMPIADS_V2 = os.environ.get('OLYMPIADS_V2', '0') == '1'
+# Проверка ИИ задания без критериев жюри: один ориентировочный балл по условию
+# и эталонному ответу (MVP нового раздела, 19.12). Выключено — как раньше:
+# без критериев модель не зовём. Работает только вместе с OLYMPIAD_AI_CHECK.
+OLYMPIAD_AI_NO_CRITERIA = os.environ.get('OLYMPIAD_AI_NO_CRITERIA', '0') == '1'
 
 # Тренажёр «Высшей пробы» СКРЫТ ПО УМОЛЧАНИЮ (решение владельца 16.12.2026: на бою
 # спрятать; 19.12.2026 «скрыть вп раздел» — умолчание стало 0, чтобы дев и площадка

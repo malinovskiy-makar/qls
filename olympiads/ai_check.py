@@ -31,6 +31,8 @@ VERDICTS = ('ok', 'part', 'miss')
 SUMMARY_MAX = 600
 WHY_MAX = 400
 APPROX_NOTE = 'КРИТЕРИИ НЕ РАЗОБРАНЫ ПО БАЛЛАМ: поставь один общий балл задания.'
+NO_CRITERIA_NOTE = ('ОФИЦИАЛЬНЫХ КРИТЕРИЕВ НЕТ: оцени ориентировочно по условию и эталонному '
+                    'ответу, один общий балл задания.')
 OFF_SCHEMA = 'Проверка вернула ответ не по критериям — балл не поставлен.'
 
 _CODE = r'[KК]\s?\d{1,3}'
@@ -110,6 +112,12 @@ def plan(problem, maximum):
     """
     _reference, text = split_solution(problem.solution)
     if not text.strip():
+        # MVP нового раздела (19.12, флаг OLYMPIAD_AI_NO_CRITERIA, по умолчанию
+        # выключен): без критериев — один ориентировочный балл по условию и
+        # эталонному ответу. Эталонное РЕШЕНИЕ по-прежнему не уходит.
+        if getattr(settings, 'OLYMPIAD_AI_NO_CRITERIA', False) and maximum is not None:
+            return {'text': '', 'criteria': [], 'rules': [], 'approximate': True,
+                    'no_criteria': True, 'maximum': float(maximum)}
         return None
     scored, rules = parse_criteria(text)
     total = sum(c['max'] for c in scored)
@@ -128,7 +136,9 @@ def build_prompt(problem, parts, how, student_text, ocr_text=''):
             lines.append('%s) %s' % ((part.label or '').strip().rstrip(').') or '?',
                                      part.statement.strip()))
     lines.append('МАКСИМУМ ЗА ЗАДАНИЕ: %s' % _num(how['maximum']))
-    if how['approximate']:
+    if how.get('no_criteria'):
+        lines.append(NO_CRITERIA_NOTE)
+    elif how['approximate']:
         lines += [APPROX_NOTE, 'КРИТЕРИИ ЖЮРИ (как есть):', how['text'].strip()]
     else:
         lines.append('КРИТЕРИИ ЖЮРИ:')

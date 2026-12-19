@@ -23,6 +23,31 @@ import os
 import time
 
 
+def image_pairs(images):
+    """Картинки к вызову → [(MIME, байты)], в каком бы виде их ни передали.
+
+    В слое два вида: `catalog/attachments.py` даёт словари
+    `{media_type, data(base64)}` (так написано в `core.run`), а чат и
+    обогащение — пары `(MIME, байты)`. Поставщик, ждавший пару, разбирал
+    словарь как пару КЛЮЧЕЙ ('media_type', 'data'), признавал тип
+    неподходящим и молча выбрасывал картинку — модель видела только хеш
+    файла (найдено 19.12.2026 на проверке фото олимпиады через GLM).
+    """
+    import base64
+
+    pairs = []
+    for image in images or ():
+        if isinstance(image, dict):
+            data = image.get('data') or b''
+            if isinstance(data, str):
+                data = base64.b64decode(data)
+            pairs.append((image.get('media_type') or '', data))
+        else:
+            content_type, data = image
+            pairs.append((content_type, data))
+    return pairs
+
+
 class Reply(object):
     """Ответ поставщика: текст плюс счётчики токенов.
 
@@ -179,11 +204,13 @@ class AnthropicProvider(BaseProvider):
         content = user_text
         if images:
             content = []
-            for image in images:
-                kind = 'document' if image['media_type'] == 'application/pdf' else 'image'
+            import base64
+
+            for media_type, data in image_pairs(images):
+                kind = 'document' if media_type == 'application/pdf' else 'image'
                 content.append({'type': kind, 'source': {
-                    'type': 'base64', 'media_type': image['media_type'],
-                    'data': image['data']}})
+                    'type': 'base64', 'media_type': media_type,
+                    'data': base64.b64encode(bytes(data)).decode('ascii')}})
             content.append({'type': 'text', 'text': user_text})
 
         client = anthropic.Anthropic(api_key=self.api_key())
@@ -388,7 +415,7 @@ class OpenAIProvider(BaseProvider):
         import base64
 
         content = [{'type': 'input_text', 'text': user_text}]
-        for content_type, data in images:
+        for content_type, data in image_pairs(images):
             if content_type not in self.IMAGE_TYPES or not data:
                 continue
             content.append({
@@ -514,7 +541,7 @@ class GLMProvider(BaseProvider):
         import base64
 
         content = [{'type': 'text', 'text': user_text}]
-        for content_type, data in images:
+        for content_type, data in image_pairs(images):
             if content_type not in self.IMAGE_TYPES or not data:
                 continue
             content.append({

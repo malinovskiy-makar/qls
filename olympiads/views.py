@@ -3,16 +3,19 @@
 Раздел публичный и вход не требует — как каталог. Ничего не пишет: все
 четыре функции только читают.
 """
+import datetime
+
 from django.conf import settings
 from django.contrib.auth.views import redirect_to_login
 from django.db.models import F
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import navigator, services, training_engine
+from . import design, navigator, services, training_engine
 from .models import (Olympiad, OlympiadFollow,
                      RegionalCoordinator, current_academic_year)
 
@@ -73,7 +76,7 @@ def olympiad_list(request):
         query = '&'.join('{}={}'.format(k, v) for k, v in merged.items() if v)
         return '?' + query if query else '?'
 
-    return render(request, 'olympiads/list.html', {
+    context = {
         'main_rows': [r for r in shown if r['section'] == 'main'],
         'fin_rows': [r for r in shown if r['section'] == 'fin'],
         'total_rows': len(shown),
@@ -92,7 +95,18 @@ def olympiad_list(request):
         'mine_chip': {'on': mine, 'href': link(mine='' if mine else '1')},
         'filtered': any(params.values()),
         'reset_href': '?',
-    })
+    }
+    if design.enabled():
+        # Новый стиль (макет Main): ВсОШ сверху, дальше уровни перечня.
+        # Профили (финграмотность, основы бизнеса) — в своих уровнях.
+        hero, sections = design.home_sections(shown)
+        context.update({
+            'hero': hero, 'sections': sections,
+            'feed': design.feed_tiles(design.calendar_months(
+                navigator.calendar_season(user=user))['rows']),
+            'resume_line': design.resume_line(context['continue']),
+        })
+    return render(request, design.tpl('list.html'), context)
 
 
 def olympiad_detail(request, slug):
@@ -128,7 +142,7 @@ def olympiad_detail(request, slug):
                    + list(olympiad.events.all()) + benefits):
         if holder.source_id and holder.source:
             sources[holder.source_id] = holder.source
-    return render(request, 'olympiads/detail.html', {
+    context = {
         'olympiad': olympiad,
         'page': page,
         'facts': page['facts'],
@@ -150,7 +164,25 @@ def olympiad_detail(request, slug):
         'academic_year': current_academic_year(),
         'followed': bool(user) and OlympiadFollow.objects.filter(
             user=user, olympiad=olympiad).exists(),
-    })
+    }
+    if design.enabled():
+        # Новый стиль (макет Olympiad): вкладки этапов, год и класс адресом.
+        rows8, _years8 = services.pass_score_rows(olympiad, years_back=8)
+        ben_rows, ben_year = design.benefit_rows(benefits)
+        context.update({
+            'o2_logo': design.logo(olympiad),
+            'picker': design.variant_picker(
+                olympiad, page, request.GET.get('stage', ''),
+                request.GET.get('season', ''), grade),
+            'level_fact': design.level_fact(olympiad, context['level']),
+            'grades_fact': design.grades_word(olympiad).replace(' класс', ''),
+            'flow': design.stage_flow(context['stages_summary'], page['facts']['nearest']),
+            'ben_rows': ben_rows, 'ben_year': ben_year,
+            'pass_panels': design.pass_panels(rows8),
+            'pass_note': design.pass_note(design.pass_panels(rows8)),
+            'dip_panels': design.diploma_panels(olympiad),
+        })
+    return render(request, design.tpl('detail.html'), context)
 
 
 @require_POST
@@ -205,14 +237,51 @@ def calendar(request):
     only_mine = request.GET.get('mine') == '1' and user is not None
     season = navigator.calendar_season(year, user=user, only_mine=only_mine)
     query = (request.GET.get('q') or '').strip()[:60]
-    return render(request, 'olympiads/calendar.html', {
+    context = {
         'season': season,
         'query': query,
         'found': navigator.calendar_search(query, user) if user else [],
         'only_mine': only_mine,
         'without_names': [o.name_short for o in season['without']][:7],
         'without_more': max(len(season['without']) - 7, 0),
-    })
+    }
+    if design.enabled():   # новый раздел: список по месяцам вместо полос
+        context['cal'] = design.calendar_months(season)
+        context['mine_list'] = ([lane['olympiad'] for lane in navigator.calendar_season(
+            year, user=user, only_mine=True)['lanes']] if user else [])
+        # Панель «Мои олимпиады» (макет Calendar): все олимпиады раздела чипами,
+        # отмеченные — залиты; клик ставит или снимает звёздочку (POST на follow).
+        mine_ids = {o.pk for o in context['mine_list']}
+        context['all_chips'] = [{'olympiad': o, 'name': design.display_name(o),
+                                 'on': o.pk in mine_ids}
+                                for o in design.chip_order(navigator.visible_olympiads())]
+    return render(request, design.tpl('calendar.html'), context)
+
+
+@never_cache
+def calendar_ics(request):
+    """«Добавить в календарь»: файл .ics с подтверждёнными датами сезона.
+
+    Разовая выгрузка, не подписка (решение владельца 19.12). `?mine=1` —
+    только олимпиады со звёздочкой вошедшего. Гостю — все олимпиады.
+    """
+    stub = soon_page(request)
+    if stub is not None:
+        return stub
+    from .models import OlympiadEvent
+    user = request.user if request.user.is_authenticated else None
+    year = request.GET.get('season') or None
+    if year not in set(navigator.calendar_season()['seasons']):
+        year = current_academic_year(datetime.date.today())
+    events = (OlympiadEvent.objects
+              .filter(academic_year=year, olympiad__in=navigator.visible_olympiads())
+              .select_related('olympiad', 'stage').order_by('date_start', 'pk'))
+    if request.GET.get('mine') == '1' and user is not None:
+        events = events.filter(olympiad_id__in=user.olympiad_follows.values('olympiad_id'))
+    body = design.calendar_ics(events, request.build_absolute_uri('/'))
+    response = HttpResponse(body, content_type='text/calendar; charset=utf-8')
+    response['Content-Disposition'] = 'attachment; filename="weconomics-olympiads.ics"'
+    return response
 
 
 def compare(request):

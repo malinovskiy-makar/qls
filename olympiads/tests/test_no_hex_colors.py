@@ -40,3 +40,16 @@ class NoHexColorsTests(SimpleTestCase):
             self.assertTrue(HEX_COLOR.search('color: %s;' % sample), sample)
         # А это не цвет: якорь и идентификатор в разметке трогать нельзя.
         self.assertFalse(HEX_COLOR.search('href="#top"'))
+
+
+class NewSectionStylesTests(SimpleTestCase):
+    """Новый вид раздела (OLYMPIADS_V2, 19.12): стили и холст — тоже только токены."""
+
+    FILES = [Path(settings.BASE_DIR) / 'static' / 'olympiads' / name
+             for name in ('o2.css', 'o2.js', 'o2_board.js')] + sorted(
+        (Path(settings.BASE_DIR) / 'olympiads' / 'templates' / 'olympiads' / 'v2').glob('*.html'))
+
+    def test_no_hex_colors(self):
+        for path in self.FILES:
+            found = HEX_COLOR.findall(path.read_text(encoding='utf-8'))
+            self.assertEqual(found, [], 'В {} свои цвета: {}'.format(path.name, found))

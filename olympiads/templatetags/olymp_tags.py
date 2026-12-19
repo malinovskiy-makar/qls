@@ -123,3 +123,49 @@ def _number(rows, position):
     if 0 <= position < len(rows):
         return rows[position]['number']
     return ''
+
+
+@register.simple_tag
+def o2_on():
+    """Включён ли новый стиль раздела (флаг OLYMPIADS_V2, olympiads/design.py)."""
+    from olympiads import design
+    return design.enabled()
+
+
+@register.filter
+def nodots(value):
+    """Новый раздел: «решения нет · 0» → «решения нет, 0» (точка-разделитель в тексте запрещена)."""
+    from olympiads.design import enabled, no_dots
+    return no_dots(str(value)) if value and enabled() else value
+
+
+@register.simple_tag
+def o2_sep():
+    """Разделитель частей строки: в новом разделе запятая, в старом «·»."""
+    from olympiads.design import enabled
+    return ', ' if enabled() else ' · '
+
+
+@register.filter
+def opt_letter(counter):
+    """Буква варианта ответа по номеру: 1 → А, 2 → Б (как на холсте Take)."""
+    letters = 'АБВГДЕЖЗИКЛМН'
+    try:
+        return letters[int(counter) - 1]
+    except (ValueError, IndexError):
+        return str(counter)
+
+
+@register.filter
+def opt_text(value):
+    """Текст варианта без концевых «;» и «.»: в условии варианты шли
+    перечислением, на экране это отдельные кнопки (решение 09.12: такие
+    концы потерей текста не считаются). Данные не меняются — только показ."""
+    import re
+    text = (value or '').rstrip()
+    while text and text[-1] in ';,':
+        text = text[:-1].rstrip()
+    # Точку снимаем, кроме многоточия и сокращения («и т. д.»).
+    if text.endswith('.') and not text.endswith('..') and not re.search(r'(^|\s)\w\.$', text):
+        text = text[:-1].rstrip()
+    return text
