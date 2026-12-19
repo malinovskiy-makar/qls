@@ -479,3 +479,5 @@
  .h6 .msg{max-width:90%;font-size:16px}
  .h6 .ask-log{max-height:52vh}
 }
+/* Фото команды вырезаны без фона (PNG с прозрачностью → webp): под ними мягкая подложка в тон бренда. */
+.h6 .ph:has(img){background:linear-gradient(180deg,var(--ring),var(--surface) 92%)}

@@ -200,9 +200,9 @@ def timeline(today=None):
 # от 600 px). Данные от владельца ждём (тред «Редизайн главной», 19.12.2026).
 TEAM_INTRO = ''
 TEAM = (
-    {'name': 'Макар', 'role': '', 'photo': ''},
-    {'name': 'Андрей', 'role': '', 'photo': ''},
-    {'name': 'Гриша', 'role': '', 'photo': ''},
+    {'name': 'Макар', 'role': '', 'photo': 'home/team/makar.webp'},
+    {'name': 'Андрей', 'role': '', 'photo': 'home/team/andrey.webp'},
+    {'name': 'Гриша', 'role': '', 'photo': 'home/team/grisha.webp'},
 )
 SOCIALS = (
     {'key': 'tg', 'label': 'Telegram', 'handle': '@weconomics_ru',
