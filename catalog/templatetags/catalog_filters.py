@@ -1,8 +1,11 @@
 from django import template
+from django.utils.html import conditional_escape
+from django.utils.safestring import mark_safe
 
 from problems.figures import render_figures as _render_figures
 from problems.jsonsafe import dumps_for_script
 from problems.rendering import render_markdown as _render_markdown
+from problems.rendering import _PLACEHOLDER_RE, _protect_math_and_currency
 
 register = template.Library()
 
@@ -42,6 +45,31 @@ def partlabel(value):
         return ''
     s = str(value).rstrip(').．。 ')
     return s + ')' if s else str(value)
+
+
+@register.filter(name='math_linebreaksbr', is_safe=True, needs_autoescape=True)
+def math_linebreaksbr(value, autoescape=True):
+    """`linebreaksbr` для PLAIN-текста задачи, но БЕЗ `<br>` внутри формул.
+
+    Обычный `linebreaksbr` ставил `<br>` и внутрь `$$…$$`: многострочная
+    формула (`\\begin{align*}` по строкам) рвалась на куски, KaTeX не
+    находил целой формулы, и на экране оставался сырой LaTeX (задача 30027,
+    19.12.2026). Формулы вырезаются тем же разбором, что у markdown-рендерера
+    (`problems/rendering.py`): переносы внутри них остаются как есть (для
+    KaTeX это пробел), снаружи становятся `<br>`. Всё экранируется.
+    """
+    if value is None:
+        return ''
+    text = str(value).replace('\r\n', '\n').replace('\r', '\n')
+    masked, protected = _protect_math_and_currency(text)
+    esc = conditional_escape if autoescape else str
+    out, pos = [], 0
+    for m in _PLACEHOLDER_RE.finditer(masked):
+        out.append(str(esc(masked[pos:m.start()])).replace('\n', '<br>'))
+        out.append(str(esc(protected[int(m.group(1))])))
+        pos = m.end()
+    out.append(str(esc(masked[pos:])).replace('\n', '<br>'))
+    return mark_safe(''.join(out))
 
 
 @register.filter(name='render_markdown')
