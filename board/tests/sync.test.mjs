@@ -319,3 +319,16 @@ test('сервер отключает соединение, которое не 
     await board.close();
   }
 });
+
+test('страницу доски нельзя встроить в чужой сайт', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-hdr-'));
+  const { board, url } = await startServer(dir);
+  try {
+    const res = await fetch(url.replace(/^ws/, 'http').replace(/\/ws\/.*$/, '/'));
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.match(res.headers.get('content-security-policy') || '', /frame-ancestors 'self'/);
+  } finally {
+    await board.close();
+  }
+});

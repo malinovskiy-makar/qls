@@ -3295,7 +3295,7 @@ function renderToolbar() {
   });
   // Задачи каталога — только на сайте: в одиночном файле до каталога не достучаться.
   if (!LOCAL_ONLY) {
-    button(insert, `${ICON.problem}<span class="txt">Задача</span>`, 'Задача из каталога на лист', false, (ev) => {
+    button(insert, `${ICON.problem}<span class="txt">Найти задачу</span>`, 'Найти задачу в каталоге и положить условие на лист', false, (ev) => {
       togglePopover(ev.currentTarget, problemSearch);
     });
   }

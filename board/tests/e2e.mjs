@@ -371,7 +371,7 @@ try {
   await a.reload();
   await online(a).catch(() => a.waitForFunction(() => window.__board.provider?.synced));
   const problemsOf = (p) => p.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'problem'));
-  await a.click('button[aria-label="Задача из каталога на лист"]');
+  await a.click('button[aria-label="Найти задачу в каталоге и положить условие на лист"]');
   await a.fill('.probsearch input', 'монополист');
   await a.waitForSelector('.probrow');
   check('поиск задачи показал строки каталога', (await a.locator('.probrow').count()) === 2);
@@ -393,7 +393,7 @@ try {
   check('проверка ушла с токеном CSRF и меткой', seen.csrf === 'tok123' && JSON.stringify(seen.labels) === '["б"]', `${seen.csrf} ${JSON.stringify(seen.labels)}`);
   await a.screenshot({ path: path.join(shotsDir, 'board-problem-test.png') });
 
-  await a.click('button[aria-label="Задача из каталога на лист"]');
+  await a.click('button[aria-label="Найти задачу в каталоге и положить условие на лист"]');
   await a.fill('.probsearch input', 'налог');
   await a.waitForSelector('.probrow');
   await a.locator('.probrow').nth(1).click();

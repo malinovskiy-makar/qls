@@ -255,6 +255,12 @@ export function createBoardServer({
     res.writeHead(200, {
       'content-type': MIME[path.extname(file)] || 'application/octet-stream',
       'cache-control': p === 'index.html' ? 'no-cache' : 'public, max-age=300',
+      // Встраивать доску можно только в страницы своего же сайта (страница задачи),
+      // чужой сайт не обернёт её в рамку.
+      'x-frame-options': 'SAMEORIGIN',
+      'content-security-policy': "frame-ancestors 'self'",
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'same-origin',
     });
     fs.createReadStream(file).pipe(res);
   });
