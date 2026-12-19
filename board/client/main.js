@@ -570,9 +570,18 @@ function drawsWith(e) {
   return !(stylusOnly || stylusSeen);
 }
 
+// Правый клик и боковая кнопка пера (Windows шлёт её как правый клик) не
+// открывают меню браузера поверх доски.
+liveCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
 liveCanvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   closePopover();
+  // Начали работать инструментом — объяснение прочитано, больше не показываем.
+  if (!coachBox.hidden) {
+    coachBox.hidden = true;
+    store.set(`weco-board-coach-${settings.kind}`, '1');
+  }
   if (e.pointerType === 'pen' && !stylusSeen) {
     stylusSeen = true;
     renderToolbar();
@@ -887,7 +896,7 @@ function armHold(cur, e) {
       // намного длиннее хорды. Дальше перо двигает конец прямой.
       let arc = 0;
       for (let i = 3; i < pts.length; i += 3) arc += Math.hypot(pts[i] - pts[i - 3], pts[i + 1] - pts[i - 2]);
-      if (maxDeviation(pts, end) > Math.max(20 / cam.z, len * 0.15) || arc > len * 1.35) return;
+      if (maxDeviation(pts, end) > Math.max(14 / cam.z, len * 0.1) || arc > len * 1.25) return;
       let sum = 0;
       for (let i = 2; i < pts.length; i += 3) sum += pts[i];
       // Начало прилипает к концу соседней прямой, если перо поставили рядом.
@@ -1127,6 +1136,7 @@ function topItemAt(at) {
 }
 
 function moveSelection(e) {
+  if (!selection) return;
   const p = onPage(selection.page, e);
   const c = current;
   if (c.scale) {
@@ -1183,6 +1193,9 @@ function finishLasso(c) {
 
 function clearSelection() {
   if (!selection) return;
+  // Сбросили выделение посреди перетаскивания (Esc, клавиша инструмента) —
+  // перетаскивание тоже заканчивается, ничего не сдвинув.
+  if (current && current.kind === 'move') current = null;
   selection = null;
   hideSelectionMenu();
   renderOptions();
@@ -1809,7 +1822,7 @@ async function insertImage(file) {
   const vy = Math.max(0, Math.min(PAGE_H - h, cam.y + viewH / cam.z / 2 - pageTop(idx) - h / 2));
   const item = { kind: 'image', id: newStrokeId(doc), page, x: (PAGE_W - w) / 2, y: vy, w, h, src };
   undo.stopCapturing();
-  addItem(doc, item, LOCAL);
+  addItem(layer(), item, LOCAL);
   setTool('lasso');
   selection = { page, ids: new Set([item.id]) };
   toast('Картинка на доске: её можно двигать и менять размер за угол', 3000);
@@ -1987,7 +2000,7 @@ async function insertProblem(pid) {
   item.h = measureLayout(item);
   item.y = Math.max(16, Math.min(PAGE_H - item.h - 16, cam.y + 24 / cam.z - pageTop(idx)));
   undo.stopCapturing();
-  addItem(doc, item, LOCAL);
+  addItem(layer(), item, LOCAL);
   setTool('lasso');
   selection = { page, ids: new Set([item.id]) };
   toast('Задача на листе. Решайте рядом пером; ответ и проверка — под карточкой', 3500);
@@ -1999,7 +2012,7 @@ function updateProblem(item, patch) {
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
   next.h = measureLayout(next);
   undo.stopCapturing();
-  replaceItems(doc, [], [next], LOCAL);
+  replaceItems(strokesOf(privDoc).has(next.id) ? privDoc : doc, [], [next], LOCAL);
   redraw();
   return next;
 }
@@ -2368,7 +2381,7 @@ function placeAskReply() {
     ...(a.mode === 'notes' ? { note: true } : {}),
   };
   undo.stopCapturing();
-  addItem(doc, item, LOCAL);
+  addItem(layer(), item, LOCAL);
   redraw();
 }
 
@@ -3231,7 +3244,10 @@ stage.addEventListener(
       // Щипок на тачпаде Mac приходит как wheel с ctrlKey.
       const [lx, ly] = local(e);
       const w = toWorld(lx, ly);
-      cam.z = clampZoom(cam.z * Math.exp(-e.deltaY * 0.01));
+      // Щипок тачпада шлёт малые шаги, колесо мыши — по 100 за щелчок:
+      // ограничиваем шаг, иначе один щелчок колеса приближал почти втрое.
+      const d = Math.max(-20, Math.min(20, e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY));
+      cam.z = clampZoom(cam.z * Math.exp(-d * 0.01));
       cam.x = w.x - lx / cam.z;
       cam.y = w.y - ly / cam.z;
     } else {
@@ -3371,7 +3387,35 @@ function sendCursor(w) {
 
 // ---------- Реакция на изменения документа ----------
 
-strokesOf(doc).observe((ev) => {
+// Точка помнит начало своих осей (ox, oy). Сдвинули, растянули или стёрли оси —
+// точки на них тут же перепривязываются к осям, внутри которых теперь стоят,
+// или теряют проекции, если осей под ними больше нет. Правка идёт тем же
+// «отменить», что и сдвиг осей.
+function relinkPoints(d, ev, tr) {
+  if (tr.origin !== LOCAL) return;
+  const map = strokesOf(d);
+  const old = [];
+  for (const [, change] of ev.changes.keys) {
+    const o = change.oldValue;
+    if ((change.action === 'update' || change.action === 'delete') && o && o.kind === 'shape' && o.shape === 'axes') {
+      old.push({ page: o.page, ox: Math.min(o.x0, o.x1), oy: Math.max(o.y0, o.y1) });
+    }
+  }
+  if (!old.length) return;
+  const fixed = [];
+  for (const it of map.values()) {
+    if (kindOf(it) !== 'pt' || it.ox === undefined) continue;
+    if (!old.some((o) => o.page === it.page && Math.abs(o.ox - it.ox) < 0.05 && Math.abs(o.oy - it.oy) < 0.05)) continue;
+    const ax = axesAt([...map.values()].filter((x) => x.page === it.page), it.x, it.y);
+    if (ax && ax.ox === it.ox && ax.oy === it.oy) continue;
+    const { ox, oy, ...rest } = it;
+    fixed.push(ax ? { ...rest, ox: ax.ox, oy: ax.oy } : rest);
+  }
+  if (fixed.length) replaceItems(d, [], fixed, LOCAL);
+}
+
+strokesOf(doc).observe((ev, tr) => {
+  relinkPoints(doc, ev, tr);
   docVer++;
   announceChange();
   for (const [id, change] of ev.changes.keys) {
@@ -3409,7 +3453,8 @@ for (const u of [sharedUndo, privUndo]) {
   u.on('stack-item-added', renderHistory);
   u.on('stack-item-popped', renderHistory);
 }
-strokesOf(privDoc).observe((ev) => {
+strokesOf(privDoc).observe((ev, tr) => {
+  relinkPoints(privDoc, ev, tr);
   docVer++;
   for (const [id, change] of ev.changes.keys) if (change.action !== 'add') pathCache.delete(id);
   if (selection) {
@@ -3472,7 +3517,7 @@ function renderToolbar() {
   bar.innerHTML = '';
   const tools = group(bar);
   for (const [k, title, key] of TOOL_BUTTONS) {
-    button(tools, ICON[k], `${title} (${key})`, settings.kind === k, () => setTool(k), (b) => {
+    button(tools, ICON[k], `${title} (${key})`, settings.kind === k, () => setTool(k, true), (b) => {
       b.setAttribute('aria-label', title);
     });
   }
@@ -3540,7 +3585,15 @@ function renderToolbar() {
   updateStatus();
   renderPeople();
   renderOptions();
+  markBarOverflow();
 }
+
+// Панель не влезла по ширине — гасим правый край, пока её не долистали.
+function markBarOverflow() {
+  bar.classList.toggle('more', bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 4);
+}
+bar.addEventListener('scroll', markBarOverflow, { passive: true });
+window.addEventListener('resize', markBarOverflow);
 
 function renderHistory() {
   const hist = document.getElementById('hist');
@@ -3777,7 +3830,9 @@ function coach(kind) {
   coachBox.hidden = false;
 }
 
-function setTool(kind) {
+// user — инструмент выбрал человек (кнопкой или клавишей): только тогда
+// показываем объяснение; доска сама переключает на выделение после вставки.
+function setTool(kind, user = false) {
   if (editing) commitEditor();
   if (kind !== 'area' && areaDraft) commitArea();
   if (kind !== 'ask' && askBox) closeAsk();
@@ -3786,7 +3841,8 @@ function setTool(kind) {
   saveSettings();
   liveCanvas.dataset.tool = kind;
   renderToolbar();
-  coach(kind);
+  if (user) coach(kind);
+  else coachBox.hidden = true;
 }
 
 function setOpt(patch) {
@@ -3909,7 +3965,7 @@ document.addEventListener('keydown', (e) => {
     clearSelection();
     closePopover();
   } else if (!e.ctrlKey && !e.metaKey && !e.altKey && KEYS[key]) {
-    setTool(KEYS[key]);
+    setTool(KEYS[key], true);
   }
 });
 

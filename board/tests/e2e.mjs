@@ -695,6 +695,45 @@ try {
   check('вторая прямая прилипла к концу первой', Math.abs(l2.pts[0] - l1.pts[n1 - 3]) < 0.2 && Math.abs(l2.pts[1] - l1.pts[n1 - 2]) < 0.2,
     JSON.stringify(l2.pts.slice(0, 2)));
   check('и встала под прямым углом', Math.abs(l2.pts[n2 - 3] - l2.pts[0]) < 0.2, JSON.stringify(l2.pts.slice(-3)));
+  // Сдвинули оси — точка перепривязалась к ним (проекции едут с осями).
+  await e1.evaluate(() => window.__board.setTool('lasso'));
+  await dragOn([200, 450], [240, 470]);
+  const [ptMoved] = await itemsOf(e1, 'pt');
+  check('сдвинули оси — проекции точки поехали за ними', ptMoved?.ox === 240 && ptMoved?.oy === 620, JSON.stringify(ptMoved && [ptMoved.ox, ptMoved.oy]));
+  // Esc посреди перетаскивания — без ошибок, ничего не сдвинулось.
+  const beforeEsc = (await itemsOf(e1, 'pt'))[0];
+  await e1.mouse.move(...S(beforeEsc.x, beforeEsc.y));
+  await e1.mouse.down();
+  await e1.mouse.move(...S(beforeEsc.x + 30, beforeEsc.y + 30), { steps: 3 });
+  await e1.keyboard.press('Escape');
+  await e1.mouse.move(...S(beforeEsc.x + 60, beforeEsc.y + 60), { steps: 3 });
+  await e1.mouse.up();
+  check('Esc посреди перетаскивания: ничего не сдвинулось', (await itemsOf(e1, 'pt'))[0].x === beforeEsc.x);
+  // «Отменить» — ровно один шаг: мою последнюю линию сдвинул сосед, моё более
+  // старое действие от этого не отменяется.
+  await e1.evaluate(() => { window.__board.setTool('shape'); window.__board.settings.shape.shape = 'rect'; });
+  await dragOn([760, 380], [840, 430]);
+  await e1.evaluate(() => window.__board.setTool('pen'));
+  await dragOn([760, 460], [840, 470]);
+  const mine = await lastInk();
+  await e2.waitForFunction((id) => window.__board.doc.getMap('strokes').has(id), mine.id);
+  await e2.evaluate((id) => {
+    const m = window.__board.doc.getMap('strokes');
+    const it = m.get(id);
+    m.set(id, { ...it, pts: it.pts.map((v, i) => (i % 3 === 1 ? v + 20 : v)) });
+  }, mine.id);
+  await e1.waitForFunction((id) => window.__board.doc.getMap('strokes').get(id).pts[1] > 470, mine.id);
+  await e1.keyboard.press('Control+z');
+  check('«Отменить» не задело моё прежнее действие (прямоугольник на месте)',
+    (await e1.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.shape === 'rect'))));
+  // Режим «для себя»: вставленная картинка — только в моих пометках.
+  await e1.evaluate(() => window.__board.setPrivate(true));
+  const sharedBefore = await e1.evaluate(() => window.__board.strokeCount());
+  await e1.setInputFiles('input[type=file]', { name: 'mine.png', mimeType: 'image/png', buffer: Buffer.from(pngE) });
+  await e1.waitForFunction(() => window.__board.privCount() > 0, null, { timeout: 8000 }).catch(() => {});
+  check('«для себя»: картинка легла в мои пометки, а не на общий лист',
+    (await e1.evaluate(() => window.__board.privCount())) === 1 && (await e1.evaluate(() => window.__board.strokeCount())) === sharedBefore);
+  await e1.evaluate(() => window.__board.setPrivate(false));
   await e1.screenshot({ path: path.join(shotsDir, 'board-econ.png') });
 
   // Встроенная доска: страница сайта с доской под задачей.

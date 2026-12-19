@@ -37,7 +37,7 @@ button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke
 #live[data-tool="eraser"] { cursor: cell; }
 #live[data-tool="lasso"] { cursor: default; }
 #live { cursor: crosshair; }
-@media (max-width: 1280px) { #bar .txt { display: none; } }
+@media (max-width: 2199px) { #bar .txt { display: none; } }
 @media (max-width: 700px) { .txt { display: none; } }
 /* «Найти задачу» — главная кнопка вставки: подпись видна всегда, кроме телефона. */
 #bar .findbtn { color: #1d4ed8; background: #eef2ff; border-color: #c7d2fe; font-weight: 600; }
@@ -198,3 +198,11 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .coach .coach-ok { margin-left: auto; display: flex; background: #2563eb; color: #fff; border-color: #2563eb; padding: 6px 16px; border-radius: 10px; font-weight: 600; }
 @keyframes coach-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .coach { animation: none; } }
+/* Ноутбук: кнопки панели чуть уже, чтобы панель влезала целиком в 1366 px. */
+@media (max-width: 1600px) and (min-width: 701px) {
+  #bar button { min-width: 36px; padding: 0 6px; }
+  #bar .group.right { gap: 2px; }
+}
+/* Если панель всё же не влезла — правый край гаснет, видно, что её можно листать. */
+#bar.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }

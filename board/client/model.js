@@ -126,12 +126,31 @@ export function eraseStrokes(doc, ids, origin) {
 // Отмена только своих действий: UndoManager следит лишь за транзакциями
 // с нашим origin, чужие линии и стирания ему не видны.
 export function makeUndoManager(doc, origin) {
-  return new Y.UndoManager([strokesOf(doc), pagesOf(doc), pageMetaOf(doc)], {
+  const um = new Y.UndoManager([strokesOf(doc), pagesOf(doc), pageMetaOf(doc)], {
     trackedOrigins: new Set([origin]),
     // Всё, что сделано за один жест (например, стирание провёл по пяти линиям),
     // отменяется одним нажатием; границу жеста ставит stopCapturing().
     captureTimeout: 24 * 3600 * 1000,
   });
+  // Одно нажатие — ровно один шаг. Yjs сам по себе пропускает шаг, который уже
+  // нечего отменять (мою линию сдвинул или стёр сосед), и молча отменяет
+  // следующий, более старый: человек жмёт «Отменить» после линии, а пропадает
+  // вставленное раньше фото. Поэтому даём Yjs стопку из одного верхнего шага.
+  for (const [name, key] of [['undo', 'undoStack'], ['redo', 'redoStack']]) {
+    const step = um[name].bind(um);
+    um[name] = () => {
+      const stack = um[key];
+      if (!stack.length) return null;
+      const top = stack.pop();
+      um[key] = [top];
+      try {
+        return step();
+      } finally {
+        um[key] = stack.concat(um[key]);
+      }
+    };
+  }
+  return um;
 }
 
 // Заливки площадей — всегда под линиями: иначе полупрозрачный цвет ложится
