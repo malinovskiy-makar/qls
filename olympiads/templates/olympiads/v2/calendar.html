@@ -39,8 +39,8 @@
     <ul class="o2-cal__list">
       {% for r in mo.rows %}
       <li class="o2-cal__row{% if r.soft %} o2-cal__row--soft{% endif %}">
-        <span class="o2-cal__date">{{ r.date }}{% if r.soft %}<small>ожидается</small>{% endif %}</span>
-        <a class="o2-cal__who" href="{% url 'olympiads:detail' r.olympiad.slug %}">{% include 'olympiads/v2/_plate.html' with logo=r.logo size='cal' %}<span><b>{{ r.olympiad.name_short }}</b><span>{{ r.what }}</span></span></a>
+        <span class="o2-cal__date">{{ r.date }}{% if r.soft %}<small>{{ r.hint }}</small>{% endif %}</span>
+        <a class="o2-cal__who" href="{% url 'olympiads:detail' r.olympiad.slug %}">{% include 'olympiads/v2/_plate.html' with logo=r.logo size='cal' %}<span><b>{{ r.name }}</b><span>{{ r.what }}</span></span></a>
         <span class="o2-cal__tag">{% if r.reg %}<span class="o2-pill o2-pill--acc">Регистрация</span>{% endif %}{% if r.followed %}<span class="o2-pill o2-pill--mid">Моя</span>{% endif %}</span>
       </li>
       {% endfor %}

@@ -154,3 +154,15 @@ else:
         from problems.models import UserProfile
         UserProfile.objects.update_or_create(user=u, defaults={'onboarded_at': timezone.now()})
     print('засеяно: комплектов', OlympiadVariant.objects.filter(kit_key__startswith=MARK).count())
+
+# Профили по другим предметам (на базе с пакетом их заводит kits_import).
+# Нужны, чтобы главная показала их карточки в своих уровнях, как на холсте.
+for slug, full, short, gmin in (
+        ('vp-fingram', 'Высшая проба по финансовой грамотности', 'ВП: финграмотность', 9),
+        ('vp-ob', 'Высшая проба по основам бизнеса', 'ВП: основы бизнеса', 9),
+        ('mosh-fingram', 'Московская олимпиада школьников по финансовой грамотности',
+         'МОШ: финграмотность', 9)):
+    Olympiad.objects.get_or_create(slug=slug, defaults=dict(
+        name_full=full, name_short=short, kind=Olympiad.Kind.PERECHEN,
+        grade_min=gmin, grade_max=11, display_group='related',
+        is_published=True, is_placeholder=False))

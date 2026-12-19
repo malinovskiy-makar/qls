@@ -109,6 +109,8 @@ body.o2-body :focus-visible{outline:2px solid var(--o2-acc);outline-offset:2px}
 .o2-ocard__bd{padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px;flex:1}
 .o2-ocard__hd{display:flex;align-items:flex-start;gap:8px}
 .o2-ocard__t{font-size:20px;line-height:1.2}
+.o2-ocard__nm{display:flex;flex-direction:column;gap:4px;min-width:0}
+.o2-ocard__subj{color:var(--o2-acc-tx);font-weight:600;font-size:14px}
 .o2-ocard__t a,.o2-hero__t a{color:var(--o2-tx)!important;text-decoration:none}
 .o2-ocard__t a:focus-visible,.o2-hero__t a:focus-visible{outline:none}
 .o2-ocard .o2-chips{margin-top:auto}
@@ -471,3 +473,73 @@ body.o2-body :focus-visible{outline:2px solid var(--o2-acc);outline-offset:2px}
 .o2-plate--cal .o2-portrait{padding:0}
 .o2-plate--cal .o2-portrait__t{display:none}
 .o2-plate--cal .o2-plate__mono{font-size:13px}
+
+/* ---------- Решение тура списком (макет Take, 19.12) ---------- */
+.o2-body .om.om-list{max-width:1200px;margin:0 auto}
+.o2-takebar{position:sticky;top:48px;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;margin:0 -24px 24px;padding:12px 24px;background:var(--o2-sf);box-shadow:0 1px 0 var(--o2-ln)}
+.o2-takebar__t{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.o2-takebar__t b{font-weight:600;font-size:15px;color:var(--o2-tx)}
+.o2-takebar__s{font-size:13px;color:var(--o2-tx2)}
+.o2-takebar__s #save-state{color:inherit}
+.o2-takebar__time .om-timer{font:600 22px var(--o2-font-display);font-variant-numeric:tabular-nums;color:var(--o2-tx)}
+.o2-takebar__free{font-size:14px;color:var(--o2-tx2)}
+.o2-body .om.om-list .o2-crumbs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;font-size:14px;color:var(--o2-tx3)}
+.o2-body .om.om-list .om-taskpane{scroll-margin-top:132px;margin-bottom:28px}
+.o2-body .om.om-list .om-taskpane:last-of-type{margin-bottom:0}
+.o2-body .om.om-list .om-tasknav{top:132px}
+.o2-task__hd{display:flex;align-items:center;gap:12px}
+.o2-task__hd .meta{white-space:nowrap}
+.o2-flag{margin-left:auto;flex:none;width:40px;height:40px;border:0;border-radius:10px;display:grid;place-items:center;background:transparent;color:var(--o2-tx3);cursor:pointer;transition:background-color .15s,color .15s}
+.o2-flag .o2-ic{fill:none}
+.o2-flag:hover{background:var(--o2-sf2);color:var(--o2-tx)}
+.o2-flag[aria-pressed="true"]{background:var(--o2-mid-sf);color:var(--o2-org)}
+.o2-flag[aria-pressed="true"] .o2-ic{fill:currentColor}
+.o2-body .om .om-tasknav .om-tn.o2-tn--flag{box-shadow:inset 0 0 0 1px var(--o2-ln2),inset 0 -4px 0 var(--o2-org)}
+.o2-body .om .om-tasknav .om-tn.is-answered.o2-tn--flag{box-shadow:inset 0 -4px 0 var(--o2-org)}
+.o2-key--flag{box-shadow:inset 0 0 0 1px var(--o2-ln2),inset 0 -3px 0 var(--o2-org)}
+/* Пункты задачи — как в каталоге: метка «а)» акцентом, пунктир между пунктами. */
+.o2-parts{list-style:none;margin:14px 0 0;padding:0;max-width:70ch}
+.o2-parts li{display:flex;gap:12px;align-items:baseline;padding:12px 0;border-top:1px dashed var(--o2-ln2);font-size:16px;line-height:1.6}
+.o2-parts li:first-child{border-top:0;padding-top:4px}
+.o2-parts b{color:var(--o2-acc-tx);font-weight:700;min-width:22px;flex:none}
+.o2-parts .math-content{flex:1;padding-bottom:0}
+.o2-parts__pts{flex:none;font-size:13px;color:var(--o2-tx2);white-space:nowrap}
+/* Варианты ответа с буквой, как на холсте. */
+.o2-body .om.om-list .om-opt{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.o2-opt-l{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--o2-sf);box-shadow:inset 0 0 0 1px var(--o2-ln2);font-weight:600;font-size:14px;color:var(--o2-tx2)}
+.o2-body .om .om-opt:has(input:checked) .o2-opt-l{background:var(--o2-acc);color:var(--o2-on-acc);box-shadow:none}
+.o2-body .om .om-opt:has(input:focus-visible){outline:2px solid var(--o2-acc);outline-offset:2px}
+.o2-body .om .om-opt .math-content{padding-top:2px}
+/* Что будет после сдачи: проверит ИИ или откроется разбор. */
+.o2-ainote{display:flex;align-items:flex-start;gap:10px;margin:0 0 14px;font-size:14px;color:var(--o2-tx2)}
+.o2-ainote .o2-ic{flex:none;width:18px;height:18px;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2}
+.o2-ainote--on .o2-ic,.o2-ainote--approx .o2-ic{color:var(--o2-acc)}
+.o2-ainote a{color:var(--o2-link)}
+.o2-takeend{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-top:28px;padding:24px;border-radius:18px;background:var(--o2-sf2)}
+.o2-takeend>div{flex:999 1 320px}
+.o2-takeend__s{margin:6px 0 0;color:var(--o2-tx2)}
+@media (max-width:860px){
+  .o2-takebar{margin:0 -16px 16px;padding:10px 16px;gap:8px 16px}
+  .o2-takebar__time .om-timer{font-size:18px}
+  .o2-body .om.om-list .om-taskpane{scroll-margin-top:120px}
+}
+/* «Сфотографировать» — только там, где есть камера под пальцем: на узком окне
+   компьютера кнопка открывала бы обычный выбор файла. */
+@media (hover:hover) and (pointer:fine){
+  .o2-body .om .om-ways .om-phone-only{display:none!important}
+  .o2-body .om .om-ways .om-qrway.om-desk-only{display:flex!important}
+  .o2-body .om .om-ways .om-drop .om-desk-only{display:inline-flex!important}
+}
+/* Полоса тура вплотную под шапкой сайта; задание и ответ — одна карточка. */
+.o2-main:has(.om-list){padding-top:0}
+.o2-main:has(.om-list.om-take--free){padding-top:24px}
+.o2-main:has(.om-list.om-take--free) .o2-takebar{margin-top:4px}
+.o2-body .om.om-list .om-taskpane{background:var(--o2-sf);border-radius:18px;box-shadow:var(--o2-lift);overflow:hidden}
+.o2-body .om.om-list .om-taskpane>.k-card{background:transparent;box-shadow:none;border-radius:0;margin:0}
+.o2-body .om.om-list .om-taskpane>.om-sol,.o2-body .om.om-list .om-taskpane>.om-check{padding-top:4px}
+.o2-body .om.om-list .om-taskpane>.om-sent,.o2-body .om.om-list .om-taskpane>.om-check{border-top:1px solid var(--o2-ln)}
+.o2-body .om.om-list .om-sol:has(.om-opts)>.om-sol__hd{display:none}
+.o2-check__s{margin:6px 0 10px;font-size:14px;color:var(--o2-tx2);max-width:70ch}
+/* Список заданий: навигация не уезжает под полосу тура; итог сданного — заголовок, а не плакат. */
+.o2-body .om.om-list.om-take:not(.om-with-chat) .om-tasknav{top:136px}
+.o2-body .om .om-check__hd .om-big{font-size:22px;line-height:1.2}

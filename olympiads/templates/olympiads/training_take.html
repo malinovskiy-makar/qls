@@ -1,5 +1,5 @@
 {% extends 'olympiads/base_olymp.html' %}
-{% load static olymp_tags %}
+{% load static olymp_tags catalog_filters %}
 {% comment %}
 Решение тура по доскам TakeTimed / TakeTimedPhone (на время) и TakeFree /
 TakeFreePhone (без времени); ночь 30→31.10, Э5.
@@ -14,10 +14,19 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
 `row.criteria` заполнены только у сданного задания режима «Без времени».
 {% endcomment %}
 {% block title %}{{ info.label }}{% o2_sep %}{{ olympiad.name_short }} {{ info.season }}{% endblock %}
-{% block body_attrs %}{% o2_on as o2 %}{% if attempt.with_timer or o2 %} class="{% if attempt.with_timer %}om-take-body{% endif %}{% if o2 %} o2-body{% endif %}"{% endif %}{% endblock %}
+{% block body_attrs %}{% o2_on as o2 %}{% if o2 %} class="o2-body"{% elif attempt.with_timer %} class="om-take-body"{% endif %}{% endblock %}
 {% block olymp_content %}{% o2_on as o2 %}
-<div class="om om-take{% if attempt.with_timer %} om-take--timed{% else %} om-take--free{% endif %}{% if dispute %} om-with-chat{% endif %}">
-  {% if attempt.with_timer %}
+<div class="om om-take{% if attempt.with_timer %} om-take--timed{% else %} om-take--free{% endif %}{% if dispute %} om-with-chat{% endif %}{% if o2 %} om-list{% endif %}"{% if o2 %} data-attempt="{{ attempt.pk }}"{% endif %}>
+  {% if o2 %}
+  {# ── Новый вид (макет Take): шапка сайта на месте, под ней липкая полоса тура. ── #}
+  {% if not attempt.with_timer %}<nav class="o2-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> / <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> / <a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }}, {{ info.grades }}</a></nav>{% endif %}
+  <div class="o2-takebar">
+    <div class="o2-takebar__t"><b>{{ take_title }}</b><span class="o2-takebar__s"><span id="save-state">сохранено</span>{% if free_done %}<span>, сдано {{ free_done }} {{ free_done|ru_plural:"задание,задания,заданий" }}: {{ free_score|score }}{{ free_max|of_max }}</span>{% endif %}</span></div>
+    {% if attempt.with_timer %}<span class="o2-takebar__time" role="timer" aria-label="Осталось времени"><span class="om-timer" id="timer" data-seconds="{{ seconds_left|default_if_none:'' }}">–:–</span></span>{% else %}<span class="o2-takebar__free">Без таймера</span><span id="timer" data-seconds="" hidden></span>{% endif %}
+    <span class="o2-answered">Отвечено <b><span data-o2-answered>{{ answered_count }}</span> из {{ rows|length }}</b></span>
+    <button type="button" class="k-btn om-amber" id="finish-btn">{% if attempt.with_timer %}Сдать тур{% else %}Завершить тур{% endif %}</button>
+  </div>
+  {% elif attempt.with_timer %}
   {# ── Полоса тура вместо шапки сайта (TakeTimed) ── #}
   <header class="tt-bar om-ttbar">
     <a class="om-ttbar__logo" href="{% url 'olympiads:detail' olympiad.slug %}" aria-label="Страница олимпиады">{% include 'olympiads/_logo.html' %}</a>
@@ -40,22 +49,29 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
   <div class="om-take-wrap">
     <nav class="om-tasknav" id="qnav" aria-label="Задания тура">{% if o2 %}<div class="o2-tasknav__t">Задания</div>{% endif %}
       {% for row in rows %}
-      <a class="om-tn{% if row.index == current %} om-tn--on{% endif %}{% if row.answered or row.result %} om-tn--ok is-answered{% endif %}" href="?task={{ row.index }}" data-item="{{ row.item.pk }}" data-task="{{ row.index }}" data-number="{{ row.number }}"{% if o2 %} aria-label="Задание {{ row.number }}{% if row.status %}, {{ row.status.label|nodots }}{% elif row.sheets or row.answered %}, есть решение{% endif %}"{% endif %}>{% if o2 %}<span class="o2-tn">{{ row.number }}</span>{% else %}<span>Задание {{ row.number }}{% if row.status %}{% o2_sep %}{{ row.status.label|nodots }}{% elif row.sheets %}{% o2_sep %}{% include 'olympiads/_ico.html' with name='check' %} {{ row.sheets|length }} фото{% elif row.answered %}{% o2_sep %}{% include 'olympiads/_ico.html' with name='check' %}{% endif %}</span>{% with t=row.problem.title|task_title %}{% if t %}<b>{{ t }}</b>{% endif %}{% endwith %}{% endif %}</a>
+      <a class="om-tn{% if row.index == current and not o2 %} om-tn--on{% endif %}{% if row.answered or row.result %} om-tn--ok is-answered{% endif %}" href="{% if o2 %}#item-{{ row.item.pk }}{% else %}?task={{ row.index }}{% endif %}" data-item="{{ row.item.pk }}" data-task="{{ row.index }}" data-number="{{ row.number }}"{% if o2 %} aria-label="Задание {{ row.number }}{% if row.status %}, {{ row.status.label|nodots }}{% elif row.sheets or row.answered %}, есть решение{% endif %}"{% endif %}>{% if o2 %}<span class="o2-tn">{{ row.number }}</span>{% else %}<span>Задание {{ row.number }}{% if row.status %}{% o2_sep %}{{ row.status.label|nodots }}{% elif row.sheets %}{% o2_sep %}{% include 'olympiads/_ico.html' with name='check' %} {{ row.sheets|length }} фото{% elif row.answered %}{% o2_sep %}{% include 'olympiads/_ico.html' with name='check' %}{% endif %}</span>{% with t=row.problem.title|task_title %}{% if t %}<b>{{ t }}</b>{% endif %}{% endwith %}{% endif %}</a>
       {% endfor %}
-      {% if o2 %}<div class="o2-tasknav__leg"><span><i class="o2-key o2-key--ok"></i>Есть решение</span><span><i class="o2-key"></i>Пока пусто</span></div>{% endif %}
+      {% if o2 %}<div class="o2-tasknav__leg"><span><i class="o2-key o2-key--ok"></i>Есть решение</span><span><i class="o2-key"></i>Пока пусто</span><span><i class="o2-key o2-key--flag"></i>С флажком</span></div>{% endif %}
     </nav>
     <span class="sr-only">отвечено <b id="answered-count">{{ answered_count }}</b> из {{ rows|length }}</span>
 
     <form method="post" id="exam-form" action="{% url 'olympiads:training_finish' olympiad.slug variant.pk %}" enctype="multipart/form-data">
       {% csrf_token %}
       {% for row in rows %}
-      <section class="om-taskpane" id="item-{{ row.item.pk }}" data-task="{{ row.index }}"{% if row.locked %} data-locked{% endif %}{% if row.index != current %} hidden{% endif %}>
+      <section class="om-taskpane" id="item-{{ row.item.pk }}" data-task="{{ row.index }}"{% if row.locked %} data-locked{% endif %}{% if row.index != current and not o2 %} hidden{% endif %}>
         <div class="k-card om-task">
+          {% if o2 %}
+          <div class="om-task__hd o2-task__hd"><h2 class="om-task__t">{% with t=row.problem.title|task_title %}{% if t %}{{ row.number }}. {{ t }}{% else %}Задание {{ row.number }}{% endif %}{% endwith %}</h2><span class="meta">{{ row.points|points_label }}</span>
+            <button type="button" class="o2-flag" data-o2-flag="{{ row.index }}" aria-pressed="false" aria-label="Отметить задание {{ row.number }} флажком" title="Отметить флажком, чтобы вернуться">{% include 'olympiads/v2/_ico.html' with name='flag' %}</button></div>
+          <div class="math-content om-task__s">{% include "catalog/_math_text.html" with text=row.problem.statement problem=row.problem %}</div>
+          {% if row.display_parts %}<ol class="o2-parts">{% for part in row.display_parts %}<li><b>{{ part.label|partlabel }}</b><span class="math-content">{% include "catalog/_math_text.html" with text=part.statement problem=row.problem %}</span>{% if part.points %}<span class="o2-parts__pts">{{ part.points|score }} {{ part.points|ru_plural:"балл,балла,баллов" }}</span>{% endif %}</li>{% endfor %}</ol>{% endif %}
+          {% else %}
           <div class="om-task__hd"><h2 class="om-task__t">{% with t=row.problem.title|task_title %}{% if t %}{{ row.number }}. {{ t }}{% else %}Задание {{ row.number }}{% endif %}{% endwith %}</h2><span class="meta">{{ row.points|points_label }}</span></div>
           <div class="math-content om-task__s">{% include "catalog/_math_text.html" with text=row.problem.statement problem=row.problem %}</div>
           {% for part in row.display_parts %}
           <div class="om-part"><b>{{ part.label }}</b><span class="math-content">{% include "catalog/_math_text.html" with text=part.statement problem=row.problem %}</span>{% if part.points %}<span class="om-pts">{{ part.points|score }} {{ part.points|ru_plural:"балл,балла,баллов" }}</span>{% endif %}</div>
           {% endfor %}
+          {% endif %}
         </div>
 
         {% if row.locked %}
@@ -64,9 +80,10 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
         <div class="k-card om-sol">
           {% if row.is_test %}
           <div class="om-sol__hd"><h3 class="om-h2">Ответ</h3></div>
-          <div class="om-opts">{% for option in row.options %}<label class="ol-opt om-opt"><input type="{{ row.kind }}" name="{{ row.parts.0.name }}" value="{{ option.value }}" {% if option.value in row.chosen %}checked{% endif %}><span>{{ option.label }}</span></label>{% endfor %}</div>
+          <div class="om-opts">{% for option in row.options %}<label class="ol-opt om-opt"><input type="{{ row.kind }}" name="{{ row.parts.0.name }}" value="{{ option.value }}" {% if option.value in row.chosen %}checked{% endif %}{% if o2 %} class="sr-only"{% endif %}>{% if o2 %}<span class="o2-opt-l" aria-hidden="true">{{ forloop.counter|opt_letter }}</span><span class="math-content">{% include "catalog/_math_text.html" with text=option.label|opt_text problem=row.problem %}</span>{% else %}<span>{{ option.label }}</span>{% endif %}</label>{% endfor %}</div>
           <textarea class="answer-text" name="{{ row.solution_name }}" hidden>{{ row.solution_value }}</textarea>
           {% else %}
+          {% if o2 %}<p class="o2-ainote o2-ainote--{{ row.ai_state }}">{% include 'olympiads/v2/_ico.html' with name='spark' %}<span>{% if row.ai_state == 'on' %}После сдачи решение проверит ИИ строго по критериям жюри. С оценкой можно поспорить.{% elif row.ai_state == 'approx' %}После сдачи ИИ поставит ориентировочный балл: официальных критериев у задания нет.{% elif row.ai_state == 'consent' %}ИИ проверит решение, если разрешить помощника: <a href="/profile/?tab=data">профиль, раздел «Аккаунт»</a>.{% elif row.ai_state == 'guest' %}<a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Войдите</a>, чтобы решение проверил ИИ по критериям жюри.{% elif row.ai_state == 'nocrit' %}У задания нет критериев жюри: после сдачи откроется разбор для самопроверки.{% else %}Проверка ИИ сейчас выключена: после сдачи откроются разбор и критерии жюри.{% endif %}</span></p>{% endif %}
           {% if row.answer_fields %}
           <div class="om-answers">{% for part in row.parts %}<label class="om-answer"><span class="om-answer__l">Ответ{% if part.part %} {{ part.label }}{% endif %}</span><input class="answer-short k-input" type="text" name="{{ part.name }}" value="{{ part.value }}"{% if part.part %} data-part="{{ part.part.pk }}"{% endif %} autocomplete="off"></label>{% endfor %}</div>
           {% endif %}
@@ -104,12 +121,18 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
         </div>
         {% endif %}
 
-        <div class="om-pager">
+        {% if not o2 %}<div class="om-pager">
           {% if row.index > 1 %}<a class="k-btn k-btn--plain" href="?task={{ row.index|add:'-1' }}" data-go="{{ row.index|add:'-1' }}">← Задание {{ rows|prev_number:row.index }}</a>{% else %}<span></span>{% endif %}
           {% if row.index < rows|length %}<a class="k-btn k-btn--main" href="?task={{ row.index|add:'1' }}" data-go="{{ row.index|add:'1' }}">Задание {{ rows|next_number:row.index }} →</a>{% elif not attempt.with_timer %}<button type="button" class="k-btn k-btn--plain" id="finish-btn">Завершить тур</button>{% endif %}
-        </div>
+        </div>{% endif %}
       </section>
       {% endfor %}
+      {% if o2 %}
+      <div class="o2-takeend">
+        <div><div class="o2-h3">Всё проверили?</div><p class="o2-takeend__s" data-o2-empty>{% if empty_numbers %}Без ответа: {{ empty_numbers|join:", " }}. Их можно сдать пустыми, баллов за них не будет.{% else %}Ответ есть у всех заданий.{% endif %}</p></div>
+        <button type="button" class="k-btn om-amber" data-o2-finish>{% if attempt.with_timer %}Сдать тур{% else %}Завершить тур{% endif %}</button>
+      </div>
+      {% endif %}
     </form>
     {% if dispute %}{% with back=request.path|add:'?task='|add:current_str dispute_number=dispute.number %}{% include 'olympiads/_dispute_panel.html' %}{% endwith %}{% endif %}
     {% for row in rows %}{% if not row.locked and not row.is_test %}

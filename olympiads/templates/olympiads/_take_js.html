@@ -11,9 +11,10 @@
     if (history.replaceState) history.replaceState(null, '', '?task=' + n);
     window.scrollTo({top: 0});
   }
+  var list = root.classList.contains('om-list');
   root.addEventListener('click', function (e) {
     var tab = e.target.closest('.om-tn, [data-go]');
-    if (!tab) return;
+    if (!tab || list) return;   // новый вид: задания списком, плитка — якорь
     e.preventDefault();
     show(tab.getAttribute('data-task') || tab.getAttribute('data-go'));
   });
@@ -54,10 +55,15 @@
   // сдано), и не спрашивает, пока вкладка скрыта.
   var stopped = false, poll = null;
   function visiblePhoneBlock() {
-    var pane = root.querySelector('.om-taskpane:not([hidden])');
-    var block = pane && pane.querySelector('[data-phone]');
-    if (!block || block.offsetParent === null) return null;
-    return block;
+    // Список заданий: опрашиваем блок «С телефона», который сейчас на экране.
+    var blocks = root.querySelectorAll(list ? '[data-phone]' : '.om-taskpane:not([hidden]) [data-phone]');
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b.offsetParent === null) continue;
+      var r = b.getBoundingClientRect();
+      if (!list || (r.bottom > 0 && r.top < window.innerHeight)) return b;
+    }
+    return null;
   }
   function addSheet(list, s) {
     var fig = document.createElement('figure');
@@ -92,5 +98,70 @@
   }
   if (root.querySelector('[data-phone]')) poll = setInterval(tick, 3000);
   window.__omPhonePoll = function () { return {stopped: stopped}; };
+
+  if (!list) return;
+  // ── Новый вид (макет Take): флажки, плитка текущего задания, «Всё проверили?» ──
+  var key = 'o2-flags-' + root.getAttribute('data-attempt');
+  var flags = {};
+  try { flags = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (err) { flags = {}; }
+  function paintFlag(n) {
+    var on = !!flags[n];
+    var btn = root.querySelector('[data-o2-flag="' + n + '"]');
+    var tile = root.querySelector('.om-tn[data-task="' + n + '"]');
+    if (btn) {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var num = tile ? tile.getAttribute('data-number') : n;
+      btn.setAttribute('aria-label', (on ? 'Снять флажок с задания ' : 'Отметить задание ') + num + (on ? '' : ' флажком'));
+    }
+    if (tile) tile.classList.toggle('o2-tn--flag', on);
+  }
+  root.querySelectorAll('[data-o2-flag]').forEach(function (btn) {
+    var n = btn.getAttribute('data-o2-flag');
+    paintFlag(n);
+    btn.addEventListener('click', function () {
+      if (flags[n]) delete flags[n]; else flags[n] = 1;
+      try { localStorage.setItem(key, JSON.stringify(flags)); } catch (err) {}
+      paintFlag(n);
+    });
+  });
+  var finish = document.getElementById('finish-btn');
+  root.querySelectorAll('[data-o2-finish]').forEach(function (b) {
+    b.addEventListener('click', function () { if (finish) finish.click(); });
+  });
+  // «Без ответа: …» под списком — по плиткам, которые exam.js красит сам.
+  var empty = root.querySelector('[data-o2-empty]');
+  function refreshEmpty() {
+    if (!empty) return;
+    var left = Array.prototype.filter.call(root.querySelectorAll('.om-tn'), function (a) {
+      return !a.classList.contains('is-answered');
+    }).map(function (a) { return a.getAttribute('data-number'); });
+    empty.textContent = left.length
+      ? 'Без ответа: ' + left.join(', ') + '. Их можно сдать пустыми, баллов за них не будет.'
+      : 'Ответ есть у всех заданий.';
+  }
+  if (window.MutationObserver) {
+    root.querySelectorAll('.om-tn').forEach(function (a) {
+      new MutationObserver(refreshEmpty).observe(a, {attributes: true, attributeFilter: ['class']});
+    });
+  }
+  // Подсветка плитки задания, которое сейчас на экране.
+  if (window.IntersectionObserver) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        var n = en.target.getAttribute('data-task');
+        root.querySelectorAll('.om-tn').forEach(function (a) {
+          a.classList.toggle('om-tn--on', a.getAttribute('data-task') === n);
+        });
+      });
+    }, {rootMargin: '-35% 0px -60% 0px'});
+    root.querySelectorAll('.om-taskpane').forEach(function (p) { io.observe(p); });
+  }
+  // После «Сдать задание» сервер возвращает на ?task=N — показать это задание.
+  var m = /[?&]task=(\d+)/.exec(location.search);
+  if (m && m[1] !== '1') {
+    var pane = root.querySelector('.om-taskpane[data-task="' + m[1] + '"]');
+    if (pane) pane.scrollIntoView({block: 'start'});
+  }
 })();
 </script>

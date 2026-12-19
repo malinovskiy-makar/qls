@@ -44,7 +44,7 @@
 {"slug": "vp", "academic_year": "2026/27", "level": 1, "order_number": 6, "approval_status": "approved", "source": "prikaz-521"}
 {"slug": "mosh", "academic_year": "2026/27", "level": 3, "order_number": 26, "approval_status": "approved", "source": "prikaz-521"}
 {"slug": "spbgu", "academic_year": "2026/27", "level": 2, "order_number": 43, "approval_status": "approved", "source": "prikaz-521"}
-{"slug": "pleh", "academic_year": "2026/27", "level": 2, "order_number": 53, "approval_status": "approved", "source": "prikaz-521"}
+{"slug": "pleh", "academic_year": "2026/27", "level": 3, "order_number": 53, "approval_status": "approved", "source": "prikaz-521"}
 {"slug": "ranepa", "academic_year": "2026/27", "level": 3, "order_number": 42, "approval_status": "approved", "source": "prikaz-521"}
 {"slug": "mis", "academic_year": "2026/27", "level": 2, "order_number": 7, "approval_status": "approved", "source": "prikaz-521"}
 {"slug": "sb", "academic_year": "2026/27", "level": null, "order_number": null, "approval_status": "approved", "source": "prikaz-521"}
@@ -56,3 +56,6 @@
 {"slug": "kolokolnikov", "academic_year": "2026/27", "level": null, "order_number": null, "approval_status": "approved", "source": "prikaz-521"}
 {"slug": "volnc", "academic_year": "2026/27", "level": null, "order_number": null, "approval_status": "approved", "source": "prikaz-521"}
 {"slug": "vernadsky", "academic_year": "2026/27", "level": 1, "order_number": 2, "approval_status": "approved", "source": "prikaz-521"}
+{"slug": "vp-fingram", "academic_year": "2026/27", "level": 1, "order_number": 6, "approval_status": "approved", "source": "vp-fingram-perechen-2026-27"}
+{"slug": "vp-ob", "academic_year": "2026/27", "level": 2, "order_number": 6, "approval_status": "approved", "source": "vp-ob-perechen-2026-27"}
+{"slug": "mosh-fingram", "academic_year": "2026/27", "level": 3, "order_number": 26, "approval_status": "approved", "source": "mosh-fingram-2026-27-final"}

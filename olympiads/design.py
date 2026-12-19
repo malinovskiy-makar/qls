@@ -63,7 +63,7 @@ UNI_LOGOS = {
 
 def logo(olympiad):
     """Знак олимпиады для карточки: картинка, подложка, поля."""
-    spec = LOGOS.get(olympiad.slug, {})
+    spec = LOGOS.get(SUBJECT_PROFILES.get(olympiad.slug, (olympiad.slug,))[0], {})
     # Знак из набора нового стиля сильнее загруженного в админке: старые
     # загрузки (МОШ, Сибириада) — превью сайта, а не знак олимпиады.
     src = ''
@@ -76,7 +76,7 @@ def logo(olympiad):
         'plate': spec.get('plate', ''),
         'pad': spec.get('pad', 'm'),
         'mono': spec.get('mono', '') or ('' if src else olympiad.name_full),
-        'alt': 'Знак: {}'.format(olympiad.name_short),
+        'alt': 'Знак: {}'.format(display_name(olympiad)),
         'portrait': spec.get('pad') == 'portrait',
     }
 
@@ -126,11 +126,44 @@ def grades_word(olympiad):
     return ''
 
 
+# Профили одной олимпиады по другому предмету (макет Main): карточка
+# с названием и знаком основной олимпиады и строкой предмета под ним.
+SUBJECT_PROFILES = {
+    'vp-fingram': ('vp', 'Финансовая грамотность'),
+    'vp-ob': ('vp', 'Основы бизнеса'),
+    'mosh-fingram': ('mosh', 'Финансовая грамотность'),
+    'mosh-entrepreneurship': ('mosh', 'Предпринимательство'),
+}
+
+# Порядок карточек как на холсте: основная олимпиада, рядом её профили,
+# дальше остальные. Чего в списке нет — в конце уровня, по рангу навигатора.
+HOME_ORDER = ('vp', 'vp-fingram', 'vernadsky', 'vp-ob', 'spbgu', 'mis',
+              'mosh', 'mosh-fingram', 'mosh-entrepreneurship', 'pleh', 'ranepa',
+              'lom', 'ieo', 'dano', 'nes', 'sb', 'och', 'kondrat', 'kolokolnikov',
+              'volnc')
+
+
+def profile_of(olympiad):
+    """(слаг основной олимпиады, предмет) для профиля; иначе (None, '')."""
+    return SUBJECT_PROFILES.get(olympiad.slug, (None, ''))
+
+
+def display_name(olympiad):
+    """Название на карточке: у профиля — имя основной олимпиады."""
+    base, _subject = profile_of(olympiad)
+    if base:
+        return {'vp': 'Высшая проба', 'mosh': 'МОШ'}[base]
+    return olympiad.name_short
+
+
 def home_card(row):
     olympiad = row['olympiad']
+    base, subject = profile_of(olympiad)
     return {
         'row': row,
         'olympiad': olympiad,
+        'name': display_name(olympiad),
+        'subject': subject,
         'logo': logo(olympiad),
         'level': level_word(row),
         'grades': grades_word(olympiad),
@@ -141,7 +174,8 @@ def home_card(row):
 def home_sections(rows):
     """Главная по макету: ВсОШ отдельно сверху, дальше по уровням перечня.
 
-    Порядок внутри уровня — как у навигатора (сначала с заданиями).
+    Профили по финансовой грамотности и основам бизнеса стоят в своём
+    уровне рядом с основной олимпиадой, как на холсте, а не отдельным блоком.
     """
     hero = None
     buckets = {code: [] for code, _ in LEVEL_SECTIONS}
@@ -154,31 +188,58 @@ def home_sections(rows):
         level = row.get('level')
         code = str(level) if level in (1, 2, 3) else 'other'
         buckets[code].append(card)
+    order = {slug: i for i, slug in enumerate(HOME_ORDER)}
     for code in buckets:
-        buckets[code].sort(key=lambda c: (not c['solve'],))
+        buckets[code].sort(key=lambda c: order.get(c['olympiad'].slug, len(order)))
     sections = [{'title': title, 'cards': buckets[code]}
                 for code, title in LEVEL_SECTIONS if buckets[code]]
     return hero, sections
 
 
-def feed_tiles(feed):
-    tiles = []
-    for f in feed:
-        name, stage = split_title(f['title'])
-        tiles.append({'date': f['date'], 'name': name, 'stage': stage,
-                      'soft': f['status'][0] != 'confirmed', 'status': f['status'][1],
-                      'slug': f['event'].olympiad.slug})
-    return tiles
+def feed_tiles(cal_rows):
+    """«Ближайшее» на главной: первые строки календаря, те же подписи."""
+    return [{'date': r['date'], 'name': r['name'], 'stage': r['what'],
+             'soft': r['soft'], 'status': r['hint'], 'slug': r['olympiad'].slug}
+            for r in [r for r in cal_rows if not r['soft']][:5]]
 
 
 def resume_line(cont):
-    """Подпись баннера «Вы не закончили вариант» — без разделителя «·»."""
+    """Подпись баннера «Вы не закончили вариант», как на холсте:
+    «ВсОШ, региональный этап 2025/26, 9 класс. Решено 5 из 8, таймер идёт:
+    осталось 1:12». Без разделителя «·».
+    """
     if not cont:
         return ''
-    head = '{}, {}, {}'.format(cont['olympiad'].name_short, cont['stage_season'],
-                               cont['grades'])
-    sub = no_dots(cont.get('sub', ''))
-    return '{}. {}'.format(head, sub[:1].upper() + sub[1:]) if sub else head
+    stage = cont['stage_season']
+    first, _sp, rest = stage.partition(' ')
+    if 'этап' not in stage and 'тур' not in stage:
+        stage = '{} этап {}'.format(first, rest).strip()
+    head = '{}, {}, {}'.format(cont['olympiad'].name_short, stage, cont['grades'])
+    attempt = cont['tour']['state'].get('attempt') if cont.get('resume') else None
+    if attempt is None:
+        sub = no_dots(cont.get('sub', ''))
+        return '{}. {}'.format(head, sub[:1].upper() + sub[1:]) if sub else head
+    from problems.exam_engine import seconds_remaining
+    total = attempt.variant.items.filter(excluded=False).values('problem_id').distinct().count()
+    done = (attempt.drafts.exclude(answer_draft='', solution_draft='')
+            .values('problem_id').distinct().count())
+    line = '{}. Решено {} из {}'.format(head, done, total)
+    left = seconds_remaining(attempt) if attempt.expires_at else None
+    if left is not None:
+        h, m = divmod(max(int(left), 0) // 60, 60)
+        line += ', таймер идёт: осталось {}:{:02d}'.format(h, m)
+    return line
+
+
+def take_title(olympiad, info):
+    """Строка полосы тура: «ВсОШ, региональный этап 2025/26, 9 класс, 1 тур»."""
+    stage = (info['stage_short'] or '').lower()
+    if stage and 'этап' not in stage and 'тур' not in stage:
+        stage += ' этап'
+    parts = [olympiad.name_short, '{} {}'.format(stage, info['season']).strip(), info['grades']]
+    if any(ch.isdigit() for ch in info['label']):
+        parts.append(info['label'].lower())
+    return ', '.join(p for p in parts if p)
 
 
 # ── Страница олимпиады (макет Olympiad) ─────────────────────────────────
@@ -306,13 +367,13 @@ def stage_flow(summary, nearest):
             when = ''
         flow.append({
             'n': s['number'], 'name': s['title'].replace(' этап', '').split(' (')[0],
-            'when': when,
+            'when': when[:1].upper() + when[1:],
             'soft': event is not None and not event.is_confirmed and not s['passed'],
             'passed': s['passed'],
             'now': nearest is not None and event is not None and event.pk == nearest.pk,
-            'pts': [p for p in (no_dots(s['meta']).split(', ') if s['meta'] else []) if p],
-            'regional': s['regional_format'],
-            'law': s['law_note'],
+            'pts': flow_points(s),
+            'regional': False,
+            'law': False,
         })
     if flow and not any(f['now'] for f in flow):
         nxt = next((f for f in flow if not f['passed']), None)
@@ -321,6 +382,34 @@ def stage_flow(summary, nearest):
     for i, f in enumerate(flow):
         f['before'] = any(x['now'] for x in flow[i + 1:])
     return flow
+
+
+def flow_points(s):
+    """Не больше двух коротких пунктов у этапа, как на холсте:
+    «2 тура по 3,5 ч» и «Только задачи», «3 ч, 100 баллов»."""
+    import re
+    stage = s['stage']
+    tours = re.match(r'(\d+) тур', s['meta'] or '')
+    hours = _hours(stage.duration_minutes)
+    first = ''
+    if tours and hours:
+        first = '{} тура по {}'.format(tours.group(1), hours)
+    elif hours:
+        first = hours
+    if stage.max_score and not tours:
+        first = (first + ', ' if first else '') + '{} {}'.format(
+            stage.max_score, 'баллов' if stage.max_score % 10 in (0, 5, 6, 7, 8, 9)
+            or 11 <= stage.max_score % 100 <= 14 else 'балла' if stage.max_score % 10 in (2, 3, 4) else 'балл')
+    pts = [first] if first else []
+    if stage.has_test_part is True:
+        pts.append('Тест и задачи')
+    elif stage.has_test_part is False:
+        pts.append('Только задачи')
+    if s['regional_format'] and len(pts) < 2:
+        pts.append('Формат свой в каждом регионе')
+    if s['law_note'] and len(pts) < 2:
+        pts.append('Льготу даёт диплом этого этапа')
+    return pts[:2]
 
 
 def pass_panels(score_rows):
@@ -420,13 +509,41 @@ def result_extras(olympiad, variant, scored, max_score, both=None):
     return out
 
 
-def calendar_months(season, today=None):
-    """Календарь нового раздела: список по месяцам, строка на событие.
+MONTH_SHORT = ('янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен',
+               'окт', 'ноя', 'дек')
 
-    Берёт дорожки `navigator.calendar_season` как есть (те же даты, тот же
-    пунктир для неподтверждённых), только раскладывает их не полосами, а
-    списком: так экран читается и на телефоне, и на компьютере одинаково.
-    Прошедшие события не показываем, а считаем.
+
+def _day(d):
+    return '{}\u00a0{}'.format(d.day, MONTH_SHORT[d.month - 1])
+
+
+def _span(start, end):
+    """«26 янв», «17–24 мар», «22 дек – 18 янв» — как на холсте."""
+    if end is None or end <= start:
+        return _day(start)
+    if (start.year, start.month) == (end.year, end.month):
+        return '{}–{}\u00a0{}'.format(start.day, end.day, MONTH_SHORT[end.month - 1])
+    return '{} – {}'.format(_day(start), _day(end))
+
+
+def stage_title(stage):
+    """«Отборочный тур» → «Отборочный этап», без пояснений в скобках."""
+    if stage is None:
+        return ''
+    name = stage.name.split(' (')[0].strip()
+    if name in ('Отборочный тур', 'Заключительный тур'):
+        name = name.replace(' тур', ' этап')
+    return name
+
+
+def calendar_months(season, today=None):
+    """Календарь нового раздела (макет Calendar): месяцы, строка на событие.
+
+    Даты — те же дорожки `navigator.calendar_season`, но подписи как на
+    холсте: «20–25 дек», «22 дек – 18 янв», «до 20 янв». Идущий период
+    («регистрация открыта до 20 января») стоит в месяце своего конца: важен
+    срок, а не то, что началось в октябре. Объявление результатов в
+    календарь не идёт, как на холсте; прошедшее не показываем, а считаем.
     """
     import datetime
     from .navigator import CAL_MONTH_FULL, months_in_text
@@ -434,32 +551,83 @@ def calendar_months(season, today=None):
     rows, past, undated = [], 0, []
     for lane in season['lanes']:
         olympiad = lane['olympiad']
+        _base, subject = profile_of(olympiad)
         for bar in lane['bars']:
             event = bar['events'][0]
-            span = months_in_text(event.approx_text, season['year']) if bar['kind'] != 'ok' else None
-            if bar['past'] or (span and span[1] < today):   # «обычно в сентябре» в декабре — уже прошло
-                past += 1
+            if event.kind == 'results':
                 continue
             reg = len(bar['events']) == 2 or event.kind in ('registration_open', 'registration_close')
-            stage = event.stage.name if getattr(event, 'stage_id', None) and event.stage else ''
-            if reg:
-                what = 'Регистрация' + (', ' + stage.lower() if stage else '')
+            soft = bar['kind'] != 'ok'
+            hint = 'ожидается'
+            if soft:
+                span = months_in_text(event.approx_text, season['year'])
+                exact = _text_day(event.approx_text)
+                if exact is not None:
+                    # Ориентир сам называет число («проект на 05.02.2027»):
+                    # показываем его серым с пометкой «предварительно».
+                    day, until = exact
+                    if day < today:
+                        past += 1
+                        continue
+                    key, hint = day, 'предварительно'
+                    date = ('до\u00a0' if until else '') + _day(day)
+                elif span is None or span[1] < today:  # «обычно в сентябре» в декабре — уже прошло
+                    past += 1
+                    continue
+                else:
+                    key, date = max(span[0], today.replace(day=1)), no_dots(bar['sub'])
             else:
-                what = stage or bar['word']
-            rows.append({'start': bar['start'], 'date': bar['sub'] if bar['kind'] == 'ok' else no_dots(bar['sub']),
-                         'soft': bar['kind'] != 'ok', 'olympiad': olympiad, 'logo': logo(olympiad),
+                start = event.date_start
+                end = (bar['events'][1].date_start if len(bar['events']) == 2
+                       else event.date_end or start)
+                if end < today:
+                    past += 1
+                    continue
+                if event.kind == 'registration_close' or start < today:
+                    key, date = end, 'до\u00a0' + _day(end)
+                else:
+                    key, date = start, _span(start, end)
+            stage = stage_title(event.stage if getattr(event, 'stage_id', None) else None)
+            if reg:
+                what = 'Регистрация' + (' на ' + stage[:1].lower() + stage[1:] if stage else '')
+            else:
+                what = stage or 'Олимпиада'
+            if subject:
+                what += ', ' + subject.lower()
+            rows.append({'start': key, 'date': date, 'soft': soft, 'hint': hint, 'olympiad': olympiad,
+                         'name': display_name(olympiad), 'logo': logo(olympiad),
                          'what': what, 'reg': reg, 'followed': lane['followed']})
         if not lane['bars'] and lane['undated']:
-            undated.append(olympiad.name_short)
-    rows.sort(key=lambda r: (r['start'], r['olympiad'].name_short))
+            undated.append(_with_subject(olympiad))
+    rows.sort(key=lambda r: (r['start'], r['soft'], r['name']))
     months = []
     for r in rows:
         title = '{} {}'.format(CAL_MONTH_FULL.get(r['start'].month, ''), r['start'].year)
         if not months or months[-1]['title'] != title:
             months.append({'title': title, 'rows': []})
         months[-1]['rows'].append(r)
-    undated += [o.name_short for o in season['without']]
-    return {'months': months, 'past': past, 'undated': undated}
+    undated += [_with_subject(o) for o in season['without']]
+    return {'months': months, 'past': past, 'undated': undated,
+            'rows': rows}
+
+
+def _text_day(text):
+    """Первое число вида 05.02.2027 в ориентире: (дата, «по/до» перед ним)."""
+    import datetime
+    import re
+    m = re.search(r'(?:(по|до)\s+)?(\d{1,2})\.(\d{2})\.(\d{4})', text or '')
+    if not m:
+        return None
+    try:
+        return datetime.date(int(m.group(4)), int(m.group(3)), int(m.group(2))), bool(m.group(1))
+    except ValueError:
+        return None
+
+
+def _with_subject(olympiad):
+    _base, subject = profile_of(olympiad)
+    name = display_name(olympiad)
+    return '{} ({})'.format(name, subject.lower()) if subject else name
 
 
 def calendar_ics(events, base):

@@ -98,11 +98,12 @@ def olympiad_list(request):
     }
     if design.enabled():
         # Новый стиль (макет Main): ВсОШ сверху, дальше уровни перечня.
-        hero, sections = design.home_sections(context['main_rows'])
+        # Профили (финграмотность, основы бизнеса) — в своих уровнях.
+        hero, sections = design.home_sections(shown)
         context.update({
             'hero': hero, 'sections': sections,
-            'fin_sections': [design.home_card(r) for r in context['fin_rows']],
-            'feed': design.feed_tiles(feed[:5]),
+            'feed': design.feed_tiles(design.calendar_months(
+                navigator.calendar_season(user=user))['rows']),
             'resume_line': design.resume_line(context['continue']),
         })
     return render(request, design.tpl('list.html'), context)

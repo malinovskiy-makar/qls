@@ -26,7 +26,7 @@ from django.views.decorators.http import require_POST
 
 from problems.assignment_rows import item_max_score
 
-from . import navigator
+from . import design, navigator
 from . import training_engine as engine
 from .criteria import split_solution
 from .models import Olympiad, OlympiadVariant
@@ -315,14 +315,21 @@ def training_take(request, slug, pk):
     # В сумму «17 из 24 за два задания» — только проверенные: «ждёт проверки» не ноль.
     done_rows = [r for r in rows if r['result'] is not None
                  and not r['result'].is_pending]
+    if design.enabled():
+        for row in rows:
+            row['ai_state'] = _ai_state(attempt, row, request.user)
+    info = navigator.tour_info(variant)
     context = _base_context(olympiad, variant, request)
     context.update({
         'attempt': attempt,
         'rows': rows,
         'current': current,
+        'take_title': design.take_title(olympiad, info),
+        'empty_numbers': [r['number'] for r in rows
+                          if not (r['answered'] or r['result'] or r['locked'])],
         'answered_count': answered,
         'seconds_left': engine.seconds_remaining(attempt, now),
-        'info': navigator.tour_info(variant),
+        'info': info,
         'free_score': sum(float(r['result'].score or 0) for r in done_rows),
         # Максимум сданных — только если балл известен у каждого (У4).
         'free_max': (sum(r['points'] for r in done_rows)
@@ -335,6 +342,29 @@ def training_take(request, slug, pk):
         'current_str': str(current),
     })
     return render(request, 'olympiads/training_take.html', context)
+
+
+def _ai_state(attempt, row, user):
+    """Что будет с решением после сдачи — подпись над полем решения (макет Take).
+
+    `on` — проверит ИИ по критериям; `approx` — ориентировочный балл без
+    критериев; `consent` — нет согласия на помощника; `guest` — не вошёл;
+    `nocrit` — критериев нет, будет разбор; `off` — проверка выключена.
+    """
+    from . import ai_check
+    if row['is_test']:
+        return ''
+    if not ai_check.enabled():
+        return 'off'
+    if user is None or not user.is_authenticated or attempt.user_id != user.pk:
+        return 'guest'
+    from legal.guards import ai_consent_missing
+    if ai_consent_missing(user):
+        return 'consent'
+    how = ai_check.plan(row['problem'], row['points'])
+    if how is None:
+        return 'nocrit'
+    return 'approx' if how.get('no_criteria') else 'on'
 
 
 def _phone_way(request, attempt, problem, kind, locked):

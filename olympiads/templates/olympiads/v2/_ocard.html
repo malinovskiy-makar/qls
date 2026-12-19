@@ -4,7 +4,10 @@
   {% include 'olympiads/v2/_plate.html' with logo=c.logo %}
   <div class="o2-ocard__bd">
     <div class="o2-ocard__hd">
-      <h3 class="o2-ocard__t"><a class="o2-stretch" href="{% url 'olympiads:detail' c.olympiad.slug %}">{{ c.olympiad.name_short }}</a></h3>
+      <div class="o2-ocard__nm">
+        <h3 class="o2-ocard__t"><a class="o2-stretch" href="{% url 'olympiads:detail' c.olympiad.slug %}">{{ c.name }}{% if c.subject %}<span class="o2-sr">, {{ c.subject|lower }}</span>{% endif %}</a></h3>
+        {% if c.subject %}<span class="o2-ocard__subj" aria-hidden="true">{{ c.subject }}</span>{% endif %}
+      </div>
       {% include 'olympiads/v2/_star.html' with olympiad=c.olympiad followed=c.row.followed %}
     </div>
     <div class="o2-chips">

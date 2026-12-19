@@ -144,3 +144,28 @@ def o2_sep():
     """Разделитель частей строки: в новом разделе запятая, в старом «·»."""
     from olympiads.design import enabled
     return ', ' if enabled() else ' · '
+
+
+@register.filter
+def opt_letter(counter):
+    """Буква варианта ответа по номеру: 1 → А, 2 → Б (как на холсте Take)."""
+    letters = 'АБВГДЕЖЗИКЛМН'
+    try:
+        return letters[int(counter) - 1]
+    except (ValueError, IndexError):
+        return str(counter)
+
+
+@register.filter
+def opt_text(value):
+    """Текст варианта без концевых «;» и «.»: в условии варианты шли
+    перечислением, на экране это отдельные кнопки (решение 09.12: такие
+    концы потерей текста не считаются). Данные не меняются — только показ."""
+    import re
+    text = (value or '').rstrip()
+    while text and text[-1] in ';,':
+        text = text[:-1].rstrip()
+    # Точку снимаем, кроме многоточия и сокращения («и т. д.»).
+    if text.endswith('.') and not text.endswith('..') and not re.search(r'(^|\s)\w\.$', text):
+        text = text[:-1].rstrip()
+    return text
