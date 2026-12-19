@@ -200,7 +200,7 @@ def _cache_key(profile, model, user_text):
 def run(profile, user_text, schema, user, max_tokens=None,
         cache_seconds=None, check_limit=True, timeout=None, images=None,
         provider=None, model=None, system=None, parse=None, log=True,
-        check_budget=True):
+        check_budget=True, private=False):
     """Выполнить задачу `profile` и вернуть разобранную структуру.
 
     `user_text` — ВСЁ переменное: описание, параметры, подсказки из банка.
@@ -237,6 +237,10 @@ def run(profile, user_text, schema, user, max_tokens=None,
       здесь: вызывающий спросил `budget_exceeded()` сам, один раз на
       действие человека. Ставится вместе с `log=False` и по той же
       причине — чтобы в рабочих потоках не было обращений к базе.
+    * `private=True` — кэш ответов приложения не читается и не пишется:
+      ответ личный (помощник v2 в карточке, `catalog/coach.py`). Это НЕ
+      «без журнала» — строка расхода пишется как обычно — и не запрет
+      кэширования у поставщика.
     * `log=False` — не писать строку расхода СЕЙЧАС; посчитанный расход
       всё равно вернётся в `AiResult.usage`. Нужен тому, кто шлёт
       НЕСКОЛЬКО вызовов на одно действие человека, да ещё и в потоках:
@@ -257,7 +261,7 @@ def run(profile, user_text, schema, user, max_tokens=None,
 
     model = model or _setting('AI_MODEL', DEFAULT_MODEL)
     key = _cache_key(profile, model, user_text)
-    hit = cache.get(key)
+    hit = None if private else cache.get(key)
     if hit is not None:
         return AiResult(hit['data'], hit['usage'], cached=True)
 
@@ -310,9 +314,10 @@ def run(profile, user_text, schema, user, max_tokens=None,
             'домашку иначе или соберите её вручную.')
 
     result = AiResult(data, usage, cached=False)
-    cache.set(key, {'data': data, 'usage': usage},
-              cache_seconds if cache_seconds is not None
-              else _setting('AI_CACHE_SECONDS', DEFAULT_CACHE_SECONDS))
+    if not private:
+        cache.set(key, {'data': data, 'usage': usage},
+                  cache_seconds if cache_seconds is not None
+                  else _setting('AI_CACHE_SECONDS', DEFAULT_CACHE_SECONDS))
     return result
 
 

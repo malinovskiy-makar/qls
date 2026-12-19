@@ -1049,3 +1049,6 @@ DATA_RETENTION_MONTHS = int(os.environ.get('DATA_RETENTION_MONTHS', '12'))
 # CI было зелено, и расхождение перестало быть сигналом поломки.
 # Подробности и сторож — config/test_runner.py, config/tests/test_env_isolation.py.
 TEST_RUNNER = 'config.test_runner.EnvIsolatedRunner'
+
+# Предварительный тьютор. off | staff | on. Незнакомое значение выключает.
+WECO_COACH_V2 = os.environ.get('WECO_COACH_V2', 'off').strip().lower()
