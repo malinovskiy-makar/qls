@@ -1378,6 +1378,28 @@ def _by_month(bars):
     return out
 
 
+def _registration_pairs(events):
+    """Регистрация «открылась + закрылась» одной полосой: {id(открытие): закрытие}.
+
+    Закрытие пары — ближайшее открытие НЕ ПОЗЖЕ него (того же этапа, если
+    этап у обоих указан). Раньше брали последнее открытие и последнее
+    закрытие сезона: у СПбГУ регистрация на финал 30.12 склеивалась с
+    закрытием отбора 01.12 и попадала в «прошедшие» (аудит 19.12).
+    """
+    dated = [e for e in events if e.is_confirmed and e.date_start]
+    opens = [e for e in dated if e.kind == OlympiadEvent.Kind.REGISTRATION_OPEN]
+    closes = [e for e in dated if e.kind == OlympiadEvent.Kind.REGISTRATION_CLOSE]
+    pairs, used = {}, set()
+    for close in sorted(closes, key=lambda e: e.date_start):
+        fits = [o for o in opens if id(o) not in used and o.date_start <= close.date_start
+                and (not o.stage_id or not close.stage_id or o.stage_id == close.stage_id)]
+        if fits:
+            best = max(fits, key=lambda o: o.date_start)
+            used.add(id(best))
+            pairs[id(best)] = close
+    return pairs
+
+
 def calendar_season(year=None, today=None, user=None, only_mine=False):
     """Сезон полосами: дорожка на олимпиаду, полоса на событие.
 
@@ -1410,23 +1432,20 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
             without.append(olympiad)
             continue
         bars, undated = [], []
-        opened = {e.kind: e for e in own if e.is_confirmed and e.date_start}
-        pair = None
-        if {OlympiadEvent.Kind.REGISTRATION_OPEN,
-                OlympiadEvent.Kind.REGISTRATION_CLOSE} <= set(opened):
-            pair = (opened[OlympiadEvent.Kind.REGISTRATION_OPEN],
-                    opened[OlympiadEvent.Kind.REGISTRATION_CLOSE])
+        pairs = _registration_pairs(own)
+        paired_closes = {id(c) for c in pairs.values()}
         for event in own:
-            if pair and event is pair[1]:
+            if id(event) in paired_closes:
                 continue
+            close = pairs.get(id(event))
             if event.is_confirmed and event.date_start:
                 start = event.date_start
-                end = (pair[1].date_start if pair and event is pair[0]
+                end = (close.date_start if close is not None
                        else event.date_end or event.date_start)
                 kind = 'ok'
                 sub = (_short_day(start) if start == end
                        else '{}\u00a0— {}'.format(_short_day(start), _short_day(end)))
-                events_in = [event] + ([pair[1]] if pair and event is pair[0] else [])
+                events_in = [event] + ([close] if close is not None else [])
             else:
                 span = months_in_text(event.approx_text, year)
                 if span is None:
