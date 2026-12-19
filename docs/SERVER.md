@@ -354,6 +354,7 @@ docker compose -f deploy/docker-compose.loadtest.yml down
 | `ALLOWED_HOSTS` | `weconomics.site,www.weconomics.site,weconomics.ai,www.weconomics.ai` |
 | `CSRF_TRUSTED_ORIGINS` | они же со схемой `https://` |
 | `SEMANTIC_SEARCH_ENABLED` | `0` — см. [ADR 0012](adr/0012-semantic-search-flag-off-in-prod.md) |
+| `HOME_ASSISTANT_URL` | пусто, пока помощник не подключён. Адрес на этом же сайте (например `/api/assistant/`): окно на первом экране главной шлёт туда вопросы. Договор с эндпоинтом — `static/home/home.js`, раздел «окно помощника». Пусто — вопрос уходит в поиск каталога |
 | `GUNICORN_WORKERS` | `4` |
 | `YANDEX_METRIKA_ID` | номер счётчика Метрики, только цифры; на площадке dev — пусто ([ADR 0133](adr/0133-yandex-metrika-and-signup-source.md)) |
 | `LEGAL_CONTACT_EMAIL`, `LEGAL_DOCS_DATE` | почта для обращений по данным и дата редакции документов («15 октября 2026 г.»); **обязательны**, пусто = `manage.py check` падает с `legal.E001` и контейнер `web` не стартует |

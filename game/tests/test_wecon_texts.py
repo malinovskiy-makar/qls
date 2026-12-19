@@ -125,11 +125,11 @@ class StartScreenTextTests(TestCase):
         from game.tests.test_page_js import page_source
         self.src = page_source()
 
-    def test_subtitle_is_the_owners_wording(self):
-        u"""С 17.09.2026 (ADR 0108) большого логотипа с лозунгом нет: рядом со
-        словесным знаком одна строка из макета «стартового экрана аркады»."""
-        self.assertIn('три жизни, четыре режима, вопросы из реальных олимпиад',
-                      self.src)
+    def test_no_subtitle_next_to_the_logo(self):
+        u"""С 17.09.2026 (ADR 0108) большого логотипа с лозунгом нет, а с
+        19.12.2026 (разбор владельца) нет и строки рядом со знаком."""
+        self.assertNotIn('три жизни, четыре режима, вопросы из реальных олимпиад',
+                         self.src)
         self.assertNotIn('Решайте тестовые задачи в условиях ограниченного',
                          self.src)
         self.assertNotIn('Четыре режима', self.src)

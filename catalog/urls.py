@@ -14,6 +14,10 @@ urlpatterns = [
     path('figure/<int:pk>.svg',                 views.problem_figure_svg, name='problem_figure_svg'),
     # Публичный API для модального окна
     path('api/problem/<int:pk>/',               views.catalog_api_problem, name='api_problem'),
+    # Поиск для доски `/board/`: короткие строки, только видимое (docs/BOARD.md).
+    path('api/board-ask/',                      views.api_board_ask,      name='api_board_ask'),
+    path('api/board-homework/',                 views.catalog_api_board_homework, name='api_board_homework'),
+    path('api/board-search/',                   views.catalog_api_board_search, name='api_board_search'),
     # Подсказки тегов для поля фильтра: тегов 552, списком их не показать.
     path('api/tags/',                           views.api_tags,           name='api_tags'),
     # Живое состояние фильтров: числа по вариантам, чипы и список одним

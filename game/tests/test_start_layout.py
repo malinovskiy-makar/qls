@@ -9,6 +9,7 @@ u"""Стартовый экран Wecon Rush — «стартовый экран
 """
 import datetime
 import re
+from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
@@ -67,7 +68,12 @@ class StartScreenMarkupTests(TestCase):
                      'filter-chips',
                      'lb-modes', 'lb-tab',                          # ряд режимов в таблице
                      'entry-records', 'Мои рекорды</b>',            # плитка «Мои рекорды»
-                     'Дуэль с другом', 'lb-login'):                 # ссылки-дубли и «Войти» в таблице
+                     'Дуэль с другом', 'lb-login',                  # ссылки-дубли и «Войти» в таблице
+                     # разбор владельца 19.12.2026: всё обведённое — убрать насовсем
+                     'три жизни, четыре режима', 'class="key"',
+                     'ошибка стоит жизни', 'Так выглядит вопрос', 'mode-mock',
+                     'зачётных раундов сегодня', 'режим тот же, что слева',
+                     'lb-total', 'соперник по ссылке или коду', 'cta-hint'):
             self.assertNotIn(gone, html, gone)
 
     def test_mode_without_questions_has_no_tab(self):
@@ -90,12 +96,11 @@ class StartScreenMarkupTests(TestCase):
         self.assertIn('id="local-records"', html)
         self.assertNotIn('id="records-open"', html)
 
-    def test_student_sees_quota_stats_and_records_button(self):
+    def test_student_sees_stats_and_records_button_but_no_quota(self):
         user = User.objects.create_user(username='arcade_student', password='p12345')
         self.client.force_login(user)
         html = start_section(self.page())
-        self.assertIn('id="quota"', html)
-        self.assertIn('зачётных раундов сегодня', html)
+        self.assertNotIn('id="quota"', html)       # убран 19.12.2026
         self.assertIn('id="records-open"', html)
         self.assertNotIn('Играть можно без входа, но в таблицу', html)
 
@@ -216,6 +221,10 @@ class StartScreenServerDataTests(TestCase):
         self.client.force_login(user)
         html = self.client.get(reverse('game:page')).content.decode('utf-8')
         self.assertIn('"my_best": {"classic": 77}', html)
+        # Дневной лимит выключен (19.12.2026) — квоты нет и у вошедшего.
+        self.assertIn('"ranked_quota": null', html)
+        with mock.patch.object(config, 'RANKED_DAILY_LIMIT', True):
+            html = self.client.get(reverse('game:page')).content.decode('utf-8')
         self.assertIn('"ranked_quota": {"used": {', html)
 
 
