@@ -820,6 +820,10 @@ def training_result(request, slug, pk):
         'chat_on': _chat_available() and ai_check.enabled(),
         'ai_on': ai_check.enabled(),
     })
+    from . import design
+    if design.enabled():   # новый раздел (OLYMPIADS_V2): шкала с проходным и столбцы прошлых лет
+        context['res2'] = design.result_extras(olympiad, variant, context.get('scored'),
+                                               context.get('max_score'), both)
     return render(request, 'olympiads/training_result.html', context)
 
 

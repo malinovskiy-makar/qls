@@ -123,3 +123,24 @@ def _number(rows, position):
     if 0 <= position < len(rows):
         return rows[position]['number']
     return ''
+
+
+@register.simple_tag
+def o2_on():
+    """Включён ли новый стиль раздела (флаг OLYMPIADS_V2, olympiads/design.py)."""
+    from olympiads import design
+    return design.enabled()
+
+
+@register.filter
+def nodots(value):
+    """Новый раздел: «решения нет · 0» → «решения нет, 0» (точка-разделитель в тексте запрещена)."""
+    from olympiads.design import enabled, no_dots
+    return no_dots(str(value)) if value and enabled() else value
+
+
+@register.simple_tag
+def o2_sep():
+    """Разделитель частей строки: в новом разделе запятая, в старом «·»."""
+    from olympiads.design import enabled
+    return ', ' if enabled() else ' · '

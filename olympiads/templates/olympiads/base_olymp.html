@@ -5,7 +5,14 @@
 не трогала разметку.
 {% endcomment %}
 
+{% load static olymp_tags %}
 {% block extra_style %}{% include 'olympiads/_styles.html' %}{% include 'olympiads/_screens_styles.html' %}{% endblock %}
+{% comment %}Новый стиль (флаг OLYMPIADS_V2, olympiads/design.py): класс на теле включает
+токены o2 из _tokens.html, файл o2.css — шрифты и компоненты. Старые стили раздела
+остаются под ним: экраны решения и результата перекрашиваются ими же.{% endcomment %}
+{% block extra_head %}{% o2_on as o2 %}{% if o2 %}<link rel="stylesheet" href="{% static 'olympiads/o2.css' %}">{% endif %}{% block o2_head %}{% endblock %}{% endblock %}
+{% block main_class %}{% o2_on as o2 %}{% if o2 %}o2-main{% else %}page-wrap{% endif %}{% endblock %}
+{% block body_attrs %}{% o2_on as o2 %}{% if o2 %} class="o2-body"{% endif %}{% endblock %}
 
 {% block content %}
   {% comment %}

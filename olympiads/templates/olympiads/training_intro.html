@@ -5,12 +5,12 @@
 время тура из этапа, проверка после сдачи всего тура; «Без времени» —
 проверка сразу после каждого задания. Числа — `navigator.tour_info`.
 {% endcomment %}
-{% block title %}{{ info.label }} · {{ olympiad.name_short }} {{ info.season }}{% endblock %}
+{% block title %}{{ info.label }}{% o2_sep %}{{ olympiad.name_short }} {{ info.season }}{% endblock %}
 {% block olymp_content %}
 <div class="om om-intro">
-  <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → {{ info.stage_short }} {{ info.season }} · {{ info.grades }}</nav>
+  <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → {{ info.stage_short }} {{ info.season }}{% o2_sep %}{{ info.grades }}</nav>
   <h1 class="ol-title">{{ info.label }}</h1>
-  <p class="ol-sub">{{ olympiad.name_short }} · {{ info.stage_title|lower }} {{ info.season }} · {{ info.grades }} · {{ info.tasks_label }}{% if info.max_label %} · максимум {{ info.max_label }} баллов{% endif %}</p>
+  <p class="ol-sub">{{ olympiad.name_short }}{% o2_sep %}{{ info.stage_title|lower }} {{ info.season }}{% o2_sep %}{{ info.grades }}{% o2_sep %}{{ info.tasks_label }}{% if info.max_label %}{% o2_sep %}максимум {{ info.max_label }} баллов{% endif %}</p>
 
   {% if blocked %}
   <div class="k-card om-pad om-mt14"><div class="om-empty__t">{{ blocked }}</div></div>
@@ -33,7 +33,7 @@
     <section class="k-card om-mode{% if mode == 'timed' %} om-mode--on{% endif %}">
       <h2 class="om-mode__h">На время</h2>
       <div class="om-big">{{ info.minutes_label }}</div>
-      <p class="meta">Как на олимпиаде · проверка после сдачи тура</p>
+      <p class="meta">Как на олимпиаде{% o2_sep %}проверка после сдачи тура</p>
       <form method="post" action="{% url 'olympiads:training_start' olympiad.slug variant.pk %}">{% csrf_token %}<input type="hidden" name="timer" value="1"><button type="submit" class="k-btn k-btn--main k-btn--hero">Начать</button></form>
     </section>
     {% endif %}
@@ -62,13 +62,13 @@
       <section class="k-card om-pad">
         <div class="meta">{{ s.label }}</div>
         <div class="om-big om-big--sm">{{ s.attempt.score|score }}{{ s.attempt.max_score|of_max }}</div>
-        <div class="meta">{% if s.attempt.with_timer %}на время{% else %}без времени{% endif %}{% if s.spent %} · {{ s.spent }}{% endif %}</div>
+        <div class="meta">{% if s.attempt.with_timer %}на время{% else %}без времени{% endif %}{% if s.spent %}{% o2_sep %}{{ s.spent }}{% endif %}</div>
         <a class="om-link om-mt10 om-block" href="{% url 'olympiads:training_result' olympiad.slug s.variant.pk %}">Результат {{ s.label }}а →</a>
       </section>
       {% endfor %}
       {% if mine_last %}
       <section class="k-card om-pad">
-        <div class="meta">Прошлая попытка · {{ info.label }}</div>
+        <div class="meta">Прошлая попытка{% o2_sep %}{{ info.label }}</div>
         <div class="om-big om-big--sm">{{ mine_last.score|score }}{{ mine_last.max_score|of_max }}</div>
         <a class="om-link om-mt10 om-block" href="{% url 'olympiads:training_result' olympiad.slug variant.pk %}">Разбор →</a>
       </section>

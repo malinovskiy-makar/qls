@@ -682,6 +682,145 @@
   --bg-pattern-bright-alpha: .08;
 }
 
+/* ── НОВЫЙ СТИЛЬ РАЗДЕЛА ОЛИМПИАД (o2, 19.12.2026) ──────────────────────
+   Решение по палитре и шрифтам: claude/olymp_v2_20261219/DESIGN_O2.md.
+   Включается классом `o2-body` на <body> (флаг OLYMPIADS_V2), поэтому
+   остальной сайт не меняется. Блок переопределяет ОБЩИЕ токены сайта
+   (шапка, фон, текст, кнопки перекрашиваются сами) и заводит свои `--o2-*`
+   для компонентов static/olympiads/o2.css. Синий — действие и ссылки,
+   оранжевый — главная кнопка и «моё» (звезда), остальное нейтральное.
+   Контраст замерен: текст --o2-tx2 на белом 8,2:1, --o2-tx3 5,6:1,
+   ссылки --o2-link 5,6:1, оранжевый текст только через --o2-org-ink 4,7:1. */
+body.o2-body {
+  --o2-bg: #FFFFFF;
+  --o2-sf: #FFFFFF;
+  --o2-sf2: #F4F6F9;
+  --o2-sf3: #E9EDF2;
+  --o2-tx: #14141F;
+  --o2-tx2: #4B4B57;
+  --o2-tx3: #666673;
+  --o2-ln: rgba(20,20,31,.10);
+  --o2-ln2: rgba(20,20,31,.18);
+  --o2-acc: #0078BF;
+  --o2-acc-tx: #0067A5;
+  --o2-on-acc: #FFFFFF;
+  --o2-link: #0067A5;
+  --o2-acc-sf: rgba(0,120,191,.08);
+  --o2-ring: rgba(0,120,191,.18);
+  --o2-dz3: rgba(0,120,191,.22);
+  --o2-org: #D98840;
+  --o2-org-hover: #E39550;
+  --o2-on-org: #14141F;
+  --o2-org-ink: #AD5F1E;
+  --o2-hd: #14141F;
+  --o2-on-hd: #FFFFFF;
+  --o2-ok: #1F7A4D;
+  --o2-ok-sf: rgba(31,122,77,.10);
+  --o2-bad: #B3261E;
+  --o2-bad-sf: rgba(179,38,30,.08);
+  --o2-mid: #8F5410;
+  --o2-mid-sf: rgba(217,136,64,.16);
+  --o2-lift: 0 0 0 1px rgba(20,20,31,.08), 0 1px 2px rgba(20,20,31,.06), 0 6px 16px rgba(20,20,31,.05);
+  --o2-hover: 0 0 0 1px #0078BF, 0 0 0 4px rgba(0,120,191,.18), 0 14px 28px -10px rgba(0,60,110,.28);
+  --o2-pop: 0 0 0 1px rgba(20,20,31,.10), 0 18px 40px -12px rgba(0,0,0,.28);
+  --o2-plate: #FFFFFF;
+  --o2-plate-line: rgba(20,20,31,.06);
+  --o2-plate-ink: #14141F;
+  --o2-plate-dano: #333333;
+  --o2-plate-sb: #1E2A4A;
+  --o2-plate-kolokolnikov: #2B3E8F;
+  --o2-plate-vernadsky: #2F5BD8;
+  --o2-plate-kondrat: #EEF2F7;
+  /* Чернила холста: лист холста белый в обеих темах (он уходит листом решения). */
+  --o2-paper: #FFFFFF;
+  --o2-paper-dot: rgba(20,20,31,.16);
+  --o2-ink-canvas: #14141F;
+  --o2-ink-blue: #0067A5;
+  --o2-ink-red: #B3261E;
+  --o2-ink-green: #1F7A4D;
+  --o2-marker: rgba(217,136,64,.38);
+
+  --bg: var(--o2-bg);
+  --surface: var(--o2-sf);
+  --surface-2: var(--o2-sf2);
+  --surface-info: var(--o2-sf2);
+  --panel: var(--o2-sf2);
+  --border: var(--o2-ln2);
+  --border-soft: var(--o2-ln);
+  --text: var(--o2-tx);
+  --text2: var(--o2-tx2);
+  --text3: var(--o2-tx3);
+  --accent: var(--o2-acc);
+  --accent-ink: var(--o2-acc-tx);
+  --accent-deep: var(--o2-acc-tx);
+  --accent-tint: var(--o2-acc-sf);
+  --accent-ring: var(--o2-ring);
+  --accent-rgb: 0, 120, 191;
+  --on-accent: var(--o2-on-acc);
+  --brand-amber: var(--o2-org);
+  --brand-amber-ink: var(--o2-on-org);
+  --brand-amber-hover: var(--o2-org-hover);
+  --btn-bg: var(--o2-tx);
+  --btn-bg-hover: #2A2A38;
+  --on-btn: #FFFFFF;
+  --nav-bg: var(--o2-hd);
+  --nav-accent: #5AAEEA;
+  --nav-accent-glow: rgba(90,174,234,.40);
+  --chip-bg: var(--o2-sf2);
+  --chip-text: var(--o2-tx2);
+  --green: var(--o2-ok);
+  --green-ink: var(--o2-ok);
+  --green-tint: var(--o2-ok-sf);
+  --error: var(--o2-bad);
+  --error-ink: var(--o2-bad);
+  --error-tint: var(--o2-bad-sf);
+  --amber: var(--o2-mid);
+  --amber-ink: var(--o2-mid);
+  --amber-tint: var(--o2-mid-sf);
+  --focus: var(--o2-acc);
+  --focus-ring: var(--o2-ring);
+  --font-ui: 'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+  --o2-font-display: 'Unbounded', 'Golos Text', -apple-system, 'Segoe UI', Arial, sans-serif;
+  --bg-pattern-alpha: 0;
+  --bg-pattern-bright-alpha: 0;
+}
+[data-theme="dark"] body.o2-body {
+  --o2-bg: #0E1117;
+  --o2-sf: #171B23;
+  --o2-sf2: #1D222C;
+  --o2-sf3: #262C38;
+  --o2-tx: #E8EAF0;
+  --o2-tx2: #A9AFBC;
+  --o2-tx3: #8E95A3;
+  --o2-ln: rgba(255,255,255,.08);
+  --o2-ln2: rgba(255,255,255,.16);
+  --o2-acc: #3D9BE0;
+  --o2-acc-tx: #5AAEEA;
+  --o2-on-acc: #0E1117;
+  --o2-link: #5AAEEA;
+  --o2-acc-sf: rgba(61,155,224,.12);
+  --o2-ring: rgba(61,155,224,.26);
+  --o2-dz3: rgba(61,155,224,.30);
+  --o2-org: #D98840;
+  --o2-org-hover: #E39550;
+  --o2-on-org: #0E1117;
+  --o2-org-ink: #E3A15C;
+  --o2-hd: #080A0E;
+  --o2-ok: #4CC38A;
+  --o2-ok-sf: rgba(76,195,138,.12);
+  --o2-bad: #F07167;
+  --o2-bad-sf: rgba(240,113,103,.12);
+  --o2-mid: #E3A15C;
+  --o2-mid-sf: rgba(227,161,92,.14);
+  --o2-lift: 0 0 0 1px rgba(255,255,255,.09);
+  --o2-hover: 0 0 0 1px #3D9BE0, 0 0 0 4px rgba(61,155,224,.26), 0 14px 28px -10px rgba(0,0,0,.6);
+  --o2-pop: 0 0 0 1px rgba(255,255,255,.12), 0 18px 40px -12px rgba(0,0,0,.6);
+  --o2-plate-line: rgba(255,255,255,.06);
+  --btn-bg: var(--o2-tx);
+  --btn-bg-hover: #FFFFFF;
+  --on-btn: #0E1117;
+}
+
 /* ── ФОНОВЫЙ ПАТТЕРН ИЗ ЛОГОТИПОВ ──────────────────────────────────────
    Кусочек 360×360 размножается браузером. В макетах паттерн нарисован
    СОРОКА отдельными фигурами на холсте 1920×1080 — так на сайте нельзя:

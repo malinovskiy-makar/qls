@@ -1,0 +1,16 @@
+{% comment %}Карточка олимпиады главной (макет Main). Вся карточка — ссылка через
+растянутую ссылку названия; звезда лежит поверх и остаётся отдельной кнопкой.
+Контекст: c (design.home_card).{% endcomment %}<article class="o2-ocard">
+  {% include 'olympiads/v2/_plate.html' with logo=c.logo %}
+  <div class="o2-ocard__bd">
+    <div class="o2-ocard__hd">
+      <h3 class="o2-ocard__t"><a class="o2-stretch" href="{% url 'olympiads:detail' c.olympiad.slug %}">{{ c.olympiad.name_short }}</a></h3>
+      {% include 'olympiads/v2/_star.html' with olympiad=c.olympiad followed=c.row.followed %}
+    </div>
+    <div class="o2-chips">
+      {% if c.solve %}<span class="o2-solve">{% include 'olympiads/v2/_ico.html' with name='pen' size='s' %}Решать на сайте</span>{% endif %}
+      <span class="o2-chip o2-chip--strong">{{ c.level }}</span>
+      {% if c.grades %}<span class="o2-chip">{{ c.grades }}</span>{% endif %}
+    </div>
+  </div>
+</article>

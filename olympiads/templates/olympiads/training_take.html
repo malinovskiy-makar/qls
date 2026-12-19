@@ -13,21 +13,22 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
 ⚠️ ДО СДАЧИ НЕТ НИ РАЗБОРА, НИ ОТВЕТА, НИ КРИТЕРИЕВ: `row.reference` и
 `row.criteria` заполнены только у сданного задания режима «Без времени».
 {% endcomment %}
-{% block title %}{{ info.label }} · {{ olympiad.name_short }} {{ info.season }}{% endblock %}
-{% block body_attrs %}{% if attempt.with_timer %} class="om-take-body"{% endif %}{% endblock %}
-{% block olymp_content %}
+{% block title %}{{ info.label }}{% o2_sep %}{{ olympiad.name_short }} {{ info.season }}{% endblock %}
+{% block body_attrs %}{% o2_on as o2 %}{% if attempt.with_timer or o2 %} class="{% if attempt.with_timer %}om-take-body{% endif %}{% if o2 %} o2-body{% endif %}"{% endif %}{% endblock %}
+{% block olymp_content %}{% o2_on as o2 %}
 <div class="om om-take{% if attempt.with_timer %} om-take--timed{% else %} om-take--free{% endif %}{% if dispute %} om-with-chat{% endif %}">
   {% if attempt.with_timer %}
   {# ── Полоса тура вместо шапки сайта (TakeTimed) ── #}
   <header class="tt-bar om-ttbar">
     <a class="om-ttbar__logo" href="{% url 'olympiads:detail' olympiad.slug %}" aria-label="Страница олимпиады">{% include 'olympiads/_logo.html' %}</a>
-    <span class="om-ttbar__t om-ell">{{ olympiad.name_short }} · {{ info.stage_short|lower }} {{ info.season }} · {{ info.grades }} · {{ info.label }}</span>
+    <span class="om-ttbar__t om-ell">{% if o2 %}{{ olympiad.name_short }}, {{ info.stage_short|lower }} {{ info.season }}, {{ info.grades }}, {{ info.label|lower }}{% else %}{{ olympiad.name_short }} · {{ info.stage_short|lower }} {{ info.season }} · {{ info.grades }} · {{ info.label }}{% endif %}</span>
+    {% if o2 %}<span class="o2-answered">Отвечено <b><span data-o2-answered>{{ answered_count }}</span> из {{ rows|length }}</b></span>{% endif %}
     <span class="om-ttbar__time"><span class="om-timer" id="timer" data-seconds="{{ seconds_left|default_if_none:'' }}">–:–</span> <span class="meta">осталось</span></span>
     <span class="meta om-ttbar__save" id="save-state">сохранено</span>
     <button type="button" class="k-btn om-amber" id="finish-btn">Сдать тур</button>
   </header>
   {% else %}
-  <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → <a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }} · {{ info.grades }}</a> → {{ info.label }}</nav>
+  <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → <a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }}{% if o2 %}, {% else %} · {% endif %}{{ info.grades }}</a> → {{ info.label }}</nav>
   <div class="om-free-hd">
     <h1 class="ol-title">{{ info.label }}</h1><span class="k-chip-kind">без времени</span>
     <span class="om-grow"></span>
@@ -37,10 +38,11 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
   {% endif %}
 
   <div class="om-take-wrap">
-    <nav class="om-tasknav" id="qnav" aria-label="Задания тура">
+    <nav class="om-tasknav" id="qnav" aria-label="Задания тура">{% if o2 %}<div class="o2-tasknav__t">Задания</div>{% endif %}
       {% for row in rows %}
-      <a class="om-tn{% if row.index == current %} om-tn--on{% endif %}{% if row.answered or row.result %} om-tn--ok is-answered{% endif %}" href="?task={{ row.index }}" data-item="{{ row.item.pk }}" data-task="{{ row.index }}" data-number="{{ row.number }}"><span>Задание {{ row.number }}{% if row.status %} · {{ row.status.label }}{% elif row.sheets %} · {% include 'olympiads/_ico.html' with name='check' %} {{ row.sheets|length }} фото{% elif row.answered %} · {% include 'olympiads/_ico.html' with name='check' %}{% endif %}</span>{% with t=row.problem.title|task_title %}{% if t %}<b>{{ t }}</b>{% endif %}{% endwith %}</a>
+      <a class="om-tn{% if row.index == current %} om-tn--on{% endif %}{% if row.answered or row.result %} om-tn--ok is-answered{% endif %}" href="?task={{ row.index }}" data-item="{{ row.item.pk }}" data-task="{{ row.index }}" data-number="{{ row.number }}"{% if o2 %} aria-label="Задание {{ row.number }}{% if row.status %}, {{ row.status.label|nodots }}{% elif row.sheets or row.answered %}, есть решение{% endif %}"{% endif %}>{% if o2 %}<span class="o2-tn">{{ row.number }}</span>{% else %}<span>Задание {{ row.number }}{% if row.status %}{% o2_sep %}{{ row.status.label|nodots }}{% elif row.sheets %}{% o2_sep %}{% include 'olympiads/_ico.html' with name='check' %} {{ row.sheets|length }} фото{% elif row.answered %}{% o2_sep %}{% include 'olympiads/_ico.html' with name='check' %}{% endif %}</span>{% with t=row.problem.title|task_title %}{% if t %}<b>{{ t }}</b>{% endif %}{% endwith %}{% endif %}</a>
       {% endfor %}
+      {% if o2 %}<div class="o2-tasknav__leg"><span><i class="o2-key o2-key--ok"></i>Есть решение</span><span><i class="o2-key"></i>Пока пусто</span></div>{% endif %}
     </nav>
     <span class="sr-only">отвечено <b id="answered-count">{{ answered_count }}</b> из {{ rows|length }}</span>
 
@@ -70,7 +72,8 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
           {% endif %}
           <input type="radio" class="om-mode-r sr-only" name="mode-{{ row.item.pk }}" id="m-photo-{{ row.item.pk }}" {% if row.sheets or not row.solution_value %}checked{% endif %}>
           <input type="radio" class="om-mode-r sr-only" name="mode-{{ row.item.pk }}" id="m-text-{{ row.item.pk }}" {% if row.solution_value and not row.sheets %}checked{% endif %}>
-          <div class="om-sol__hd"><h3 class="om-h2 om-grow">Решение</h3><div class="om-seg om-sol__seg"><label for="m-photo-{{ row.item.pk }}">Фото</label><label for="m-text-{{ row.item.pk }}">Текст</label></div></div>
+          {% if o2 %}<input type="radio" class="om-mode-r sr-only" name="mode-{{ row.item.pk }}" id="m-board-{{ row.item.pk }}">{% endif %}
+          <div class="om-sol__hd"><h3 class="om-h2 om-grow">Решение</h3><div class="om-seg om-sol__seg"><label for="m-photo-{{ row.item.pk }}">Фото</label><label for="m-text-{{ row.item.pk }}">Текст</label>{% if o2 %}<label for="m-board-{{ row.item.pk }}">Холст</label>{% endif %}</div></div>
           <div class="om-sol__photo">
             <div class="om-ways">
               {% include 'olympiads/_phone_way.html' %}
@@ -89,6 +92,7 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
               {% for sheet in row.sheets %}{% include 'olympiads/_sheet.html' %}{% endfor %}
             </div>
           </div>
+          {% if o2 %}{% include 'olympiads/v2/_board.html' %}{% endif %}
           <div class="om-sol__text">
             <label class="sr-only" for="{{ row.solution_name }}">Решение текстом</label>
             <textarea class="answer-text k-area om-area" id="{{ row.solution_name }}" name="{{ row.solution_name }}" placeholder="Решение текстом">{{ row.solution_value }}</textarea>
@@ -129,4 +133,5 @@ window.EXAM = {
 <script src="{% static 'platform/exam.js' %}"></script>
 {% include 'olympiads/_take_js.html' %}
 {% include 'olympiads/_tour_dialog.html' %}
+{% o2_on as o2 %}{% if o2 %}<script src="{% static 'olympiads/o2_board.js' %}" defer></script>{% endif %}
 {% endblock %}

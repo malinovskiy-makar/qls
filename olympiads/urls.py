@@ -13,6 +13,7 @@ app_name = 'olympiads'
 urlpatterns = [
     path('', views.olympiad_list, name='list'),
     path('calendar/', views.calendar, name='calendar'),
+    path('calendar.ics', views.calendar_ics, name='calendar_ics'),
     path('compare/', views.compare, name='compare'),
     # Телефон по QR (Э6): `u/` объявлен ДО `<slug>/` по той же причине.
     path('u/<str:token>/', views_training.phone_upload, name='phone_upload'),
