@@ -123,13 +123,16 @@ class PaletteTokensTests(SimpleTestCase):
         cls.root_block, cls.dark_block = _split_blocks(cls.text)
 
     def test_1_light_surface_lighter_than_bg(self):
-        self.assertEqual(_token_value(self.root_block, "--bg"), "#f4eed2")
-        self.assertEqual(_token_value(self.root_block, "--surface"), "#fffce6")
+        # Перекраска 19.12.2026: белый фон и белая карточка (решение владельца,
+        # redesign/DECISIONS_PALETTE_FONTS_20261219.md). Карточка отделяется
+        # границей, а не яркостью, поэтому здесь «не темнее», а не «светлее».
+        self.assertEqual(_token_value(self.root_block, "--bg").upper(), "#FFFFFF")
+        self.assertEqual(_token_value(self.root_block, "--surface").upper(), "#FFFFFF")
         bg = _resolve_color(self.root_block, "--bg")
         surface = _resolve_color(self.root_block, "--surface")
-        self.assertGreater(
+        self.assertGreaterEqual(
             _relative_luminance(surface), _relative_luminance(bg),
-            "светлая тема: --surface обязана быть СВЕТЛЕЕ --bg (карточка светлее фона)",
+            "светлая тема: --surface не может быть ТЕМНЕЕ --bg",
         )
 
     def test_2_dark_surface_lighter_than_bg(self):
