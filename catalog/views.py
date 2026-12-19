@@ -864,6 +864,9 @@ def source_url(ref):
     return ''
 
 
+_ANSWER_LABEL = re.compile(r'^\s*ответ\s*:\s*', re.IGNORECASE)
+
+
 def _norm_answer(text):
     return re.sub(r'[\s$,.;:]+', '', (text or '').casefold())
 
@@ -888,6 +891,10 @@ def _solution_block(problem, parts):
         if not answer:
             answer = solution
         solution = ''
+    # Аудит 19.12 (задача 29970): решение «Ответ: Первый игрок» стало ответом,
+    # и шаблон, сам пишущий «Ответ:», показывал «Ответ: Ответ:». Подпись снимаем
+    # при показе, данные не трогаем.
+    answer = _ANSWER_LABEL.sub('', answer)
     part_rows = []
     for part in parts:
         part_solution = '' if problem.solution_needs_review else (part.solution or '').strip()
