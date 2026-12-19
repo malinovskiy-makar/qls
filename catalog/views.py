@@ -3,6 +3,7 @@ import json
 import re
 import time
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
@@ -191,6 +192,7 @@ def home(request):
         'socials':         home_data.socials(),
         # Бегущая подсказка поля — общий партиал, фразы из одной константы.
         'home_phrases':    HOME_PHRASES,
+        'assistant_url':   settings.HOME_ASSISTANT_URL,
         'seo_title':       seo.HOME_TITLE,
         'seo_description': seo.HOME_DESCRIPTION,
     }

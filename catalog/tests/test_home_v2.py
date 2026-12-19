@@ -153,6 +153,29 @@ class HomePageTests(TestCase):
         self.assertIn('href="https://t.me/weconomics_ru"', html)
         self.assertNotIn('TikTok', html)
 
+    def test_template_comments_never_reach_the_page(self):
+        """Многострочный {# #} Django не считает комментарием и печатает на экран (поймано 19.12)."""
+        html = self.client.get('/').content.decode()
+        self.assertNotIn('{#', html)
+        self.assertNotIn('#}', html)
+
+    def test_assistant_window_without_endpoint_falls_back_to_search(self):
+        """Помощник не подключён: окно — обычная форма поиска, и под ним это честно сказано."""
+        with self.settings(HOME_ASSISTANT_URL=''):
+            html = self.client.get('/').content.decode()
+        self.assertIn('id="askf" action="/catalog/" method="get">', html)
+        self.assertNotIn('data-endpoint', html)
+        self.assertIn('Помощник ещё учится', html)
+
+    def test_assistant_window_with_endpoint_talks_to_it(self):
+        """Адрес задан: окно отправляет вопрос помощнику (нужен CSRF), пометок «в разработке» нет."""
+        with self.settings(HOME_ASSISTANT_URL='/api/assistant/'):
+            html = self.client.get('/').content.decode()
+        self.assertIn('data-endpoint="/api/assistant/"', html)
+        self.assertIn('csrfmiddlewaretoken', html)
+        self.assertNotIn('Помощник ещё учится', html)
+        self.assertNotIn('в&nbsp;разработке', html)
+
     def test_new_fonts_and_styles_are_served_from_our_static(self):
         html = self.client.get('/').content.decode()
         self.assertIn('home/home.css', html)

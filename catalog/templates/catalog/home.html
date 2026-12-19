@@ -4,14 +4,16 @@
 
 {% comment %}
 НОВАЯ ГЛАВНАЯ (19.12.2026, тред «Редизайн главной»; макет redesign/home6 в общей папке проекта).
-Три главы по лозунгу: «Решай» (каталог и карта тем), «Разбирайся» (лестница помощи и «Графики»),
-«Побеждай» (Wecon Rush против спокойных тестов, олимпиады). Ниже — «Что нового» и команда.
+Первый экран: лозунг и окно помощника (адрес — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос
+уходит в поиск каталога, и это написано под окном). Три главы по лозунгу: «Решай» (умный поиск, числа, карта тем, Wecon Rush),
+«Разбирайся» (подсказки, помощник, решение; тесты без таймера; «Графики»), «Побеждай» (олимпиады
+и «Что нового»). Ниже — команда и соцсети.
 
 ⚠️ ПАЛИТРА И ШРИФТЫ НОВЫЕ ТОЛЬКО ЗДЕСЬ. Стили — static/home/home.css, все правила внутри обёртки
 `.h6` (это `<main>`), цвета — токены --home-* из _tokens.html. Шапка, подвал и окно cookie — общие
 сайта; на главной им подменены только токены (блок extra_style ниже).
 ⚠️ Числа, даты, льготы и олимпиады — живые, из catalog/home_data.py (правило нуля: нет данных —
-нет блока). Задача в лестнице и вопросы Wecon Rush — образцы вида, а не данные банка.
+нет блока). Вопросы Wecon Rush и строки теста — образцы вида, а не данные банка.
 {% endcomment %}
 
 {% block body_attrs %} class="home6" data-bg-pattern="off"{% endblock %}
@@ -34,27 +36,46 @@ body.home6 {
   background: var(--home-bg);
 }
 body.home6 > main.h6 { display: block; max-width: none; padding: 0; margin: 0; }
+/* Полоса между страницей и подвалом с документами, как была на прежней главной. */
+body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
 {% endblock %}
 
 {% block content %}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><path id="w" d="M642.06,563.96c9.65,1.3,15.72-.48,19.34-2.17,33.6-15.63,8.24-93.38,37.43-103.25,2.14-.72,3.83-.83,5.3-.92,24.32-1.49,34.63,33.17,63.93,69.23,27.28,33.6,58.57,53.06,60.78,51.53,2.03-1.41-18.43-22.03-38.6-59.01-16.15-29.63-16.83-41.72-10.59-51.07,4.66-6.99,15.87-16.47,26.02-14.71,6.87,1.19,10.37,7.02,11.57,9.35,31,43.4,144.89,207.42,94.41,246.1-7.23,5.54-15.9,7.02-16.7,7.15-70.06,11.23-131.7-170.43-170.73-161.74-35.48,7.89-9.21,164.15-41.35,172.71-21.2,5.64-67.95-52.92-168.45-268.5-2.35-17.39-.72-27.19,4.86-29.42,14.43-5.76,55.36,39.16,122.78,134.73Z"/></defs></svg>
 <div class="pat" aria-hidden="true" id="pat"></div>
 <section class="hero wrap" id="hero">
- <svg class="mark" viewBox="503 438 431 310" aria-hidden="true"><path d="M642.06,563.96c9.65,1.3,15.72-.48,19.34-2.17,33.6-15.63,8.24-93.38,37.43-103.25,2.14-.72,3.83-.83,5.3-.92,24.32-1.49,34.63,33.17,63.93,69.23,27.28,33.6,58.57,53.06,60.78,51.53,2.03-1.41-18.43-22.03-38.6-59.01-16.15-29.63-16.83-41.72-10.59-51.07,4.66-6.99,15.87-16.47,26.02-14.71,6.87,1.19,10.37,7.02,11.57,9.35,31,43.4,144.89,207.42,94.41,246.1-7.23,5.54-15.9,7.02-16.7,7.15-70.06,11.23-131.7-170.43-170.73-161.74-35.48,7.89-9.21,164.15-41.35,172.71-21.2,5.64-67.95-52.92-168.45-268.5-2.35-17.39-.72-27.19,4.86-29.42,14.43-5.76,55.36,39.16,122.78,134.73Z" id="markpath"/></svg>
+ <svg class="mark" viewBox="508 424 421 309" aria-hidden="true"><path d="M642.06,563.96c9.65,1.3,15.72-.48,19.34-2.17,33.6-15.63,8.24-93.38,37.43-103.25,2.14-.72,3.83-.83,5.3-.92,24.32-1.49,34.63,33.17,63.93,69.23,27.28,33.6,58.57,53.06,60.78,51.53,2.03-1.41-18.43-22.03-38.6-59.01-16.15-29.63-16.83-41.72-10.59-51.07,4.66-6.99,15.87-16.47,26.02-14.71,6.87,1.19,10.37,7.02,11.57,9.35,31,43.4,144.89,207.42,94.41,246.1-7.23,5.54-15.9,7.02-16.7,7.15-70.06,11.23-131.7-170.43-170.73-161.74-35.48,7.89-9.21,164.15-41.35,172.71-21.2,5.64-67.95-52.92-168.45-268.5-2.35-17.39-.72-27.19,4.86-29.42,14.43-5.76,55.36,39.16,122.78,134.73Z" id="markpath"/></svg>
  <h1 class="say" aria-label="Решай. Разбирайся. Побеждай. Олимпиады по экономике">
   <span><b>Решай<em>.</em></b></span><span><b>Разбирайся<em>.</em></b></span><span><b>Побеждай<em>.</em></b></span>
  </h1>
+ {% comment %}Окно помощника. Адрес эндпоинта — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос уходит
+    в поиск каталога, и под окном честно написано, что помощник ещё учится. Договор — home.js.{% endcomment %}
  <div class="under">
-  <form class="search" action="/catalog/" method="get" role="search"><input name="q" type="search" id="q" placeholder="{{ home_phrases.0.text }}" aria-label="Поиск задач" autocomplete="off" autofocus><button type="submit">Найти</button></form>
+  <form class="ask" id="askf" action="/catalog/" method="get"{% if assistant_url %} data-endpoint="{{ assistant_url }}"{% endif %}>
+   {% if assistant_url %}{% csrf_token %}{% endif %}
+   <div class="ask-top"><span class="ask-k" id="ask-k"><i aria-hidden="true"></i>Помощник Weconomics</span>{% if not assistant_url %}<span class="ask-s">в&nbsp;разработке</span>{% endif %}<button type="button" class="ask-new" id="asknew" hidden>Новый разговор</button></div>
+   <div class="ask-log" id="asklog" aria-live="polite" hidden></div>
+   <div class="ask-row"><input name="q" type="text" id="ask" placeholder="Спроси о&nbsp;задачах или подготовке" aria-labelledby="ask-k" autocomplete="off" autofocus><button type="submit">Спросить</button></div>
+   <div class="ask-chips" id="askchips" role="group" aria-label="Примеры вопросов">
+    <button type="button" data-q="Найди задачи на эластичность спроса">Найди задачи на&nbsp;эластичность</button>
+    <button type="button" data-q="Составь план подготовки к ВсОШ на месяц">Составь план к&nbsp;ВсОШ</button>
+    <button type="button" data-q="Объясни, кто на самом деле платит налог">Объясни, кто платит налог</button>
+    <button type="button" data-q="Я в 9 классе. С чего начать подготовку?">Я в&nbsp;9 классе, с&nbsp;чего начать?</button>
+   </div>
+  </form>
+  {% if not assistant_url %}<p class="ask-note">Помощник ещё учится. Пока по&nbsp;вопросу откроются подходящие задачи каталога.</p>{% endif %}
  </div>
- <a class="cue" href="#ch1" aria-label="Дальше: что есть на сайте"><span class="ms"><i></i></span><b></b></a>
+ <a class="cue" href="#ch1" aria-label="Дальше: что есть на сайте"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5 12 19l6.5-6.5"/></svg></a>
 </section>
 
-{# ═══ 1. РЕШАЙ ═══ #}
+{# ═══ 1. РЕШАЙ: умный поиск, числа, карта тем, Wecon Rush ═══ #}
 <section class="ch wrap" id="ch1" aria-labelledby="ch1-t">
- <p class="ch-n">1 / 3</p>
  <h2 class="ch-w" id="ch1-t">Решай<em>.</em></h2>
- <p class="ch-l">Олимпиадные задачи по&nbsp;экономике собраны в&nbsp;одном месте. В&nbsp;каталоге только то, что проверил человек.</p>
+ <p class="ch-l">Олимпиадные задачи по&nbsp;экономике собраны в&nbsp;одном месте. Ищи как удобно: по&nbsp;смыслу или по&nbsp;словам, по&nbsp;описанию или по&nbsp;темам.</p>
+ <form class="search" action="/catalog/" method="get" role="search">
+  <label class="search-k" for="q">Умный поиск<span>попробуй</span></label>
+  <div class="search-row"><input name="q" type="search" id="q" placeholder="{{ home_phrases.0.text }}" autocomplete="off"><button type="submit">Найти</button></div>
+ </form>
  <div class="nums">
   <a href="/catalog/"><b>{{ problems_count }}</b><span>{{ problems_n|plural_ru:"задача,задачи,задач" }} в&nbsp;каталоге</span></a>
   {% if solutions_n %}<a href="/catalog/?has_solution=1"><b>{{ solutions_count }}</b><span>с&nbsp;разобранным решением</span></a>{% endif %}
@@ -66,35 +87,70 @@ body.home6 > main.h6 { display: block; max-width: none; padding: 0; margin: 0; }
 <section class="sub wrap orb" id="orb" aria-labelledby="orb-t" data-src="{% url 'catalog:topic_map_data' %}">
  <div>
   <h2 id="orb-t">Вся экономика на&nbsp;одной карте</h2>
-  <p>{{ map_stats.themes }} {{ map_stats.themes|plural_ru:"тема,темы,тем" }} и&nbsp;{{ map_stats.tags }} {{ map_stats.tags|plural_ru:"тег,тега,тегов" }} связаны между собой. Покрути карту, наведи на&nbsp;точку и&nbsp;увидишь, сколько задач по&nbsp;теме.</p>
-  <div class="orb-a"><button class="obtn" id="oopen" type="button">Развернуть карту</button><a class="go" href="/catalog/map/">Карта в&nbsp;каталоге&nbsp;→</a></div>
+  <p>{{ map_stats.themes }} {{ map_stats.themes|plural_ru:"тема,темы,тем" }} и&nbsp;{{ map_stats.tags }} {{ map_stats.tags|plural_ru:"тег,тега,тегов" }} связаны между собой.</p>
+  <div class="orb-a"><button class="obtn" id="oopen" type="button">Попробовать 3D-карту</button></div>
  </div>
  <div class="orb-c" id="orbc"><canvas id="ocv" aria-label="Карта тем, крутится. Нажми, чтобы развернуть на весь экран" role="img"></canvas><div class="orb-tip" id="otip"></div></div>
 </section>
 
-{# ═══ 2. РАЗБИРАЙСЯ ═══ #}
-<section class="ch wrap" id="ch2" aria-labelledby="ch2-t">
- <p class="ch-n">2 / 3</p>
- <h2 class="ch-w" id="ch2-t">Разбирайся<em>.</em></h2>
- <p class="ch-l">Застрял? Сайт не&nbsp;выдаст ответ сразу, а&nbsp;подведёт к&nbsp;нему по&nbsp;шагам.</p>
-</section>
-<section class="ladw" id="lad" aria-label="Как устроена помощь в задаче">
- <div class="lad-pin wrap">
-  <div class="lad-task"><span class="src">Задача из&nbsp;каталога · Потоварный налог</span>
-   <p>Спрос <span class="f">Q<sub>d</sub>&nbsp;=&nbsp;100&nbsp;−&nbsp;P</span>, предложение <span class="f">Q<sub>s</sub>&nbsp;=&nbsp;P</span>. С&nbsp;каждой проданной единицы продавец платит налог&nbsp;20. <b>Сколько общество потеряет от&nbsp;налога?</b></p></div>
-  <ol class="lsteps" id="lsteps">
-   <li><i>1</i><span class="lk">Подсказка 1</span><h3>С&nbsp;чего начать</h3><p>Продавец отдаёт 20 с&nbsp;каждой единицы. Значит, предложение поднимается на&nbsp;20: <b>P&nbsp;=&nbsp;Q&nbsp;+&nbsp;20</b>.</p></li>
-   <li><i>2</i><span class="lk">Подсказка 2</span><h3>Новое равновесие</h3><p><b>100&nbsp;−&nbsp;Q&nbsp;=&nbsp;Q&nbsp;+&nbsp;20</b>, откуда <b>Q&nbsp;=&nbsp;40</b>. Без налога продавали бы 50.</p></li>
-   <li class="sol"><i>✓</i><span class="lk">Решение</span><h3>Считаем потери</h3><p>Пропали сделки с&nbsp;40-й по&nbsp;50-ю. Это треугольник: ½&nbsp;·&nbsp;20&nbsp;·&nbsp;10.</p><div class="ans">100</div></li>
-  </ol>
-  <div class="lad-f"><span class="lad-hint" id="ladhint">Листай, чтобы открыть подсказку</span><a class="go" href="/catalog/">Так устроена каждая задача в&nbsp;каталоге&nbsp;→</a></div>
+<section class="sub wrap" id="rush" aria-labelledby="rush-t">
+ <div class="rush">
+  <div class="rush-l">
+   <span class="k">WECON RUSH</span>
+   <h2 id="rush-t">Решай на&nbsp;скорость</h2>
+   <div class="big" id="rbig">1&nbsp;минута<em>.</em></div>
+   <div class="clock" aria-hidden="true"><i id="rclock"></i></div>
+   <ul>
+    <li><b>Дуэль.</b> Кинь ссылку другу и&nbsp;решайте один набор наперегонки</li>
+    <li><b>Вызов дня.</b> Один набор на&nbsp;всех и&nbsp;общая таблица</li>
+   </ul>
+   <div class="cta">
+    <div class="mm" role="group" aria-label="Сколько у тебя минут" id="mm"><button type="button" aria-pressed="true">1</button><button type="button" aria-pressed="false">2</button><button type="button" aria-pressed="false">5</button><button type="button" aria-pressed="false">10</button><span>мин</span></div>
+    <a class="obtn" href="/game/">Играть</a>
+   </div>
+  </div>
+  <div class="rq" id="rq" aria-live="polite"></div>
  </div>
 </section>
 
-<section class="sub wrap" id="mkt" aria-labelledby="mkt-t">
- <h2 id="mkt-t">Тот же рынок в&nbsp;«Графиках». Потяни налог</h2>
+{# ═══ 2. РАЗБИРАЙСЯ: три кита помощи, тесты без таймера, «Графики» ═══ #}
+<section class="ch wrap" id="ch2" aria-labelledby="ch2-t">
+ <h2 class="ch-w" id="ch2-t">Разбирайся<em>.</em></h2>
+ <p class="ch-l">Застрял? Weconomics не&nbsp;выдаст ответ сразу, а&nbsp;подведёт к&nbsp;нему по&nbsp;шагам.</p>
+ <ol class="whales" id="whales">
+  <li><i>1</i><h3>Подсказки</h3><p>Сначала намёк, а&nbsp;не&nbsp;ответ. Подсказки открываются по&nbsp;одной, сколько нужно, столько и&nbsp;берёшь.</p></li>
+  <li><i>2</i><h3>ИИ-помощник</h3><p>Спроси прямо в&nbsp;задаче. Помощник видит условие и&nbsp;объясняет непонятный шаг, а&nbsp;не&nbsp;решает за&nbsp;тебя.</p></li>
+  <li class="sol"><i>3</i><h3>Решение</h3><p>Полный разбор, когда хочешь сверить ответ или увидеть другой путь.</p></li>
+ </ol>
+ <div class="cat">
+  <p>Так устроена каждая задача в&nbsp;каталоге.</p>
+  <a class="obtn big" href="/catalog/">Открыть каталог задач</a>
+ </div>
+</section>
+
+<section class="sub wrap tests" id="tests" aria-labelledby="tests-t">
+ <div>
+  <span class="k">ТЕСТЫ БЕЗ ТАЙМЕРА</span>
+  <h2 id="tests-t">Тест за&nbsp;тестом, в&nbsp;своём темпе</h2>
+  <ul>
+   <li><b>Без таймера.</b> Решаешь, пока не&nbsp;будешь уверен</li>
+   <li><b>Без конца.</b> Закончил тест, и&nbsp;следующий по&nbsp;той&nbsp;же теме уже готов</li>
+   <li><b>Работа над ошибками.</b> К&nbsp;каждой ошибке разбор, помощник объяснит непонятный шаг</li>
+  </ul>
+  <a class="obtn" href="/catalog/?type=test">Решать тесты</a>
+ </div>
+ <div class="sheet" aria-label="Пример: проверка теста">
+  <div class="ok"><i>✓</i>Эластичность спроса по&nbsp;цене</div>
+  <div class="ok"><i>✓</i>Потоварный налог</div>
+  <div class="no"><i>✗</i>Излишек производителя<em>Разбор</em></div>
+  <div class="ok"><i>✓</i>Модель Курно</div>
+  <div class="no"><i>✗</i>КПВ двух стран<em>Разбор</em></div>
+ </div>
+</section>
+
+<section class="sub wrap" id="mkt" aria-label="Рынок с налогом, как в «Графиках»">
  <div class="cv2">
-  <div class="cv2-bar"><span class="cv2-k">Совершенная конкуренция</span><b>Налоги и&nbsp;субсидии</b><span class="cv2-f"><i>D</i>: <i>P</i>&nbsp;=&nbsp;100&nbsp;−&nbsp;<i>Q</i></span><span class="cv2-f"><i>S</i>: <i>P</i>&nbsp;=&nbsp;<i>Q</i></span><span class="cv2-f"><i>t</i>&nbsp;=&nbsp;<b id="tv">20</b></span><a href="/calc2/">Открыть в&nbsp;Графиках&nbsp;→</a></div>
+  <div class="cv2-bar"><span class="cv2-k">Совершенная конкуренция</span><b>Налоги и&nbsp;субсидии</b><span class="cv2-f"><i>D</i>: <i>P</i>&nbsp;=&nbsp;100&nbsp;−&nbsp;<i>Q</i></span><span class="cv2-f"><i>S</i>: <i>P</i>&nbsp;=&nbsp;<i>Q</i></span><span class="cv2-f"><i>t</i>&nbsp;=&nbsp;<b id="tv">20</b></span><a class="cv2-go" href="/calc2/">Открыть в&nbsp;Графиках</a></div>
   <div class="cv2-body">
    <svg viewBox="0 0 900 470" id="msvg" role="img" aria-label="Спрос, предложение и налог, как в Графиках. Ручку налога можно тянуть"></svg>
    <div class="cv2-out">
@@ -102,55 +158,19 @@ body.home6 > main.h6 { display: block; max-width: none; padding: 0; margin: 0; }
     <div><span>Излишек продавцов</span><b id="vps">800</b></div>
     <div><span>Налог в&nbsp;бюджет</span><b id="vtx">800</b></div>
     <div class="dw"><span>Потери общества</span><b id="vdw">100</b></div>
-    <p class="cv2-hint">Тяни кружок на&nbsp;отрезке налога вбок или пунктир <i>S&nbsp;+&nbsp;t</i> вверх-вниз</p>
    </div>
   </div>
  </div>
- <p class="note" id="mnote"></p>
+ <p class="note">Это модель из&nbsp;«Графиков»: там&nbsp;же монополия, потолок цены и&nbsp;другие сюжеты.</p>
 </section>
 
-{# ═══ 3. ПОБЕЖДАЙ ═══ #}
+{# ═══ 3. ПОБЕЖДАЙ: олимпиады и «Что нового» ═══ #}
 <section class="ch wrap" id="ch3" aria-labelledby="ch3-t">
- <p class="ch-n">3 / 3</p>
  <h2 class="ch-w" id="ch3-t">Побеждай<em>.</em></h2>
- <p class="ch-l">Готовься так, как тебе удобно: на&nbsp;скорость с&nbsp;друзьями или спокойно, с&nbsp;разбором каждой ошибки.</p>
- <div class="vs">
-  <div class="side fast">
-   <span class="k">НА&nbsp;СКОРОСТЬ · WECON RUSH</span>
-   <div class="big" id="rbig">1&nbsp;минута<em>.</em></div>
-   <div class="clock" aria-hidden="true"><i id="rclock"></i></div>
-   <div class="rq" id="rq" aria-live="polite"></div>
-   <ul>
-    <li><b>Дуэль.</b> Кинь ссылку другу и&nbsp;решайте один набор наперегонки</li>
-    <li><b>Вызов дня.</b> Один набор на&nbsp;всех и&nbsp;общая таблица</li>
-   </ul>
-   <div class="cta">
-    <div class="mm" role="group" aria-label="Сколько у тебя минут" id="mm"><button type="button" aria-pressed="true">1</button><button type="button" aria-pressed="false">2</button><button type="button" aria-pressed="false">5</button><button type="button" aria-pressed="false">10</button><span>мин</span></div>
-    <a class="go" href="/game/">Играть&nbsp;→</a>
-   </div>
-  </div>
-  <div class="vsm" aria-hidden="true">VS</div>
-  <div class="side calm">
-   <span class="k">ВДУМЧИВО · ТЕСТЫ</span>
-   <div class="big">Свой темп<em>.</em></div>
-   <div class="sheet" aria-label="Пример: проверка теста">
-    <div class="ok"><i>✓</i>Эластичность спроса по&nbsp;цене</div>
-    <div class="ok"><i>✓</i>Потоварный налог</div>
-    <div class="no"><i>✗</i>Излишек производителя<em>Разбор&nbsp;→</em></div>
-    <div class="ok"><i>✓</i>Модель Курно</div>
-    <div class="no"><i>✗</i>КПВ двух стран<em>Разбор&nbsp;→</em></div>
-   </div>
-   <ul>
-    <li><b>Без таймера.</b> Решаешь тест, пока не&nbsp;будешь уверен</li>
-    <li><b>Работа над ошибками.</b> К&nbsp;каждой ошибке разбор, помощник объяснит непонятный шаг</li>
-   </ul>
-   <div class="cta"><a class="go" href="/catalog/?type=test">Решать тесты&nbsp;→</a></div>
-  </div>
- </div>
+ <p class="ch-l">Weconomics готовит к&nbsp;олимпиадам: даты туров, льготы вузов и&nbsp;варианты прошлых лет в&nbsp;условиях настоящего тура.</p>
 </section>
-
 {% if home_olympiads %}
-<section class="sub wrap" id="ol" aria-labelledby="ol-t">
+<section class="wrap ol" id="ol" aria-labelledby="ol-t">
  <div class="pick" id="ol-t" role="group" aria-label="К какой олимпиаде готовишься"><span>Я&nbsp;готовлюсь&nbsp;к</span>{% for o in home_olympiads %}<button type="button" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}" data-o="{{ o.slug }}">{{ o.label }}</button>{% endfor %}</div>
  <div class="olg">
   <div><p class="ol-what" id="olwhat"></p><div class="ol-big" id="olbig"></div></div>
@@ -159,7 +179,7 @@ body.home6 > main.h6 { display: block; max-width: none; padding: 0; margin: 0; }
  </div>
  <div class="tl2" id="tl" aria-hidden="true"></div>
  {% if olympiad_names %}<div class="mq" aria-label="Олимпиады в справочнике"><div id="mq">{% for _ in "ab" %}{% for n in olympiad_names %}<span>{{ n }}</span>{% endfor %}{% endfor %}</div></div>{% endif %}
- <p class="ol-all"><a class="go" href="/olympiads/">Все олимпиады, даты и&nbsp;льготы&nbsp;→</a></p>
+ <p class="ol-all"><a class="obtn big line" href="/olympiads/">Все олимпиады, даты и&nbsp;льготы</a></p>
 </section>
 {{ home_ol|json_script:"home-ol" }}
 {% endif %}
@@ -185,9 +205,10 @@ body.home6 > main.h6 { display: block; max-width: none; padding: 0; margin: 0; }
  </div>
  {% if socials %}<h3 class="soc-t">Где нас читать</h3>
  <div class="soc">
-  {% for s in socials %}<a href="{{ s.url }}" class="{{ s.key }}" rel="noopener" target="_blank"><span class="k">{{ s.label }}</span><b>{{ s.handle }}</b><span class="d">{{ s.about }}</span><i>→</i></a>
+  {% for s in socials %}<a href="{{ s.url }}" class="{{ s.key }}" rel="noopener" target="_blank"><span class="k">{{ s.label }}{% if s.key == 'ig' %}<sup>*</sup>{% endif %}</span><b>{{ s.handle }}</b><span class="d">{{ s.about }}</span></a>
   {% endfor %}
- </div>{% endif %}
+ </div>
+ {% for s in socials %}{% if s.key == 'ig' %}<p class="soc-note"><sup>*</sup>Instagram принадлежит компании Meta, которая признана экстремистской организацией и&nbsp;запрещена в&nbsp;России.</p>{% endif %}{% endfor %}{% endif %}
 </section>
 <nav class="rail" id="rail" aria-label="Главы"><a href="#ch1">Решай</a><a href="#ch2">Разбирайся</a><a href="#ch3">Побеждай</a></nav>
 <div class="fmap" id="fmap" role="dialog" aria-label="Карта тем" aria-hidden="true"><canvas id="fcv"></canvas><div class="fmap-top"><span>Карта тем · {{ map_stats.themes }}&nbsp;{{ map_stats.themes|plural_ru:"тема,темы,тем" }}, {{ map_stats.tags }}&nbsp;{{ map_stats.tags|plural_ru:"тег,тега,тегов" }}</span><a href="/catalog/map/">Открыть в&nbsp;каталоге&nbsp;→</a><button type="button" id="fclose" aria-label="Закрыть карту">×</button></div><p class="fmap-hint">Тяни, чтобы вращать. Нажми на&nbsp;точку, чтобы открыть тему в&nbsp;каталоге</p><div class="fmap-tip" id="ftip"></div></div>

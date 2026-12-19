@@ -2,15 +2,14 @@
  var root=document.documentElement;
  var mp=document.getElementById('markpath');mp.style.setProperty('--len',Math.ceil(mp.getTotalLength()));
  var pat=document.getElementById('pat'),seeds=[[6,12,70,-12,.6,'b'],[22,64,46,18,.3,'a'],[40,8,38,8,.5,'a'],[58,78,64,-20,.4,'b'],[74,30,52,14,.7,'a'],[90,60,44,-8,.35,'b'],[12,90,58,24,.5,'a'],[84,92,40,-16,.6,'b'],[48,44,34,10,.25,'b'],[30,30,30,-24,.45,'a']];
- seeds.forEach(function(s){var i=document.createElement('i');i.style.cssText='left:'+s[0]+'%;top:'+s[1]+'%;--s:'+s[2]+'px;--r:'+s[3]+'deg;--d:'+s[4]+';--c:'+(s[5]==='a'?'var(--sign)':'var(--accent)')+';--o:var(--pat-'+s[5]+')';i.innerHTML='<svg viewBox="503 438 431 310"><use href="#w"/></svg>';pat.appendChild(i)});
+ seeds.forEach(function(s){var i=document.createElement('i');i.style.cssText='left:'+s[0]+'%;top:'+s[1]+'%;--s:'+s[2]+'px;--r:'+s[3]+'deg;--d:'+s[4]+';--c:'+(s[5]==='a'?'var(--sign)':'var(--accent)')+';--o:var(--pat-'+s[5]+')';i.innerHTML='<svg viewBox="508 424 421 309"><use href="#w"/></svg>';pat.appendChild(i)});
  var reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
  var hero=document.getElementById('hero'),news=document.getElementById('news'),track=document.getElementById('track'),bar=document.querySelector('.bar');
  function tick(){
   var y=scrollY,vh=innerHeight;
   root.style.setProperty('--py',(-y*.15)+'px');
   hero.style.setProperty('--p',Math.min(1,y/vh).toFixed(4));
-  ladder();
- }
+  }
  function fmt(v){return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00a0')}
 
  // ── навигатор глав: появляется после первого экрана ──
@@ -97,19 +96,36 @@
  }
  fetch(document.getElementById('orb').dataset.src).then(function(r){return r.json()}).then(function(d){initMap(toMAP(d))}).catch(function(){document.getElementById('orb').hidden=true});
 
- // ── лестница помощи: экран держится, прокрутка открывает подсказку за подсказкой ──
- var LAD=document.getElementById('lad'),LS=document.querySelectorAll('#lsteps li'),LH=document.getElementById('ladhint');
- function ladder(){
-  if(innerWidth<=720||reduce){LS.forEach(function(l){l.classList.add('on')});return}
-  var r=LAD.getBoundingClientRect(),span=LAD.offsetHeight-innerHeight+64,q=Math.min(1,Math.max(0,-r.top/span)),n=Math.min(3,Math.floor(q*3.6+.15));
-  LS.forEach(function(l,i){l.classList.toggle('on',i<n);l.classList.toggle('cur',i===n-1)});
-  LH.textContent=n===0?'Листай, чтобы открыть первую подсказку':n<3?'Листай дальше: следующая подсказка':'Задача решена';
- }
- ladder();
+ // ── три кита помощи: карточки встают по очереди, когда блок доходит до экрана ──
+ (function(){var w=document.getElementById('whales');if(reduce||!('IntersectionObserver' in window)){w.classList.add('on');return}
+  var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){w.classList.add('on');io.disconnect()}},{threshold:.25});io.observe(w)})();
+
+ // ── окно помощника ──
+ // Пока у формы нет data-endpoint (settings.HOME_ASSISTANT_URL пуст), она обычная: GET в поиск каталога.
+ // ДОГОВОР С ЭНДПОИНТОМ: POST JSON {message, history:[{role:'user'|'assistant', text}]},
+ // заголовок X-CSRFToken. Ответ 200 JSON {reply: "текст"}; при ошибке — любой код и, если есть,
+ // JSON {error: "текст для человека"}. Ответ выводится ТЕКСТОМ (textContent), разметка не исполняется.
+ (function(){
+  var f=document.getElementById('askf'),a=document.getElementById('ask'),log=document.getElementById('asklog'),nw=document.getElementById('asknew');
+  document.querySelectorAll('#askchips button').forEach(function(b){b.addEventListener('click',function(){a.value=b.dataset.q;if(f.dataset.endpoint)f.requestSubmit();else a.focus()})});
+  var url=f.dataset.endpoint;if(!url)return;
+  var hist=[],busy=false,tok=(f.querySelector('[name=csrfmiddlewaretoken]')||{}).value||'';
+  function say(role,text){var m=document.createElement('div');m.className='msg '+role;m.textContent=text;log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');log.scrollTop=log.scrollHeight;return m}
+  f.addEventListener('submit',function(e){
+   e.preventDefault();var q=a.value.trim();if(!q||busy)return;
+   busy=true;a.value='';say('user',q);var wait=say('assistant wait','Думаю…');
+   fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':tok},body:JSON.stringify({message:q,history:hist})})
+    .then(function(r){return r.json().catch(function(){return{}}).then(function(d){return{ok:r.ok,d:d}})})
+    .then(function(x){wait.remove();if(x.ok&&x.d.reply){hist.push({role:'user',text:q},{role:'assistant',text:x.d.reply});say('assistant',x.d.reply)}else say('assistant err',x.d.error||'Помощник сейчас не ответил. Попробуй ещё раз.')})
+    .catch(function(){wait.remove();say('assistant err','Нет связи с помощником. Проверь интернет и попробуй ещё раз.')})
+    .then(function(){busy=false;a.focus()});
+  });
+  nw.addEventListener('click',function(){hist=[];log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
+ })();
 
  // ── рынок с налогом — рисунок повторяет calc2 (модель «Налоги и субсидии»): цвета, шрифты, ручка t ──
  (function(){
-  var L=56,T=34,Wd=800,Hd=390,X=function(q){return L+q*Wd/100},Y=function(p){return T+Hd-p*Hd/100},NS='http://www.w3.org/2000/svg';
+  var L=86,T=34,Wd=774,Hd=390,X=function(q){return L+q*Wd/100},Y=function(p){return T+Hd-p*Hd/100},NS='http://www.w3.org/2000/svg';
   var svg=document.getElementById('msvg');
   function el(t,a,par,txt){var e=document.createElementNS(NS,t);for(var k in a)e.setAttribute(k,a[k]);(par||svg).appendChild(e);if(txt!=null)e.textContent=txt;return e}
   function pts(a){return a.map(function(p){return X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)}).join(' ')}
@@ -130,9 +146,10 @@
   // легенда, как в calc2
   var lg=el('g',{class:'c2-leg',transform:'translate('+(X(100)-96)+','+Y(66)+')'});el('rect',{class:'c2-leg-bg',x:0,y:0,width:92,height:112,rx:5},lg);
   [['CS','c2-sw-cs'],['PS','c2-sw-ps'],['Tx','c2-sw-tx'],['DWL','c2-sw-dw']].forEach(function(r,i){el('rect',{class:r[1],x:11,y:14+i*24,width:12,height:12,rx:2},lg);el('text',{class:'c2-leg-t',x:31,y:25+i*24},lg,r[0])});
-  function sub(e,a,b){e.textContent='';e.appendChild(document.createTextNode(a));var s=el('tspan',{'baseline-shift':'sub','font-size':'8.5'},e,b)}
+  // подпись точки как в учебнике: индекс у буквы, а не у числа (P_b = 60)
+  function sub(e,v,i,n){e.textContent='';el('tspan',{'font-style':'italic'},e,v);el('tspan',{dy:4,'font-size':'9.5'},e,i);el('tspan',{dy:-4},e,'\u00a0=\u00a0'+n)}
   function L2(e,a,b){e.setAttribute('x1',X(a[0]));e.setAttribute('y1',Y(a[1]));e.setAttribute('x2',X(b[0]));e.setAttribute('y2',Y(b[1]))}
-  var note=document.getElementById('mnote'),cur=20;
+  var cur=20;
   function n1(v){return (Math.round(v*10)/10).toString().replace('.',',')}
   function set(t){
    t=Math.max(0,Math.min(80,Math.round(t)));cur=t;
@@ -141,9 +158,9 @@
    A.ps.setAttribute('points',pts([[0,ps],[q,ps],[0,0]]));A.dw.setAttribute('points',pts([[q,pb],[q,ps],[50,50]]));
    L2(st,[0,t],[100-t,100]);L2(sthit,[0,t],[100-t,100]);st.style.opacity=t?1:0;stn.style.opacity=t>3?1:0;stn.setAttribute('x',X(100-t)-34);stn.setAttribute('y',Y(100)+14);
    L2(gb,[0,pb],[q,pb]);L2(gs,[0,ps],[q,ps]);L2(gq,[q,ps],[q,0]);
-   sub(lb,n1(pb),'b');lb.setAttribute('x',X(0)-8);lb.setAttribute('y',Y(pb)+4);
-   sub(ls,n1(ps),'s');ls.setAttribute('x',X(0)-8);ls.setAttribute('y',Y(ps)+4);ls.style.opacity=t?1:0;
-   sub(lq,n1(q),'1');lq.setAttribute('x',X(q));lq.setAttribute('y',Y(0)+17);
+   sub(lb,'P','b',n1(pb));lb.setAttribute('x',X(0)-8);lb.setAttribute('y',Y(pb)+4);
+   sub(ls,'P','s',n1(ps));ls.setAttribute('x',X(0)-8);ls.setAttribute('y',Y(ps)+4);ls.style.opacity=t?1:0;
+   sub(lq,'Q','1',n1(q));lq.setAttribute('x',X(q));lq.setAttribute('y',Y(0)+17);
    // прячем обычные деления, на которые наезжают подписи точек
    for(var v=10;v<100;v+=10){var a=document.getElementById('qx'+v);if(a)a.style.opacity=Math.abs(v-q)<4?0:1;var b=document.getElementById('py'+v);if(b)b.style.opacity=(Math.abs(v-pb)<4||(t&&Math.abs(v-ps)<4))?0:1}
    pB.setAttribute('cx',X(q));pB.setAttribute('cy',Y(pb));pS.setAttribute('cx',X(q));pS.setAttribute('cy',Y(ps));
@@ -151,7 +168,6 @@
    hd.setAttribute('cx',X(q));hd.setAttribute('cy',Y(50));hd.setAttribute('aria-valuenow',t);
    hl.setAttribute('x',X(q)+15);hl.setAttribute('y',Y(50)+4);hl.textContent='';hl.appendChild(document.createTextNode(''));var it=el('tspan',{'font-style':'italic'},hl,'t');hl.appendChild(document.createTextNode('='+t));
    document.getElementById('tv').textContent=t;['vcs','vps','vtx','vdw'].forEach(function(id,i){document.getElementById(id).textContent=fmt([cs,pr,txv,dw][i])});
-   note.textContent=t===0?'Без налога продают 50 единиц, потерь нет.':t<=40?'Налог '+t+': продают '+n1(q)+' вместо 50. Удвой налог до '+(2*t)+', и потери вырастут вчетверо: до '+fmt(dw*4)+'.':'Налог '+t+': продают '+n1(q)+' вместо 50, потери уже '+fmt(dw)+'.';
   }
   var drag=null;
   function sp(e){var p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;p=p.matrixTransform(svg.getScreenCTM().inverse());return{q:(p.x-L)*100/Wd,p:(T+Hd-p.y)*100/Hd}}
