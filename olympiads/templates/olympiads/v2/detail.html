@@ -49,6 +49,7 @@
         <div class="o2-var__hd">
           <div class="o2-h3 o2-var__t">{{ picker.title }}</div>
           <div class="o2-muted">{{ picker.meta }}</div>
+          {% if picker.variants_note %}<p class="o2-small o2-var__note">{{ picker.variants_note }}</p>{% endif %}
         </div>
 
         <div class="o2-tours">

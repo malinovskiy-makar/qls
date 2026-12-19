@@ -131,7 +131,7 @@ def training_intro(request, slug, pk):
         done = navigator.last_result(other, user, session_key)
         if done is not None:
             siblings.append({'variant': other, 'attempt': done,
-                             'label': navigator.TOUR_LABELS.get(other.tour, other.tour),
+                             'label': navigator.tour_label(other),
                              'spent': navigator.spent_label(done)})
     context = _base_context(olympiad, variant, request)
     context.update({
@@ -831,7 +831,7 @@ def training_result(request, slug, pk):
     for other in navigator.sibling_tours(variant):
         done = navigator.last_result(other, user, session_key)
         if done is not None and done.score is not None:
-            pair.append({'label': navigator.TOUR_LABELS.get(other.tour, other.tour),
+            pair.append({'label': navigator.tour_label(other),
                          'attempt': done, 'order': navigator.TOUR_ORDER.get(other.tour, 9)})
     both = None
     if pair and attempt.score is not None:

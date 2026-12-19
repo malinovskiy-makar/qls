@@ -37,6 +37,56 @@ TOUR_LABELS = {
 TOUR_ORDER = {'1': 1, 'tur1': 1, '2': 2, 'tur3': 3, 'test': 4,
               'problems': 5, 'essay': 6, '': 0}
 
+# ⚠️ ВАРИАНТЫ ОДНОГО ТУРА (решение владельца 19.12.2026). Отборочный МОШ
+# выдаёт участнику ОДИН из нескольких вариантов; пакет кладёт их отдельными
+# комплектами с подписью `v1`, `v2`, `v3` (с 0019 — и те, что лежали одним PDF).
+# Это не туры: в клетке они — «Вариант 1 / 2 / 3», ученик решает один, а
+# заданий, максимум и «решено» клетки считаются по одному варианту.
+# Туры пакета без кода тура подписаны `tour2` / `day2` — это «2 тур» / «2 день».
+_ALT_LABEL = re.compile(r'^v(\d+)$')
+_PART_LABEL = re.compile(r'^(tour|day)(\d+)$')
+_PART_WORD = {'tour': 'тур', 'day': 'день'}
+
+
+def tour_labels(variants):
+    """{pk: (подпись, группа, порядок)} для комплектов ОДНОЙ клетки.
+
+    Группа — что ученик решает одно из: варианты одного тура делят группу,
+    у каждого тура своя. Подписи прежние, пока в клетке нет ни вариантов,
+    ни `tour2`/`day2`.
+    """
+    variants = list(variants)
+    parts = {}
+    for v in variants:
+        m = _PART_LABEL.match(v.variant_label or '') if not v.tour else None
+        if m:
+            parts[v.pk] = (m.group(1), int(m.group(2)))
+    part_kind = next(iter(parts.values()))[0] if parts else None
+    out, alts = {}, defaultdict(list)
+    for v in variants:
+        if v.tour:
+            base = TOUR_LABELS.get(v.tour, v.tour)
+        elif v.pk in parts:
+            base = '{} {}'.format(parts[v.pk][1], _PART_WORD[parts[v.pk][0]])
+        elif part_kind and _ALT_LABEL.match(v.variant_label or ''):
+            base = '1 {}'.format(_PART_WORD[part_kind])
+        else:
+            base = TOUR_LABELS['']
+        part = parts.get(v.pk, (None, 1))[1]
+        out[v.pk] = (base, ('one', v.pk), (part, 0))
+        m = _ALT_LABEL.match(v.variant_label or '')
+        if m and v.pk not in parts:
+            alts[(v.tour, base)].append((int(m.group(1)), v.pk))
+    for (tour, base), members in alts.items():
+        if len({n for n, _ in members}) < 2:
+            continue
+        for n, pk in members:
+            label = ('Вариант {}'.format(n) if base == TOUR_LABELS['']
+                     else '{}, вариант {}'.format(base, n))
+            out[pk] = (label, ('alt', tour, base), (out[pk][2][0], n))
+    return out
+
+
 # Раздел главной «Финансовая грамотность и Основы бизнеса» (макет 30.10).
 # ⚠️ Не `display_group` базы: в «смежном» там лежит и Ломоносов, а макет
 # ставит его в основной список после СПбГУ. Базу ночь не правит — раздел
@@ -364,8 +414,29 @@ def _fmt(number):
     return ('%.1f' % number).replace('.', ',')
 
 
+def _groups(tours):
+    """Туры клетки по группам «решается одно из» в порядке появления."""
+    out = {}
+    for tour in tours:
+        out.setdefault(tour.get('group', ('one', tour['pk'])), []).append(tour)
+    return list(out.values())
+
+
+def _group_state(group):
+    """Тур с вариантами: решён — последний сданный вариант; иначе начатый."""
+    done = [t for t in group if t['state']['status'] == 'done']
+    if done:
+        return max(done, key=lambda t: t['state']['attempt'].submitted_at)
+    started = [t for t in group if t['state']['status'] == 'started']
+    return started[0] if started else group[0]
+
+
 def cell_state(tours):
-    """Сводка клетки по её турам: «1 тур из 2» или «81 из 96»."""
+    """Сводка клетки по её турам: «1 тур из 2» или «81 из 96».
+
+    Варианты одного тура — один тур: решён любой вариант — тур решён.
+    """
+    tours = [_group_state(g) for g in _groups(tours)]
     total = len(tours)
     done = [t for t in tours if t['state']['status'] == 'done']
     started = [t for t in tours if t['state']['status'] == 'started']
@@ -386,12 +457,19 @@ def cell_state(tours):
 # Сетка «сезон × класс»
 # ---------------------------------------------------------------------------
 
-def _tour_row(variant, attempts):
+def _tour_row(variant, attempts, labels=None):
+    label, group, order = (labels or {}).get(
+        variant.pk, (TOUR_LABELS.get(variant.tour, variant.tour or 'Тур'),
+                     ('one', variant.pk), (1, 0)))
     return {
         'variant': variant,
         'pk': variant.pk,
         'tour': variant.tour,
-        'label': TOUR_LABELS.get(variant.tour, variant.tour or 'Тур'),
+        'label': label,
+        'group': group,
+        # Подпись группы для «остался …»: у вариантов — тур, к которому они.
+        'group_label': group[2] if group[0] == 'alt' else label,
+        'order': order,
         'tasks': variant.n_items,
         'tasks_label': tasks_label(variant.n_items),
         'max_score': tour_max_score(variant),
@@ -407,9 +485,16 @@ def _tour_row(variant, attempts):
 
 
 def _cell(variants, grades, colspan, attempts, label=True):
-    tours = sorted((_tour_row(v, attempts) for v in variants),
-                   key=lambda t: (TOUR_ORDER.get(t['tour'], 9), t['pk']))
-    tasks = sum(t['tasks'] for t in tours)
+    labels = tour_labels(variants)
+    tours = sorted((_tour_row(v, attempts, labels) for v in variants),
+                   key=lambda t: (TOUR_ORDER.get(t['tour'], 9), t['order'], t['pk']))
+    groups = _groups(tours)
+    # Варианты одного тура ученик решает ОДИН: заданий в клетке — по одному
+    # варианту каждого тура, а не сумма всех вариантов (решение 19.12.2026).
+    tasks = sum(max(t['tasks'] for t in g) for g in groups)
+    alt_count = max((len(g) for g in groups), default=0)
+    # «3 варианта, в каждом 10 заданий» — только у клетки из одного тура.
+    single = len(groups) == 1 and alt_count > 1
     all_solution = bool(tours) and all(
         t['tasks'] and t['with_solution'] == t['tasks'] for t in tours)
     all_criteria = bool(tours) and all(
@@ -424,6 +509,10 @@ def _cell(variants, grades, colspan, attempts, label=True):
         'tours': tours,
         'tasks': tasks,
         'tasks_label': tasks_label(tasks) if variants else '',
+        # «3 варианта»: клетка, где у тура несколько вариантов на выбор.
+        'variants_label': ('{} {}'.format(alt_count, plural(alt_count, 'вариант', 'варианта', 'вариантов'))
+                           if single else ''),
+        'has_variants': alt_count > 1,
         'all_solution': all_solution,
         'all_criteria': all_criteria,
         'state': cell_state(tours),
@@ -940,19 +1029,22 @@ def continue_cell(page):
     if best is None:
         return None
     _, grid, cell = best
-    done = [t for t in cell['tours'] if t['state']['status'] == 'done']
-    going = [t for t in cell['tours'] if t['state']['status'] == 'started']
-    left = [t for t in cell['tours'] if t['state']['status'] == 'none']
+    # Варианты одного тура — один тур (19.12.2026): «остался» называет тур,
+    # а не каждый нерешённый вариант.
+    tours = [_group_state(g) for g in _groups(cell['tours'])]
+    done = [t for t in tours if t['state']['status'] == 'done']
+    going = [t for t in tours if t['state']['status'] == 'started']
+    left = [t for t in tours if t['state']['status'] == 'none']
     parts = ['{} — {} из {}'.format(t['label'], _fmt(t['state']['score']),
                                      _fmt(t['state']['max'])) for t in done]
     parts += ['идёт {}'.format(t['label']) for t in going]
     if left:
-        parts.append('остался {}'.format(', '.join(t['label'] for t in left)))
-    target = (going or left or cell['tours'])[0]
+        parts.append('остался {}'.format(', '.join(t['group_label'] for t in left)))
+    target = (going or left or tours)[0]
     row_label = next((r['label'] for r in grid['rows'] if cell in r['cells']),
                      '')
     grades = cell['grades_label'] or grades_text(cell['grades']) or 'все классы'
-    total = len(cell['tours'])
+    total = len(tours)
     return {
         'title': '{} {} · {}'.format(stage_short(grid['stage']), row_label,
                                      grades),
@@ -1457,7 +1549,7 @@ def tour_info(variant):
     minutes = tour_minutes(annotated)
     return {
         'variant': annotated,
-        'label': TOUR_LABELS.get(annotated.tour, annotated.tour or 'Тур'),
+        'label': tour_label(annotated),
         'stage_short': stage_short(annotated.stage),
         'stage_title': stage_title(annotated.stage),
         'season': season_text(start) if start is not None else 'сезон не указан',
@@ -1480,17 +1572,36 @@ def tour_info(variant):
     }
 
 
-def sibling_tours(variant):
-    """Другие туры той же клетки (этап, сезон, те же классы) — «1 тур»."""
+def _cell_mates(variant):
+    """Комплекты клетки варианта (этап, сезон, те же классы), он сам — тоже."""
     grades = sorted(g.grade for g in variant.grades.all())
-    out = []
+    out = [variant]
     for other in (base_variants().filter(olympiad_id=variant.olympiad_id,
                                          stage_id=variant.stage_id,
                                          season=variant.season)
                   .exclude(pk=variant.pk).prefetch_related('grades')):
         if sorted(g.grade for g in other.grades.all()) == grades:
             out.append(other)
-    out.sort(key=lambda v: (TOUR_ORDER.get(v.tour, 9), v.pk))
+    return out
+
+
+def tour_label(variant, labels=None):
+    """Подпись тура как в его клетке: «2 тур», «Вариант 2»."""
+    labels = labels or tour_labels(_cell_mates(variant))
+    return labels[variant.pk][0]
+
+
+def sibling_tours(variant):
+    """Другие туры той же клетки (этап, сезон, те же классы) — «1 тур».
+
+    Другие варианты ЭТОГО ЖЕ тура — не соседние туры (19.12.2026): иначе
+    «Два тура» на результате сложили бы вариант 1 и вариант 2.
+    """
+    mates = _cell_mates(variant)
+    labels = tour_labels(mates)
+    own = labels[variant.pk][1]
+    out = [v for v in mates[1:] if own[0] != 'alt' or labels[v.pk][1] != own]
+    out.sort(key=lambda v: (TOUR_ORDER.get(v.tour, 9), labels[v.pk][2], v.pk))
     return out
 
 

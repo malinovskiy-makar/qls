@@ -18,6 +18,7 @@
 демонстрационные) импорт НЕ ТРОГАЕТ ВООБЩЕ: на них висят попытки, а какой
 из нескольких комплектов пакета «тот самый» — решает владелец.
 """
+import re
 import glob
 import hashlib
 import json
@@ -460,6 +461,13 @@ def mark_absent(seen_kit_ids, slugs, report):
     stale = OlympiadVariant.objects.filter(
         kit_key__isnull=False, olympiad__slug__in=slugs,
         absent_in_last_import=False).exclude(kit_key__in=seen_kit_ids)
+    # Варианты, отделённые миграцией 0019 от комплекта «…-v1» (19.12.2026),
+    # в пакете своей строки не имеют: пока их «…-v1» в пакете, они не пропали.
+    seen = set(seen_kit_ids)
+    split_off = [k for k in stale.values_list('kit_key', flat=True)
+                 if re.search(r'-v([2-9]|\d\d+)$', k)
+                 and re.sub(r'-v\d+$', '-v1', k) in seen]
+    stale = stale.exclude(kit_key__in=split_off)
     ids = list(stale.values_list('kit_key', flat=True))
     stale.update(absent_in_last_import=True)
     report.add('kits_marked_absent', len(ids))

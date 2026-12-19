@@ -303,6 +303,11 @@ def _cell_chip(cell):
     return 'Все классы'
 
 
+# Под вариантами одного тура (19.12.2026): почему их несколько и что решать.
+VARIANTS_NOTE = ('На олимпиаде каждый участник решал один вариант. '
+                 'Выберите любой: задания в вариантах разные.')
+
+
 def variant_picker(olympiad, page, stage='', season='', grade=None):
     """Блок «Прошлые варианты»: вкладка этапа, учебный год, класс.
 
@@ -339,7 +344,9 @@ def variant_picker(olympiad, page, stage='', season='', grade=None):
     return {
         'grid': grid, 'row': row, 'cell': cell, 'tours': tours,
         'title': title,
-        'meta': '{}{}'.format(cell['tasks_label'],
+        'variants_note': VARIANTS_NOTE if cell.get('has_variants') else '',
+        'meta': '{}{}'.format(('{}, в каждом {}'.format(cell['variants_label'], cell['tasks_label'])
+                               if cell.get('variants_label') else cell['tasks_label']),
                               ', критерии жюри у всех заданий' if cell['all_criteria']
                               else ', разборы у всех заданий' if cell['all_solution'] else ''),
         'tabs': [{'n': i + 1, 'label': g['short'], 'on': g is grid,

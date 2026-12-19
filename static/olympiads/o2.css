@@ -184,6 +184,7 @@ body.o2-body :focus-visible{outline:2px solid var(--o2-acc);outline-offset:2px}
 .o2-segchips a[aria-current="true"]{background:var(--o2-tx);color:var(--o2-bg)!important;box-shadow:none}
 .o2-var__hd{margin-top:22px;display:flex;flex-direction:column;gap:6px}
 .o2-var__t{font-size:22px}
+.o2-var__note{margin:2px 0 0;max-width:60ch;color:var(--o2-tx2)}
 .o2-tours{margin-top:16px;display:flex;flex-direction:column;gap:10px}
 .o2-tour{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;border-radius:16px;background:var(--o2-sf2)}
 .o2-tour__tx{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1 1 320px}
