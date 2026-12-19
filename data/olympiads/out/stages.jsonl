@@ -14,14 +14,16 @@
 {"slug": "ranepa", "code": "final", "name": "Заключительный тур", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
 {"slug": "mis", "code": "qual", "name": "Отборочный тур", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте олимпиады и решить отборочный тур."}
 {"slug": "mis", "code": "final", "name": "Заключительный тур", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
-{"slug": "sb", "code": "qual", "name": "Отборочный тур", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте олимпиады и решить отборочный тур."}
-{"slug": "sb", "code": "final", "name": "Заключительный тур", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
+{"slug": "sb", "code": "qual", "name": "Первый отборочный тур", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте олимпиады до 15 декабря и пройти онлайн-тестирование в день своего класса."}
+{"slug": "sb", "code": "qual2", "name": "Второй отборочный тур", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Пройти онлайн-тестирование 1 тура."}
+{"slug": "sb", "code": "final", "name": "Заключительный тур", "order": 3, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
 {"slug": "lom", "code": "qual", "name": "Отборочный тур", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте олимпиады и решить отборочный тур."}
 {"slug": "lom", "code": "final", "name": "Заключительный тур", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
 {"slug": "nes", "code": "qual", "name": "Отборочный тур", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте олимпиады и решить отборочный тур."}
 {"slug": "nes", "code": "final", "name": "Заключительный тур", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
-{"slug": "dano", "code": "qual", "name": "Отборочный тур", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте олимпиады и решить отборочный тур."}
-{"slug": "dano", "code": "final", "name": "Заключительный тур", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
+{"slug": "dano", "code": "qual", "name": "Первый отборочный этап", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте олимпиады и решить отборочный тур."}
+{"slug": "dano", "code": "qual2", "name": "Второй отборочный этап", "order": 2, "format": "online", "cities": [], "how_to_qualify": "Стать победителем или призёром первого отборочного этапа (школьники и студенты СПО)."}
+{"slug": "dano", "code": "final", "name": "Заключительный тур", "order": 3, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
 {"slug": "volnc", "code": "qual", "name": "Отборочный тур", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте олимпиады и решить отборочный тур."}
 {"slug": "volnc", "code": "final", "name": "Заключительный тур", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Набрать проходной балл отборочного тура."}
 {"slug": "ieo", "code": "qual", "name": "Национальный отбор", "order": 1, "format": "mixed", "cities": [], "how_to_qualify": "Попасть в сборную страны по результатам ВсОШ и сборов."}
@@ -31,3 +33,7 @@
 {"slug": "vseros", "code": "reg", "name": "Региональный этап", "order": 3, "format": "offline", "duration_minutes": 180, "max_score": 100, "has_test_part": true, "cities": [], "how_to_qualify": "Набрать проходной балл муниципального этапа своего региона либо быть призёром или победителем регионального этапа прошлого года. Проводится отдельно для 9, 10 и 11 классов.", "source": "vsosh-re-trebovaniya-2025-26"}
 {"slug": "vseros", "code": "final", "name": "Заключительный этап (два тура)", "order": 4, "format": "offline", "duration_minutes": 210, "max_score": 48, "has_test_part": false, "cities": [], "how_to_qualify": "Набрать всероссийский проходной балл на региональном этапе или отобраться по квоте для региона. Два тура в разные дни, по 3 часа 30 минут каждый, по 4 задачи и 48 баллов за тур, отдельно для 9, 10 и 11 классов.", "source": "vsosh-ze-trebovaniya-2025-26"}
 {"slug": "mosh-fingram", "code": "final", "name": "Заключительный этап", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Пройти дистанционный этап.", "source": "mosh-fingram-2026-27-final"}
+{"slug": "och", "code": "final", "name": "Чемпионат", "order": 1, "format": "offline", "cities": [], "how_to_qualify": "Зарегистрироваться на сайте чемпионата.", "source": "och-2027"}
+{"slug": "kolokolnikov", "code": "qual", "name": "Квалификационный этап", "order": 1, "format": "online", "cities": [], "how_to_qualify": "Подать заявку до 22 января 2027 года включительно.", "source": "kolokolnikov-2026-27-otbor"}
+{"slug": "kolokolnikov", "code": "select", "name": "Отборочный этап", "order": 2, "format": "offline", "cities": [], "how_to_qualify": "Подать заявку до 26 февраля 2027 года включительно.", "source": "kolokolnikov-2026-27-otbor"}
+{"slug": "kolokolnikov", "code": "final", "name": "Заключительный этап", "order": 3, "format": "offline", "cities": ["Тюмень"], "how_to_qualify": "", "source": "kolokolnikov-2026-27-otbor"}

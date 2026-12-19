@@ -113,6 +113,7 @@ class Command(BaseCommand):
         # «Льгота без источника» на данных, где источник есть.
         self.sources = {}
         self.skipped = []
+        self.removed = []
         self._preload_source_keys()
         stats = {}
         with transaction.atomic():
@@ -127,6 +128,8 @@ class Command(BaseCommand):
             self.stdout.write('  {:<28} {}'.format(human, made))
         for line in self.skipped:
             self.stdout.write(self.style.WARNING('  ПРОПУЩЕНО: ' + line))
+        for line in self.removed:
+            self.stdout.write(self.style.WARNING('  УБРАНО: ' + line))
         self.stdout.write(self.style.SUCCESS('Залито.'))
 
     # -- источники ---------------------------------------------------------
@@ -217,7 +220,9 @@ class Command(BaseCommand):
         return len(rows)
 
     def _load_events(self, rows):
-        for row in self._known(rows, 'событие'):
+        rows = list(self._known(rows, 'событие'))
+        self._drop_unstaged_events(rows)
+        for row in rows:
             stage = None
             if row.get('stage_code'):
                 stage = OlympiadStage.objects.filter(
@@ -246,6 +251,28 @@ class Command(BaseCommand):
                 event.pk = existing.pk
             event.save()
         return len(rows)
+
+    def _drop_unstaged_events(self, rows):
+        """Событие без этапа уходит, когда файл разложил его по этапам.
+
+        Ключ события — (олимпиада, этап, сезон, вид). Аудит 19.12: у
+        Колокольникова «тур 24.01–25.04» без этапа файл заменил тремя
+        этапами; без этой уборки старая полоса осталась бы рядом с новыми.
+        Удаляется только событие БЕЗ этапа и только для ключа, где в файле
+        нет ни одной строки без этапа.
+        """
+        staged, unstaged = set(), set()
+        for row in rows:
+            key = (row['slug'], row['academic_year'], row['kind'])
+            (staged if row.get('stage_code') else unstaged).add(key)
+        for slug, year, kind in sorted(staged - unstaged):
+            gone = OlympiadEvent.objects.filter(
+                olympiad__slug=slug, academic_year=year, kind=kind,
+                stage__isnull=True)
+            for event in gone:
+                self.removed.append('событие {} {} {} без этапа заменено этапами'.format(
+                    slug, year, kind))
+            gone.delete()
 
     def _load_scores(self, rows):
         for row in self._known(rows, 'балл'):
