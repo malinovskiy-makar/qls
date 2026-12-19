@@ -332,12 +332,21 @@ def variant_picker(olympiad, page, stage='', season='', grade=None):
         params.update(change)
         return '?' + urlencode(params) + '#variants'
 
+    # «В конце сравним с проходным» обещаем, только если экран результата
+    # это сравнение покажет: правило то же, что в `result_extras` (аудит 19.12).
+    compares = False
+    if grid['code'] == 'reg' and len(cell['grades']) == 1:
+        from . import services
+        pass_rows, _years = services.pass_score_rows(olympiad, years_back=6)
+        compares = any(r['grade'] == cell['grades'][0]
+                       and any(not c['missing'] for c in r['cells'])
+                       for r in pass_rows)
     tours = []
     for tour in cell['tours']:
         state = tour['state']
         tours.append(dict(tour, done=state['status'] == 'done',
                           started=state['status'] == 'started',
-                          hours=_hours(tour['minutes'])))
+                          hours=_hours(tour['minutes']), compares=compares))
     title = '{} {}, {}'.format(grid['name'].split(' (')[0], row['label'],
                                _cell_chip(cell).lower() if cell['grades_label'] else _cell_chip(cell))
     trainer = olympiad.slug == 'vp' and grid['code'] in ('qual', 'q', 'q2')

@@ -290,6 +290,9 @@ def training_take(request, slug, pk):
             'sheets_left': uploads.MAX_SHEETS - len(own_sheets),
             'locked': locked,
             'result': result,
+            # Аудит 19.12: «Правильный ответ: 4» — значение варианта, а на экране
+            # варианты буквами. Для теста — буква и текст, как в туре.
+            'result_comment': _test_comment(result, options, kind),
             'check': check,
             'check_parts': ai_check.by_part(check) if check else [],
             'status': item_status(result, check, has_answer,
@@ -1089,6 +1092,29 @@ def training_check_next(request, slug, pk):
     return JsonResponse({'total': len(checks),
                          'done': len(checks) - len(waiting),
                          'finished': not waiting})
+
+
+_WRONG_PREFIX = 'Неверно. Правильный ответ: '
+
+
+def _test_comment(result, options, kind):
+    """Комментарий проверки для экрана: у теста верный вариант буквой и текстом.
+
+    Движок пишет значения вариантов («4»), экран показывает буквы («Г»).
+    Не тест или комментарий другого вида — как есть.
+    """
+    comment = (getattr(result, 'comment', '') or '') if result else ''
+    if kind not in ('radio', 'checkbox') or not comment.startswith(_WRONG_PREFIX):
+        return comment
+    raw = comment[len(_WRONG_PREFIX):]
+    vals = [v.strip() for v in raw.split(',') if v.strip()]
+    by_value = {o['value']: o['label'] for o in options}
+    if not vals or any(v not in by_value for v in vals):
+        return comment
+    from .templatetags.olymp_tags import opt_text
+    parts = ['%s: %s' % (design._answer_letters(v, options), opt_text(by_value[v]))
+             for v in vals]
+    return _WRONG_PREFIX + '; '.join(parts)
 
 
 def _chosen_text(options, parts):

@@ -62,7 +62,10 @@ def qr_svg(url):
         return ''
     import io
     out = io.BytesIO()
-    segno.make(url, error='m').save(out, kind='svg', scale=4, border=2,
+    # omitsize: без width/height, с viewBox — код сжимается в рамку целиком.
+    # С размерами 164×164 рамка 134 px обрезала правый и нижний край, и код
+    # не читался с экрана (аудит 19.12).
+    segno.make(url, error='m').save(out, kind='svg', scale=4, border=2, omitsize=True,
                                     dark='black', light='white', xmldecl=False,
                                     svgns=True, title='QR-код: фото решения с телефона')
     return out.getvalue().decode('utf-8')

@@ -71,7 +71,7 @@
                 {% csrf_token %}
                 <div class="o2-h3 o2-pop__t">Как будете решать?</div>
                 {% if tour.minutes %}
-                <label class="o2-opt"><input type="radio" name="timer" value="1" checked><span class="o2-opt__rd" aria-hidden="true"></span><span><b>На время, {{ tour.hours }}</b><span class="o2-small">Как на олимпиаде. Таймер не останавливается, в конце сравним с проходным.</span></span></label>
+                <label class="o2-opt"><input type="radio" name="timer" value="1" checked><span class="o2-opt__rd" aria-hidden="true"></span><span><b>На время, {{ tour.hours }}</b><span class="o2-small">Как на олимпиаде. Таймер не останавливается{% if tour.compares %}, в конце сравним с проходным{% endif %}.</span></span></label>
                 {% endif %}
                 <label class="o2-opt"><input type="radio" name="timer" value="0"{% if not tour.minutes %} checked{% endif %}><span class="o2-opt__rd" aria-hidden="true"></span><span><b>Без таймера</b><span class="o2-small">В своём темпе. Можно уйти и вернуться к той же задаче.</span></span></label>
                 <button type="submit" class="o2-btn o2-btn--main">Начать</button>
