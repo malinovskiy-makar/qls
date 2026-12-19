@@ -6,6 +6,7 @@ import { FIGURE_SRC, layoutProblem } from './problem.js';
 import { getStroke, getStrokePoints } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
 import { kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
+import { fillRich, paintArea, paintPoint, paintTable, richRuns } from './econ.js';
 
 export function strokeOptions(s, last) {
   const marker = s.tool === 'marker';
@@ -249,10 +250,10 @@ export function paintShape(ctx, it) {
 export function paintText(ctx, it) {
   ctx.save();
   ctx.fillStyle = it.color;
-  ctx.font = `${it.fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
   ctx.textBaseline = 'top';
+  // Q_d и P^* — индекс и степень (econ.js, richRuns).
   String(it.text || '').split('\n').forEach((line, i) => {
-    ctx.fillText(line, it.x, it.y + i * it.fs * TEXT_LINE + it.fs * 0.1);
+    fillRich(ctx, richRuns(line), it.x, it.y + i * it.fs * TEXT_LINE + it.fs * 0.1, it.fs, 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif');
   });
   ctx.restore();
 }
@@ -373,6 +374,15 @@ export function paintItem(ctx, it, pathFor, onLoad) {
       break;
     case 'graph':
       paintGraphOn(ctx, it);
+      break;
+    case 'pt':
+      paintPoint(ctx, it);
+      break;
+    case 'area':
+      paintArea(ctx, it);
+      break;
+    case 'table':
+      paintTable(ctx, it);
       break;
     default:
   }

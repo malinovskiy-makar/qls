@@ -9,7 +9,10 @@
 //   'image'      картинка: x, y, w, h, src
 //   'graph'      живой график: x, y, w, h, tpl, p (client/graph.js)
 //   'problem'    задача каталога: x, y, w, h, fs, pid, … (client/problem.js)
+//   'pt', 'area', 'table' — инструменты экономиста (client/econ.js)
 // Координаты — страницы (0…PAGE_W, 0…PAGE_H).
+
+import { plainText } from './econ.js';
 
 export const kindOf = (it) => it.kind || 'ink';
 
@@ -20,7 +23,7 @@ export const TEXT_LINE = 1.25;
 // Грубая оценка ширины строки текста без canvas (для рамки и попадания).
 export function textBox(it) {
   const lines = String(it.text || '').split('\n');
-  const w = Math.max(1, ...lines.map((l) => l.length)) * it.fs * 0.56;
+  const w = Math.max(1, ...lines.map((l) => plainText(l).length)) * it.fs * 0.56;
   return { x: it.x, y: it.y, w: it.w || w, h: lines.length * it.fs * TEXT_LINE };
 }
 
@@ -48,7 +51,27 @@ export function itemBBox(it) {
     return { x: x - pad, y: y - pad, w: Math.abs(it.x1 - it.x0) + pad * 2, h: Math.abs(it.y1 - it.y0) + pad * 2 };
   }
   if (k === 'text') return textBox(it);
+  if (k === 'pt') {
+    // Рамка — сама точка с подписью; проекции до осей в неё не входят.
+    const fs = it.fs || 18;
+    return { x: it.x - fs * 0.5, y: it.y - fs * 1.4, w: fs * 2.6, h: fs * 1.9 };
+  }
+  if (k === 'area') return polyBBox(it.pts);
   return { x: it.x, y: it.y, w: it.w, h: it.h };
+}
+
+function polyBBox(p) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i < p.length; i += 2) {
+    x0 = Math.min(x0, p[i]);
+    x1 = Math.max(x1, p[i]);
+    y0 = Math.min(y0, p[i + 1]);
+    y1 = Math.max(y1, p[i + 1]);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
 export const arrowHead = (it) => Math.max(10, it.size * 4);
@@ -113,6 +136,12 @@ function samplePoints(it) {
     for (const seg of shapeSegments(it)) for (let i = 0; i < seg.length; i += 2) out.push([seg[i], seg[i + 1]]);
     return out;
   }
+  if (k === 'pt') return [[it.x, it.y]];
+  if (k === 'area') {
+    const out = [];
+    for (let i = 0; i < it.pts.length; i += 2) out.push([it.pts[i], it.pts[i + 1]]);
+    return out;
+  }
   const b = itemBBox(it);
   return [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h], [b.x + b.w / 2, b.y + b.h / 2]];
 }
@@ -172,6 +201,11 @@ export function itemHit(it, x, y, radius) {
     const r = radius + shapeWidth(it) / 2;
     return shapeSegments(it).some((seg) => polyHit(seg, x, y, r * r));
   }
+  if (k === 'pt') {
+    const fs = it.fs || 18;
+    return Math.hypot(x - it.x, y - it.y) <= radius + fs * 0.6;
+  }
+  if (k === 'area') return pointInPolygon(x, y, it.pts) || polyHit([...it.pts, it.pts[0], it.pts[1]], x, y, radius * radius);
   const b = itemBBox(it);
   return x >= b.x - radius && x <= b.x + b.w + radius && y >= b.y - radius && y <= b.y + b.h + radius;
 }
@@ -269,6 +303,21 @@ export function transformItem(it, dx, dy, k = 1, ox = 0, oy = 0) {
     out.x1 = X(it.x1);
     out.y1 = Y(it.y1);
     if (k !== 1) out.size = it.size * k;
+  } else if (kind === 'pt') {
+    out.x = X(it.x);
+    out.y = Y(it.y);
+    if (it.ox !== undefined) {
+      out.ox = X(it.ox);
+      out.oy = Y(it.oy);
+    }
+    if (k !== 1) out.fs = (it.fs || 18) * k;
+  } else if (kind === 'area') {
+    const p = it.pts.slice();
+    for (let i = 0; i < p.length; i += 2) {
+      p[i] = X(p[i]);
+      p[i + 1] = Y(p[i + 1]);
+    }
+    out.pts = p;
   } else if (kind === 'text') {
     out.x = X(it.x);
     out.y = Y(it.y);

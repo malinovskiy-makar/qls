@@ -82,7 +82,12 @@ const round = (v) => Math.round(v * 10) / 10;
 
 function normalize(doc, item) {
   const s = { ...item, author: item.author ?? doc.clientID, t: item.t ?? Date.now() };
-  if (s.pts) s.pts = s.pts.map(round);
+  // Координаты — до десятой доли, нажим у линии пера (каждое третье число) —
+  // до сотой: при шаге 0,1 толщина линии менялась ступеньками.
+  if (s.pts) {
+    const ink = (s.kind || 'ink') === 'ink';
+    s.pts = s.pts.map((v, i) => (ink && i % 3 === 2 ? Math.round(v * 100) / 100 : round(v)));
+  }
   return s;
 }
 
@@ -129,8 +134,11 @@ export function makeUndoManager(doc, origin) {
   });
 }
 
+// Заливки площадей — всегда под линиями: иначе полупрозрачный цвет ложится
+// поверх кривых и подписей.
+const under = (it) => (it.kind === 'area' ? 0 : 1);
 export function sortedStrokes(doc) {
-  return Array.from(strokesOf(doc).values()).sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1));
+  return Array.from(strokesOf(doc).values()).sort((a, b) => under(a) - under(b) || a.t - b.t || (a.id < b.id ? -1 : 1));
 }
 
 // Касание ластиком (координаты страницы). Подробная геометрия — geom.js.

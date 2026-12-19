@@ -162,3 +162,21 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .player-play { border-radius: 50% !important; background: #111827 !important; color: #fff; border: 0 !important; display: inline-flex; align-items: center; justify-content: center; }
 .player-play svg { width: 20px; height: 20px; fill: currentColor; }
 .player-time { font-variant-numeric: tabular-nums; font-size: 14px; color: #374151; }
+
+/* Инструменты экономиста */
+.celleditor {
+  position: absolute; z-index: 6; box-sizing: border-box; border: 2px solid #2563eb; border-radius: 2px;
+  background: #fff; text-align: center; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: 0 4px; outline: none;
+}
+#options .labels { gap: 6px; }
+#options .labels input {
+  font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; min-width: 0;
+}
+#options .labels input:focus { border-color: #2563eb; outline: none; }
+#options .symbols button { min-width: 30px; padding: 4px 6px; }
+#options .symbols .sym { font-size: 16px; line-height: 1; }
+.selmenu .tblbtn[hidden] { display: none; }
+/* Панель настроек не сжимает свои части: лишнее уходит в горизонтальную прокрутку. */
+#options > * { flex-shrink: 0; }
+#options .hint { max-width: 30em; line-height: 1.25; }

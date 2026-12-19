@@ -12,6 +12,9 @@ import {
 } from './model.js';
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
 import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor, problemLayout } from './render.js';
+import {
+  SYMBOLS, axesAt, cellBox, fitCurve, newTable, nextLabels, paintArea, paintPoint, resizeTable, snapLines, snapPoint, tableCell,
+} from './econ.js';
 import { TEMPLATES, defaults as graphDefaults, paramsOf } from './graph.js';
 import { encodeRec, encodeLog, decodeRec, Replay } from './recording.js';
 import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.js';
@@ -51,6 +54,11 @@ if (!room || !/^[A-Za-z0-9_-]{6,64}$/.test(room)) {
 }
 // Без сервера (например, проверка пера в отдельной странице) — только своё устройство.
 const LOCAL_ONLY = params.get('local') === '1' || location.protocol === 'file:' || !!window.BOARD_LOCAL_ONLY;
+// Встроена в страницу сайта (раздел «Встраивание в страницу сайта» ниже).
+const EMBED = params.get('embed') === '1';
+const EMBED_PID = Number(params.get('problem')) || 0;
+const EMBED_ASK = params.get('ask') === '1';
+if (EMBED) document.body.classList.add('embed');
 
 const LOCAL = { local: true }; // origin своих правок — по нему работает «отменить»
 const doc = new Y.Doc();
@@ -75,7 +83,10 @@ if (!LOCAL_ONLY) {
   provider.on('status', updateStatus);
   provider.on('rtt', updateStatus);
   provider.on('live', onRemoteLive);
-  provider.on('synced', () => ensureFirstPage(doc, LOCAL));
+  provider.on('synced', () => {
+    ensureFirstPage(doc, LOCAL);
+    embedPrefill().catch(() => toast('Условие не загрузилось — решайте на чистом листе', 4000));
+  });
 } else {
   // Если IndexedDB недоступен (встроенное окно), whenSynced может не наступить.
   Promise.race([idbReady, new Promise((r) => setTimeout(r, 800))]).then(() => ensureFirstPage(doc, LOCAL));
@@ -132,6 +143,9 @@ const DEFAULTS = {
   text: { color: INK[0], size: 26 },
   ask: {},
   hand: {},
+  point: { color: '#1d1d1f' },
+  area: { color: '#16a34a' },
+  laser: {},
   eraser: { mode: 'part', size: 14, filter: { pen: true, pencil: true, marker: true, shape: true } },
 };
 const settings = loadSettings();
@@ -262,6 +276,7 @@ const onAssetLoad = () => redraw();
 // Элементы, которые сейчас рисуются не на основном слое (их тащат или правят).
 function hiddenOnBase(it) {
   if (editing && editing.id === it.id) return true;
+  if (current && current.kind === 'ptdrag' && current.item.id === it.id) return true;
   return current && current.kind === 'move' && selection && selection.ids.has(it.id);
 }
 
@@ -353,6 +368,7 @@ function drawLive() {
     lctx.restore();
   }
   drawAskBox();
+  drawEcon();
   drawSelection();
   if (!selection) hideSelectionMenu();
   // Круг ластика, пока им ведут.
@@ -386,7 +402,9 @@ function frame() {
     baseDirty = false;
     drawBase();
     if (editing) placeEditor();
+    if (cellEdit) placeCell();
   }
+  if (laserTrails.size) liveDirty = true;
   if (liveDirty) {
     liveDirty = false;
     drawLive();
@@ -485,6 +503,18 @@ liveCanvas.addEventListener('pointerdown', (e) => {
     startText(at);
     return;
   }
+  if (k === 'point') {
+    startPoint(e, at);
+    return;
+  }
+  if (k === 'area') {
+    startArea(e, at);
+    return;
+  }
+  if (k === 'laser') {
+    startLaser(e, at);
+    return;
+  }
   if (k === 'shape') {
     const t = settings.shape;
     current = {
@@ -532,7 +562,12 @@ liveCanvas.addEventListener('pointermove', (e) => {
   }
   const w = toWorld(...local(e));
   sendCursor(w);
+  if (!current) updateHover(w);
   if (!current || current.pointerId !== e.pointerId) return;
+  if (current.kind === 'ptdrag' || current.kind === 'area' || current.kind === 'laser') {
+    moveEcon(e);
+    return;
+  }
 
   const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
   const list = events.length ? events : [e];
@@ -579,6 +614,8 @@ liveCanvas.addEventListener('pointermove', (e) => {
     liveDirty = true;
     return;
   }
+  // Кривая уже выровнена по «нарисуй и задержи» — дальше перо её не меняет.
+  if (current.curved) return;
   for (const ev of list) {
     const p = toWorld(...local(ev));
     addInkPoint(current, p.x, p.y - top, pressureOf(ev));
@@ -629,6 +666,8 @@ function finish(e, cancelled) {
     finishLasso(done);
   } else if (done.kind === 'move') {
     finishMove(done);
+  } else if (done.kind === 'ptdrag' || done.kind === 'area' || done.kind === 'laser') {
+    finishEcon(done, cancelled);
   }
   redraw();
 }
@@ -678,9 +717,15 @@ function armHold(cur, e) {
       const end = cur.pending || pts.slice(-3);
       const len = Math.hypot(end[0] - pts[0], end[1] - pts[1]);
       if (len * cam.z < STRAIGHT_MIN_PX) return;
-      // Выпрямляем только почти прямое: кривую спроса или параболу, на конце
-      // которой задумался, не трогаем.
-      if (maxDeviation(pts, end) > Math.max(14 / cam.z, len * 0.12)) return;
+      // Выпрямляем только почти прямое. Плавную дугу (кривую спроса, U-образную
+      // AC) длиннее CURVE_MIN_PX выравниваем в чистую кривую Безье.
+      // Зигзаг (буква «М», «w») тоже узкий, но его путь намного длиннее хорды.
+      let arc = 0;
+      for (let i = 3; i < pts.length; i += 3) arc += Math.hypot(pts[i] - pts[i - 3], pts[i + 1] - pts[i - 2]);
+      if (maxDeviation(pts, end) > Math.max(14 / cam.z, len * 0.12) || arc > len * 1.2) {
+        tryCurve(cur);
+        return;
+      }
       let sum = 0;
       for (let i = 2; i < pts.length; i += 3) sum += pts[i];
       cur.straight = { x0: pts[0], y0: pts[1], pr: Math.round((sum / (pts.length / 3)) * 100) / 100 };
@@ -692,6 +737,25 @@ function armHold(cur, e) {
       liveDirty = true;
     }, HOLD_MS),
   };
+}
+
+const CURVE_MIN_PX = 90;
+
+function tryCurve(cur) {
+  const pts = cur.pending ? [...cur.stroke.pts, ...cur.pending] : cur.stroke.pts;
+  let arc = 0;
+  for (let i = 3; i < pts.length; i += 3) arc += Math.hypot(pts[i] - pts[i - 3], pts[i + 1] - pts[i - 2]);
+  if (arc * cam.z < CURVE_MIN_PX) return;
+  const fit = fitCurve(pts, Math.max(8 / cam.z, arc * 0.05));
+  if (!fit) return;
+  cur.curved = true;
+  cur.stroke.pts = fit.pts;
+  cur.stroke.sim = 0;
+  cur.pending = null;
+  predicted = [];
+  cur.resend = true;
+  scheduleLiveSend();
+  liveDirty = true;
 }
 
 function maxDeviation(pts, end) {
@@ -731,7 +795,7 @@ function eraserRadiusPx() {
 function erasable(it) {
   const f = settings.eraser.filter;
   const k = kindOf(it);
-  if (k === 'shape') return f.shape;
+  if (k === 'shape' || k === 'pt' || k === 'area') return f.shape;
   if (k === 'ink') return f[it.tool || 'pen'] !== false;
   return false;
 }
@@ -898,6 +962,15 @@ function buildSelectionMenu() {
     b(`<span class="chip" style="--c:${c}"></span>`, `Перекрасить в ${c}`, () => recolorSelection(c));
   }
   b(ICON.trash, 'Удалить выделенное', deleteSelection);
+  // Кнопки таблицы видны, только когда выделена таблица (placeSelectionMenu).
+  const tb = (html, title, fn) => {
+    b(html, title, fn);
+    selMenu.lastChild.classList.add('tblbtn');
+  };
+  tb('<span class="txt2">+ строка</span>', 'Добавить строку', () => resizeSelectedTable(1, 0));
+  tb('<span class="txt2">− строка</span>', 'Убрать строку', () => resizeSelectedTable(-1, 0));
+  tb('<span class="txt2">+ столбец</span>', 'Добавить столбец', () => resizeSelectedTable(0, 1));
+  tb('<span class="txt2">− столбец</span>', 'Убрать столбец', () => resizeSelectedTable(0, -1));
 }
 
 function placeSelectionMenu(box) {
@@ -909,6 +982,8 @@ function placeSelectionMenu(box) {
   placeProblemPanel(box);
   const s = toScreen(selection.page, box.x + box.w / 2, box.y);
   if (!selMenu.firstChild) buildSelectionMenu();
+  const oneTable = selection.ids.size === 1 && selectedItems().some((x) => kindOf(x) === 'table');
+  for (const btn of selMenu.querySelectorAll('.tblbtn')) btn.hidden = !oneTable;
   selMenu.hidden = false;
   const w = selMenu.offsetWidth || 260;
   selMenu.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x - w / 2))}px`;
@@ -924,6 +999,14 @@ function hideSelectionMenu() {
 // ---------- Текст ----------
 
 function startText(at) {
+  const table = sortedStrokes(layer())
+    .reverse()
+    .find((it) => it.page === at.page && kindOf(it) === 'table' && tableCell(it, at.x, at.y));
+  if (table) {
+    const { r, c } = tableCell(table, at.x, at.y);
+    openCell(table, r, c);
+    return;
+  }
   const hit = sortedStrokes(layer())
     .reverse()
     .find((it) => it.page === at.page && kindOf(it) === 'text' && itemHit(it, at.x, at.y, 4 / cam.z));
@@ -985,6 +1068,473 @@ function commitEditor() {
     replaceItems(layer(), [], [{ ...rest, text, w: undefined }], LOCAL);
   }
   redraw();
+}
+
+// ---------- Инструменты экономиста (геометрия — econ.js) ----------
+
+const SNAP_PX = 14;
+let hover = null; // { page, x, y, kind } — куда прилипнет точка, пока перо над листом
+let areaDraft = null; // { page, pts: [x, y, …], lastTap } — заливка, которую набирают по углам
+let lastPtId = null; // точка, подписи которой правятся в панели
+let cellEdit = null; // { id, r, c, el } — клетка таблицы под правкой
+const laserTrails = new Map(); // id -> { page, pts: [[x, y, t]], mine }
+const LASER_MS = 1400;
+let docVer = 0;
+let snapCache = null;
+
+function pageItems(page) {
+  const out = [];
+  for (const it of sortedStrokes(doc)) if (it.page === page) out.push(it);
+  if (showPrivate) for (const it of sortedStrokes(privDoc)) if (it.page === page) out.push(it);
+  return out;
+}
+
+function snapAt(page, x, y, skipId) {
+  if (!snapCache || snapCache.page !== page || snapCache.ver !== docVer || snapCache.skip !== skipId) {
+    snapCache = { page, ver: docVer, skip: skipId, lines: snapLines(pageItems(page).filter((it) => it.id !== skipId)) };
+  }
+  return snapPoint(snapCache.lines, x, y, SNAP_PX / cam.z);
+}
+
+function updateHover(w) {
+  const k = settings.kind;
+  if (k !== 'point' && k !== 'area') {
+    if (hover) {
+      hover = null;
+      liveDirty = true;
+    }
+    return;
+  }
+  const at = locate(w.x, w.y);
+  hover = at ? { page: at.page, ...snapAt(at.page, at.x, at.y) } : null;
+  liveDirty = true;
+}
+
+// Точка: нажали на пустое место — новая точка (с проекциями, если она внутри
+// осей); нажали на точку — тащим её, она снова липнет к пересечениям.
+function startPoint(e, at) {
+  const hit = pageItems(at.page)
+    .reverse()
+    .find((it) => kindOf(it) === 'pt' && strokesOf(layer()).has(it.id) && itemHit(it, at.x, at.y, 6 / cam.z));
+  if (hit) {
+    lastPtId = hit.id;
+    current = { kind: 'ptdrag', pointerId: e.pointerId, item: hit, x: hit.x, y: hit.y, moved: false, sx: at.x, sy: at.y };
+    renderOptions();
+    redraw();
+    return;
+  }
+  const s = snapAt(at.page, at.x, at.y);
+  const items = pageItems(at.page);
+  const ax = axesAt(items, s.x, s.y);
+  const t = settings.point;
+  const item = {
+    kind: 'pt', id: newStrokeId(doc), page: at.page, x: s.x, y: s.y, color: t.color, fs: 18,
+    ...(ax ? { ox: ax.ox, oy: ax.oy, ...nextLabels(items, ax.ox, ax.oy) } : { label: '' }),
+  };
+  undo.stopCapturing();
+  addItem(layer(), item, LOCAL);
+  lastPtId = item.id;
+  renderOptions();
+}
+
+function startArea(e, at) {
+  if (areaDraft && areaDraft.page !== at.page) commitArea();
+  const s = snapAt(at.page, at.x, at.y);
+  if (areaDraft && areaDraft.pts.length >= 6) {
+    const [fx, fy] = areaDraft.pts;
+    const [lx, ly] = areaDraft.pts.slice(-2);
+    const closeFirst = Math.hypot(s.x - fx, s.y - fy) * cam.z < SNAP_PX;
+    const dbl = Date.now() - areaDraft.lastTap < 400 && Math.hypot(s.x - lx, s.y - ly) * cam.z < SNAP_PX;
+    if (closeFirst || dbl) {
+      commitArea();
+      return;
+    }
+  }
+  current = { kind: 'area', pointerId: e.pointerId, page: at.page, start: s, sx: e.clientX, sy: e.clientY, free: null };
+}
+
+function startLaser(e, at) {
+  const id = `${newStrokeId(doc)}-l`;
+  current = { kind: 'laser', pointerId: e.pointerId, id, page: at.page };
+  laserPoint(current, at.x, at.y);
+}
+
+function laserPoint(c, x, y) {
+  laserAdd(c.id, c.page, [x, y], true);
+  if (!privateMode) provider?.sendLive({ k: 'l', id: c.id, page: c.page, pts: [Math.round(x * 10) / 10, Math.round(y * 10) / 10] });
+}
+
+function laserAdd(id, page, pts, mine) {
+  if (typeof page !== 'string' || !Array.isArray(pts)) return;
+  let tr = laserTrails.get(id);
+  if (!tr) {
+    if (laserTrails.size > 50) return;
+    tr = { page, pts: [], mine };
+    laserTrails.set(id, tr);
+  }
+  const now = performance.now();
+  for (let i = 0; i + 1 < pts.length && tr.pts.length < 4000; i += 2) {
+    if (Number.isFinite(pts[i]) && Number.isFinite(pts[i + 1])) tr.pts.push([pts[i], pts[i + 1], now]);
+  }
+  liveDirty = true;
+}
+
+function moveEcon(e) {
+  const c = current;
+  if (c.kind === 'laser') {
+    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+    for (const ev of events.length ? events : [e]) {
+      const p = onPage(c.page, ev);
+      laserPoint(c, p.x, p.y);
+    }
+    return;
+  }
+  const p = onPage(c.kind === 'ptdrag' ? c.item.page : c.page, e);
+  if (c.kind === 'ptdrag') {
+    if (!c.moved && Math.hypot(p.x - c.sx, p.y - c.sy) * cam.z < 3) return;
+    c.moved = true;
+    const s = snapAt(c.item.page, p.x, p.y, c.item.id);
+    c.x = s.x;
+    c.y = s.y;
+    hover = { page: c.item.page, ...s };
+  } else if (c.kind === 'area') {
+    if (!c.free && !areaDraft && Math.hypot(e.clientX - c.sx, e.clientY - c.sy) > 10) c.free = [c.start.x, c.start.y];
+    if (c.free) c.free.push(p.x, p.y);
+  }
+  liveDirty = true;
+}
+
+function finishEcon(c, cancelled) {
+  if (c.kind === 'laser') {
+    const tr = laserTrails.get(c.id);
+    if (tr) tr.ended = true;
+    return;
+  }
+  if (cancelled) return;
+  if (c.kind === 'ptdrag') {
+    if (!c.moved) return;
+    const items = pageItems(c.item.page).filter((it) => it.id !== c.item.id);
+    const ax = axesAt(items, c.x, c.y);
+    const { ox, oy, ...rest } = c.item;
+    undo.stopCapturing();
+    replaceItems(layer(), [], [{ ...rest, x: c.x, y: c.y, ...(ax ? { ox: ax.ox, oy: ax.oy } : {}) }], LOCAL);
+    return;
+  }
+  if (c.kind === 'area') {
+    if (c.free && c.free.length >= 6) {
+      // Обвели пальцем — берём контур, прореженный до шага ~4 единицы листа.
+      const pts = [c.free[0], c.free[1]];
+      for (let i = 2; i < c.free.length; i += 2) {
+        const n = pts.length;
+        if (Math.hypot(c.free[i] - pts[n - 2], c.free[i + 1] - pts[n - 1]) >= 4) pts.push(c.free[i], c.free[i + 1]);
+      }
+      if (pts.length >= 6) addArea(c.page, pts);
+      return;
+    }
+    if (!areaDraft) areaDraft = { page: c.page, pts: [] };
+    areaDraft.pts.push(c.start.x, c.start.y);
+    areaDraft.lastTap = Date.now();
+    renderOptions();
+  }
+}
+
+function addArea(page, pts) {
+  undo.stopCapturing();
+  addItem(layer(), { kind: 'area', id: newStrokeId(doc), page, pts, color: settings.area.color }, LOCAL);
+}
+
+function commitArea() {
+  const d = areaDraft;
+  areaDraft = null;
+  if (d && d.pts.length >= 6) addArea(d.page, d.pts);
+  renderOptions();
+  liveDirty = true;
+}
+
+function drawEcon() {
+  // Черновик заливки: углы, стороны и «резинка» до пера.
+  if (areaDraft && pageIndex(areaDraft.page) >= 0) {
+    setWorldTransform(lctx, pageIndex(areaDraft.page));
+    const pts = [...areaDraft.pts];
+    if (hover && hover.page === areaDraft.page) pts.push(hover.x, hover.y);
+    if (pts.length >= 6) paintArea(lctx, { pts, color: settings.area.color });
+    lctx.save();
+    lctx.strokeStyle = settings.area.color;
+    lctx.lineWidth = 1.5 / cam.z;
+    lctx.beginPath();
+    lctx.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) lctx.lineTo(pts[i], pts[i + 1]);
+    lctx.stroke();
+    lctx.fillStyle = '#fff';
+    for (let i = 0; i < areaDraft.pts.length; i += 2) {
+      lctx.beginPath();
+      lctx.arc(areaDraft.pts[i], areaDraft.pts[i + 1], (i === 0 ? 6 : 4) / cam.z, 0, Math.PI * 2);
+      lctx.fill();
+      lctx.stroke();
+    }
+    lctx.restore();
+  }
+  if (current && current.kind === 'area' && current.free && current.free.length >= 4) {
+    setWorldTransform(lctx, pageIndex(current.page));
+    paintArea(lctx, { pts: current.free, color: settings.area.color });
+  }
+  if (current && current.kind === 'ptdrag') {
+    setWorldTransform(lctx, pageIndex(current.item.page));
+    paintPoint(lctx, { ...current.item, x: current.x, y: current.y });
+  }
+  // Кольцо привязки: зелёное — пересечение, синее — на линии.
+  if (hover && hover.kind !== 'free' && pageIndex(hover.page) >= 0) {
+    setWorldTransform(lctx, pageIndex(hover.page));
+    lctx.save();
+    lctx.strokeStyle = hover.kind === 'cross' ? '#16a34a' : '#2563eb';
+    lctx.lineWidth = 2 / cam.z;
+    lctx.beginPath();
+    lctx.arc(hover.x, hover.y, 7 / cam.z, 0, Math.PI * 2);
+    lctx.stroke();
+    lctx.restore();
+  }
+  // Лазерная указка: след гаснет за LASER_MS.
+  const now = performance.now();
+  for (const [id, tr] of laserTrails) {
+    while (tr.pts.length && now - tr.pts[0][2] > LASER_MS) tr.pts.shift();
+    if (!tr.pts.length) {
+      if (tr.ended || !tr.mine) laserTrails.delete(id);
+      continue;
+    }
+    const idx = pageIndex(tr.page);
+    if (idx < 0) continue;
+    setWorldTransform(lctx, idx);
+    lctx.save();
+    lctx.lineCap = 'round';
+    lctx.lineJoin = 'round';
+    lctx.shadowColor = 'rgba(239,68,68,.9)';
+    lctx.shadowBlur = 8;
+    for (let i = 1; i < tr.pts.length; i++) {
+      const a = tr.pts[i - 1];
+      const b = tr.pts[i];
+      lctx.globalAlpha = Math.max(0, 1 - (now - b[2]) / LASER_MS);
+      lctx.strokeStyle = '#ef4444';
+      lctx.lineWidth = 4 / cam.z;
+      lctx.beginPath();
+      lctx.moveTo(a[0], a[1]);
+      lctx.lineTo(b[0], b[1]);
+      lctx.stroke();
+    }
+    const head = tr.pts[tr.pts.length - 1];
+    lctx.globalAlpha = Math.max(0, 1 - (now - head[2]) / LASER_MS);
+    lctx.fillStyle = '#ef4444';
+    lctx.beginPath();
+    lctx.arc(head[0], head[1], 5 / cam.z, 0, Math.PI * 2);
+    lctx.fill();
+    lctx.restore();
+  }
+}
+
+// Подписи выбранной точки — в панели инструмента.
+function pointLabelsRow() {
+  const it = lastPtId ? strokesOf(layer()).get(lastPtId) : null;
+  if (!it) {
+    hint('Нажмите внутри осей — точка опустит проекции на обе оси. Точка липнет к пересечениям линий');
+    return;
+  }
+  const g = group(optionsBar, 'labels');
+  const field = (key, title, width) => {
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = it[key] || '';
+    inp.placeholder = title;
+    inp.title = title;
+    inp.setAttribute('aria-label', title);
+    inp.style.width = width;
+    inp.maxLength = 24;
+    inp.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') inp.blur();
+    });
+    inp.addEventListener('change', () => {
+      const fresh = strokesOf(layer()).get(it.id);
+      if (!fresh) return;
+      undo.stopCapturing();
+      replaceItems(layer(), [], [{ ...fresh, [key]: inp.value.trim() }], LOCAL);
+    });
+    g.appendChild(inp);
+  };
+  field('label', 'Подпись точки', '4.5em');
+  if (it.ox !== undefined) {
+    field('lx', 'Подпись на горизонтальной оси', '4.5em');
+    field('ly', 'Подпись на вертикальной оси', '4.5em');
+  }
+  hint('Q_1 — индекс, P^* — степень. Точку можно тащить');
+}
+
+const AREA_COLORS = [
+  ['#16a34a', 'Излишек потребителя'],
+  ['#2563eb', 'Излишек производителя'],
+  ['#dc2626', 'Потери (DWL)'],
+  ['#f59e0b', 'Налог, выручка'],
+  ['#7c3aed', 'Другое'],
+];
+
+function areaOptions(t) {
+  const g = group(optionsBar, 'chips');
+  for (const [c, title] of AREA_COLORS) {
+    button(g, `<span class="chip" style="--c:${c}"></span><span class="txt2">${title}</span>`, title, t.color === c, () => setOpt({ color: c }), (b) => b.classList.add('chip-btn'));
+  }
+  if (areaDraft) {
+    const d = group(optionsBar);
+    button(d, '<span class="txt2">Готово</span>', 'Закончить заливку (Enter)', true, commitArea);
+    button(d, '<span class="txt2">Отменить</span>', 'Отменить заливку (Esc)', false, () => {
+      areaDraft = null;
+      renderOptions();
+      liveDirty = true;
+    });
+  }
+  hint(areaDraft ? 'Следующий угол; закончить — нажать на первый угол, дважды на последний или Enter'
+    : 'Нажимайте по углам площади — углы липнут к пересечениям. Можно просто обвести');
+}
+
+// Символы в текст или клетку таблицы — туда, где сейчас курсор.
+function symbolsRow() {
+  const g = group(optionsBar, 'symbols');
+  for (const sym of SYMBOLS) {
+    button(g, `<span class="sym">${sym}</span>`, `Вставить ${sym}`, false, () => insertSymbol(sym), (b) => {
+      // Не уводим фокус из поля ввода.
+      b.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      b.addEventListener('mousedown', (ev) => ev.preventDefault());
+    });
+  }
+}
+
+function insertSymbol(sym) {
+  const target = editing?.el || cellEdit?.el;
+  if (!target) {
+    toast('Сначала нажмите на лист или клетку таблицы, чтобы писать', 2500);
+    return;
+  }
+  const a = target.selectionStart ?? target.value.length;
+  const b = target.selectionEnd ?? a;
+  target.setRangeText(sym, a, b, 'end');
+  target.dispatchEvent(new Event('input'));
+  target.focus();
+}
+
+// ---------- Таблица ----------
+
+const TABLES = [
+  ['Q, P, TR, MR', 6, ['Q', 'P', 'TR', 'MR']],
+  ['Q, TC, AC, MC', 6, ['Q', 'TC', 'AC', 'MC']],
+  ['Q_d, Q_s, P', 5, ['P', 'Q_d', 'Q_s']],
+  ['Пустая 4 × 3', 4, ['', '', '']],
+];
+
+function tableMenu(box) {
+  box.appendChild(el('div', 'pop-title', 'Таблица на лист'));
+  const col = el('div', 'pop-col');
+  for (const [title, rows, head] of TABLES) {
+    button(col, `<span class="txt2">${title}</span>`, `Таблица: ${title}`, false, () => {
+      closePopover();
+      insertTable(rows, head);
+    });
+  }
+  box.appendChild(col);
+  box.appendChild(el('div', 'muted pop-note', 'Клетку правят инструментом «Текст». Строки и столбцы — кнопками у выделенной таблицы'));
+}
+
+function insertTable(rows, head) {
+  const page = currentPage();
+  if (!page) return;
+  const idx = pageIndex(page);
+  const cols = head.length;
+  const w = Math.min(PAGE_W - 80, cols * 110);
+  const h = rows * 40;
+  const y = Math.max(16, Math.min(PAGE_H - h - 16, cam.y + 24 / cam.z - pageTop(idx)));
+  const item = {
+    kind: 'table', id: newStrokeId(doc), page, x: 40, y, w, h, rows, cols, cells: newTable(rows, cols, head), fs: 18, color: INK[0],
+  };
+  undo.stopCapturing();
+  addItem(layer(), item, LOCAL);
+  setTool('text');
+  openCell(item, head.some(Boolean) ? 1 : 0, 0);
+}
+
+function openCell(item, r, c) {
+  if (cellEdit) commitCell();
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'celleditor';
+  inp.value = String(item.cells?.[r]?.[c] ?? '');
+  inp.setAttribute('aria-label', `Клетка ${r + 1}, ${c + 1}`);
+  inp.maxLength = 60;
+  stage.appendChild(inp);
+  cellEdit = { id: item.id, page: item.page, r, c, el: inp };
+  inp.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+  inp.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    const it = strokesOf(layer()).get(item.id);
+    if (!it) return;
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      ev.preventDefault();
+      let nr = r;
+      let nc = c;
+      if (ev.key === 'Tab') {
+        nc += ev.shiftKey ? -1 : 1;
+        if (nc >= it.cols) { nc = 0; nr += 1; }
+        if (nc < 0) { nc = it.cols - 1; nr -= 1; }
+      } else {
+        nr += 1;
+      }
+      commitCell();
+      if (nr >= 0 && nr < it.rows) openCell(strokesOf(layer()).get(item.id) || it, nr, nc);
+    } else if (ev.key === 'Escape') {
+      commitCell();
+    }
+  });
+  inp.addEventListener('blur', () => setTimeout(() => cellEdit && cellEdit.el === inp && commitCell(), 0));
+  placeCell();
+  inp.focus();
+  inp.select();
+}
+
+function placeCell() {
+  if (!cellEdit) return;
+  const it = strokesOf(layer()).get(cellEdit.id);
+  if (!it) {
+    cellEdit.el.remove();
+    cellEdit = null;
+    return;
+  }
+  const b = cellBox(it, cellEdit.r, cellEdit.c);
+  const s = toScreen(it.page, b.x, b.y);
+  const el2 = cellEdit.el;
+  el2.style.left = `${s.x}px`;
+  el2.style.top = `${s.y}px`;
+  el2.style.width = `${b.w * cam.z}px`;
+  el2.style.height = `${b.h * cam.z}px`;
+  el2.style.fontSize = `${(it.fs || 18) * cam.z}px`;
+}
+
+function commitCell() {
+  if (!cellEdit) return;
+  const { id, r, c, el: inp } = cellEdit;
+  cellEdit = null;
+  inp.remove();
+  const it = strokesOf(layer()).get(id);
+  if (!it) return;
+  const value = inp.value.trim();
+  if ((it.cells?.[r]?.[c] ?? '') === value) return;
+  const cells = it.cells.map((row) => row.slice());
+  cells[r][c] = value;
+  undo.stopCapturing();
+  replaceItems(layer(), [], [{ ...it, cells }], LOCAL);
+}
+
+function resizeSelectedTable(dr, dc) {
+  const it = selectedItems().find((x) => kindOf(x) === 'table');
+  if (!it) return;
+  const next = resizeTable(it, dr, dc);
+  if (!next) return;
+  undo.stopCapturing();
+  replaceItems(layer(), [], [next], LOCAL);
 }
 
 // ---------- Картинки и PDF ----------
@@ -2254,16 +2804,12 @@ async function openPlayer(meta) {
 
 // ---------- Выгрузка в PDF ----------
 
-async function exportPdf() {
-  const pages = pageList(doc);
-  const scale = 1.5;
-  const items = showPrivate ? [...sortedStrokes(doc), ...sortedStrokes(privDoc)] : sortedStrokes(doc);
-  // Сначала дожидаемся всех картинок, иначе в PDF уйдут серые прямоугольники.
+// Дождаться картинок листов, иначе в PDF и снимок уйдут серые прямоугольники.
+async function waitImages(pages, items) {
   const srcs = new Set();
   for (const id of pages) if (pageMeta(doc, id).img) srcs.add(pageMeta(doc, id).img.src);
   for (const it of items) if (kindOf(it) === 'image') srcs.add(it.src);
   for (const it of items) if (kindOf(it) === 'problem') for (const f of it.figs || []) srcs.add(f.src);
-  toast('Готовлю PDF…');
   await Promise.all(
     [...srcs].map(
       (src) =>
@@ -2276,6 +2822,14 @@ async function exportPdf() {
         }),
     ),
   );
+}
+
+async function exportPdf() {
+  const pages = pageList(doc);
+  const scale = 1.5;
+  const items = showPrivate ? [...sortedStrokes(doc), ...sortedStrokes(privDoc)] : sortedStrokes(doc);
+  toast('Готовлю PDF…');
+  await waitImages(pages, items);
   const out = [];
   const c = document.createElement('canvas');
   c.width = Math.round(PAGE_W * scale);
@@ -2314,6 +2868,108 @@ async function exportPdf() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   toast(`PDF готов: ${pages.length} стр.`, 3000);
+}
+
+// ---------- Встраивание в страницу сайта ----------
+//
+// /board/?b=<комната>&embed=1[&problem=<номер>] — доска внутри страницы задачи:
+// без режима класса, записи, «Все ко мне» и ссылки; problem= кладёт условие
+// карточкой на первый лист (если его там ещё нет). Страница-хозяин (тот же
+// адрес сайта) общается с доской сообщениями postMessage:
+//   доска → сайт  { type: 'weco-board:ready', room }
+//                 { type: 'weco-board:changed', items }  — после правок, не чаще раза в 0,5 с
+//   сайт → доска  { type: 'weco-board:snapshot', reqId } →
+//                 { type: 'weco-board:snapshot', reqId, pages: [{ index, png, w, h }] }
+//                 — листы с решением картинками PNG, для проверки решения.
+
+
+function toHost(msg) {
+  if (!EMBED || window.parent === window) return;
+  try {
+    window.parent.postMessage(msg, location.origin);
+  } catch {
+    /* хозяин на другом адресе — молчим */
+  }
+}
+
+let changedTimer = 0;
+function announceChange() {
+  if (!EMBED || changedTimer) return;
+  changedTimer = setTimeout(() => {
+    changedTimer = 0;
+    toHost({ type: 'weco-board:changed', items: strokesOf(doc).size });
+  }, 500);
+}
+
+// Снимок листов, на которых что-то есть: обрезан по содержимому с полями,
+// длинная сторона не больше 1600 px.
+async function snapshotPages() {
+  const pages = pageList(doc);
+  const items = sortedStrokes(doc);
+  await waitImages(pages, items);
+  const out = [];
+  for (let i = 0; i < pages.length; i++) {
+    const own = items.filter((it) => it.page === pages[i]);
+    const meta = pageMeta(doc, pages[i]);
+    if (!own.length && !meta.img) continue;
+    const b = meta.img ? { x: 0, y: 0, w: PAGE_W, h: PAGE_H } : unionBox(own.map(itemBBox));
+    const pad = 24;
+    const x0 = Math.max(0, b.x - pad);
+    const y0 = Math.max(0, b.y - pad);
+    const x1 = Math.min(PAGE_W, b.x + b.w + pad);
+    const y1 = Math.min(PAGE_H, b.y + b.h + pad);
+    const scale = Math.min(2, 1600 / Math.max(x1 - x0, y1 - y0));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round((x1 - x0) * scale));
+    c.height = Math.max(1, Math.round((y1 - y0) * scale));
+    const g = c.getContext('2d');
+    g.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
+    paintPage(g, meta, scale, () => {}, false);
+    for (const it of own) paintItem(g, it, pathFor, () => {});
+    out.push({ index: i, png: c.toDataURL('image/png'), w: c.width, h: c.height });
+  }
+  return out;
+}
+
+window.addEventListener('message', async (e) => {
+  if (e.origin !== location.origin || e.source !== window.parent || window.parent === window) return;
+  const msg = e.data;
+  if (!msg || msg.type !== 'weco-board:snapshot') return;
+  const reqId = typeof msg.reqId === 'string' || typeof msg.reqId === 'number' ? msg.reqId : null;
+  try {
+    toHost({ type: 'weco-board:snapshot', reqId, pages: await snapshotPages() });
+  } catch (err) {
+    toHost({ type: 'weco-board:snapshot', reqId, error: String(err?.message || err) });
+  }
+});
+
+// Условие задачи — карточкой наверх первого листа, один раз на доску.
+let embedPrefilled = false;
+async function embedPrefill() {
+  if (embedPrefilled || !EMBED_PID || LOCAL_ONLY) return;
+  embedPrefilled = true;
+  const has = sortedStrokes(doc).some((it) => kindOf(it) === 'problem' && it.pid === EMBED_PID);
+  if (has) return;
+  const { status, data } = await catalogJson(`problem/${EMBED_PID}/`);
+  if (status !== 200) {
+    toast(status === 404 ? 'Задачи нет в открытом каталоге' : 'Условие не загрузилось — решайте на чистом листе', 4000);
+    return;
+  }
+  // Пока ждали ответа, карточку мог положить кто-то ещё (вторая вкладка).
+  if (sortedStrokes(doc).some((it) => kindOf(it) === 'problem' && it.pid === EMBED_PID)) return;
+  const page = pageList(doc)[0];
+  if (!page) return;
+  const base = problemFromApi(data);
+  base.figs = (await Promise.all(figureUrls(data.statement_html).map(figureSize))).filter(Boolean);
+  const item = { ...base, id: newStrokeId(doc), page, x: 32, y: 16, h: 0 };
+  item.h = measureLayout(item);
+  // Карточка встаёт над тем, что уже написано: сдвигать чужое не будем,
+  // поэтому кладём её, только если верх листа свободен.
+  const busy = sortedStrokes(doc).some((it) => it.page === page && itemBBox(it).y < item.y + item.h);
+  if (busy) return;
+  addItem(doc, item, LOCAL);
+  undo.clear();
+  redraw();
 }
 
 // ---------- Жесты пальцами ----------
@@ -2462,6 +3118,10 @@ function flushLive() {
 }
 
 function onRemoteLive(msg) {
+  if (msg.k === 'l') {
+    laserAdd(msg.id, msg.page, msg.pts, false);
+    return;
+  }
   if (msg.k === 's') {
     remoteLive.set(msg.id, { ...msg, seen: Date.now() });
   } else if (msg.k === 'p') {
@@ -2496,6 +3156,8 @@ function sendCursor(w) {
 // ---------- Реакция на изменения документа ----------
 
 strokesOf(doc).observe((ev) => {
+  docVer++;
+  announceChange();
   for (const [id, change] of ev.changes.keys) {
     if (change.action === 'delete' || change.action === 'update') pathCache.delete(id);
     if (change.action === 'add') remoteLive.delete(id);
@@ -2532,6 +3194,7 @@ for (const u of [sharedUndo, privUndo]) {
   u.on('stack-item-popped', renderHistory);
 }
 strokesOf(privDoc).observe((ev) => {
+  docVer++;
   for (const [id, change] of ev.changes.keys) if (change.action !== 'add') pathCache.delete(id);
   if (selection) {
     const map = strokesOf(layer());
@@ -2580,9 +3243,12 @@ const TOOL_BUTTONS = [
   ['eraser', 'Ластик', 'E'],
   ['lasso', 'Лассо: выделить и двигать', 'L'],
   ['shape', 'Фигуры', 'S'],
+  ['point', 'Точка на графике: проекции на оси, липнет к пересечениям', 'O'],
+  ['area', 'Заливка площади: излишки, потери', 'F'],
   ['text', 'Текст', 'T'],
+  ['laser', 'Лазерная указка', 'K'],
   ['hand', 'Двигать лист', 'H'],
-  ...(LOCAL_ONLY ? [] : [['ask', 'Синий ящик: обвести и спросить помощника', 'B']]),
+  ...(LOCAL_ONLY || (EMBED && !EMBED_ASK) ? [] : [['ask', 'Синий ящик: обвести и спросить помощника', 'B']]),
 ];
 
 function renderToolbar() {
@@ -2600,6 +3266,9 @@ function renderToolbar() {
 
   const insert = group(bar);
   button(insert, `${ICON.image}<span class="txt">Вставить</span>`, 'Вставить картинку или PDF', false, () => fileInput.click());
+  button(insert, `${ICON.table}<span class="txt">Таблица</span>`, 'Таблица на лист', false, (ev) => {
+    togglePopover(ev.currentTarget, tableMenu);
+  });
   button(insert, `${ICON.graph}<span class="txt">График</span>`, 'Живой график на лист', false, (ev) => {
     togglePopover(ev.currentTarget, graphMenu);
   });
@@ -2613,7 +3282,7 @@ function renderToolbar() {
   button(insert, `${ICON.page}<span class="txt">Страница</span><span class="muted">${pages}</span>`, 'Страница: фон, добавить, очистить', false, (ev) => {
     togglePopover(ev.currentTarget, pageMenu);
   });
-  button(insert, `${ICON.flag}<span class="txt">Итог урока</span>`, 'Итог урока: конспект и домашка', false, openSummary);
+  if (!EMBED) button(insert, `${ICON.flag}<span class="txt">Итог урока</span>`, 'Итог урока: конспект и домашка', false, openSummary);
   button(insert, `${ICON.download}<span class="txt">PDF</span>`, 'Скачать всю доску в PDF', false, () => {
     exportPdf().catch((err) => toast(`PDF не получился: ${err.message}`, 5000));
   });
@@ -2630,7 +3299,7 @@ function renderToolbar() {
       store.set('weco-board-stylus', stylusOnly ? '1' : '0');
       renderToolbar();
     });
-  if (!LOCAL_ONLY) {
+  if (!LOCAL_ONLY && !EMBED) {
     const priv = button(right, `${ICON.eyeoff}<span class="txt">${privateMode ? 'Пишу для себя' : 'Для себя'}</span>`,
       'Мои пометки: видны только мне', privateMode, (ev) => togglePopover(ev.currentTarget, privMenu));
     priv.classList.add('privbtn');
@@ -2745,7 +3414,15 @@ function renderOptions() {
   } else if (k === 'text') {
     colorRow(optionsBar, INK, t);
     sizeRow(optionsBar, SIZES.text, t, 'Размер текста');
-    hint('Нажмите на лист, чтобы писать; на текст — чтобы править');
+    symbolsRow();
+    hint('Нажмите на лист, чтобы писать; на текст или клетку таблицы — чтобы править. Q_d — индекс, P^* — степень');
+  } else if (k === 'point') {
+    colorRow(optionsBar, INK, t);
+    pointLabelsRow();
+  } else if (k === 'area') {
+    areaOptions(t);
+  } else if (k === 'laser') {
+    hint('Указка видна всем и гаснет сама — ничего не остаётся на листе');
   } else if (k === 'lasso') {
     hint(selection ? 'Тащите выделенное; угол — размер. Delete — удалить' : 'Обведите то, что нужно выделить, или нажмите на картинку');
   } else if (k === 'hand') {
@@ -2835,6 +3512,8 @@ document.addEventListener('pointerdown', (e) => {
 
 function setTool(kind) {
   if (editing) commitEditor();
+  if (cellEdit) commitCell();
+  if (kind !== 'area' && areaDraft) commitArea();
   if (kind !== 'ask' && askBox) closeAsk();
   if (kind !== 'lasso') clearSelection();
   settings.kind = kind;
@@ -2913,7 +3592,10 @@ function toast(text, ms = 0) {
   if (ms) toastTimer = setTimeout(() => (toastEl.hidden = true), ms);
 }
 
-const KEYS = { ...(LOCAL_ONLY ? {} : { b: 'ask' }), p: 'pen', n: 'pencil', m: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', h: 'hand' };
+const KEYS = {
+  ...(LOCAL_ONLY || (EMBED && !EMBED_ASK) ? {} : { b: 'ask' }),
+  p: 'pen', n: 'pencil', m: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', h: 'hand', o: 'point', f: 'area', k: 'laser',
+};
 document.addEventListener('keydown', (e) => {
   if (editing || e.target instanceof HTMLInputElement) return;
   const key = e.key.toLowerCase();
@@ -2924,7 +3606,15 @@ document.addEventListener('keydown', (e) => {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
     e.preventDefault();
     deleteSelection();
+  } else if (e.key === 'Enter' && areaDraft) {
+    e.preventDefault();
+    commitArea();
   } else if (e.key === 'Escape') {
+    if (areaDraft) {
+      areaDraft = null;
+      renderOptions();
+      liveDirty = true;
+    }
     clearSelection();
     closePopover();
   } else if (!e.ctrlKey && !e.metaKey && !e.altKey && KEYS[key]) {
@@ -3020,6 +3710,10 @@ const ICON = {
   sh_arrow: '<svg viewBox="0 0 24 24"><path d="M5 19L19 5M11 5h8v8"/></svg>',
   sh_rect: '<svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>',
   sh_ellipse: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.5" ry="6"/></svg>',
+  point: '<svg viewBox="0 0 24 24"><path d="M4 3v17h17" /><path d="M14 8v12M4 8h10" stroke-dasharray="2 2.2"/><circle cx="14" cy="8" r="2.4" fill="currentColor"/></svg>',
+  area: '<svg viewBox="0 0 24 24"><path d="M4 3v17h17"/><path d="M4 6l11 8H4z" fill="currentColor" fill-opacity=".3"/></svg>',
+  laser: '<svg viewBox="0 0 24 24"><path d="M4 20l9-9"/><circle cx="16" cy="8" r="3" fill="currentColor" fill-opacity=".35"/><path d="M16 2v2M22 8h-2M20.2 3.8l-1.4 1.4"/></svg>',
+  table: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15M15 4.5v15"/></svg>',
   sh_axes: '<svg viewBox="0 0 24 24"><path d="M5 3v16h16M3 5l2-2 2 2M19 17l2 2-2 2"/></svg>',
 };
 
@@ -3033,7 +3727,10 @@ new ResizeObserver(() => {
 resize();
 fitWidth();
 cameraMoved();
+// Сохранённый инструмент может быть недоступен здесь (синий ящик в файле или во встроенной доске).
+if (!TOOL_BUTTONS.some(([k]) => k === settings.kind) && settings.kind !== 'eraser') settings.kind = 'pen';
 renderToolbar();
+toHost({ type: 'weco-board:ready', room });
 liveCanvas.dataset.tool = settings.kind;
 requestAnimationFrame(frame);
 
@@ -3056,6 +3753,9 @@ window.__board = {
   stopRecording,
   textBox,
   privCount: () => strokesOf(privDoc).size,
+  snapshot: snapshotPages,
+  laserCount: () => laserTrails.size,
+  lastPoint: () => (lastPtId ? strokesOf(layer()).get(lastPtId) : null),
   // Для проверок: приблизить так, чтобы точка листа (x, y) первой страницы встала в центр.
   zoomTo: (z, x, y) => {
     cam.z = clampZoom(z);
