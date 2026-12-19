@@ -2725,7 +2725,8 @@ def api_session_finish(request):
     summary['unranked_reason'] = saved.unranked_reason if saved else ''
     summary['unranked_text'] = config.UNRANKED_TEXT.get(
         summary['unranked_reason'], '')
-    if saved is not None and saved.ranked and saved.user_id:
+    if (config.RANKED_DAILY_LIMIT and saved is not None and saved.ranked
+            and saved.user_id):
         summary['ranked_today'] = _ranked_today(saved.user, saved.mode)
         summary['ranked_per_day'] = config.RANKED_RUNS_PER_DAY
     if saved is not None:
@@ -2954,7 +2955,7 @@ def _quota_payload(request):
     считается по режиму (`_ranked_today`), и одна цифра режима по умолчанию
     врала бы у остальных. Один запрос на все режимы.
     """
-    if not request.user.is_authenticated:
+    if not request.user.is_authenticated or not config.RANKED_DAILY_LIMIT:
         return None
     from django.db.models import Count
     from zoneinfo import ZoneInfo
@@ -3127,7 +3128,8 @@ def _rank_run(request, state, summary, wall_ms):
     # (`GameResult.wall_ms`) по-прежнему пишется настоящее стенное время.
     if wall_ms is not None and wall_ms - credited_pause_ms(state) > limit_ms:
         return False, 'time_overrun'
-    if _ranked_today(user, state['mode']) >= config.RANKED_RUNS_PER_DAY:
+    if (config.RANKED_DAILY_LIMIT
+            and _ranked_today(user, state['mode']) >= config.RANKED_RUNS_PER_DAY):
         return False, 'quota_exceeded'
     return True, ''
 

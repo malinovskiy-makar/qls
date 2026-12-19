@@ -7,6 +7,7 @@ u"""Зачётность забега и анти-чит (фаза 5).
 """
 import datetime
 import json
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase
@@ -239,8 +240,10 @@ class RankedRunTests(RunHelper):
         self.assertAlmostEqual(r.max_combo, 1.25)
 
 
+@mock.patch.object(config, 'RANKED_DAILY_LIMIT', True)
 class QuotaTests(RunHelper):
-    u"""Квота зачётных забегов: 10 на режим за МОСКОВСКИЕ сутки."""
+    u"""Квота зачётных забегов: 10 на режим за МОСКОВСКИЕ сутки — когда
+    лимит включён (`config.RANKED_DAILY_LIMIT`, выключен 19.12.2026)."""
 
     def _fill(self, user, n, when=None):
         for _ in range(n):
@@ -411,3 +414,24 @@ class BoardFreshAfterRankedRunTests(RunHelper):
         with mock.patch('game.leaderboard.invalidate') as inv:
             self.play(correct=2)          # меньше RANKED_MIN_CORRECT
         inv.assert_not_called()
+
+
+class NoDailyLimitTests(RunHelper):
+    u"""⚠️ ЛИМИТ ВЫКЛЮЧЕН (19.12.2026): одиннадцатый раунд дня идёт в
+    таблицу, если в остальном он зачётный. Раньше он отсекался при любом
+    счёте, и игрок, обогнавший лидера вечером, в таблицу не попадал."""
+
+    def test_eleventh_run_of_the_day_is_ranked(self):
+        u = self.login()
+        for _ in range(config.RANKED_RUNS_PER_DAY):
+            GameResult.objects.create(code=make_result_code(), mode='blitz',
+                                      ranked=True, user=u)
+        self.play()
+        last = GameResult.objects.order_by('-created_at').first()
+        self.assertTrue(last.ranked, last.unranked_reason)
+
+    def test_no_quota_on_the_start_screen(self):
+        from django.test import RequestFactory
+        r = RequestFactory().get('/game/')
+        r.user = self.login()
+        self.assertIsNone(views._quota_payload(r))
