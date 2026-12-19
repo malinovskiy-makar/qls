@@ -274,6 +274,10 @@ body.o2-body :focus-visible{outline:2px solid var(--o2-acc);outline-offset:2px}
   .o2-facts,.o2-flow{grid-template-columns:repeat(2,minmax(0,1fr))}
   .o2-flow__ar{display:none}
   .o2-ohead{flex-direction:column;align-items:flex-start}
+  /* Колонкой текст не уже экрана: иначе длинное название и звезда уезжают вправо (аудит 19.12). */
+  .o2-ohead__tx{align-self:stretch}
+  .o2-ohead__t h1{min-width:0;overflow-wrap:break-word;hyphens:auto}
+  .o2-ohead__t .o2-star--big{flex:none}
 }
 @media (max-width:720px){
   .o2-tbl thead{display:none}

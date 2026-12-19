@@ -143,7 +143,7 @@
 <template id="help-parts-tpl"><div class="feed-card feed-parts"><p class="feed-k-l">Ответ к какому пункту показать?</p><div class="feed-row">{% for p in part_answers %}<button type="button" class="btn btn--quiet btn--sm" data-part="{{ forloop.counter0 }}">{{ p.label|partlabel }}</button>{% endfor %}</div></div></template>
 {% endif %}
 {% elif sol.has_any or part_answers or test %}
-<template id="help-invite-tpl"><div class="feed-card feed-confirm feed-invite"><p><b>Решение и ответы открываются после короткой бесплатной регистрации</b><br>Логин и пароль, без почты.</p><div class="feed-row"><a class="btn btn--main btn--sm" href="{{ register_next_url }}">Зарегистрироваться</a><a class="btn btn--quiet btn--sm" href="{{ login_next_url }}">Войти</a></div></div></template>
+<template id="help-invite-tpl"><div class="feed-card feed-confirm feed-invite"><p><b>Решение и ответы открываются после короткой бесплатной регистрации</b><br>{% if mail_on %}Почта и пароль; почту подтвердим кодом из письма.{% else %}Логин и пароль, без почты.{% endif %}</p><div class="feed-row"><a class="btn btn--main btn--sm" href="{{ register_next_url }}">Зарегистрироваться</a><a class="btn btn--quiet btn--sm" href="{{ login_next_url }}">Войти</a></div></div></template>
 {% endif %}
 {% if ai_available and user.is_authenticated %}
 <template id="help-busy-tpl"><div class="feed-card chk chk--wait is-on"><div class="chk-busy"><div class="line"><span class="spin" aria-hidden="true"></span>Проверяю решение: обычно 10–20 секунд</div><div class="bar" aria-hidden="true"><i></i></div><small>Сверяю с эталоном по шагам. Можно пока перечитать условие.</small></div></div></template>

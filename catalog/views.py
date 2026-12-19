@@ -16,7 +16,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
 from legal.guards import ai_consent_missing, ai_consent_required
-from problems import problem_types
+from problems import email_codes, problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
@@ -1621,6 +1621,8 @@ def _problem_context(request, problem):
             {'next': reverse('catalog:problem_detail', args=[problem.pk])})),
         'register_next_url': '%s?%s' % (reverse('register'), urlencode(
             {'next': reverse('catalog:problem_detail', args=[problem.pk])})),
+        # Приглашение описывает регистрацию как она есть: с почтой — код из письма (аудит 19.12).
+        'mail_on':      email_codes.mail_enabled(),
         # Лестница пуста, только пока человек ничем не пользовался. Реплики чата
         # тоже в счёт (24.09.2026): у кого разговор уже есть, стартовый блок не
         # мелькает до прихода истории.

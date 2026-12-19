@@ -48,6 +48,9 @@
     {% endcomment %}
     {% if lock_message %}
     <div class="error-list" role="alert">{{ lock_message }}</div>
+    {% elif form.errors and not form.non_field_errors %}
+    {% comment %}Пустые поля — ошибки полей, а не «неверный пароль» (аудит 19.12).{% endcomment %}
+    <div class="error-list" role="alert">Введите {% if mail_enabled %}почту или логин{% else %}логин{% endif %} и пароль.</div>
     {% elif form.errors %}
     <div class="error-list" role="alert">Неверный логин или пароль. Попробуйте ещё раз.</div>
     {% endif %}{% if mail_enabled %}{% for message in messages %}

@@ -13,7 +13,10 @@
     var data = new FormData(form);
     data.set('action', on ? 'remove' : 'add');
     btn.disabled = true;
-    fetch(form.action, {method: 'POST', body: data, credentials: 'same-origin',
+    // Не form.action: у отмеченной звезды в форме есть поле name="action",
+    // и form.action отдаёт это поле, а не адрес (запрос уходил на
+    // /olympiads/[object HTMLInputElement] и падал в 404).
+    fetch(form.getAttribute('action'), {method: 'POST', body: data, credentials: 'same-origin',
                         headers: {'X-Requested-With': 'fetch'}})
       .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
       .then(function (res) {
