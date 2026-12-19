@@ -531,3 +531,10 @@ reports/mail_s1_20261026/*
 !reports/vp_wall_20261029/
 reports/vp_wall_20261029/*
 !reports/vp_wall_20261029/JOURNAL.md
+
+# ИСКЛЮЧЕНИЕ (2026-12-19): опись и карта перекраски — читаемые отчёты
+# (docs/REDESIGN_PALETTE.md ссылается на них). Снимки экранов (shots/) в
+# репозиторий НЕ идут: сотни картинок, пересобираются scripts/redesign/screens.py.
+!reports/redesign/
+reports/redesign/*
+!reports/redesign/*.md
