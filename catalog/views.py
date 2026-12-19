@@ -20,7 +20,6 @@ from problems import problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
-
 from . import attachments, attempts, calc2_link, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
