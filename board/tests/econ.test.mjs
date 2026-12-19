@@ -28,9 +28,9 @@ test('вдали от пересечения — на линию, совсем �
 test('оси под точкой и подписи по порядку', () => {
   assert.deepEqual(axesAt([axes], 300, 300), { ox: 100, oy: 500 });
   assert.equal(axesAt([axes], 700, 300), null);
-  assert.deepEqual(nextLabels([], 100, 500), { label: 'E', lx: 'Q*', ly: 'P*' });
+  assert.deepEqual(nextLabels([], 100, 500), { label: '', lx: 'Q*', ly: 'P*' });
   const first = { kind: 'pt', ox: 100, oy: 500 };
-  assert.deepEqual(nextLabels([first], 100, 500), { label: 'E₁', lx: 'Q₁', ly: 'P₁' });
+  assert.deepEqual(nextLabels([first], 100, 500), { label: '', lx: 'Q₁', ly: 'P₁' });
 });
 
 test('проекции точки — тоже линии для привязки углов заливки', () => {

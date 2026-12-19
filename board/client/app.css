@@ -35,9 +35,14 @@ button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke
 #stage canvas { position: absolute; inset: 0; touch-action: none; }
 #live[data-tool="hand"] { cursor: grab; }
 #live[data-tool="eraser"] { cursor: cell; }
+#live[data-tool="lasso"] { cursor: default; }
 #live { cursor: crosshair; }
 @media (max-width: 1280px) { #bar .txt { display: none; } }
 @media (max-width: 700px) { .txt { display: none; } }
+/* «Найти задачу» — главная кнопка вставки: подпись видна всегда, кроме телефона. */
+#bar .findbtn { color: #1d4ed8; background: #eef2ff; border-color: #c7d2fe; font-weight: 600; }
+#bar .findbtn:hover { background: #e0e7ff; }
+@media (min-width: 701px) { #bar .findbtn .txt { display: inline; } }
 
 /* Версия для уроков: настройки инструмента, меню, выделение, текст. */
 .txt2 { font-size: 13px; white-space: nowrap; }
@@ -70,7 +75,7 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .toast[hidden] { display: none; }
 .person.other { cursor: pointer; }
 .person.following { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--c); }
-#live[data-tool="lasso"], #live[data-tool="shape"] { cursor: crosshair; }
+#live[data-tool="shape"], #live[data-tool="axes"] { cursor: crosshair; }
 #live[data-tool="text"] { cursor: text; }
 
 /* Задача из каталога: поиск и панель под карточкой */
@@ -164,11 +169,6 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .player-time { font-variant-numeric: tabular-nums; font-size: 14px; color: #374151; }
 
 /* Инструменты экономиста */
-.celleditor {
-  position: absolute; z-index: 6; box-sizing: border-box; border: 2px solid #2563eb; border-radius: 2px;
-  background: #fff; text-align: center; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  padding: 0 4px; outline: none;
-}
 #options .labels { gap: 6px; }
 #options .labels input {
   font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; min-width: 0;
@@ -176,7 +176,7 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 #options .labels input:focus { border-color: #2563eb; outline: none; }
 #options .symbols button { min-width: 30px; padding: 4px 6px; }
 #options .symbols .sym { font-size: 16px; line-height: 1; }
-.selmenu .tblbtn[hidden] { display: none; }
+.selmenu button[hidden] { display: none; }
 /* Панель настроек не сжимает свои части: лишнее уходит в горизонтальную прокрутку. */
 #options > * { flex-shrink: 0; }
 #options .hint { max-width: 30em; line-height: 1.25; }
@@ -184,3 +184,17 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 @media (max-width: 700px) {
   #bar .hist { position: sticky; right: 0; z-index: 2; background: #fff; box-shadow: -10px 0 10px -8px rgba(0, 0, 0, .18); }
 }
+
+/* Первое знакомство с инструментом: карточка справа сверху, один раз. */
+.coach { position: absolute; z-index: 8; top: 12px; right: 12px; width: min(330px, calc(100% - 24px));
+  background: #fff; border: 1px solid #c7d2fe; border-radius: 14px; box-shadow: 0 10px 34px rgba(37,99,235,.18);
+  padding: 12px 14px 12px; animation: coach-in .22s ease-out; }
+.coach[hidden] { display: none; }
+.coach .pop-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: #1d1d1f; padding: 0; }
+.coach .pop-title svg { width: 20px; height: 20px; stroke: #2563eb; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.coach ul { margin: 8px 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.45; color: #374151; }
+.coach li + li { margin-top: 4px; }
+.coach .coach-ok:hover { background: #1d4ed8; }
+.coach .coach-ok { margin-left: auto; display: flex; background: #2563eb; color: #fff; border-color: #2563eb; padding: 6px 16px; border-radius: 10px; font-weight: 600; }
+@keyframes coach-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .coach { animation: none; } }

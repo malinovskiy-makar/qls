@@ -13,9 +13,9 @@ import {
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
 import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor, problemLayout } from './render.js';
 import {
-  SYMBOLS, axesAt, cellBox, fitCurve, newTable, nextLabels, paintArea, paintPoint, resizeTable, snapLines, snapPoint, tableCell,
+  SYMBOLS, axesAt, nextLabels, paintArea, paintPoint, snapLines, snapPoint,
 } from './econ.js';
-import { TEMPLATES, defaults as graphDefaults, paramsOf } from './graph.js';
+import { TEMPLATES, paramsOf } from './graph.js';
 import { encodeRec, encodeLog, decodeRec, Replay } from './recording.js';
 import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.js';
 import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
@@ -117,6 +117,7 @@ const SIZES = {
   pencil: [1.5, 2.5, 3.5, 5, 8],
   marker: [2.5, 4, 6],
   shape: [1.5, 2.5, 4],
+  axes: [1.5, 2.5, 4],
   text: [18, 26, 38, 56],
   eraser: [6, 14, 30], // радиус в пикселях экрана
 };
@@ -125,13 +126,13 @@ const SHAPES = [
   ['arrow', 'Стрелка'],
   ['rect', 'Прямоугольник'],
   ['ellipse', 'Эллипс'],
-  ['axes', 'Оси координат'],
 ];
 const ERASE_KINDS = [
   ['pen', 'Ручка'],
   ['pencil', 'Карандаш'],
   ['marker', 'Маркер'],
-  ['shape', 'Фигуры'],
+  ['shape', 'Фигуры и точки'],
+  ['obj', 'Картинки, текст, задачи'],
 ];
 
 const DEFAULTS = {
@@ -140,13 +141,14 @@ const DEFAULTS = {
   pencil: { color: INK[1], size: 2.5 },
   marker: { color: HIGHLIGHT[0], size: 4 },
   shape: { color: INK[0], size: 2.5, shape: 'line', dash: false },
+  axes: { color: INK[0], size: 2.5 },
   text: { color: INK[0], size: 26 },
   ask: {},
   hand: {},
   point: { color: '#1d1d1f' },
   area: { color: '#16a34a' },
   laser: {},
-  eraser: { mode: 'part', size: 14, filter: { pen: true, pencil: true, marker: true, shape: true } },
+  eraser: { mode: 'part', size: 14, filter: { pen: true, pencil: true, marker: true, shape: true, obj: true } },
 };
 const settings = loadSettings();
 const tool = () => settings[settings.kind] || {};
@@ -358,7 +360,34 @@ function drawLive() {
   lctx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
   for (const s of remoteLive.values()) drawLiveItem(s);
   if (current && (current.kind === 'ink' || current.kind === 'shape')) drawLiveItem(current.stroke, predicted);
-  if (current && current.kind === 'lasso' && current.poly.length >= 4) {
+  // Зелёные кольца — концы прямой, которые прилипли к соседней прямой.
+  if (current && current.kind === 'ink' && current.snap && current.straight) {
+    setWorldTransform(lctx, pageIndex(current.stroke.page));
+    lctx.save();
+    lctx.strokeStyle = '#16a34a';
+    lctx.lineWidth = 2 / cam.z;
+    const ring = (x, y) => {
+      lctx.beginPath();
+      lctx.arc(x, y, 7 / cam.z, 0, Math.PI * 2);
+      lctx.stroke();
+    };
+    if (current.snap.x0) ring(current.straight.x0, current.straight.y0);
+    if (current.snap.end) ring(...current.snap.end);
+    lctx.restore();
+  }
+  if (current && current.kind === 'lasso' && current.marquee) {
+    setWorldTransform(lctx, pageIndex(current.page));
+    lctx.save();
+    lctx.strokeStyle = '#2563eb';
+    lctx.fillStyle = 'rgba(37,99,235,.07)';
+    lctx.lineWidth = 1.5 / cam.z;
+    lctx.setLineDash([5 / cam.z, 4 / cam.z]);
+    const rx = Math.min(current.x0, current.x1);
+    const ry = Math.min(current.y0, current.y1);
+    lctx.fillRect(rx, ry, Math.abs(current.x1 - current.x0), Math.abs(current.y1 - current.y0));
+    lctx.strokeRect(rx, ry, Math.abs(current.x1 - current.x0), Math.abs(current.y1 - current.y0));
+    lctx.restore();
+  } else if (current && current.kind === 'lasso' && current.poly.length >= 4) {
     setWorldTransform(lctx, pageIndex(current.page));
     lctx.save();
     lctx.strokeStyle = '#2563eb';
@@ -377,6 +406,22 @@ function drawLive() {
   drawEcon();
   drawSelection();
   if (!selection) hideSelectionMenu();
+  // Объекты, которые сотрутся, когда отпустят ластик, — бледнеют.
+  if (current && current.kind === 'erase' && current.objs?.size && !current.hitLine) {
+    const map = strokesOf(layer());
+    for (const id of current.objs) {
+      const it = map.get(id);
+      const idx = it ? pageIndex(it.page) : -1;
+      if (idx < 0) continue;
+      const b = itemBBox(it);
+      setWorldTransform(lctx, idx);
+      lctx.fillStyle = 'rgba(255,255,255,.72)';
+      lctx.fillRect(b.x, b.y, b.w, b.h);
+      lctx.strokeStyle = 'rgba(220,38,38,.6)';
+      lctx.lineWidth = 1.5 / cam.z;
+      lctx.strokeRect(b.x, b.y, b.w, b.h);
+    }
+  }
   // Круг ластика, пока им ведут.
   if (current && current.kind === 'erase' && current.cursor) {
     lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -424,7 +469,6 @@ function drawFrame() {
     baseDirty = false;
     drawBase();
     if (editing) placeEditor();
-    if (cellEdit) placeCell();
   }
   if (laserTrails.size) liveDirty = true;
   if (liveDirty) {
@@ -458,8 +502,65 @@ let lastCursorSent = 0;
 const HANDLE_PX = 22;
 
 function isEraserInput(e) {
-  // Кнопка-ластик на стилусе Wacom/Surface: buttons & 32.
-  return settings.kind === 'eraser' || (e.pointerType === 'pen' && (e.buttons & 32) === 32);
+  // Обратный конец стилуса Wacom/Surface — buttons & 32; боковая кнопка
+  // пера графического планшета — buttons & 2: пока держат, перо стирает.
+  return settings.kind === 'eraser' || (e.pointerType === 'pen' && ((e.buttons & 32) === 32 || (e.buttons & 2) === 2));
+}
+
+// ---------- Жесты пальцами ----------
+//
+// Двойной тап и сжатие Apple Pencil веб-странице недоступны (Safari их не
+// передаёт), поэтому быстрые действия — касаниями пальцев, как в Procreate и
+// GoodNotes: тап двумя пальцами — отменить, тремя — вернуть, двойной тап
+// пальцем, пока рисуют стилусом, — ластик и обратно к прежнему инструменту.
+const TAP_MS = 300;
+const TAP_SLOP = 12;
+let taps = null; // { t0, max, moved, start: Map }
+let lastTap = null; // { t, x, y } — для двойного тапа
+let beforeEraser = null;
+
+function tapDown(e) {
+  if (!taps) taps = { t0: performance.now(), max: 0, moved: false, start: new Map() };
+  taps.start.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  taps.max = Math.max(taps.max, taps.start.size);
+}
+
+function tapMove(e) {
+  const s0 = taps?.start.get(e.pointerId);
+  if (s0 && Math.hypot(e.clientX - s0.x, e.clientY - s0.y) > TAP_SLOP) taps.moved = true;
+}
+
+function tapUp(e) {
+  if (!taps || touches.size) return;
+  const t = taps;
+  taps = null;
+  if (t.moved || performance.now() - t.t0 > TAP_MS) return;
+  if (t.max === 2) {
+    undo.undo();
+    toast('Отменено (тап двумя пальцами)', 1200);
+  } else if (t.max === 3) {
+    undo.redo();
+    toast('Возвращено (тап тремя пальцами)', 1200);
+  } else if (t.max === 1 && (stylusOnly || stylusSeen) && settings.kind !== 'hand') {
+    const now = performance.now();
+    if (lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
+      lastTap = null;
+      toggleEraser();
+    } else {
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+  }
+}
+
+function toggleEraser() {
+  if (settings.kind === 'eraser') {
+    setTool(beforeEraser && beforeEraser !== 'eraser' ? beforeEraser : 'pen');
+    toast('Снова пишем', 1000);
+  } else {
+    beforeEraser = settings.kind;
+    setTool('eraser');
+    toast('Ластик (двойной тап пальцем — обратно)', 1400);
+  }
 }
 
 function drawsWith(e) {
@@ -482,12 +583,36 @@ liveCanvas.addEventListener('pointerdown', (e) => {
     /* синтетические события в тестах */
   }
 
+  // Рисуют пальцем, и почти сразу коснулся второй палец — это не линия, а
+  // жест (щипок, тап двумя пальцами): начатую линию бросаем.
+  if (current && e.pointerType === 'touch' && current.touch && performance.now() - current.t0 < 250 && (current.kind === 'ink' || current.kind === 'shape')) {
+    const first = current;
+    current = null;
+    predicted = [];
+    clearTimeout(first.hold?.timer);
+    if (!privateMode) provider?.sendLive({ k: 'e', id: first.stroke.id });
+    touches.set(first.pointerId, first.touch);
+    tapDown({ pointerId: first.pointerId, clientX: first.touch.x, clientY: first.touch.y });
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    tapDown(e);
+    startGesture();
+    liveDirty = true;
+    return;
+  }
   // Пока ведём линию стилусом, ладонь и пальцы ничего не делают.
   if (current && e.pointerType === 'touch') return;
+  // Уже идёт жест пальцами — новый палец присоединяется к нему, а не рисует.
+  if (e.pointerType === 'touch' && touches.size) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    tapDown(e);
+    startGesture();
+    return;
+  }
 
   if (!drawsWith(e)) {
     if (e.pointerType === 'touch' || settings.kind === 'hand' || e.button === 1) {
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (e.pointerType === 'touch') tapDown(e);
       startGesture();
     }
     return;
@@ -536,13 +661,13 @@ liveCanvas.addEventListener('pointerdown', (e) => {
     startLaser(e, at);
     return;
   }
-  if (k === 'shape') {
-    const t = settings.shape;
+  if (k === 'shape' || k === 'axes') {
+    const t = settings[k];
     current = {
       kind: 'shape',
       pointerId: e.pointerId,
       stroke: {
-        kind: 'shape', id: newStrokeId(doc), page: at.page, shape: t.shape, dash: t.dash,
+        kind: 'shape', id: newStrokeId(doc), page: at.page, shape: k === 'axes' ? 'axes' : t.shape, dash: k === 'axes' ? false : t.dash,
         color: t.color, size: t.size, x0: at.x, y0: at.y, x1: at.x, y1: at.y, name: me.name,
       },
     };
@@ -570,12 +695,18 @@ liveCanvas.addEventListener('pointerdown', (e) => {
     },
     pr: pressureOf(e),
   };
+  if (e.pointerType === 'touch') {
+    current.touch = { x: e.clientX, y: e.clientY };
+    current.t0 = performance.now();
+    tapDown(e);
+  }
   liveSentUpTo = 0;
   sendLiveStart();
   liveDirty = true;
 });
 
 liveCanvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') tapMove(e);
   if (touches.has(e.pointerId)) {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     moveGesture();
@@ -604,6 +735,13 @@ liveCanvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (current.kind === 'lasso') {
+    if (current.marquee) {
+      const p = onPage(current.page, e);
+      current.x1 = p.x;
+      current.y1 = p.y;
+      liveDirty = true;
+      return;
+    }
     for (const ev of list) {
       const p = onPage(current.page, ev);
       current.poly.push(p.x, p.y);
@@ -635,8 +773,6 @@ liveCanvas.addEventListener('pointermove', (e) => {
     liveDirty = true;
     return;
   }
-  // Кривая уже выровнена по «нарисуй и задержи» — дальше перо её не меняет.
-  if (current.curved) return;
   for (const ev of list) {
     const p = toWorld(...local(ev));
     addInkPoint(current, p.x, p.y - top, pressureOf(ev));
@@ -657,8 +793,14 @@ liveCanvas.addEventListener('pointermove', (e) => {
 function finish(e, cancelled) {
   if (touches.has(e.pointerId)) {
     touches.delete(e.pointerId);
+    if (cancelled) taps = null;
+    else tapUp(e);
     startGesture();
     return;
+  }
+  if (e.pointerType === 'touch' && taps) {
+    taps.start.delete(e.pointerId);
+    if (!taps.start.size) taps = null;
   }
   if (!current || current.pointerId !== e.pointerId) return;
   const done = current;
@@ -681,6 +823,8 @@ function finish(e, cancelled) {
     // Случайный тычок фигурой — не фигура.
     if (Math.hypot(shape.x1 - shape.x0, shape.y1 - shape.y0) * cam.z >= 6) addItem(layer(), shape, LOCAL);
     if (!privateMode) provider?.sendLive({ k: 'e', id: shape.id });
+  } else if (done.kind === 'erase') {
+    finishErase(done, cancelled);
   } else if (done.kind === 'lasso' && done.ask) {
     finishAsk(done);
   } else if (done.kind === 'lasso') {
@@ -738,19 +882,23 @@ function armHold(cur, e) {
       const end = cur.pending || pts.slice(-3);
       const len = Math.hypot(end[0] - pts[0], end[1] - pts[1]);
       if (len * cam.z < STRAIGHT_MIN_PX) return;
-      // Выпрямляем только почти прямое. Плавную дугу (кривую спроса, U-образную
-      // AC) длиннее CURVE_MIN_PX выравниваем в чистую кривую Безье.
-      // Зигзаг (буква «М», «w») тоже узкий, но его путь намного длиннее хорды.
+      // Выпрямляем всё, что похоже на линию, — до идеально прямой, как в
+      // GoodNotes. Зигзаг (буква «М», «w») и петлю не трогаем: путь пера у них
+      // намного длиннее хорды. Дальше перо двигает конец прямой.
       let arc = 0;
       for (let i = 3; i < pts.length; i += 3) arc += Math.hypot(pts[i] - pts[i - 3], pts[i + 1] - pts[i - 2]);
-      if (maxDeviation(pts, end) > Math.max(14 / cam.z, len * 0.12) || arc > len * 1.2) {
-        tryCurve(cur);
-        return;
-      }
+      if (maxDeviation(pts, end) > Math.max(20 / cam.z, len * 0.15) || arc > len * 1.35) return;
       let sum = 0;
       for (let i = 2; i < pts.length; i += 3) sum += pts[i];
-      cur.straight = { x0: pts[0], y0: pts[1], pr: Math.round((sum / (pts.length / 3)) * 100) / 100 };
+      // Начало прилипает к концу соседней прямой, если перо поставили рядом.
+      const ends = straightEnds(cur.stroke.page, cur.stroke.id);
+      const s0 = nearestEnd(ends, pts[0], pts[1]);
+      cur.straight = {
+        x0: s0 ? s0.x : pts[0], y0: s0 ? s0.y : pts[1], pr: Math.round((sum / (pts.length / 3)) * 100) / 100,
+        ends, dirs: s0 ? [s0.dir] : [], glued0: !!s0,
+      };
       cur.stroke.sim = 0; // ширина ровная, без имитации нажима по скорости
+      cur.stroke.st = 1; // идеально прямая: к её концам липнут другие прямые
       straightenTo(cur, end[0], end[1]);
       predicted = [];
       cur.resend = true;
@@ -758,25 +906,6 @@ function armHold(cur, e) {
       liveDirty = true;
     }, HOLD_MS),
   };
-}
-
-const CURVE_MIN_PX = 90;
-
-function tryCurve(cur) {
-  const pts = cur.pending ? [...cur.stroke.pts, ...cur.pending] : cur.stroke.pts;
-  let arc = 0;
-  for (let i = 3; i < pts.length; i += 3) arc += Math.hypot(pts[i] - pts[i - 3], pts[i + 1] - pts[i - 2]);
-  if (arc * cam.z < CURVE_MIN_PX) return;
-  const fit = fitCurve(pts, Math.max(8 / cam.z, arc * 0.05));
-  if (!fit) return;
-  cur.curved = true;
-  cur.stroke.pts = fit.pts;
-  cur.stroke.sim = 0;
-  cur.pending = null;
-  predicted = [];
-  cur.resend = true;
-  scheduleLiveSend();
-  liveDirty = true;
 }
 
 function maxDeviation(pts, end) {
@@ -791,7 +920,68 @@ function maxDeviation(pts, end) {
   return max;
 }
 
-function straightenTo(cur, x, y) {
+// Прямые магнитятся, как в GoodNotes: конец липнет к концу другой прямой
+// (линии, стрелки, выпрямленной линии пера), а направление — к горизонтали,
+// вертикали и к прямому углу с той прямой, от которой начали.
+const GLUE_PX = 16;
+const ANGLE_SNAP = (5 * Math.PI) / 180;
+
+function straightEnds(page, skipId) {
+  const out = [];
+  const push = (x, y, ax, ay) => out.push({ x, y, dir: Math.atan2(ay - y, ax - x) });
+  for (const it of strokesOf(layer()).values()) {
+    if (it.page !== page || it.id === skipId) continue;
+    const k = kindOf(it);
+    if (k === 'ink' && it.st && it.pts.length >= 6) {
+      const n = it.pts.length;
+      push(it.pts[0], it.pts[1], it.pts[n - 3], it.pts[n - 2]);
+      push(it.pts[n - 3], it.pts[n - 2], it.pts[0], it.pts[1]);
+    } else if (k === 'shape' && (it.shape === 'line' || it.shape === 'arrow')) {
+      push(it.x0, it.y0, it.x1, it.y1);
+      push(it.x1, it.y1, it.x0, it.y0);
+    }
+  }
+  return out;
+}
+
+function nearestEnd(ends, x, y) {
+  let best = null;
+  let bd = GLUE_PX / cam.z;
+  for (const e of ends) {
+    const d = Math.hypot(e.x - x, e.y - y);
+    if (d <= bd) {
+      bd = d;
+      best = e;
+    }
+  }
+  return best;
+}
+
+function snapStraightEnd(st, x, y) {
+  const glued = nearestEnd(st.ends, x, y);
+  if (glued && Math.hypot(glued.x - st.x0, glued.y - st.y0) > 1e-6) return { x: glued.x, y: glued.y, glued: true };
+  const len = Math.hypot(x - st.x0, y - st.y0);
+  if (len * cam.z < 12) return { x, y };
+  const ang = Math.atan2(y - st.y0, x - st.x0);
+  const cands = [0];
+  for (const d of st.dirs) cands.push(d);
+  let best = null;
+  for (const base of cands) {
+    for (let q = 0; q < 4; q++) {
+      const c = base + (q * Math.PI) / 2;
+      let diff = Math.abs(((ang - c + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+      if (diff < ANGLE_SNAP && (!best || diff < best.diff)) best = { c, diff };
+    }
+  }
+  if (!best) return { x, y };
+  return { x: st.x0 + Math.cos(best.c) * len, y: st.y0 + Math.sin(best.c) * len, angle: true };
+}
+
+function straightenTo(cur, rx, ry) {
+  const snap = snapStraightEnd(cur.straight, rx, ry);
+  const x = snap.x;
+  const y = snap.y;
+  cur.snap = snap.glued || cur.straight.glued0 ? { x0: cur.straight.glued0, end: snap.glued ? [x, y] : null } : null;
   const { x0, y0, pr } = cur.straight;
   const n = Math.max(2, Math.ceil(Math.hypot(x - x0, y - y0) / 4));
   const pts = [];
@@ -812,22 +1002,32 @@ function eraserRadiusPx() {
   return settings.eraser.size;
 }
 
-// Что ластик вообще трогает: текст и картинки — только лассо, как в GoodNotes.
+// Ластик стирает всё: линии, фигуры, точки, заливки, а ещё картинки, текст и
+// карточки задач («объекты»). Объект стирается целиком, когда ластик отпустили,
+// и только если этим движением не стёрлось ни одной линии: стирая пометки
+// поверх фото, фото не потеряешь. Пока ластик идёт, такой объект бледнеет.
+const LINE_KINDS = new Set(['ink', 'shape', 'pt', 'area']);
+
 function erasable(it) {
   const f = settings.eraser.filter;
   const k = kindOf(it);
-  if (k === 'shape' || k === 'pt' || k === 'area') return f.shape;
+  if (k === 'shape' || k === 'pt' || k === 'area') return f.shape !== false;
   if (k === 'ink') return f[it.tool || 'pen'] !== false;
-  return false;
+  return f.obj !== false;
 }
 
-function eraseAt(at) {
+function eraseAt(at, gesture = current) {
   const radius = eraserRadiusPx() / cam.z;
   const part = settings.eraser.mode === 'part';
   const remove = [];
   const add = [];
-  for (const it of strokesOf(layer()).values()) {
+  let obj = null;
+  for (const it of sortedStrokes(layer())) {
     if (it.page !== at.page || !erasable(it) || !itemHit(it, at.x, at.y, radius)) continue;
+    if (!LINE_KINDS.has(kindOf(it))) {
+      obj = it; // верхний объект под ластиком (список идёт снизу вверх)
+      continue;
+    }
     if (part && kindOf(it) === 'ink') {
       // Режем с запасом на толщину линии: иначе от толстой линии остаётся «край».
       const pad = it.tool === 'marker' ? it.size * 1.5 : it.size * 0.6;
@@ -839,7 +1039,21 @@ function eraseAt(at) {
       remove.push(it.id);
     }
   }
-  if (remove.length) replaceItems(layer(), remove, add, LOCAL);
+  if (remove.length) {
+    if (gesture) {
+      gesture.hitLine = true;
+      gesture.objs?.clear();
+    }
+    replaceItems(layer(), remove, add, LOCAL);
+  } else if (obj && gesture && !gesture.hitLine) {
+    (gesture.objs ||= new Set()).add(obj.id);
+  }
+}
+
+function finishErase(g, cancelled) {
+  if (cancelled || g.hitLine || !g.objs?.size) return;
+  const ids = [...g.objs].filter((id) => strokesOf(layer()).has(id));
+  if (ids.length) replaceItems(layer(), ids, [], LOCAL);
 }
 
 // ---------- Лассо и выделение ----------
@@ -877,9 +1091,39 @@ function startLassoOrMove(e, at) {
       }
     }
   }
+  // Как «мышка» в iDroo: нажали на объект — он выделен целиком и сразу тащится;
+  // с Shift — добавить к выделенному или убрать из него.
+  const hit = at ? topItemAt(at) : null;
+  if (hit) {
+    if (e.shiftKey && selection && selection.page === at.page) {
+      if (selection.ids.has(hit.id)) selection.ids.delete(hit.id);
+      else selection.ids.add(hit.id);
+      if (!selection.ids.size) clearSelection();
+      renderOptions();
+      redraw();
+      return;
+    }
+    selection = { page: at.page, ids: new Set([hit.id]) };
+    const box = selectionBox([hit]);
+    current = {
+      kind: 'move', pointerId: e.pointerId, scale: false, start: at, box,
+      dx: 0, dy: 0, k: 1, ox: box.x, oy: box.y,
+    };
+    renderOptions();
+    redraw();
+    return;
+  }
   clearSelection();
   if (!at) return;
-  current = { kind: 'lasso', pointerId: e.pointerId, page: at.page, poly: [at.x, at.y] };
+  // По пустому месту — рамка выделения.
+  current = { kind: 'lasso', marquee: true, pointerId: e.pointerId, page: at.page, poly: [at.x, at.y], x0: at.x, y0: at.y, x1: at.x, y1: at.y };
+}
+
+// Верхний объект под точкой: то, что нарисовано последним.
+function topItemAt(at) {
+  return sortedStrokes(layer())
+    .reverse()
+    .find((it) => it.page === at.page && itemHit(it, at.x, at.y, 6 / cam.z));
 }
 
 function moveSelection(e) {
@@ -904,6 +1148,25 @@ function finishMove(c) {
 }
 
 function finishLasso(c) {
+  if (c.marquee) {
+    const x0 = Math.min(c.x0, c.x1);
+    const x1 = Math.max(c.x0, c.x1);
+    const y0 = Math.min(c.y0, c.y1);
+    const y1 = Math.max(c.y0, c.y1);
+    const ids = new Set();
+    if ((x1 - x0) * cam.z >= 4 || (y1 - y0) * cam.z >= 4) {
+      for (const it of strokesOf(layer()).values()) {
+        if (it.page !== c.page) continue;
+        const b = itemBBox(it);
+        // Как в Excalidraw: рамка берёт то, что целиком внутри, — иначе
+        // большие оси или фото цеплялись бы краем к любой рамке рядом.
+        if (b.x >= x0 && b.x + b.w <= x1 && b.y >= y0 && b.y + b.h <= y1) ids.add(it.id);
+      }
+    }
+    selection = ids.size ? { page: c.page, ids } : null;
+    renderOptions();
+    return;
+  }
   const ids = new Set();
   for (const it of strokesOf(layer()).values()) {
     if (it.page === c.page && inLasso(it, c.poly)) ids.add(it.id);
@@ -946,8 +1209,68 @@ function duplicateSelection() {
   redraw();
 }
 
+const RECOLOR = new Set(['ink', 'shape', 'text', 'pt', 'area']);
+const recolorable = (it) => RECOLOR.has(kindOf(it));
+
+// Буфер доски: Ctrl+C запоминает копии выделенного, Ctrl+V кладёт их на
+// страницу, которая сейчас на экране (на ту же — со сдвигом, чтобы было видно).
+let clip = null; // { page, items, n }
+
+function copySelection() {
+  const items = selectedItems();
+  if (!items.length) return false;
+  clip = { page: selection.page, items: items.map((it) => JSON.parse(JSON.stringify(it))), n: 0 };
+  toast(items.length === 1 ? 'Скопировано. Ctrl+V — вставить' : `Скопировано: ${items.length}. Ctrl+V — вставить`, 1800);
+  return true;
+}
+
+function pasteClip() {
+  if (!clip) return;
+  const page = currentPage();
+  if (!page) return;
+  clip.n += 1;
+  const shift = page === clip.page ? 24 * clip.n : 0;
+  const t = Date.now();
+  const copies = clip.items.map((it, i) => ({
+    ...transformItem(it, shift, shift), id: newStrokeId(doc), page, t: t + i, author: doc.clientID,
+  }));
+  undo.stopCapturing();
+  replaceItems(layer(), [], copies, LOCAL);
+  if (settings.kind !== 'lasso') setTool('lasso');
+  selection = { page, ids: new Set(copies.map((c) => c.id)) };
+  renderOptions();
+  redraw();
+}
+
+function selectAll() {
+  const page = selection?.page || currentPage();
+  if (!page) return;
+  const ids = new Set();
+  for (const it of strokesOf(layer()).values()) if (it.page === page) ids.add(it.id);
+  if (!ids.size) return;
+  if (settings.kind !== 'lasso') setTool('lasso');
+  selection = { page, ids };
+  renderOptions();
+  redraw();
+}
+
+// Стрелки двигают выделенное на 1 (с Shift — на 10) единиц листа.
+let nudgeTimer = 0;
+function nudgeSelection(dx, dy) {
+  const items = selectedItems();
+  if (!items.length) return;
+  if (!nudgeTimer) undo.stopCapturing();
+  clearTimeout(nudgeTimer);
+  nudgeTimer = setTimeout(() => {
+    nudgeTimer = 0;
+  }, 600);
+  const moved = items.map((it) => transformItem(it, dx, dy));
+  for (const it of moved) pathCache.delete(it.id);
+  replaceItems(layer(), [], moved, LOCAL);
+}
+
 function recolorSelection(color) {
-  const items = selectedItems().filter((it) => kindOf(it) !== 'image');
+  const items = selectedItems().filter(recolorable);
   if (!items.length) return;
   undo.stopCapturing();
   replaceItems(layer(), [], items.map((it) => ({ ...it, color })), LOCAL);
@@ -979,19 +1302,13 @@ function buildSelectionMenu() {
     selMenu.appendChild(el);
   };
   b(ICON.copy, 'Копировать выделенное', duplicateSelection);
+  // Перекрасить можно только линии, фигуры, текст, точки и заливки — у фото и
+  // карточек задач цвета нет, поэтому кнопки цвета над ними прячем.
   for (const c of INK.slice(0, 5)) {
     b(`<span class="chip" style="--c:${c}"></span>`, `Перекрасить в ${c}`, () => recolorSelection(c));
+    selMenu.lastChild.classList.add('colorbtn');
   }
   b(ICON.trash, 'Удалить выделенное', deleteSelection);
-  // Кнопки таблицы видны, только когда выделена таблица (placeSelectionMenu).
-  const tb = (html, title, fn) => {
-    b(html, title, fn);
-    selMenu.lastChild.classList.add('tblbtn');
-  };
-  tb('<span class="txt2">+ строка</span>', 'Добавить строку', () => resizeSelectedTable(1, 0));
-  tb('<span class="txt2">− строка</span>', 'Убрать строку', () => resizeSelectedTable(-1, 0));
-  tb('<span class="txt2">+ столбец</span>', 'Добавить столбец', () => resizeSelectedTable(0, 1));
-  tb('<span class="txt2">− столбец</span>', 'Убрать столбец', () => resizeSelectedTable(0, -1));
 }
 
 function placeSelectionMenu(box) {
@@ -1003,8 +1320,8 @@ function placeSelectionMenu(box) {
   placeProblemPanel(box);
   const s = toScreen(selection.page, box.x + box.w / 2, box.y);
   if (!selMenu.firstChild) buildSelectionMenu();
-  const oneTable = selection.ids.size === 1 && selectedItems().some((x) => kindOf(x) === 'table');
-  for (const btn of selMenu.querySelectorAll('.tblbtn')) btn.hidden = !oneTable;
+  const paintable = selectedItems().some(recolorable);
+  for (const btn of selMenu.querySelectorAll('.colorbtn')) btn.hidden = !paintable;
   selMenu.hidden = false;
   const w = selMenu.offsetWidth || 260;
   selMenu.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x - w / 2))}px`;
@@ -1020,14 +1337,6 @@ function hideSelectionMenu() {
 // ---------- Текст ----------
 
 function startText(at) {
-  const table = sortedStrokes(layer())
-    .reverse()
-    .find((it) => it.page === at.page && kindOf(it) === 'table' && tableCell(it, at.x, at.y));
-  if (table) {
-    const { r, c } = tableCell(table, at.x, at.y);
-    openCell(table, r, c);
-    return;
-  }
   const hit = sortedStrokes(layer())
     .reverse()
     .find((it) => it.page === at.page && kindOf(it) === 'text' && itemHit(it, at.x, at.y, 4 / cam.z));
@@ -1097,7 +1406,6 @@ const SNAP_PX = 14;
 let hover = null; // { page, x, y, kind } — куда прилипнет точка, пока перо над листом
 let areaDraft = null; // { page, pts: [x, y, …], lastTap } — заливка, которую набирают по углам
 let lastPtId = null; // точка, подписи которой правятся в панели
-let cellEdit = null; // { id, r, c, el } — клетка таблицы под правкой
 const laserTrails = new Map(); // id -> { page, pts: [[x, y, t]], mine }
 const LASER_MS = 1400;
 let docVer = 0;
@@ -1180,9 +1488,24 @@ function startLaser(e, at) {
   laserPoint(current, at.x, at.y);
 }
 
+// Точки указки уходят соседям пачкой раз в ~40 мс: по сообщению на точку
+// (Apple Pencil — 240 в секунду) сервер упирался в предел и терял их — указка
+// у соседа дёргалась.
+const LASER_SEND_MS = 40;
+
 function laserPoint(c, x, y) {
   laserAdd(c.id, c.page, [x, y], true);
-  if (!privateMode) provider?.sendLive({ k: 'l', id: c.id, page: c.page, pts: [Math.round(x * 10) / 10, Math.round(y * 10) / 10] });
+  if (privateMode || !provider) return;
+  (c.out ||= []).push(Math.round(x * 10) / 10, Math.round(y * 10) / 10);
+  if (!c.timer) c.timer = setTimeout(() => flushLaser(c), LASER_SEND_MS);
+}
+
+function flushLaser(c) {
+  clearTimeout(c.timer);
+  c.timer = 0;
+  if (!c.out?.length) return;
+  provider?.sendLive({ k: 'l', id: c.id, page: c.page, pts: c.out });
+  c.out = [];
 }
 
 function laserAdd(id, page, pts, mine) {
@@ -1227,6 +1550,7 @@ function moveEcon(e) {
 
 function finishEcon(c, cancelled) {
   if (c.kind === 'laser') {
+    flushLaser(c);
     const tr = laserTrails.get(c.id);
     if (tr) tr.ended = true;
     return;
@@ -1328,18 +1652,23 @@ function drawEcon() {
     lctx.save();
     lctx.lineCap = 'round';
     lctx.lineJoin = 'round';
-    lctx.shadowColor = 'rgba(239,68,68,.9)';
-    lctx.shadowBlur = 8;
-    for (let i = 1; i < tr.pts.length; i++) {
-      const a = tr.pts[i - 1];
-      const b = tr.pts[i];
-      lctx.globalAlpha = Math.max(0, 1 - (now - b[2]) / LASER_MS);
-      lctx.strokeStyle = '#ef4444';
-      lctx.lineWidth = 4 / cam.z;
-      lctx.beginPath();
-      lctx.moveTo(a[0], a[1]);
-      lctx.lineTo(b[0], b[1]);
-      lctx.stroke();
+    lctx.strokeStyle = '#ef4444';
+    // След делим на 8 кусков по возрасту: у каждого своя прозрачность, и весь
+    // кусок — один путь. Раньше каждый отрезок рисовался отдельно с тенью
+    // (shadowBlur) — на iPad это сотни размытий за кадр, указка тормозила.
+    const BUCKETS = 8;
+    const n = tr.pts.length;
+    const step = Math.max(1, Math.ceil(n / BUCKETS));
+    for (const [width, k] of [[11 / cam.z, 0.22], [4 / cam.z, 1]]) {
+      lctx.lineWidth = width;
+      for (let i0 = 0; i0 < n - 1; i0 += step) {
+        const i1 = Math.min(n - 1, i0 + step);
+        lctx.globalAlpha = k * Math.max(0, 1 - (now - tr.pts[i1][2]) / LASER_MS);
+        lctx.beginPath();
+        lctx.moveTo(tr.pts[i0][0], tr.pts[i0][1]);
+        for (let i = i0 + 1; i <= i1; i++) lctx.lineTo(tr.pts[i][0], tr.pts[i][1]);
+        lctx.stroke();
+      }
     }
     const head = tr.pts[tr.pts.length - 1];
     lctx.globalAlpha = Math.max(0, 1 - (now - head[2]) / LASER_MS);
@@ -1414,7 +1743,7 @@ function areaOptions(t) {
     : 'Нажимайте по углам площади — углы липнут к пересечениям. Можно просто обвести');
 }
 
-// Символы в текст или клетку таблицы — туда, где сейчас курсор.
+// Символы в текст — туда, где сейчас курсор.
 function symbolsRow() {
   const g = group(optionsBar, 'symbols');
   for (const sym of SYMBOLS) {
@@ -1427,9 +1756,9 @@ function symbolsRow() {
 }
 
 function insertSymbol(sym) {
-  const target = editing?.el || cellEdit?.el;
+  const target = editing?.el;
   if (!target) {
-    toast('Сначала нажмите на лист или клетку таблицы, чтобы писать', 2500);
+    toast('Сначала нажмите на лист, чтобы писать', 2500);
     return;
   }
   const a = target.selectionStart ?? target.value.length;
@@ -1437,125 +1766,6 @@ function insertSymbol(sym) {
   target.setRangeText(sym, a, b, 'end');
   target.dispatchEvent(new Event('input'));
   target.focus();
-}
-
-// ---------- Таблица ----------
-
-const TABLES = [
-  ['Q, P, TR, MR', 6, ['Q', 'P', 'TR', 'MR']],
-  ['Q, TC, AC, MC', 6, ['Q', 'TC', 'AC', 'MC']],
-  ['Q_d, Q_s, P', 5, ['P', 'Q_d', 'Q_s']],
-  ['Пустая 4 × 3', 4, ['', '', '']],
-];
-
-function tableMenu(box) {
-  box.appendChild(el('div', 'pop-title', 'Таблица на лист'));
-  const col = el('div', 'pop-col');
-  for (const [title, rows, head] of TABLES) {
-    button(col, `<span class="txt2">${title}</span>`, `Таблица: ${title}`, false, () => {
-      closePopover();
-      insertTable(rows, head);
-    });
-  }
-  box.appendChild(col);
-  box.appendChild(el('div', 'muted pop-note', 'Клетку правят инструментом «Текст». Строки и столбцы — кнопками у выделенной таблицы'));
-}
-
-function insertTable(rows, head) {
-  const page = currentPage();
-  if (!page) return;
-  const idx = pageIndex(page);
-  const cols = head.length;
-  const w = Math.min(PAGE_W - 80, cols * 110);
-  const h = rows * 40;
-  const y = Math.max(16, Math.min(PAGE_H - h - 16, cam.y + 24 / cam.z - pageTop(idx)));
-  const item = {
-    kind: 'table', id: newStrokeId(doc), page, x: 40, y, w, h, rows, cols, cells: newTable(rows, cols, head), fs: 18, color: INK[0],
-  };
-  undo.stopCapturing();
-  addItem(layer(), item, LOCAL);
-  setTool('text');
-  openCell(item, head.some(Boolean) ? 1 : 0, 0);
-}
-
-function openCell(item, r, c) {
-  if (cellEdit) commitCell();
-  const inp = document.createElement('input');
-  inp.type = 'text';
-  inp.className = 'celleditor';
-  inp.value = String(item.cells?.[r]?.[c] ?? '');
-  inp.setAttribute('aria-label', `Клетка ${r + 1}, ${c + 1}`);
-  inp.maxLength = 60;
-  stage.appendChild(inp);
-  cellEdit = { id: item.id, page: item.page, r, c, el: inp };
-  inp.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-  inp.addEventListener('keydown', (ev) => {
-    ev.stopPropagation();
-    const it = strokesOf(layer()).get(item.id);
-    if (!it) return;
-    if (ev.key === 'Enter' || ev.key === 'Tab') {
-      ev.preventDefault();
-      let nr = r;
-      let nc = c;
-      if (ev.key === 'Tab') {
-        nc += ev.shiftKey ? -1 : 1;
-        if (nc >= it.cols) { nc = 0; nr += 1; }
-        if (nc < 0) { nc = it.cols - 1; nr -= 1; }
-      } else {
-        nr += 1;
-      }
-      commitCell();
-      if (nr >= 0 && nr < it.rows) openCell(strokesOf(layer()).get(item.id) || it, nr, nc);
-    } else if (ev.key === 'Escape') {
-      commitCell();
-    }
-  });
-  inp.addEventListener('blur', () => setTimeout(() => cellEdit && cellEdit.el === inp && commitCell(), 0));
-  placeCell();
-  inp.focus();
-  inp.select();
-}
-
-function placeCell() {
-  if (!cellEdit) return;
-  const it = strokesOf(layer()).get(cellEdit.id);
-  if (!it) {
-    cellEdit.el.remove();
-    cellEdit = null;
-    return;
-  }
-  const b = cellBox(it, cellEdit.r, cellEdit.c);
-  const s = toScreen(it.page, b.x, b.y);
-  const el2 = cellEdit.el;
-  el2.style.left = `${s.x}px`;
-  el2.style.top = `${s.y}px`;
-  el2.style.width = `${b.w * cam.z}px`;
-  el2.style.height = `${b.h * cam.z}px`;
-  el2.style.fontSize = `${(it.fs || 18) * cam.z}px`;
-}
-
-function commitCell() {
-  if (!cellEdit) return;
-  const { id, r, c, el: inp } = cellEdit;
-  cellEdit = null;
-  inp.remove();
-  const it = strokesOf(layer()).get(id);
-  if (!it) return;
-  const value = inp.value.trim();
-  if ((it.cells?.[r]?.[c] ?? '') === value) return;
-  const cells = it.cells.map((row) => row.slice());
-  cells[r][c] = value;
-  undo.stopCapturing();
-  replaceItems(layer(), [], [{ ...it, cells }], LOCAL);
-}
-
-function resizeSelectedTable(dr, dc) {
-  const it = selectedItems().find((x) => kindOf(x) === 'table');
-  if (!it) return;
-  const next = resizeTable(it, dr, dc);
-  if (!next) return;
-  undo.stopCapturing();
-  replaceItems(layer(), [], [next], LOCAL);
 }
 
 // ---------- Картинки и PDF ----------
@@ -1631,13 +1841,21 @@ stage.addEventListener('drop', (e) => {
   if (e.dataTransfer?.files?.length) insertFiles([...e.dataTransfer.files]);
 });
 document.addEventListener('paste', (e) => {
-  if (editing) return;
+  if (editing || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
   if (files.length) {
     e.preventDefault();
     insertFiles(files);
+  } else if (clip) {
+    e.preventDefault();
+    pasteClip();
   }
+  clearTimeout(pasteTimer);
+  pasteTimer = 0;
 });
+// Safari не всегда шлёт событие «вставить», когда фокус не в поле ввода:
+// если оно не пришло сразу после Ctrl+V, вставляем буфер доски сами.
+let pasteTimer = 0;
 
 
 // ---------- Задача из каталога ----------
@@ -1905,35 +2123,12 @@ function buildProblemPanel(it, key) {
 }
 
 
-// ---------- Живой график ----------
-
-function graphMenu(box) {
-  box.appendChild(el('div', 'pop-title', 'График на лист'));
-  const col = el('div', 'pop-col');
-  for (const [tpl, t] of Object.entries(TEMPLATES)) {
-    button(col, `<span class="txt2">${t.title}</span>`, t.title, false, () => {
-      closePopover();
-      insertGraph(tpl);
-    });
-  }
-  box.appendChild(col);
+function problemSearchOffline(box) {
+  box.appendChild(el('div', 'pop-title', 'Задачи из каталога'));
+  box.appendChild(el('div', 'pop-note', 'Поиск задач работает в доске на сайте Weconomics: там кнопка открывает каталог, и условие ложится на лист. В этом файле доска работает без интернета, поэтому каталога здесь нет.'));
 }
 
-function insertGraph(tpl) {
-  const page = currentPage();
-  if (!page) return;
-  const idx = pageIndex(page);
-  const w = 440;
-  const h = 340;
-  const y = Math.max(16, Math.min(PAGE_H - h - 16, cam.y + 24 / cam.z - pageTop(idx)));
-  const item = { kind: 'graph', id: newStrokeId(doc), page, x: 40, y, w, h, tpl, p: graphDefaults(tpl) };
-  undo.stopCapturing();
-  addItem(doc, item, LOCAL);
-  setTool('lasso');
-  selection = { page, ids: new Set([item.id]) };
-  toast('График на листе: ползунки под ним, меняются у всех', 3000);
-  redraw();
-}
+// ---------- Живой график (только показ старых графиков) ----------
 
 function buildGraphPanel(it) {
   probPanel.dataset.id = it.id;
@@ -3262,8 +3457,9 @@ const TOOL_BUTTONS = [
   ['pencil', 'Карандаш', 'N'],
   ['marker', 'Маркер', 'M'],
   ['eraser', 'Ластик', 'E'],
-  ['lasso', 'Лассо: выделить и двигать', 'L'],
+  ['lasso', 'Выделение: нажать на объект или обвести рамкой; тащить, копировать', 'V'],
   ['shape', 'Фигуры', 'S'],
+  ['axes', 'Оси координат: тяните от начала координат', 'A'],
   ['point', 'Точка на графике: проекции на оси, липнет к пересечениям', 'O'],
   ['area', 'Заливка площади: излишки, потери', 'F'],
   ['text', 'Текст', 'T'],
@@ -3287,18 +3483,12 @@ function renderToolbar() {
 
   const insert = group(bar);
   button(insert, `${ICON.image}<span class="txt">Вставить</span>`, 'Вставить картинку или PDF', false, () => fileInput.click());
-  button(insert, `${ICON.table}<span class="txt">Таблица</span>`, 'Таблица на лист', false, (ev) => {
-    togglePopover(ev.currentTarget, tableMenu);
+  // Задачи каталога ищутся на сайте; в одиночном файле до каталога не
+  // достучаться — кнопка есть, но объясняет, где поиск работает.
+  const findBtn = button(insert, `${ICON.problem}<span class="txt">Найти задачу</span>`, 'Найти задачу в каталоге и положить условие на лист', false, (ev) => {
+    togglePopover(ev.currentTarget, LOCAL_ONLY ? problemSearchOffline : problemSearch);
   });
-  button(insert, `${ICON.graph}<span class="txt">График</span>`, 'Живой график на лист', false, (ev) => {
-    togglePopover(ev.currentTarget, graphMenu);
-  });
-  // Задачи каталога — только на сайте: в одиночном файле до каталога не достучаться.
-  if (!LOCAL_ONLY) {
-    button(insert, `${ICON.problem}<span class="txt">Найти задачу</span>`, 'Найти задачу в каталоге и положить условие на лист', false, (ev) => {
-      togglePopover(ev.currentTarget, problemSearch);
-    });
-  }
+  findBtn.classList.add('findbtn');
   const pages = pageList(doc).length;
   button(insert, `${ICON.page}<span class="txt">Страница</span><span class="muted">${pages}</span>`, 'Страница: фон, добавить, очистить', false, (ev) => {
     togglePopover(ev.currentTarget, pageMenu);
@@ -3424,7 +3614,7 @@ function renderOptions() {
         setOpt({ filter: { ...t.filter, [key]: !t.filter[key] } });
       }, (b) => b.classList.add('chip-btn'));
     }
-    hint('Текст и картинки — лассо');
+    hint('Стирает всё. Картинку или текст под пометками — отдельным движением');
   } else if (k === 'shape') {
     const g = group(optionsBar);
     for (const [s, title] of SHAPES) button(g, ICON[`sh_${s}`], title, t.shape === s, () => setOpt({ shape: s }));
@@ -3432,11 +3622,15 @@ function renderOptions() {
     button(d, `${ICON.dash}<span class="txt">Пунктир</span>`, 'Пунктирная линия', t.dash, () => setOpt({ dash: !t.dash }));
     colorRow(optionsBar, INK, t);
     sizeRow(optionsBar, SIZES.shape, t);
+  } else if (k === 'axes') {
+    colorRow(optionsBar, INK, t);
+    sizeRow(optionsBar, SIZES.axes, t);
+    hint('Тяните от начала координат вправо-вверх. Оси двигают выделением; точка опускает на них проекции');
   } else if (k === 'text') {
     colorRow(optionsBar, INK, t);
     sizeRow(optionsBar, SIZES.text, t, 'Размер текста');
     symbolsRow();
-    hint('Нажмите на лист, чтобы писать; на текст или клетку таблицы — чтобы править. Q_d — индекс, P^* — степень');
+    hint('Нажмите на лист, чтобы писать; на текст — чтобы править. Q_d — индекс, P^* — степень');
   } else if (k === 'point') {
     colorRow(optionsBar, INK, t);
     pointLabelsRow();
@@ -3445,7 +3639,8 @@ function renderOptions() {
   } else if (k === 'laser') {
     hint('Указка видна всем и гаснет сама — ничего не остаётся на листе');
   } else if (k === 'lasso') {
-    hint(selection ? 'Тащите выделенное; угол — размер. Delete — удалить' : 'Обведите то, что нужно выделить, или нажмите на картинку');
+    hint(selection ? 'Тащите выделенное; угол — размер. Ctrl+C / Ctrl+V — копировать, Delete — удалить'
+      : 'Нажмите на объект — он выделится целиком; по пустому месту тяните рамку. Shift — добавить к выделенному');
   } else if (k === 'hand') {
     hint('Тащите лист; Ctrl + колесо или два пальца — масштаб');
   }
@@ -3531,9 +3726,59 @@ document.addEventListener('pointerdown', (e) => {
   if (popover && !popover.box.contains(e.target) && !popover.anchor.contains(e.target)) closePopover();
 });
 
+// Первое знакомство: неочевидные инструменты один раз объясняют себя
+// карточкой справа сверху. Закрыли «Понятно» — больше не показываем.
+const COACH = {
+  area: ['Заливка площади', [
+    'Нажимайте по углам площади: углы сами липнут к пересечениям линий и к осям.',
+    'Закончить — нажать на первый угол, дважды на последний или Enter.',
+    'Можно просто обвести площадь пальцем или пером.',
+    'Цвет сверху: излишек потребителя, производителя, потери (DWL), налог.',
+  ]],
+  point: ['Точка на графике', [
+    'Нажмите рядом с пересечением — точка встанет ровно в него.',
+    'Внутри осей точка сама опустит пунктирные проекции на обе оси.',
+    'Подписи на осях правятся в панели сверху. Точку можно тащить.',
+  ]],
+  axes: ['Оси координат', [
+    'Тяните от начала координат вправо-вверх.',
+    'Оси можно двигать и растягивать выделением; точки опускают на них проекции.',
+  ]],
+  lasso: ['Выделение', [
+    'Нажмите на объект — он выделится целиком и сразу тащится.',
+    'По пустому месту тяните рамку, чтобы выделить несколько.',
+    'Угол рамки — размер. Ctrl+C и Ctrl+V — копировать, Delete — удалить.',
+  ]],
+};
+const coachBox = document.createElement('div');
+coachBox.className = 'coach';
+coachBox.hidden = true;
+coachBox.setAttribute('role', 'dialog');
+coachBox.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+stage.appendChild(coachBox);
+
+function coach(kind) {
+  const c = COACH[kind];
+  if (!c || store.get(`weco-board-coach-${kind}`) === '1') {
+    coachBox.hidden = true;
+    return;
+  }
+  coachBox.innerHTML = '';
+  coachBox.setAttribute('aria-label', c[0]);
+  coachBox.appendChild(el('div', 'pop-title', `${ICON[kind] || ''}<span>${c[0]}</span>`));
+  const ul = el('ul');
+  for (const line of c[1]) ul.appendChild(Object.assign(el('li'), { textContent: line }));
+  coachBox.appendChild(ul);
+  const ok = button(coachBox, 'Понятно', 'Понятно, больше не показывать', false, () => {
+    store.set(`weco-board-coach-${kind}`, '1');
+    coachBox.hidden = true;
+  });
+  ok.classList.add('coach-ok');
+  coachBox.hidden = false;
+}
+
 function setTool(kind) {
   if (editing) commitEditor();
-  if (cellEdit) commitCell();
   if (kind !== 'area' && areaDraft) commitArea();
   if (kind !== 'ask' && askBox) closeAsk();
   if (kind !== 'lasso') clearSelection();
@@ -3541,6 +3786,7 @@ function setTool(kind) {
   saveSettings();
   liveCanvas.dataset.tool = kind;
   renderToolbar();
+  coach(kind);
 }
 
 function setOpt(patch) {
@@ -3615,7 +3861,7 @@ function toast(text, ms = 0) {
 
 const KEYS = {
   ...(LOCAL_ONLY || (EMBED && !EMBED_ASK) ? {} : { b: 'ask' }),
-  p: 'pen', n: 'pencil', m: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text', h: 'hand', o: 'point', f: 'area', k: 'laser',
+  p: 'pen', n: 'pencil', m: 'marker', e: 'eraser', l: 'lasso', v: 'lasso', a: 'axes', s: 'shape', t: 'text', h: 'hand', o: 'point', f: 'area', k: 'laser',
 };
 document.addEventListener('keydown', (e) => {
   if (editing || e.target instanceof HTMLInputElement) return;
@@ -3624,6 +3870,30 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (e.shiftKey) undo.redo();
     else undo.undo();
+  } else if ((e.ctrlKey || e.metaKey) && (key === 'c' || key === 'с') && selection) {
+    if (copySelection()) e.preventDefault();
+  } else if ((e.ctrlKey || e.metaKey) && (key === 'v' || key === 'м') && clip) {
+    clearTimeout(pasteTimer);
+    pasteTimer = setTimeout(() => {
+      pasteTimer = 0;
+      pasteClip();
+    }, 80);
+  } else if ((e.ctrlKey || e.metaKey) && (key === 'x' || key === 'ч') && selection) {
+    if (copySelection()) {
+      e.preventDefault();
+      deleteSelection();
+    }
+  } else if ((e.ctrlKey || e.metaKey) && (key === 'd' || key === 'в') && selection) {
+    e.preventDefault();
+    duplicateSelection();
+  } else if ((e.ctrlKey || e.metaKey) && (key === 'a' || key === 'ф')) {
+    e.preventDefault();
+    selectAll();
+  } else if (selection && e.key.startsWith('Arrow')) {
+    e.preventDefault();
+    const st = e.shiftKey ? 10 : 1;
+    const d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+    if (d) nudgeSelection(...d);
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
     e.preventDefault();
     deleteSelection();
@@ -3684,6 +3954,7 @@ function loadSettings() {
       for (const k of Object.keys(DEFAULTS)) {
         if (k !== 'kind' && saved[k] && typeof saved[k] === 'object') Object.assign(out[k], saved[k]);
       }
+      if (out.shape.shape === 'axes') out.shape.shape = 'line';
     }
   } catch {
     /* настройки по умолчанию */
@@ -3701,7 +3972,8 @@ const ICON = {
   marker: '<svg viewBox="0 0 24 24"><path d="M5 19h14M8 15l7-9 3 2-7 9H8z"/></svg>',
   eraser: '<svg viewBox="0 0 24 24"><path d="M9 19h10M5 15l8-9 6 5-7 8H8z"/></svg>',
   ask: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="4" stroke="#2563eb" stroke-width="2.2"/><path d="M10 10.2a2 2 0 1 1 2.6 1.9c-.5.2-.6.6-.6 1.1M12 15.6v.1" stroke="#2563eb"/></svg>',
-  lasso: '<svg viewBox="0 0 24 24"><path d="M7 17c-3-1.5-4-4-2.5-6.5C6.5 7 12 5.5 16 6.5s5 4 3 6.5-7 3.5-10 3"/><path d="M7 17c0 2 1 3 3 3" /></svg>',
+  lasso: '<svg viewBox="0 0 24 24"><path d="M5 3l13 7.5-5.6 1.4L10 17.5z" fill="currentColor" fill-opacity=".15" stroke-linejoin="round"/><path d="M12.4 11.9l4.6 6.6"/></svg>',
+  axes: '<svg viewBox="0 0 24 24"><path d="M5 3v16h16M3 5l2-2 2 2M19 17l2 2-2 2"/></svg>',
   shape: '<svg viewBox="0 0 24 24"><rect x="3.5" y="11" width="9" height="9" rx="1"/><circle cx="16" cy="8" r="4.5"/></svg>',
   text: '<svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>',
   hand: '<svg viewBox="0 0 24 24"><path d="M8 12V6a1.5 1.5 0 013 0v5V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v8a6 6 0 01-6 6h-1a6 6 0 01-5-3l-2.5-4a1.5 1.5 0 012.5-1.5L8 13"/></svg>',

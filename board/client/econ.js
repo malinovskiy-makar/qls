@@ -190,8 +190,9 @@ const subNum = (n) => String(n).split('').map((d) => SUB[+d]).join('');
 export function nextLabels(items, ox, oy) {
   let n = 0;
   for (const it of items) if ((it.kind || 'ink') === 'pt' && it.ox === ox && it.oy === oy) n++;
-  if (n === 0) return { label: 'E', lx: 'Q*', ly: 'P*' };
-  return { label: `E${subNum(n)}`, lx: `Q${subNum(n)}`, ly: `P${subNum(n)}` };
+  // Саму точку не подписываем (подпись можно дописать в панели), только проекции.
+  if (n === 0) return { label: '', lx: 'Q*', ly: 'P*' };
+  return { label: '', lx: `Q${subNum(n)}`, ly: `P${subNum(n)}` };
 }
 
 // ---------- Плавная кривая: одна кубическая Безье по точкам пера ----------

@@ -208,11 +208,12 @@ try {
   check('ластик с выключенным «Маркер» не трогает маркер', markerLeft === 1 && (await count(a)) === beforeMarker);
   await a.click('button[aria-label="Ластик стирает: Маркер"]');
 
-  // Фигуры: стрелка и оси.
-  await a.click('button[aria-label="Фигуры"]');
-  await a.click('button[aria-label="Оси координат"]');
+  // Оси — своя кнопка; стрелка — в фигурах.
+  await a.click('button[aria-label="Оси координат: тяните от начала координат"]');
+  await a.click('.coach button[aria-label="Понятно, больше не показывать"]');
   [x, y] = at(0.1, 0.25);
   await stroke(a, x, y, x + 200, y + 150);
+  await a.click('button[aria-label="Фигуры"]');
   await a.click('button[aria-label="Стрелка"]');
   await a.click('button[aria-label="Пунктирная линия"]');
   [x, y] = at(0.5, 0.3);
@@ -234,15 +235,18 @@ try {
   );
   check('текст появился у соседа', true);
 
-  // Лассо: обводим текст, тащим, удаляем клавишей.
-  await a.click('button[aria-label="Лассо: выделить и двигать"]');
+  // Выделение как в iDroo: рамкой по пустому месту, тап по объекту, тащим, удаляем клавишей.
+  await a.click('button[aria-label="Выделение: нажать на объект или обвести рамкой; тащить, копировать"]');
   const textItem = (await items(a)).find((s) => s.kind === 'text');
   await a.mouse.move(x - 30, y - 25);
   await a.mouse.down();
-  for (const [dx, dy] of [[260, -25], [260, 40], [-30, 40], [-30, -25]]) await a.mouse.move(x + dx, y + dy, { steps: 4 });
+  await a.mouse.move(x + 260, y + 40, { steps: 6 });
   await a.mouse.up();
   const selSize = await a.evaluate(() => window.__board.selectionSize());
-  check('лассо выделило текст', selSize === 1, `выделено ${selSize}`);
+  check('рамка выделила текст', selSize === 1, `выделено ${selSize}`);
+  await a.keyboard.press('Escape');
+  await a.mouse.click(x + 20, y - 5);
+  check('один тап по тексту выделил его целиком', (await a.evaluate(() => window.__board.selectionSize())) === 1);
   await stroke(a, x + 30, y, x + 30, y + 100, 6);
   await b.waitForFunction((y0) => {
     const t = Array.from(window.__board.doc.getMap('strokes').values()).find((s) => s.kind === 'text');
@@ -413,21 +417,8 @@ try {
   await a.screenshot({ path: path.join(shotsDir, 'board-problem-open.png') });
 
 
-  // Живой график: вставить, сдвинуть ползунок налога — сосед видит.
-  await a.click('button[aria-label="Живой график на лист"]');
-  await a.click('.popover button[aria-label="Спрос и предложение"]');
-  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'graph')).then(
-    () => check('график доехал до соседа', true),
-    () => check('график доехал до соседа', false),
-  );
-  const slider = a.locator('.probpanel input[type=range]').last();
-  await slider.focus();
-  for (let i = 0; i < 10; i++) await slider.press('ArrowRight');
-  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'graph' && it.p.t === 10)).then(
-    () => check('ползунок налога сдвинул график у соседа', true),
-    async () => check('ползунок налога сдвинул график у соседа', false, JSON.stringify((await b.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'graph')))[0]?.p)),
-  );
-  await a.screenshot({ path: path.join(shotsDir, 'board-graph.png') });
+  // Графики сайта и таблицы с доски убраны (решение владельца 19.12).
+  check('нет кнопок «График» и «Таблица»', (await a.locator('button[aria-label="Живой график на лист"], button[aria-label="Таблица на лист"]').count()) === 0);
 
 
   // Синий ящик: обвести кусок с карточкой задачи → «Найди ошибку» → на лист.
@@ -565,9 +556,14 @@ try {
   const dragOn = async (p0, p1) => { await e1.mouse.move(...S(...p0)); await e1.mouse.down(); await e1.mouse.move(...S(...p1), { steps: 10 }); await e1.mouse.up(); };
   const tapAt = async (p0) => { await e1.mouse.move(...S(...p0)); await e1.mouse.down(); await e1.mouse.up(); };
   const itemsOf = (p, kind) => p.evaluate((k) => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === k), kind);
-  await e1.evaluate(() => { window.__board.setTool('shape'); window.__board.settings.shape.shape = 'axes'; });
+  const order = await e1.evaluate(() => Array.from(document.querySelectorAll('#bar .group:first-child button')).map((b) => b.getAttribute('aria-label')));
+  const axesIdx = order.findIndex((t) => t.startsWith('Оси координат'));
+  check('оси — своя кнопка сверху, прямо перед точкой', axesIdx >= 0 && order[axesIdx + 1].startsWith('Точка'), order.join(' | '));
+  await e1.click('button[aria-label="Оси координат: тяните от начала координат"]');
+  check('при первом выборе осей всплыло объяснение', await e1.locator('.coach:not([hidden])').isVisible());
+  await e1.click('.coach button[aria-label="Понятно, больше не показывать"]');
   await dragOn([200, 600], [700, 200]);
-  await e1.evaluate(() => { window.__board.settings.shape.shape = 'line'; });
+  await e1.evaluate(() => { window.__board.setTool('shape'); window.__board.settings.shape.shape = 'line'; });
   await dragOn([230, 260], [640, 560]);
   await dragOn([230, 560], [640, 260]);
   // Точка: нажали рядом с пересечением — встала ровно в него, проекции на оси.
@@ -576,7 +572,7 @@ try {
   const [ptA] = await itemsOf(e1, 'pt');
   const crossX = 230 + (410 * 150) / 300; // пересечение прямых: x = 435, y = 410
   check('точка прилипла к пересечению', ptA && Math.abs(ptA.x - crossX) < 1 && Math.abs(ptA.y - 410) < 1, JSON.stringify(ptA));
-  check('точка опустила проекции на оси и подписана E, Q*, P*', ptA?.ox === 200 && ptA?.oy === 600 && ptA.label === 'E' && ptA.lx === 'Q*' && ptA.ly === 'P*');
+  check('точка опустила проекции на оси: Q*, P*, саму точку не подписываем', ptA?.ox === 200 && ptA?.oy === 600 && !ptA.label && ptA.lx === 'Q*' && ptA.ly === 'P*');
   await e2.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'pt')).then(
     () => check('точка видна соседу', true),
     () => check('точка видна соседу', false),
@@ -589,31 +585,71 @@ try {
   await dragOn([435, 410], [522, 350]);
   const [ptB] = await itemsOf(e1, 'pt');
   check('точку можно перетащить, она осталась на осях', ptB && ptB.x > 500 && ptB.ox === 200, JSON.stringify(ptB));
-  // Заливка: три угла с привязкой, Enter.
-  await e1.evaluate(() => window.__board.setTool('area'));
+  // Заливка: при первом выборе — объяснение справа сверху; три угла с привязкой, Enter.
+  await e1.click('button[aria-label="Заливка площади: излишки, потери"]');
+  const coachBox = await e1.locator('.coach').boundingBox();
+  check('заливка: объяснение всплыло справа сверху', coachBox && coachBox.x > 700 && coachBox.y < 200, JSON.stringify(coachBox));
+  await e1.click('.coach button[aria-label="Понятно, больше не показывать"]');
+  await e1.evaluate(() => { window.__board.setTool('pen'); window.__board.setTool('area'); });
+  check('объяснение второй раз не всплывает', await e1.locator('.coach').isHidden());
   await tapAt([203, 260]);
   await tapAt([201, 350]);
   await tapAt([ptB.x + 3, ptB.y - 2]);
   await e1.keyboard.press('Enter');
   const [areaItem] = await itemsOf(e1, 'area');
   check('заливка площади легла треугольником, угол на точке', areaItem?.pts.length === 6 && Math.abs(areaItem.pts[4] - ptB.x) < 1, JSON.stringify(areaItem?.pts));
-  // Таблица: вставить, набрать, добавить строку.
+  // Картинка на листе: над ней нет кнопок цвета; ластик стирает и её, но не
+  // тогда, когда этим же движением стёр пометку поверх неё.
+  const pngE = await e1.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 200;
+    c.height = 120;
+    c.getContext('2d').fillRect(0, 0, 200, 120);
+    const b = await new Promise((r) => c.toBlob(r, 'image/png'));
+    return Array.from(new Uint8Array(await b.arrayBuffer()));
+  });
+  await e1.setInputFiles('input[type=file]', { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(pngE) });
+  await e1.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'image'), null, { timeout: 10000 });
+  // Ставим фото на свободное место листа, подальше от осей.
+  await e1.evaluate(() => {
+    const m = window.__board.doc.getMap('strokes');
+    const it = Array.from(m.values()).find((x) => x.kind === 'image');
+    m.set(it.id, { ...it, x: 740, y: 180, w: 200, h: 120 });
+  });
+  const [imgE] = await itemsOf(e1, 'image');
   await e1.evaluate(() => window.__board.setTool('lasso'));
-  await e1.click('button[aria-label="Таблица на лист"]');
-  await e1.click('.popover button[aria-label="Таблица: Q, P, TR, MR"]');
-  await e1.keyboard.type('1');
-  await e1.keyboard.press('Tab');
-  await e1.keyboard.type('90');
+  await e1.click('.coach button[aria-label="Понятно, больше не показывать"]').catch(() => {});
+  await tapAt([imgE.x + imgE.w / 2, imgE.y + imgE.h / 2]);
+  check('тап выделил картинку', (await e1.evaluate(() => window.__board.selectionSize())) === 1);
+  check('над картинкой нет кнопок цвета', (await e1.locator('.selmenu button[aria-label^="Перекрасить"]:visible').count()) === 0);
+  // Ctrl+C, Ctrl+V — копия рядом.
+  await e1.keyboard.press('Control+c');
+  await e1.keyboard.press('Control+v');
+  await e1.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'image').length === 2, null, { timeout: 3000 }).then(
+    () => check('Ctrl+C, Ctrl+V скопировали картинку', true),
+    () => check('Ctrl+C, Ctrl+V скопировали картинку', false),
+  );
+  await e1.keyboard.press('Delete');
   await e1.keyboard.press('Escape');
-  let [tblItem] = await itemsOf(e1, 'table');
-  check('таблица: набранное легло в клетки', tblItem?.cells[1][0] === '1' && tblItem.cells[1][1] === '90', JSON.stringify(tblItem?.cells?.[1]));
-  await e1.evaluate(() => window.__board.setTool('lasso'));
-  const tblAt = S(tblItem.x + 20, tblItem.y + 10);
-  await e1.mouse.click(...tblAt);
-  await e1.click('.selmenu button[aria-label="Добавить строку"]');
-  [tblItem] = await itemsOf(e1, 'table');
-  check('таблица: строка добавилась, набранное на месте', tblItem?.rows === 7 && tblItem.cells[1][1] === '90');
+  // Пометка поверх фото и ластик по ней — фото остаётся.
+  await e1.evaluate(() => window.__board.setTool('pen'));
+  const midY = imgE.y + imgE.h / 2;
+  await dragOn([imgE.x + 30, midY], [imgE.x + imgE.w - 30, midY]);
+  await e1.evaluate(() => window.__board.setTool('eraser'));
+  await dragOn([imgE.x + 20, midY], [imgE.x + imgE.w - 20, midY]);
+  check('ластик стёр пометку, а фото под ней осталось', (await itemsOf(e1, 'image')).length === 1
+    && !(await itemsOf(e1, undefined)).some((it) => !it.kind && it.pts[1] > imgE.y && it.pts[1] < imgE.y + imgE.h));
+  await dragOn([imgE.x + 20, imgE.y + 20], [imgE.x + 60, imgE.y + 40]);
+  check('ластик отдельным движением стёр фото', (await itemsOf(e1, 'image')).length === 0);
+  // Текст тоже стирается ластиком.
+  await e1.evaluate(() => window.__board.setTool('text'));
+  await tapAt([760, 60]);
+  await e1.keyboard.type('лишнее');
   await e1.keyboard.press('Escape');
+  const [junk] = await itemsOf(e1, 'text');
+  await e1.evaluate(() => window.__board.setTool('eraser'));
+  await dragOn([junk.x + 5, junk.y + 10], [junk.x + 40, junk.y + 12]);
+  check('ластик стирает текст', (await itemsOf(e1, 'text')).length === 0);
   // Текст с индексом и символ из панели.
   await e1.evaluate(() => window.__board.setTool('text'));
   await tapAt([760, 120]);
@@ -636,19 +672,29 @@ try {
   await e1.mouse.up();
   await e1.waitForTimeout(300);
   check('указка ничего не оставила на листе', (await e1.evaluate(() => window.__board.strokeCount())) === laserBefore);
-  // Плавная кривая: дрожащая U-образная, пауза в конце.
+  // Прямые как в GoodNotes: задержал перо — линия идеально прямая и дальше
+  // тянется; вторая прямая от конца первой прилипает к нему и встаёт под прямым углом.
   await e1.evaluate(() => window.__board.setTool('pen'));
-  const curveStart = S(250, 700);
-  await e1.mouse.move(...curveStart);
-  await e1.mouse.down();
-  for (let i = 0; i <= 50; i++) {
-    const t = i / 50;
-    await e1.mouse.move(curveStart[0] + 300 * t, curveStart[1] + 200 * (1 - (2 * t - 1) ** 2) + Math.sin(i * 1.7) * 3);
-  }
-  await e1.waitForTimeout(700);
-  await e1.mouse.up();
-  const fittedCurve = (await itemsOf(e1, undefined)).filter((it) => !it.kind && it.pts?.length > 60 * 3);
-  check('плавная кривая: дрожащая дуга с паузой выровнялась', fittedCurve.length === 1, String(fittedCurve.length));
+  const holdLine = async (p0, mid, p1) => {
+    await e1.mouse.move(...S(...p0));
+    await e1.mouse.down();
+    for (let i = 1; i <= 12; i++) await e1.mouse.move(...S(p0[0] + ((mid[0] - p0[0]) * i) / 12, p0[1] + ((mid[1] - p0[1]) * i) / 12 + (i % 2 ? 2 : -2)));
+    await e1.waitForTimeout(700);
+    await e1.mouse.move(...S(...p1), { steps: 6 });
+    await e1.mouse.up();
+  };
+  const lastInk = () => e1.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => !it.kind).sort((u, v) => u.t - v.t).at(-1));
+  await holdLine([720, 650], [820, 650], [900, 652]);
+  const l1 = await lastInk();
+  const n1 = l1.pts.length;
+  check('прямая: после задержки идеально ровная и дотянута дальше', l1.st === 1 && l1.pts[1] === l1.pts[n1 - 2] && l1.pts[n1 - 3] > 890,
+    JSON.stringify([l1.pts.slice(0, 2), l1.pts.slice(-3)]));
+  await holdLine([906, 646], [904, 580], [908, 500]);
+  const l2 = await lastInk();
+  const n2 = l2.pts.length;
+  check('вторая прямая прилипла к концу первой', Math.abs(l2.pts[0] - l1.pts[n1 - 3]) < 0.2 && Math.abs(l2.pts[1] - l1.pts[n1 - 2]) < 0.2,
+    JSON.stringify(l2.pts.slice(0, 2)));
+  check('и встала под прямым углом', Math.abs(l2.pts[n2 - 3] - l2.pts[0]) < 0.2, JSON.stringify(l2.pts.slice(-3)));
   await e1.screenshot({ path: path.join(shotsDir, 'board-econ.png') });
 
   // Встроенная доска: страница сайта с доской под задачей.
