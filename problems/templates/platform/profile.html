@@ -149,7 +149,7 @@
   width: 420px; max-width: calc(100vw - 32px); margin: auto;
 }
 .pf-confirm-dlg[open] { display: block; }
-.pf-confirm-dlg::backdrop { background: rgba(29, 26, 22, .55); }
+.pf-confirm-dlg::backdrop { background: rgba(14, 17, 23, .55); }
 .pf-confirm-dlg h2 { font-size: 17px; font-weight: 600; margin: 0 0 8px; }
 .pf-confirm-dlg p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text2); }
 .pf-confirm-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
@@ -184,7 +184,7 @@
 @media (hover: hover) {
   .pf-ava-hover {
     position: absolute; inset: 0; border-radius: 50%;
-    background: rgba(29, 26, 22, .58); color: #fff;
+    background: rgba(14, 17, 23, .58); color: #fff;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 4px; font-size: 12px; font-weight: 500; opacity: 0; transition: opacity .12s;
   }
@@ -327,21 +327,21 @@
   width: 480px; max-width: calc(100vw - 32px); margin: auto;
 }
 .pf-crop-dlg[open] { display: block; }
-.pf-crop-dlg::backdrop, .pf-view-dlg::backdrop { background: rgba(29, 26, 22, .55); }
+.pf-crop-dlg::backdrop, .pf-view-dlg::backdrop { background: rgba(14, 17, 23, .55); }
 .pf-crop-head { display: flex; align-items: center; justify-content: space-between;
                 margin: 0 -8px 14px 0; }
 .pf-crop-head h2 { font-size: 17px; font-weight: 600; margin: 0; }
 /* ⚠️ Сцена одинакова в обеих темах и НАМЕРЕННО тёмная: под фото нужен
    постоянный фон, иначе светлый снимок на светлом фоне «теряет» края. */
 .pf-crop-stage { position: relative; height: 320px; border-radius: 10px;
-                 overflow: hidden; background: #1d1a16; touch-action: none; }
+                 overflow: hidden; background: #0E1117; touch-action: none; }
 .pf-crop-stage img { position: absolute; left: 0; top: 0; display: block;
                      max-width: none; transform-origin: 0 0; }
 .pf-crop-stage:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .pf-crop-hole {
   position: absolute; left: 50%; top: 50%; width: 244px; height: 244px;
   margin: -122px 0 0 -122px; border-radius: 50%; pointer-events: none;
-  box-shadow: 0 0 0 900px rgba(20, 18, 15, .62); border: 2px solid rgba(255, 255, 255, .92);
+  box-shadow: 0 0 0 900px rgba(14, 17, 23, .62); border: 2px solid rgba(255, 255, 255, .92);
 }
 .pf-crop-zoom { display: flex; align-items: center; gap: 12px; margin-top: 16px; color: var(--text2); }
 .pf-crop-zoom .qi { width: 18px; height: 18px; flex: none; }
@@ -792,6 +792,21 @@
     <p class="pf-hint pf-hint--block">Чтобы получать письма, <a class="pf-consent-link" href="/account/email/?next=%2Fprofile%2F%3Ftab%3Ddata">подтвердите почту</a>.</p>
     {% endif %}
   </div>{% endif %}
+
+  {% comment %}
+  Документы (19.12.2026, комментарий владельца «соглашения убрать, только чтобы в профиле
+  они были»): ссылки, которые раньше стояли в подвале каждой страницы, живут здесь.
+  {% endcomment %}
+  <div class="card pf-card pf-card--docs" id="pf-docs">
+    <h2 class="pf-h2">Документы</h2>
+    <div class="pf-consent-row pf-docs-row">
+      <a class="pf-consent-link" href="{% url 'legal:document' 'privacy' %}">Политика обработки данных</a>
+      <a class="pf-consent-link" href="{% url 'legal:document' 'terms' %}">Пользовательское соглашение</a>
+      <a class="pf-consent-link" href="{% url 'legal:document' 'recommendations' %}">Рекомендательные технологии</a>
+      <a class="pf-consent-link" href="{% url 'legal:document' 'cookies' %}">Политика cookie</a>
+      <a class="pf-consent-link" href="{% url 'legal:index' %}">Все документы</a>
+    </div>
+  </div>
 </div>
 
 {% comment %}

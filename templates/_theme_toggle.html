@@ -1,26 +1,30 @@
 {% comment %}
 Переключатель светлой и тёмной темы — ОДНА реализация на весь сайт.
 
-Подключают: `_nav.html` (шапка) и экраны входа/регистрации, у которых шапки
-нет вовсе. До 04.09.2026 переключателей было два: этот и свой в доке
-калькулятора (`#dock-theme`), причём второй умел «системную тему» и потому
-расходился с первым — отсюда «тема скачет». Второй удалён.
+Подключает `_nav.html` (шапка). До 04.09.2026 переключателей было два: этот и свой в доке
+калькулятора (`#dock-theme`), причём второй умел «системную тему» и потому расходился с
+первым — отсюда «тема скачет». Второй удалён.
 
 Тему на странице ставит скрипт из `_tokens.html` ДО отрисовки. Здесь только
 кнопка и её обработчик: тёмная — атрибут `data-theme="dark"`, светлая — ЕГО
 ОТСУТСТВИЕ. Атрибута `light` не существует нигде на сайте.
 
-Класс кнопки задаёт вызывающий: в шапке она белая на графите
-(`.nav-icon-btn`), на странице входа — по теме (`.auth-icon-btn`).
+19.12.2026: значок — SVG из `_theme_icon.html` (луна / солнце), а не символ шрифта ☾ / ☀,
+который выглядел по-разному на разных экранах. Подпись для чтения с экрана говорит, ЧТО
+сделает нажатие («Включить тёмную тему»), а не просто «сменить».
 {% endcomment %}
-<button id="theme-toggle" type="button" class="{{ theme_btn_class|default:'nav-icon-btn' }}"
-        aria-label="Сменить тему" title="Светлая / тёмная тема">☾</button>
+<button id="theme-toggle" type="button" class="{{ theme_btn_class|default:'nav-icon-btn' }} theme-btn"
+        aria-label="Включить тёмную тему" title="Тёмная тема">{% include '_theme_icon.html' %}</button>
 <script>
 (function () {
   var btn = document.getElementById('theme-toggle');
   if (!btn) return;
   function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
-  function paint() { btn.textContent = isDark() ? '☀' : '☾'; }
+  function paint() {
+    var label = isDark() ? 'Включить светлую тему' : 'Включить тёмную тему';
+    btn.setAttribute('aria-label', label);
+    btn.title = isDark() ? 'Светлая тема' : 'Тёмная тема';
+  }
   paint();
   btn.addEventListener('click', function () {
     var h = document.documentElement;

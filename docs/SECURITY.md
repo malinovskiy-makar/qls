@@ -172,6 +172,7 @@ submission = get_object_or_404(visible_submissions(request.user), pk=pk)
 |---|---|---|
 | `platform/stats.html`, `game/game.html`, `calendar_stub/calendar.html`; каталог «Стол» — `catalog/stol/_stol_center.html` (настройки задачи) и `catalog/_catalog_modal.html` (состояние фильтров) через фильтр `script_json` | JSON внутри `<script>` | значение готовит `dumps_for_script`: выйти из тега им нельзя |
 | `catalog/_math_text.html` | `{{ text\|render_markdown\|render_figures:problem\|safe }}` — условие в формате markdown | `render_markdown` чистит HTML санитайзером (`problems/rendering.py`), `\|safe` стоит явно, чтобы его находил grep |
+| `catalog/_math_text.html` | `{{ text\|math_linebreaksbr\|safe }}` — условие в формате plain (19.12.2026) | `math_linebreaksbr` экранирует весь текст сам (`conditional_escape`), `<br>` ставит только вне формул |
 | `registration/password_change_form.html` | `{{ field.help_text\|safe }}` | текст пишет сам Django, не пользователь |
 
 Других `|safe`, `{% autoescape off %}` и `mark_safe` в проекте нет.
@@ -753,6 +754,42 @@ nginx не поднимает).
 - **История разговора** `GET /catalog/api/chat/history/<problem_id>/` отдаёт
   только реплики ЭТОГО пользователя по ЭТОЙ задаче (гостю 401) — там же ссылки
   на его вложения.
+
+---
+
+### Четвёртая и пятая файловые вьюхи: листы решения тура (30.10.2026, ADR 0174–0175)
+
+`GET /olympiads/<slug>/variant/<pk>/sheet/<id>/` — лист СВОЕЙ попытки тура
+(вошедший — по `user`, гость — по ключу сессии); `GET /olympiads/u/<токен>/sheet/<id>/`
+— лист по пропуску телефона, только листы задания этого пропуска. Модуль
+[`olympiads/training_files.py`](../olympiads/training_files.py), вписан в
+`NoOtherFileServingViewTests` (сторож теперь смотрит и `olympiads`).
+
+- **Кто видит:** хозяин попытки; по пропуску — только листы его задания.
+  Чужое, несуществующее, гость — 404; истёкший пропуск или сданная попытка — 410.
+- **Пропуск телефона** — `secrets.token_urlsafe(24)`, 30 минут, одно задание
+  одной попытки; другого доступа он не даёт (только загрузка листов этого задания).
+- **Файл:** проверка `catalog.attachments.validate_upload`, EXIF снят
+  пересохранением Pillow, имя дали мы, не больше 10 листов на задание; тип —
+  из поля `mime`; `nosniff`; PDF — скачиванием. Гостевые листы удаляет
+  `cleanup_training_attempts` вместе с файлами (7 дней).
+### Шестая файловая вьюха: PDF комплекта олимпиады (30.10.2026, день, У1)
+
+`GET /olympiads/<slug>/variant/<pk>/file/<id>/` — наша копия PDF комплекта
+(условия, разборы) из `OlympiadVariantFile.file`; тот же модуль
+`olympiads/training_files.py`, причина в `NoOtherFileServingViewTests` дописана.
+
+- **Кто видит:** любой посетитель, но только файл ОСНОВНОГО комплекта видимой
+  олимпиады (`navigator.base_variants()`); файл чужого комплекта, скрытой
+  олимпиады, заглушки — 404. Раздел закрыт флагом — заглушка, как у всех адресов.
+- **Файл:** путь — из поля модели, из адреса только целые номера; отдаётся
+  только `.pdf`, первые байты которого «%PDF-» (архив `?accept=zip`, Word,
+  HTML — 404); `Content-Type: application/pdf`, `nosniff`, `inline` — в
+  браузере. Почему `inline`, а листы скачиванием: это файлы организаторов из
+  пакета, сверенные по SHA-256 при заливке, а не загрузка пользователя.
+- **Внешних адресов файлов на экранах нет:** `navigator.tour_pdfs` отдаёт
+  только адрес раздела; источник-архив в списке «Источники» — названием без
+  ссылки (`navigator.is_archive_url`).
 
 ---
 

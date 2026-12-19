@@ -1,0 +1,15 @@
+{
+ "applied": true,
+ "snapshot": "",
+ "marks_before": 4,
+ "marks_after": 4,
+ "removed": 0,
+ "points_filled": 0,
+ "flagged_problems": {
+  "57881": [
+   "пометка баллов пункта внутри разметки"
+  ]
+ },
+ "item_flags": [],
+ "edits": []
+}

@@ -1,0 +1,11 @@
+{% extends 'olympiads/base_olymp.html' %}
+{% load olymp_tags %}
+{% comment %}Пропуск телефона больше не действует: истёк (30 минут) или тур/задание сдано. Ответ — 410.{% endcomment %}
+{% block title %}Код устарел{% endblock %}
+{% block body_attrs %}{% o2_on as o2 %} class="om-take-body{% if o2 %} o2-body{% endif %}"{% endblock %}
+{% block olymp_content %}
+<div class="om om-phonepage">
+  <header class="tt-bar om-ttbar">{% include 'olympiads/_logo.html' %}<span class="om-ttbar__t">Фото решения</span></header>
+  <div class="k-card om-pad"><div class="om-empty__t">Код больше не действует</div><p class="meta om-mt10">Он живёт 30 минут и гаснет, когда тур сдан. Новый код — на экране компьютера.</p></div>
+</div>
+{% endblock %}

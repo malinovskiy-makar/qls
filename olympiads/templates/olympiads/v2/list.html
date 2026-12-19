@@ -1,0 +1,61 @@
+{% extends 'olympiads/base_olymp.html' %}
+{% load olymp_tags %}
+{% comment %}
+Главная раздела в новом стиле (макет Main, холст «Олимпиады: новый раздел,
+макеты», 19.12.2026). Числа — навигатор (`home_rows`, `upcoming`,
+`home_continue`), раскладка по экрану — `olympiads/design.py`.
+{% endcomment %}
+{% block title %}Олимпиады по экономике{% endblock %}
+{% block main_class %}o2-main{% endblock %}
+{% block olymp_content %}
+<div class="o2 o2-home">
+  <div class="o2-pagehd">
+    <h1 class="o2-h1">Олимпиады по экономике</h1>
+  </div>
+
+  {% if continue %}
+  <a class="o2-resume o2-lift" href="{% if continue.resume %}{% url 'olympiads:training_take' continue.olympiad.slug continue.tour.pk %}{% else %}{% url 'olympiads:training_intro' continue.olympiad.slug continue.tour.pk %}{% endif %}">
+    <span class="o2-resume__ic">{% include 'olympiads/v2/_ico.html' with name='clock' size='l' %}</span>
+    <span class="o2-resume__tx"><span class="o2-resume__t">Вы не закончили вариант</span><span class="o2-resume__s">{{ resume_line }}</span></span>
+    <span class="o2-btn o2-btn--main">Продолжить</span>
+  </a>
+  {% endif %}
+
+  {% if feed %}
+  <section class="o2-sec o2-sec--first" aria-labelledby="soon-h">
+    <div class="o2-sechd"><h2 class="o2-h3" id="soon-h">Ближайшее</h2><a class="o2-btn o2-btn--sec o2-btn--s" href="{% url 'olympiads:calendar' %}">Весь календарь{% include 'olympiads/v2/_ico.html' with name='right' size='s' %}</a></div>
+    <ol class="o2-soon">
+      {% for t in feed %}
+      <li class="o2-soon__i"><a class="o2-soon__a" href="{% url 'olympiads:detail' t.slug %}"><span class="o2-soon__d">{{ t.date }}</span><span class="o2-soon__n">{{ t.name }}</span><span class="o2-soon__s">{{ t.stage }}</span>{% if t.soft %}<span class="o2-pill o2-pill--mid">{{ t.status }}</span>{% endif %}</a></li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  {% if hero %}
+  <section class="o2-sec" aria-labelledby="hero-h">
+    <h2 class="o2-h2" id="hero-h">Главная олимпиада страны</h2>
+    <article class="o2-hero o2-ocard">
+      {% include 'olympiads/v2/_plate.html' with logo=hero.logo size='hero' %}
+      <div class="o2-hero__bd">
+        <div class="o2-ocard__hd"><h3 class="o2-hero__t"><a class="o2-stretch" href="{% url 'olympiads:detail' hero.olympiad.slug %}">{{ hero.olympiad.name_short }}</a></h3>{% include 'olympiads/v2/_star.html' with olympiad=hero.olympiad followed=hero.row.followed big=True %}</div>
+        <p class="o2-hero__s">{{ hero.olympiad.name_full }}</p>
+        <div class="o2-chips">{% if hero.solve %}<span class="o2-solve">{% include 'olympiads/v2/_ico.html' with name='pen' size='s' %}Решать на сайте</span>{% endif %}<span class="o2-chip o2-chip--strong">{{ hero.level }}</span>{% if hero.grades %}<span class="o2-chip">{{ hero.grades }}</span>{% endif %}</div>
+      </div>
+    </article>
+  </section>
+  {% endif %}
+
+  {% for s in sections %}
+  <section class="o2-sec" aria-labelledby="lvl-{{ forloop.counter }}">
+    <h2 class="o2-h2" id="lvl-{{ forloop.counter }}">{{ s.title }}</h2>
+    <div class="o2-grid">{% for c in s.cards %}{% include 'olympiads/v2/_ocard.html' %}{% endfor %}</div>
+  </section>
+  {% endfor %}
+
+  <section class="o2-band" aria-label="Новые олимпиады">
+    <div><div class="o2-h3">Список растёт</div><p class="o2-band__s">Скоро добавим ещё олимпиады и варианты. Не нашли свою? Напишите нам через кнопку обратной связи внизу справа.</p></div>
+  </section>
+</div>
+{% include 'olympiads/v2/_js.html' %}
+{% endblock %}

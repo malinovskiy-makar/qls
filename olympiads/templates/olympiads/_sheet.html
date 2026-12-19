@@ -1,0 +1,9 @@
+{% comment %}Лист решения: миниатюра (картинка своей попытки через `training_sheet`) или значок PDF.{% endcomment %}
+<figure class="om-sheet om-sheet--real" data-sheet="{{ sheet.pk }}">
+  {% if sheet.mime == 'application/pdf' %}<span class="om-sheet__pdf">{% include 'olympiads/_ico.html' with name='file' %}PDF</span>{% else %}<img src="{% url 'olympiads:training_sheet' olympiad.slug variant.pk sheet.pk %}" alt="Лист {{ sheet.page }}" loading="lazy">{% endif %}
+  <figcaption>Лист {{ sheet.page }}</figcaption>
+  {% comment %}Не форма: лист стоит внутри формы тура #exam-form, а вложенная форма закрывала её —
+  задания после листа выпадали из формы и из сетки страницы (19.12). Кнопка шлёт форму тура
+  на адрес удаления; удалению нужен только номер задания.{% endcomment %}
+  {% if not row.locked and not attempt.submitted_at %}<span class="om-sheet__del"><button type="submit" form="exam-form" formaction="{% url 'olympiads:training_sheet_delete' olympiad.slug variant.pk sheet.pk %}" formenctype="application/x-www-form-urlencoded" formnovalidate name="task" value="{{ row.index }}" class="k-btn k-btn--quiet" aria-label="Убрать лист {{ sheet.page }}">{% include 'olympiads/_ico.html' with name='x' %}</button></span>{% endif %}
+</figure>

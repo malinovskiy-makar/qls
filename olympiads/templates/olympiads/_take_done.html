@@ -1,0 +1,38 @@
+{% load olymp_tags %}{% o2_on as o2 %}{% comment %}Сданное задание режима «Без времени» (доски TakeFree, TakeFreePhone): что отправлено
+и итог. Есть проверка ИИ (Э7) — балл и разбор по критериям жюри по частям; нет — разбор и критерии
+жюри для самопроверки. «Оспорить оценку» — Э8.{% endcomment %}
+<div class="k-card k-card--flat om-sent">
+  <div class="om-sol__hd"><h3 class="om-h2 om-grow">Решение</h3><span class="meta">{% if row.sheets %}фото{% if o2 %},{% else %} ·{% endif %} {{ row.sheets|length }} {{ row.sheets|length|ru_plural:"лист,листа,листов" }}{% elif row.solution_value %}текстом{% endif %}{% if o2 %}, отправлено{% else %} · отправлено{% endif %}</span></div>
+  {% if row.solution_value %}<div class="om-sent__text math-content">{{ row.solution_value|linebreaksbr }}</div>{% endif %}
+  {% if row.sheets %}<div class="om-sheets">{% for sheet in row.sheets %}{% include 'olympiads/_sheet.html' %}{% endfor %}</div>{% endif %}
+  {% if row.is_test %}<div class="meta">Ответ: <span class="math-content">{{ row.chosen_text|default:"—" }}</span></div>{% endif %}
+</div>
+<div class="k-card om-check" id="check-{{ row.item.pk }}">
+  {% if row.status.code == 'no_work' %}
+  <div class="om-check__hd"><span class="om-big">Решения нет{% if o2 %}, 0 баллов{% else %} · 0{% endif %}</span><span class="meta">Задание сдано без решения — проверки не было.</span></div>
+  {% elif row.status.code == 'failed' %}
+  <div class="om-check__hd"><span class="om-big">Не проверено</span><span class="meta">{% if row.check.status == 'unavailable' %}ИИ сейчас недоступен{% else %}Проверка не удалась{% endif %} — балл не поставлен.</span></div>
+  <div class="om-check__acts">{# не форма: блок внутри формы тура, см. _sheet.html #}<button type="submit" form="exam-form" formaction="{% url 'olympiads:training_recheck' olympiad.slug variant.pk %}" formenctype="application/x-www-form-urlencoded" formnovalidate name="problem" value="{{ row.problem.pk }}" class="k-btn k-btn--main">Проверить ещё раз</button></div>
+  {% elif row.check and row.check.status == 'done' %}
+  <div class="om-check__hd"><span class="om-big">{{ row.check.score|score }} из {{ row.check.max_score|score }}</span><span class="meta">{% if row.check.approximate %}Оценка ориентировочная: ИИ по тексту критериев жюри{% else %}Проверено ИИ по критериям жюри{% endif %}</span></div>
+  {% if o2 %}<p class="o2-check__s">{% if row.check.approximate %}Балл ориентировочный: ИИ сверил решение с критериями целиком, без разбивки по пунктам.{% else %}Балл ставится только за пункты из критериев. Не согласны с пунктом — оспорьте его: ИИ объяснит оценку.{% endif %}</p>{% endif %}
+  {% for group in row.check_parts %}
+  {% if group.part %}<div class="cr-part"><span class="om-grow">{{ group.part }})</span><span class="om-score{% if group.score == group.max %} om-score--full{% endif %}">{{ group.score|score }} из {{ group.max|score }}</span></div>{% endif %}
+  {% for c in group.rows %}
+  <div class="om-crit{% if dispute.check.problem_id == row.problem.pk and dispute.code == c.code %} om-crit--on{% endif %}" data-crit="{{ c.code }}"><span><span class="math-content">{{ c.text }}</span>{% if c.why and c.verdict != 'ok' %}<span class="om-crit__why">{{ c.why }}</span>{% endif %}</span><span class="om-score{% if c.score == c.max %} om-score--full{% elif c.score == 0 %} om-score--zero{% endif %}">{{ c.score|score }} из {{ c.max|score }}</span></div>
+  {% endfor %}
+  {% endfor %}
+  {% if row.check.summary %}<p class="meta om-mt10">{{ row.check.summary }}</p>{% endif %}
+  {% if chat_on and not is_guest %}<div class="om-check__acts">{% if dispute.check.problem_id == row.problem.pk %}<span class="k-btn k-btn--plain om-dispute-btn om-dispute-btn--on">Оспорить оценку</span>{% else %}<a class="k-btn k-btn--plain om-dispute-btn" href="?task={{ row.index }}&amp;dispute={{ row.problem.pk }}#dispute">Оспорить оценку</a>{% endif %}</div>{% endif %}
+  {% elif row.result and not row.result.is_pending %}
+  <div class="om-check__hd"><span class="om-big">{{ row.result.score|score }}{{ row.points|of_max }}</span>{% if row.result.comment %}<span class="meta">{{ row.result.comment }}</span>{% endif %}</div>
+  {% elif o2 %}
+  <div class="om-check__hd"><span class="om-big">Задание сдано</span><span class="meta">{% if row.check.status == 'queued' %}ИИ проверяет решение, обновите страницу через минуту.{% elif row.ai_state == 'guest' %}<a class="om-link" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Войдите</a>, чтобы ИИ проверил решение по критериям жюри.{% elif row.ai_state == 'consent' %}ИИ не проверял: помощник не разрешён. Разрешить можно в <a class="om-link" href="/profile/?tab=data">профиле</a>.{% elif row.ai_state == 'nocrit' %}У задания нет критериев жюри, поэтому ИИ балл не ставит. Сверьтесь с разбором.{% elif row.ai_state == 'off' %}Проверка ИИ выключена, балл не поставлен. Сверьтесь с разбором жюри.{% else %}Балл не поставлен. Сверьтесь с разбором жюри.{% endif %}</span></div>
+  {% else %}
+  <div class="om-check__hd"><span class="om-big">{% if ai_on %}Самопроверка{% else %}Разбор и критерии жюри{% endif %}</span>{% if ai_on and row.has_criteria and is_guest %}<span class="meta"><a class="om-link" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Войдите, чтобы ИИ проверил решение</a></span>{% elif not ai_on %}<span class="meta">для самопроверки: сверьте решение с разбором</span>{% endif %}</div>
+  {% endif %}
+  {% if row.reference %}<details class="om-det"{% if not o2 and not row.check or not o2 and row.check.status != 'done' %} open{% endif %}><summary class="om-row"><span class="om-grow om-det__t">{% if o2 %}Разбор жюри{% else %}Разбор задачи{% endif %}</span>{% include 'olympiads/_ico.html' with name='down' %}</summary><div class="math-content om-ref">{% include "catalog/_math_text.html" with text=row.reference problem=row.problem %}</div></details>{% endif %}
+  {% if row.criteria %}<details class="om-det"{% if not o2 and not row.reference and row.check.status != 'done' %} open{% endif %}><summary class="om-row"><span class="om-grow om-det__t">Критерии жюри</span>{% include 'olympiads/_ico.html' with name='down' %}</summary><div class="math-content om-ref">{% include "catalog/_math_text.html" with text=row.criteria problem=row.problem %}</div></details>{% endif %}
+  {% if row.editorial_key %}<p class="meta om-ref">Ответ составлен редакцией: официального ответа жюри нет.</p>{% endif %}
+  {% if row.review_pending %}<p class="meta om-ref">Разбор этого задания ещё сверяется с оригиналом.</p>{% elif not row.reference and not row.criteria %}<p class="meta om-ref">Разбора к этому заданию в базе нет.</p>{% endif %}
+</div>

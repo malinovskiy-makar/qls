@@ -1,0 +1,167 @@
+{% comment %}Решение тура: вкладки заданий без перезагрузки и листы «с компьютера» (выбор и перетаскивание).
+Без JS вкладки — ссылки `?task=`, листы — обычная форма с кнопкой «Загрузить».{% endcomment %}
+<script>
+(function () {
+  var root = document.querySelector('.om-take');
+  if (!root) return;
+  document.querySelectorAll('[data-nojs]').forEach(function (b) { b.hidden = true; });
+  function show(n) {
+    root.querySelectorAll('.om-taskpane').forEach(function (p) { p.hidden = p.getAttribute('data-task') !== String(n); });
+    root.querySelectorAll('.om-tn').forEach(function (a) { a.classList.toggle('om-tn--on', a.getAttribute('data-task') === String(n)); });
+    if (history.replaceState) history.replaceState(null, '', '?task=' + n);
+    window.scrollTo({top: 0});
+  }
+  var list = root.classList.contains('om-list');
+  root.addEventListener('click', function (e) {
+    var tab = e.target.closest('.om-tn, [data-go]');
+    if (!tab || list) return;   // новый вид: задания списком, плитка — якорь
+    e.preventDefault();
+    show(tab.getAttribute('data-task') || tab.getAttribute('data-go'));
+  });
+  var csrf = (document.querySelector('[name=csrfmiddlewaretoken]') || {}).value;
+  function upload(itemId, files, box) {
+    var form = document.getElementById('up-' + itemId);
+    if (!form || !files.length) return;
+    var data = new FormData();
+    data.append('csrfmiddlewaretoken', csrf);
+    data.append('item_id', itemId);
+    Array.prototype.forEach.call(files, function (f) { data.append('file', f); });
+    // Перед перезагрузкой — сохранить набранный текст задания (exam.js шлёт по focusout).
+    var card = document.getElementById('item-' + itemId);
+    var area = card && card.querySelector('textarea.answer-text');
+    if (area) area.dispatchEvent(new Event('focusout', {bubbles: true}));
+    var err = box.querySelector('[data-up-err]');
+    if (err) err.textContent = 'загружаем…';
+    fetch(form.action, {method: 'POST', body: data, credentials: 'same-origin',
+      headers: {'X-Requested-With': 'fetch'}})
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (err) err.textContent = res.error || '';
+        if ((res.sheets || []).length) window.location.reload();
+      })
+      .catch(function () { if (err) err.textContent = 'Не удалось загрузить — попробуйте ещё раз.'; });
+  }
+  root.querySelectorAll('[data-drop]').forEach(function (box) {
+    var itemId = box.getAttribute('data-item');
+    box.querySelectorAll('input[data-upload]').forEach(function (input) {
+      input.addEventListener('change', function () { upload(itemId, input.files, box); input.value = ''; });
+    });
+    box.addEventListener('dragover', function (e) { e.preventDefault(); box.classList.add('om-drop--on'); });
+    box.addEventListener('dragleave', function () { box.classList.remove('om-drop--on'); });
+    box.addEventListener('drop', function (e) { e.preventDefault(); box.classList.remove('om-drop--on'); upload(itemId, e.dataTransfer.files, box); });
+  });
+  // ── «С телефона» (Э6): опрос раз в 3 с, пока блок задания на экране ──
+  // Останавливается навсегда, когда сервер ответил `closed` (тур или задание
+  // сдано), и не спрашивает, пока вкладка скрыта.
+  var stopped = false, poll = null;
+  function visiblePhoneBlock() {
+    // Список заданий: опрашиваем блок «С телефона», который сейчас на экране.
+    var blocks = root.querySelectorAll(list ? '[data-phone]' : '.om-taskpane:not([hidden]) [data-phone]');
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b.offsetParent === null) continue;
+      var r = b.getBoundingClientRect();
+      if (!list || (r.bottom > 0 && r.top < window.innerHeight)) return b;
+    }
+    return null;
+  }
+  function addSheet(list, s) {
+    var fig = document.createElement('figure');
+    fig.className = 'om-sheet om-sheet--real';
+    fig.setAttribute('data-sheet', s.id);
+    if (s.pdf) { var p = document.createElement('span'); p.className = 'om-sheet__pdf'; p.textContent = 'PDF'; fig.appendChild(p); }
+    else { var img = document.createElement('img'); img.src = s.url; img.alt = 'Лист ' + s.page; fig.appendChild(img); }
+    var cap = document.createElement('figcaption'); cap.textContent = 'Лист ' + s.page; fig.appendChild(cap);
+    list.appendChild(fig);
+  }
+  function tick() {
+    if (stopped || document.hidden) return;
+    var block = visiblePhoneBlock();
+    if (!block) return;
+    fetch(block.getAttribute('data-sheets-url'), {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res.closed) { stopped = true; clearInterval(poll); return; }
+        var st = block.querySelector('[data-phone-state]');
+        if (res.connected && st && !st.querySelector('.om-dot-on')) st.innerHTML = '<i class="ol-dot om-dot-on"></i>телефон подключён';
+        if (res.qr && block.getAttribute('data-token') !== res.token) {
+          if (block.getAttribute('data-token')) block.querySelector('[data-qr]').innerHTML = res.qr;
+          block.setAttribute('data-token', res.token);
+        }
+        var list = root.querySelector('[data-sheets="' + block.getAttribute('data-item') + '"]');
+        if (!list) return;
+        (res.sheets || []).forEach(function (s) {
+          if (!list.querySelector('[data-sheet="' + s.id + '"]')) addSheet(list, s);
+        });
+      })
+      .catch(function () {});
+  }
+  if (root.querySelector('[data-phone]')) poll = setInterval(tick, 3000);
+  window.__omPhonePoll = function () { return {stopped: stopped}; };
+
+  if (!list) return;
+  // ── Новый вид (макет Take): флажки, плитка текущего задания, «Всё проверили?» ──
+  var key = 'o2-flags-' + root.getAttribute('data-attempt');
+  var flags = {};
+  try { flags = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (err) { flags = {}; }
+  function paintFlag(n) {
+    var on = !!flags[n];
+    var btn = root.querySelector('[data-o2-flag="' + n + '"]');
+    var tile = root.querySelector('.om-tn[data-task="' + n + '"]');
+    if (btn) {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var num = tile ? tile.getAttribute('data-number') : n;
+      btn.setAttribute('aria-label', (on ? 'Снять флажок с задания ' : 'Отметить задание ') + num + (on ? '' : ' флажком'));
+    }
+    if (tile) tile.classList.toggle('o2-tn--flag', on);
+  }
+  root.querySelectorAll('[data-o2-flag]').forEach(function (btn) {
+    var n = btn.getAttribute('data-o2-flag');
+    paintFlag(n);
+    btn.addEventListener('click', function () {
+      if (flags[n]) delete flags[n]; else flags[n] = 1;
+      try { localStorage.setItem(key, JSON.stringify(flags)); } catch (err) {}
+      paintFlag(n);
+    });
+  });
+  var finish = document.getElementById('finish-btn');
+  root.querySelectorAll('[data-o2-finish]').forEach(function (b) {
+    b.addEventListener('click', function () { if (finish) finish.click(); });
+  });
+  // «Без ответа: …» под списком — по плиткам, которые exam.js красит сам.
+  var empty = root.querySelector('[data-o2-empty]');
+  function refreshEmpty() {
+    if (!empty) return;
+    var left = Array.prototype.filter.call(root.querySelectorAll('.om-tn'), function (a) {
+      return !a.classList.contains('is-answered');
+    }).map(function (a) { return a.getAttribute('data-number'); });
+    empty.textContent = left.length
+      ? 'Без ответа: ' + left.join(', ') + '. Их можно сдать пустыми, баллов за них не будет.'
+      : 'Ответ есть у всех заданий.';
+  }
+  if (window.MutationObserver) {
+    root.querySelectorAll('.om-tn').forEach(function (a) {
+      new MutationObserver(refreshEmpty).observe(a, {attributes: true, attributeFilter: ['class']});
+    });
+  }
+  // Подсветка плитки задания, которое сейчас на экране.
+  if (window.IntersectionObserver) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        var n = en.target.getAttribute('data-task');
+        root.querySelectorAll('.om-tn').forEach(function (a) {
+          a.classList.toggle('om-tn--on', a.getAttribute('data-task') === n);
+        });
+      });
+    }, {rootMargin: '-35% 0px -60% 0px'});
+    root.querySelectorAll('.om-taskpane').forEach(function (p) { io.observe(p); });
+  }
+  // После «Сдать задание» сервер возвращает на ?task=N — показать это задание.
+  var m = /[?&]task=(\d+)/.exec(location.search);
+  if (m && m[1] !== '1') {
+    var pane = root.querySelector('.om-taskpane[data-task="' + m[1] + '"]');
+    if (pane) pane.scrollIntoView({block: 'start'});
+  }
+})();
+</script>

@@ -1,0 +1,35 @@
+{% comment %}Полосы календаря с подписями. Полоса и её подпись — одна пара: если пара
+наехала бы на соседнюю (по датам или по тексту), она уходит строкой ниже ЦЕЛИКОМ,
+и дорожка подрастает. Так полосы не ложатся друг на друга, а подпись не отрывается
+от своей полосы (аудит 16.12, п. 25). Без JS всё стоит в одну строку, как рассчитал сервер.{% endcomment %}
+<script>
+(function () {
+  var SLOT = 52;   // полоса 12 + зазор 6 + подпись в две строки
+  document.querySelectorAll('[data-lane]').forEach(function (lane) {
+    var bars = lane.querySelectorAll('[data-bar]');
+    var pairs = [];
+    bars.forEach(function (bar) {
+      var label = bar.nextElementSibling;
+      if (!label || !label.classList.contains('om-bl')) return;
+      var left = Math.min(bar.offsetLeft, label.offsetLeft);
+      var right = Math.max(bar.offsetLeft + bar.offsetWidth, label.offsetLeft + label.offsetWidth);
+      pairs.push({ bar: bar, label: label, left: left, right: right + 8 });
+    });
+    pairs.sort(function (a, b) { return a.left - b.left; });
+    var rows = [];   // правый край последней пары в каждой строке
+    pairs.forEach(function (p) {
+      var row = 0;
+      while (rows[row] !== undefined && rows[row] > p.left) row++;
+      rows[row] = p.right;
+      if (row) {
+        p.bar.style.top = (16 + row * SLOT) + 'px';
+        p.label.style.top = (34 + row * SLOT) + 'px';
+      }
+    });
+    var undated = lane.querySelector('.om-undated');
+    var extra = Math.max(rows.length - 1, 0) * SLOT;
+    if (undated) { undated.style.top = (34 + Math.max(rows.length, pairs.length ? 1 : 0) * SLOT) + 'px'; extra += pairs.length ? SLOT - 28 : 0; }
+    if (extra) lane.style.height = (lane.offsetHeight + extra) + 'px';
+  });
+})();
+</script>

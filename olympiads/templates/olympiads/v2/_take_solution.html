@@ -1,0 +1,25 @@
+{% comment %}Блок решения развёрнутого задания в новом виде (макет Take, 19.12):
+ИИ-подпись, «Решение текстом» (всегда на виду), ряд «Листы решения» — листы и плитки
+«Фото или PDF», «С телефона» (QR, только компьютер), «Сфотографировать» (только телефон),
+«Решить на холсте». QR и холст открываются переключателями без JS (`o2-tg`).
+Узлы, на которые опираются скрипты, прежние: textarea.answer-text, [data-drop] с
+input[data-upload], [data-sheets], [data-phone], [data-o2-board]. Контекст: row, attempt.{% endcomment %}
+{% load olymp_tags %}
+<p class="o2-ainote o2-ainote--{{ row.ai_state }}">{% include 'olympiads/v2/_ico.html' with name='spark' %}<span>{% if row.ai_state == 'on' %}После сдачи решение проверит ИИ строго по критериям жюри. С оценкой можно поспорить.{% elif row.ai_state == 'approx' %}После сдачи ИИ поставит ориентировочный балл: официальных критериев у задания нет.{% elif row.ai_state == 'consent' %}ИИ проверит решение, если разрешить помощника: <a href="/profile/?tab=data">профиль, раздел «Аккаунт»</a>.{% elif row.ai_state == 'guest' %}<a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Войдите</a>, чтобы решение проверил ИИ по критериям жюри.{% elif row.ai_state == 'nocrit' %}У задания нет критериев жюри: после сдачи откроется разбор для самопроверки.{% else %}Проверка ИИ сейчас выключена: после сдачи откроются разбор и критерии жюри.{% endif %}</span></p>
+<label class="o2-sol__l" for="{{ row.solution_name }}">Решение текстом</label>
+<textarea class="answer-text k-area om-area o2-sol__area" id="{{ row.solution_name }}" name="{{ row.solution_name }}" rows="5" placeholder="Пишите как на листе: P = 400 − Q, Q^2, 350/2">{{ row.solution_value }}</textarea>
+<input type="checkbox" class="sr-only o2-tg o2-tg--phone" id="o2-ph-{{ row.item.pk }}"{% if row.phone and row.phone.connected %} checked{% endif %}>
+<input type="checkbox" class="sr-only o2-tg o2-tg--board" id="o2-bd-{{ row.item.pk }}">
+<div class="o2-sheets-h"><b>Листы решения</b> <span>до {{ max_sheets }} файлов</span></div>
+<div class="o2-tiles" data-drop data-item="{{ row.item.pk }}" data-task="{{ row.index }}">
+  <div class="om-sheets o2-tiles__sheets" data-sheets="{{ row.item.pk }}">{% for sheet in row.sheets %}{% include 'olympiads/_sheet.html' %}{% endfor %}</div>
+  <label class="o2-tile om-phone-only">{% include 'olympiads/v2/_ico.html' with name='camera' %}<span>Сфото&shy;графировать</span><input type="file" class="sr-only" accept="image/*" capture="environment" data-upload form="up-{{ row.item.pk }}" name="file"></label>
+  <label class="o2-tile">{% include 'olympiads/v2/_ico.html' with name='upload' %}<span>Фото или PDF<span class="o2-tile__s om-desk-only">или перетащите</span></span><input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp,application/pdf" multiple data-upload form="up-{{ row.item.pk }}" name="file"></label>
+  {% if row.phone %}<label class="o2-tile o2-tile--phone om-desk-only" for="o2-ph-{{ row.item.pk }}">{% include 'olympiads/v2/_ico.html' with name='phone' %}<span>С телефона</span></label>{% endif %}
+  <label class="o2-tile o2-tile--board" for="o2-bd-{{ row.item.pk }}">{% include 'olympiads/v2/_ico.html' with name='pen' %}<span>Решить<br>на холсте</span></label>
+  {# У7: выбор файлов сразу загружает (JS); кнопка — только без JS. #}
+  <noscript><button type="submit" class="k-btn k-btn--plain k-btn--sm" form="up-{{ row.item.pk }}">Загрузить</button></noscript>
+  <span class="meta om-up-err o2-up-err" data-up-err role="status"></span>
+</div>
+{% if row.phone %}<div class="o2-qrpanel om-desk-only">{% include 'olympiads/_phone_way.html' %}</div>{% endif %}
+{% include 'olympiads/v2/_board.html' %}

@@ -468,6 +468,29 @@ class GLMImageInputTests(TestCase):
             self.provider._user_content('текст', [('image/png', b'')]),
             'текст')
 
+    def test_картинка_словарём_из_распознавания_листа_не_теряется(self):
+        """`catalog/attachments.recognise` передаёт `{media_type, data(base64)}`.
+        До 19.12.2026 словарь разбирался как пара ключей, и картинка молча
+        отбрасывалась — модель видела только хеш файла."""
+        content = self.provider._user_content('текст', [{
+            'media_type': 'image/png',
+            'data': base64.b64encode(self.png).decode('ascii')}])
+        self.assertEqual([block['type'] for block in content], ['text', 'image_url'])
+        self.assertIn(base64.b64encode(self.png).decode('ascii'),
+                      content[1]['image_url']['url'])
+
+
+class ImagePairsTests(TestCase):
+    """Оба вида картинок слоя сводятся к одному: (MIME, байты)."""
+
+    def test_словарь_и_пара_дают_одно_и_то_же(self):
+        raw = b'\x89PNG' + b'1' * 8
+        self.assertEqual(
+            providers.image_pairs([
+                {'media_type': 'image/png', 'data': base64.b64encode(raw).decode('ascii')},
+                ('image/jpeg', raw)]),
+            [('image/png', raw), ('image/jpeg', raw)])
+
 
 class _FakeGLMMessage(object):
     def __init__(self, content):

@@ -174,8 +174,23 @@ class Command(BaseCommand):
                                               defaults=defaults)
         return len(rows)
 
-    def _load_levels(self, rows):
+    def _known(self, rows, what):
+        """Строки только по олимпиадам, которые уже есть в базе.
+
+        Профили «финграмотность» и «основы бизнеса» заводит пакет заданий
+        (`kits_import`), а не этот справочник. На машине без пакета их
+        уровень, дата или балл не должны ронять всю заливку: строка
+        пропускается и попадает в отчёт.
+        """
+        slugs = set(Olympiad.objects.values_list('slug', flat=True))
         for row in rows:
+            if row['slug'] in slugs:
+                yield row
+            else:
+                self.skipped.append('{}: олимпиады {} нет в базе'.format(what, row['slug']))
+
+    def _load_levels(self, rows):
+        for row in self._known(rows, 'уровень'):
             OlympiadLevelYear.objects.update_or_create(
                 olympiad=Olympiad.objects.get(slug=row['slug']),
                 academic_year=row['academic_year'],
@@ -188,7 +203,7 @@ class Command(BaseCommand):
         return len(rows)
 
     def _load_stages(self, rows):
-        for row in rows:
+        for row in self._known(rows, 'этап'):
             defaults = {k: v for k, v in row.items()
                         if k not in ('slug', 'code', 'source')}
             # ⚠️ Источник нужен и здесь: длительность и максимум баллов —
@@ -202,7 +217,7 @@ class Command(BaseCommand):
         return len(rows)
 
     def _load_events(self, rows):
-        for row in rows:
+        for row in self._known(rows, 'событие'):
             stage = None
             if row.get('stage_code'):
                 stage = OlympiadStage.objects.filter(
@@ -233,7 +248,7 @@ class Command(BaseCommand):
         return len(rows)
 
     def _load_scores(self, rows):
-        for row in rows:
+        for row in self._known(rows, 'балл'):
             OlympiadScore.objects.update_or_create(
                 olympiad=Olympiad.objects.get(slug=row['slug']),
                 stage=OlympiadStage.objects.filter(
@@ -316,8 +331,13 @@ class Command(BaseCommand):
 
     def _load_variants(self, rows):
         for row in rows:
+            # ⚠️ kit_key=None: после импорта пакета (import_olympiads_kits) под
+            # тот же год, этап и класс подходит несколько комплектов, и без
+            # этой строки update_or_create падал бы на «найдено несколько».
+            # Справочник работает только с прежними комплектами без ключа.
             OlympiadVariant.objects.update_or_create(
                 olympiad=Olympiad.objects.get(slug=row['slug']),
+                kit_key=None,
                 year=row['year'], grade=row.get('grade'),
                 stage=OlympiadStage.objects.filter(
                     olympiad__slug=row['slug'],

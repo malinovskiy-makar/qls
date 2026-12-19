@@ -35,8 +35,12 @@ def css_blocks(text):
     blocks = re.findall(r'<style[^>]*>(.*?)</style>', text, re.S)
     if blocks:
         return blocks
-    # Партиалы набора вставляются внутрь `<style>` целиком.
-    return [text] if '{' in text and '<html' not in text else []
+    # Партиалы набора вставляются внутрь `<style>` целиком. Страница с
+    # `{% extends %}` — не партиал стилей: без этой оговорки `accept="image/*"`
+    # в разметке читался как открытие комментария (олимпиады, 04.12.2026).
+    if '<html' in text or re.search(r'\{%\s*extends\b', text):
+        return []
+    return [text] if '{' in text else []
 
 
 def unbalanced(text):
