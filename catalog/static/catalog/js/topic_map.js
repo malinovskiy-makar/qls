@@ -121,15 +121,15 @@ function readPalette() {
      блок наследует, поэтому одного чтения хватает на всё. */
   var cs = getComputedStyle(root);
   var dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  var bgRaw = cs.getPropertyValue('--bg') || (dark ? '#10141c' : '#f5f5f3');
+  var bgRaw = cs.getPropertyValue('--bg') || (dark ? '#0E1117' : '#FFFFFF');
   var bg = hexToRgb(bgRaw);
 
   PAL.dark = dark;
   PAL.bg = bg;
   PAL.bgCss = 'rgb(' + bg[0] + ',' + bg[1] + ',' + bg[2] + ')';
-  PAL.text = hexToRgb(cs.getPropertyValue('--text') || (dark ? '#e7e9ef' : '#1a1a1a'));
-  PAL.text2 = hexToRgb(cs.getPropertyValue('--text2') || (dark ? '#a7aebc' : '#5b6472'));
-  PAL.accent = hexToRgb(cs.getPropertyValue('--accent') || (dark ? '#FF4D94' : '#BE185D'));
+  PAL.text = hexToRgb(cs.getPropertyValue('--text') || (dark ? '#E8EAF0' : '#14141F'));
+  PAL.text2 = hexToRgb(cs.getPropertyValue('--text2') || (dark ? '#A9AFBC' : '#4B4B57'));
+  PAL.accent = hexToRgb(cs.getPropertyValue('--accent') || (dark ? '#3D9BE0' : '#0078BF'));
   PAL.accentCss = 'rgb(' + PAL.accent.join(',') + ')';
   PAL.textCss = 'rgb(' + PAL.text.join(',') + ')';
   PAL.text2Css = 'rgb(' + PAL.text2.join(',') + ')';
