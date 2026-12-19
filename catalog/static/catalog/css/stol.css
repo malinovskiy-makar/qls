@@ -47,10 +47,10 @@ body:has(.stol-app[data-view="stol"]) .legal-foot { display: none; }
 
 .se-search {
   max-width: 820px; margin: 0 auto; padding: 16px; border-radius: 20px;
-  /* Плашка поиска — плотный тёмно-синий (решение владельца 19.12.2026:
+  /* Плашка поиска — плотный фирменный синий (решение владельца 19.12.2026:
      прежняя слишком бледная и прозрачная). Смесь акцента с цветом верхней
      панели: от токенов, а не числом, чтобы тёмная тема и палитра подхватили сами. */
-  background: color-mix(in srgb, var(--accent) 45%, var(--nav-bg)); color: var(--text);
+  background: color-mix(in srgb, var(--accent) 75%, var(--nav-bg)); color: var(--text);
   box-shadow: 0 10px 30px color-mix(in srgb, var(--text) 12%, transparent);
 }
 
