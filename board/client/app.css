@@ -180,3 +180,7 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 /* Панель настроек не сжимает свои части: лишнее уходит в горизонтальную прокрутку. */
 #options > * { flex-shrink: 0; }
 #options .hint { max-width: 30em; line-height: 1.25; }
+/* На телефоне панель листается вбок, а «отменить» всегда под рукой у правого края. */
+@media (max-width: 700px) {
+  #bar .hist { position: sticky; right: 0; z-index: 2; background: #fff; box-shadow: -10px 0 10px -8px rgba(0, 0, 0, .18); }
+}

@@ -548,6 +548,146 @@ try {
   await a.click('.popover button[aria-label="Стереть все мои пометки"]');
   check('личный слой: стёрто одной кнопкой', (await a.evaluate(() => window.__board.privCount())) === 0);
 
+  // Инструменты экономиста — на отдельной доске, двое участников.
+  const econUrl = `http://127.0.0.1:${port}/board/?b=e2eecon01`;
+  const ctxE = await browser.newContext({ viewport: { width: 1200, height: 860 } });
+  const e1 = await ctxE.newPage();
+  const e2 = await (await browser.newContext({ viewport: { width: 1200, height: 860 } })).newPage();
+  for (const p of [e1, e2]) p.on('pageerror', (err) => errors.push(err.message));
+  await e1.goto(econUrl);
+  await e2.goto(econUrl);
+  await online(e1);
+  await online(e2);
+  await e1.evaluate(() => window.__board.zoomTo(1, 500, 380));
+  const eBox = await e1.locator('#live').boundingBox();
+  const eCam = await e1.evaluate(() => window.__board.cam());
+  const S = (x, y) => [eBox.x + (x - eCam.x) * eCam.z, eBox.y + (y - eCam.y) * eCam.z];
+  const dragOn = async (p0, p1) => { await e1.mouse.move(...S(...p0)); await e1.mouse.down(); await e1.mouse.move(...S(...p1), { steps: 10 }); await e1.mouse.up(); };
+  const tapAt = async (p0) => { await e1.mouse.move(...S(...p0)); await e1.mouse.down(); await e1.mouse.up(); };
+  const itemsOf = (p, kind) => p.evaluate((k) => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === k), kind);
+  await e1.evaluate(() => { window.__board.setTool('shape'); window.__board.settings.shape.shape = 'axes'; });
+  await dragOn([200, 600], [700, 200]);
+  await e1.evaluate(() => { window.__board.settings.shape.shape = 'line'; });
+  await dragOn([230, 260], [640, 560]);
+  await dragOn([230, 560], [640, 260]);
+  // Точка: нажали рядом с пересечением — встала ровно в него, проекции на оси.
+  await e1.evaluate(() => window.__board.setTool('point'));
+  await tapAt([441, 404]);
+  const [ptA] = await itemsOf(e1, 'pt');
+  const crossX = 230 + (410 * 150) / 300; // пересечение прямых: x = 435, y = 410
+  check('точка прилипла к пересечению', ptA && Math.abs(ptA.x - crossX) < 1 && Math.abs(ptA.y - 410) < 1, JSON.stringify(ptA));
+  check('точка опустила проекции на оси и подписана E, Q*, P*', ptA?.ox === 200 && ptA?.oy === 600 && ptA.label === 'E' && ptA.lx === 'Q*' && ptA.ly === 'P*');
+  await e2.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'pt')).then(
+    () => check('точка видна соседу', true),
+    () => check('точка видна соседу', false),
+  );
+  // Подпись правится в панели.
+  await e1.fill('input[aria-label="Подпись на горизонтальной оси"]', 'Q_1');
+  await e1.press('input[aria-label="Подпись на горизонтальной оси"]', 'Enter');
+  check('подпись точки правится', (await itemsOf(e1, 'pt'))[0]?.lx === 'Q_1');
+  // Тащим точку вдоль — она снова липнет (к линии предложения), проекции остаются.
+  await dragOn([435, 410], [522, 350]);
+  const [ptB] = await itemsOf(e1, 'pt');
+  check('точку можно перетащить, она осталась на осях', ptB && ptB.x > 500 && ptB.ox === 200, JSON.stringify(ptB));
+  // Заливка: три угла с привязкой, Enter.
+  await e1.evaluate(() => window.__board.setTool('area'));
+  await tapAt([203, 260]);
+  await tapAt([201, 350]);
+  await tapAt([ptB.x + 3, ptB.y - 2]);
+  await e1.keyboard.press('Enter');
+  const [areaItem] = await itemsOf(e1, 'area');
+  check('заливка площади легла треугольником, угол на точке', areaItem?.pts.length === 6 && Math.abs(areaItem.pts[4] - ptB.x) < 1, JSON.stringify(areaItem?.pts));
+  // Таблица: вставить, набрать, добавить строку.
+  await e1.evaluate(() => window.__board.setTool('lasso'));
+  await e1.click('button[aria-label="Таблица на лист"]');
+  await e1.click('.popover button[aria-label="Таблица: Q, P, TR, MR"]');
+  await e1.keyboard.type('1');
+  await e1.keyboard.press('Tab');
+  await e1.keyboard.type('90');
+  await e1.keyboard.press('Escape');
+  let [tblItem] = await itemsOf(e1, 'table');
+  check('таблица: набранное легло в клетки', tblItem?.cells[1][0] === '1' && tblItem.cells[1][1] === '90', JSON.stringify(tblItem?.cells?.[1]));
+  await e1.evaluate(() => window.__board.setTool('lasso'));
+  const tblAt = S(tblItem.x + 20, tblItem.y + 10);
+  await e1.mouse.click(...tblAt);
+  await e1.click('.selmenu button[aria-label="Добавить строку"]');
+  [tblItem] = await itemsOf(e1, 'table');
+  check('таблица: строка добавилась, набранное на месте', tblItem?.rows === 7 && tblItem.cells[1][1] === '90');
+  await e1.keyboard.press('Escape');
+  // Текст с индексом и символ из панели.
+  await e1.evaluate(() => window.__board.setTool('text'));
+  await tapAt([760, 120]);
+  await e1.keyboard.type('Q_d ');
+  await e1.click('#options button[aria-label="Вставить Δ"]');
+  await e1.keyboard.type('P');
+  await e1.keyboard.press('Escape');
+  const textItems = await itemsOf(e1, 'text');
+  check('символ из панели вставился в текст', textItems.some((t) => t.text === 'Q_d ΔP'), JSON.stringify(textItems.map((t) => t.text)));
+  // Лазерная указка: видна соседу, на листе ничего не остаётся.
+  const laserBefore = await e1.evaluate(() => window.__board.strokeCount());
+  await e1.evaluate(() => window.__board.setTool('laser'));
+  await e1.mouse.move(...S(300, 700));
+  await e1.mouse.down();
+  for (let i = 1; i <= 10; i++) await e1.mouse.move(...S(300 + i * 20, 700 + (i % 2) * 10));
+  await e2.waitForFunction(() => window.__board.laserCount() > 0, null, { timeout: 3000 }).then(
+    () => check('лазерная указка видна соседу', true),
+    () => check('лазерная указка видна соседу', false),
+  );
+  await e1.mouse.up();
+  await e1.waitForTimeout(300);
+  check('указка ничего не оставила на листе', (await e1.evaluate(() => window.__board.strokeCount())) === laserBefore);
+  // Плавная кривая: дрожащая U-образная, пауза в конце.
+  await e1.evaluate(() => window.__board.setTool('pen'));
+  const curveStart = S(250, 700);
+  await e1.mouse.move(...curveStart);
+  await e1.mouse.down();
+  for (let i = 0; i <= 50; i++) {
+    const t = i / 50;
+    await e1.mouse.move(curveStart[0] + 300 * t, curveStart[1] + 200 * (1 - (2 * t - 1) ** 2) + Math.sin(i * 1.7) * 3);
+  }
+  await e1.waitForTimeout(700);
+  await e1.mouse.up();
+  const fittedCurve = (await itemsOf(e1, undefined)).filter((it) => !it.kind && it.pts?.length > 60 * 3);
+  check('плавная кривая: дрожащая дуга с паузой выровнялась', fittedCurve.length === 1, String(fittedCurve.length));
+  await e1.screenshot({ path: path.join(shotsDir, 'board-econ.png') });
+
+  // Встроенная доска: страница сайта с доской под задачей.
+  const hostPage = await ctxE.newPage();
+  hostPage.on('pageerror', (err) => errors.push(err.message));
+  await ctxE.route('**/catalog/api/problem/42/', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ id: 42, title: 'Монополист', statement: 'Спрос $Q_d = 100 - P$. Найдите $P^*$.', statement_html: '', parts: [], difficulty: 3, is_test: false }) }));
+  await ctxE.route('**/task-host.html', (route) => route.fulfill({ status: 200, contentType: 'text/html',
+    body: `<!doctype html><meta charset="utf-8"><body><script>window.msgs=[];addEventListener('message',(e)=>{if(e.origin===location.origin)window.msgs.push(e.data)});</script>
+      <iframe id="b" src="/board/?b=e2eembed01&embed=1&problem=42" style="width:1000px;height:700px;border:0"></iframe></body>` }));
+  await hostPage.goto(`http://127.0.0.1:${port}/task-host.html`);
+  await hostPage.waitForFunction(() => window.msgs.some((m) => m.type === 'weco-board:ready'), null, { timeout: 8000 }).then(
+    () => check('встроенная доска сообщила сайту, что готова', true),
+    () => check('встроенная доска сообщила сайту, что готова', false),
+  );
+  const embFrame = hostPage.frameLocator('#b');
+  const embFr = hostPage.frames().find((f) => f.url().includes('embed=1'));
+  await embFr.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'problem' && it.pid === 42), null, { timeout: 8000 }).then(
+    () => check('встроенная доска: условие задачи на листе', true),
+    () => check('встроенная доска: условие задачи на листе', false),
+  );
+  check('встроенная доска: нет режима класса, записи и ссылки',
+    (await embFrame.locator('button[aria-label="Режим класса: лист каждому ученику"]').count()) === 0
+    && (await embFrame.locator('button[aria-label="Скопировать ссылку на эту доску"]').count()) === 0);
+  const embBox = await embFrame.locator('#live').boundingBox();
+  await embFr.evaluate(() => window.__board.setTool('pen'));
+  await hostPage.mouse.move(embBox.x + 200, embBox.y + 450);
+  await hostPage.mouse.down();
+  await hostPage.mouse.move(embBox.x + 400, embBox.y + 480, { steps: 8 });
+  await hostPage.mouse.up();
+  await hostPage.waitForFunction(() => window.msgs.some((m) => m.type === 'weco-board:changed' && m.items >= 2), null, { timeout: 4000 }).then(
+    () => check('встроенная доска сообщает сайту о правках', true),
+    () => check('встроенная доска сообщает сайту о правках', false),
+  );
+  await hostPage.evaluate(() => document.getElementById('b').contentWindow.postMessage({ type: 'weco-board:snapshot', reqId: 'r1' }, location.origin));
+  const embSnap = await hostPage.waitForFunction(() => window.msgs.find((m) => m.type === 'weco-board:snapshot' && m.reqId === 'r1'), null, { timeout: 8000 }).then((h) => h.jsonValue(), () => null);
+  check('снимок решения для проверки: PNG листа', embSnap?.pages?.length === 1 && embSnap.pages[0].png.startsWith('data:image/png;base64,') && embSnap.pages[0].w > 100, JSON.stringify(embSnap && { n: embSnap.pages?.length, err: embSnap.error }));
+  await hostPage.screenshot({ path: path.join(shotsDir, 'board-embed.png') });
+
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
 } finally {

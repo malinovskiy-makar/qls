@@ -300,7 +300,13 @@ function drawBase() {
     const idx = visible.get(it.page);
     if (idx === undefined || hiddenOnBase(it)) continue;
     setWorldTransform(bctx, idx);
-    paintItem(bctx, it, pathFor, onAssetLoad);
+    // Один испорченный элемент (его мог прислать кто угодно по ссылке) не
+    // должен гасить отрисовку всей доски.
+    try {
+      paintItem(bctx, it, pathFor, onAssetLoad);
+    } catch (err) {
+      reportOnce(err);
+    }
   }
 }
 
@@ -397,7 +403,23 @@ function drawLive() {
   }
 }
 
+let reported = false;
+function reportOnce(err) {
+  if (reported) return;
+  reported = true;
+  console.error('board:', err);
+}
+
 function frame() {
+  try {
+    drawFrame();
+  } catch (err) {
+    reportOnce(err);
+  }
+  requestAnimationFrame(frame);
+}
+
+function drawFrame() {
   if (baseDirty) {
     baseDirty = false;
     drawBase();
@@ -409,7 +431,6 @@ function frame() {
     liveDirty = false;
     drawLive();
   }
-  requestAnimationFrame(frame);
 }
 
 function resize() {

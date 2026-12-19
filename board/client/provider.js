@@ -19,10 +19,12 @@ export const MSG_SYNC = 0;
 export const MSG_AWARENESS = 1;
 export const MSG_LIVE = 10;
 export const MSG_PING = 11;
+const STALE_MS = 10000;
 
 export class BoardProvider {
-  constructor(url, doc, { WebSocketImpl = globalThis.WebSocket, awareness = null } = {}) {
+  constructor(url, doc, { WebSocketImpl = globalThis.WebSocket, awareness = null, pingMs = 2000, staleMs = STALE_MS } = {}) {
     this.url = url;
+    this.staleMs = staleMs;
     this.doc = doc;
     this.WebSocketImpl = WebSocketImpl;
     this.awareness = awareness || new awarenessProtocol.Awareness(doc);
@@ -52,7 +54,7 @@ export class BoardProvider {
     doc.on('update', this.onDocUpdate);
     this.awareness.on('update', this.onAwarenessUpdate);
 
-    this.pingTimer = setInterval(() => this.ping(), 2000);
+    this.pingTimer = setInterval(() => this.ping(), pingMs);
     this.connect();
   }
 
@@ -74,6 +76,7 @@ export class BoardProvider {
     ws.onopen = () => {
       this.retry = 0;
       this.connected = true;
+      this.waitingSince = 0;
       this.emit('status', 'online');
       // Свой первый шаг синхронизации + своё присутствие.
       const enc = encoding.createEncoder();
@@ -88,7 +91,10 @@ export class BoardProvider {
       }
     };
 
-    ws.onmessage = (event) => this.handle(new Uint8Array(event.data));
+    ws.onmessage = (event) => {
+      this.waitingSince = 0;
+      this.handle(new Uint8Array(event.data));
+    };
 
     ws.onclose = () => {
       const wasConnected = this.connected;
@@ -162,6 +168,26 @@ export class BoardProvider {
   }
 
   ping() {
+    // Сервер отвечает на каждый ping. Ответа нет дольше STALE_MS с первого
+    // неотвеченного ping при «открытом» сокете — значит, связь умерла молча (сеть сменилась, ноутбук спал):
+    // закрываем сами, и onclose переподключит, а правки догонят синхронизацией.
+    if (this.connected && this.waitingSince && now() - this.waitingSince > this.staleMs && this.ws) {
+      // Мёртвый сокет может «закрываться» минутами — не ждём его: сразу
+      // переподключаемся, а старый закрываем молча.
+      const dead = this.ws;
+      const onclose = dead.onclose;
+      dead.onclose = null;
+      dead.onmessage = null;
+      this.waitingSince = 0;
+      try {
+        dead.close();
+      } catch {
+        /* уже закрыт */
+      }
+      onclose?.();
+      return;
+    }
+    if (!this.waitingSince) this.waitingSince = now();
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_PING);
     encoding.writeFloat64(enc, now());

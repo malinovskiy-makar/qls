@@ -406,7 +406,10 @@ export function paintArea(ctx, it) {
   ctx.restore();
 }
 
-export function paintTable(ctx, it) {
+export function paintTable(ctx, it0) {
+  // Таблицу мог положить любой участник: размеры прижимаем, чтобы чужой
+  // «миллион строк» не повесил отрисовку.
+  const it = { ...it0, rows: Math.max(1, Math.min(30, it0.rows | 0)), cols: Math.max(1, Math.min(12, it0.cols | 0)) };
   const fs = it.fs || 18;
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.92)';

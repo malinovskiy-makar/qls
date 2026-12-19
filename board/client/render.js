@@ -2,7 +2,7 @@
 // фон страницы. Координаты — страницы; преобразование ставит вызывающий.
 
 import { paintGraphOn } from './graph.js';
-import { FIGURE_SRC, layoutProblem } from './problem.js';
+import { FIGURE_SRC, FONT_FAMILY, layoutProblem } from './problem.js';
 import { getStroke, getStrokePoints } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
 import { kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
@@ -338,7 +338,13 @@ export function paintProblem(ctx, it, onLoad) {
     if (op.t === 'text') {
       ctx.font = op.font;
       ctx.fillStyle = op.color;
-      ctx.fillText(op.text, it.x + op.x, it.y + op.y);
+      // В условии после перевода из LaTeX остаются Q_d и P^* — рисуем индексом и степенью.
+      if (/[_^]/.test(op.text) && op.font.startsWith('400 ')) {
+        const px = parseFloat(/([\d.]+)px/.exec(op.font)?.[1] || fs);
+        fillRich(ctx, richRuns(op.text), it.x + op.x, it.y + op.y, px, FONT_FAMILY);
+      } else {
+        ctx.fillText(op.text, it.x + op.x, it.y + op.y);
+      }
     } else if (op.t === 'fig') {
       const rec = imageFor(op.src, onLoad);
       if (rec.ok) ctx.drawImage(rec.img, it.x + op.x, it.y + op.y, op.w, op.h);

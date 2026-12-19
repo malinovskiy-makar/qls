@@ -281,3 +281,41 @@ test('запись урока: загрузка, список, отдача; ч�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('молча умершая связь: клиент сам переподключается', async () => {
+  // Сервер-«чёрная дыра»: принимает соединение и ничего не отвечает.
+  const { WebSocketServer } = await import('ws');
+  const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await new Promise((r) => wss.on('listening', r));
+  let connections = 0;
+  wss.on('connection', () => connections++);
+  const doc = new Y.Doc();
+  const provider = new BoardProvider(`ws://127.0.0.1:${wss.address().port}/board/ws/${ROOM}`, doc, {
+    WebSocketImpl: WebSocket, pingMs: 50, staleMs: 200,
+  });
+  try {
+    await waitFor(() => connections >= 2, 3000);
+    assert.ok(connections >= 2, 'после тишины клиент открыл новое соединение');
+  } finally {
+    provider.destroy();
+    for (const c of wss.clients) c.terminate();
+    await new Promise((r) => wss.close(r));
+  }
+});
+
+test('сервер отключает соединение, которое не отвечает на ping, и выгружает комнату', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-hb-'));
+  const board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir: dir, heartbeatMs: 80 });
+  const port = await board.listen();
+  // autoPong: false — клиент «завис» и на ping протокола не отвечает.
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/board/ws/${ROOM}hb`, { autoPong: false });
+  await new Promise((r) => ws.on('open', r));
+  await waitFor(() => board.rooms.size === 1);
+  try {
+    await waitFor(() => board.rooms.size === 0, 2000);
+    assert.equal(board.rooms.size, 0);
+  } finally {
+    ws.terminate();
+    await board.close();
+  }
+});

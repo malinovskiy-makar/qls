@@ -181,6 +181,7 @@ export function createBoardServer({
   dataDir = null,
   log = () => {},
   assetsLimitMb = Number(process.env.BOARD_ASSETS_LIMIT_MB || 2048),
+  heartbeatMs = 30000,
 } = {}) {
   base = base.replace(/\/+$/, '');
   if (dataDir) fs.mkdirSync(dataDir, { recursive: true });
@@ -454,13 +455,38 @@ export function createBoardServer({
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, getRoom(name)));
   });
 
+  // Обрыв без закрытия (телефон ушёл из сети, заснул ноутбук) сокет сам не
+  // замечает, и комната висела бы в памяти вечно. Раз в HEARTBEAT_MS шлём ping
+  // протокола WebSocket — браузер отвечает на него сам, даже из фоновой
+  // вкладки; кто не ответил до следующего раза, того отключаем.
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (ws.isAlive === false) {
+        ws.terminate();
+        continue;
+      }
+      ws.isAlive = false;
+      try {
+        ws.ping();
+      } catch {
+        ws.terminate();
+      }
+    }
+  }, heartbeatMs);
+  heartbeat.unref?.();
+
   function onConnection(ws, room) {
     ws.binaryType = 'arraybuffer';
+    ws.isAlive = true;
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
     room.conns.set(ws, new Set());
     let windowStart = Date.now();
     let count = 0;
 
     ws.on('message', (raw) => {
+      ws.isAlive = true;
       const now = Date.now();
       if (now - windowStart > 1000) {
         windowStart = now;
@@ -538,6 +564,7 @@ export function createBoardServer({
       return new Promise((resolve) => server.listen(port, host, () => resolve(server.address().port)));
     },
     async close() {
+      clearInterval(heartbeat);
       for (const room of rooms.values()) room.flush();
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => server.close(resolve));
