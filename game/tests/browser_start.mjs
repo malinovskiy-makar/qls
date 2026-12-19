@@ -184,9 +184,9 @@ try {
       const { context, page } = await openPage(1440, 800, true);
       const m = await page.evaluate(() => ({
         scrollHeight: document.documentElement.scrollHeight, innerHeight: window.innerHeight,
-        quota: !!document.getElementById('quota'),
       }));
-      check('student_no_vscroll_1440x800', m.scrollHeight <= m.innerHeight && m.quota, m);
+      // Счётчик квоты со старта убран 19.12.2026 (разбор владельца).
+      check('student_no_vscroll_1440x800', m.scrollHeight <= m.innerHeight, m);
       await context.close();
     }
     {

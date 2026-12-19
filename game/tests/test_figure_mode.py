@@ -190,10 +190,8 @@ class ClientTests(TestCase):
         # рисуется картинками из `templates/_icons.html` (эмодзи запрещены).
         self.assertIn("figure:  { icon: 'chart'", self.src)
         self.assertNotIn('emoji:', self.src)
-        self.assertIn("mock: 'audit'", self.src)
         self.assertIn(u'найди первый неверный шаг', self.src)
-        # макет плиток остался в коде — тип figure_choice спит, а не удалён
-        self.assertIn("kind === 'tiles'", self.src)
+        # Пример вопроса на карточке старта убран (разбор владельца 19.12.2026).
 
     def test_keyboard_selects_a_tile(self):
         # клавиши 1–6 уже ведут в answer(i) для не-multi типов

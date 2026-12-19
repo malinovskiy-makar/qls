@@ -7,6 +7,7 @@ u"""Зачётность забега и анти-чит (фаза 5).
 """
 import datetime
 import json
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase
@@ -239,8 +240,10 @@ class RankedRunTests(RunHelper):
         self.assertAlmostEqual(r.max_combo, 1.25)
 
 
+@mock.patch.object(config, 'RANKED_DAILY_LIMIT', True)
 class QuotaTests(RunHelper):
-    u"""Квота зачётных забегов: 10 на режим за МОСКОВСКИЕ сутки."""
+    u"""Квота зачётных забегов: 10 на режим за МОСКОВСКИЕ сутки — когда
+    лимит включён (`config.RANKED_DAILY_LIMIT`, выключен 19.12.2026)."""
 
     def _fill(self, user, n, when=None):
         for _ in range(n):
@@ -372,3 +375,63 @@ class AntiCheatTests(RunHelper):
             self.client.session[run_state.RUN_ID_KEY])
         self.assertTrue(state.get('issued_at'))
         self.assertTrue(state.get('started_at'))
+
+
+class BoardFreshAfterRankedRunTests(RunHelper):
+    u"""⚠️ «НАБРАЛ БОЛЬШЕ ЛИДЕРА, А В ТАБЛИЦЕ МЕНЯ НЕТ» (19.12.2026).
+
+    Верхушка доски кэшируется на минуту (`leaderboard.top`), а строка «я»
+    считается живым запросом. Пока кэш жил, только что сыгранный зачётный
+    раунд не попадал в список: «Вы · 1 место» внизу и чужой лидер вверху, а
+    самого игрока в списке нет. Теперь сохранение зачётного раунда сбрасывает
+    кэш доски его режима.
+    """
+
+    def test_new_ranked_run_shows_up_in_a_cached_board(self):
+        from django.core.cache import cache
+        from game import leaderboard as lb
+        cache.clear()
+        rival = User.objects.create_user(username='lider', password='pw12345')
+        GameResult.objects.create(code=make_result_code(), mode='blitz',
+                                  user=rival, score=1, correct_count=5,
+                                  ranked=True, is_unfiltered=True,
+                                  economy_version=config.ECONOMY_VERSION)
+        # Доску кто-то открыл — верхушка легла в кэш.
+        for period in ('week', 'all'):
+            self.assertEqual([r['username'] for r in lb.top('blitz', period, 'score')],
+                             ['lider'])
+        self.login()
+        d = self.play()
+        self.assertTrue(d['summary']['ranked'])
+        for period in ('week', 'all'):
+            names = [r['username'] for r in lb.top('blitz', period, 'score')]
+            self.assertEqual(names, ['igrok', 'lider'], period)
+
+    def test_unranked_run_does_not_touch_the_cache(self):
+        u"""Незачётный раунд доску не меняет — и кэш ему сбрасывать незачем."""
+        from unittest import mock
+        self.login()
+        with mock.patch('game.leaderboard.invalidate') as inv:
+            self.play(correct=2)          # меньше RANKED_MIN_CORRECT
+        inv.assert_not_called()
+
+
+class NoDailyLimitTests(RunHelper):
+    u"""⚠️ ЛИМИТ ВЫКЛЮЧЕН (19.12.2026): одиннадцатый раунд дня идёт в
+    таблицу, если в остальном он зачётный. Раньше он отсекался при любом
+    счёте, и игрок, обогнавший лидера вечером, в таблицу не попадал."""
+
+    def test_eleventh_run_of_the_day_is_ranked(self):
+        u = self.login()
+        for _ in range(config.RANKED_RUNS_PER_DAY):
+            GameResult.objects.create(code=make_result_code(), mode='blitz',
+                                      ranked=True, user=u)
+        self.play()
+        last = GameResult.objects.order_by('-created_at').first()
+        self.assertTrue(last.ranked, last.unranked_reason)
+
+    def test_no_quota_on_the_start_screen(self):
+        from django.test import RequestFactory
+        r = RequestFactory().get('/game/')
+        r.user = self.login()
+        self.assertIsNone(views._quota_payload(r))

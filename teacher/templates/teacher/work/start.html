@@ -24,6 +24,7 @@
 
 {% block extra_js %}
 {% include "teacher/_cart_keys.html" %}
+{{ prefill|json_script:"wk-prefill" }}
 <script>
 (function () {
   'use strict';
@@ -37,6 +38,14 @@
     sessionStorage.removeItem(window.QLS_CART.points);
     sessionStorage.removeItem(window.QLS_CART.rule);
     sessionStorage.removeItem('work_tab');
+    // Задачи с доски: корзина в том же виде, что кладёт `_bar_js.html`.
+    var prefill = JSON.parse(document.getElementById('wk-prefill').textContent || '[]');
+    if (prefill.length) {
+      var cart = {};
+      prefill.forEach(function (row) { cart[row.key] = { title: row.title, from: 'board' }; });
+      sessionStorage.setItem(window.QLS_CART.cart, JSON.stringify(cart));
+      sessionStorage.setItem(window.QLS_CART.order, JSON.stringify(prefill.map(function (row) { return row.key; })));
+    }
   } catch (e) {}
   // `replace`, а не `assign`: иначе кнопка «назад» браузера возвращала бы
   // на экран чистки, и он чистил бы корзину ещё раз.

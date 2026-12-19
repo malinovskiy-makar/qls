@@ -475,6 +475,30 @@
      сказал, что здесь хорошо. Значение то же; отдельный токен заведён ради
      тёмной темы (см. ниже). */
   --bg-pattern-bright-alpha: .10;
+  /* ── Палитра и шрифты редизайна (решение владельца 19.12.2026, тред «редизайн»;
+     файл решений redesign/DECISIONS_PALETTE_FONTS_20261219.md в общей папке проекта).
+     ⚠️ ПОКА ТОЛЬКО ГЛАВНАЯ: её читает static/home/home.css внутри обёртки .h6.
+     Остальной сайт живёт на прежних токенах выше и переезжает отдельным шагом,
+     поэтому имена здесь свои, с приставкой --home-, а не поверх --bg и --accent. */
+  --home-bg: #ffffff;
+  --home-surface: #ffffff;
+  --home-text: #14141f;
+  --home-text-2: #4b4b57;
+  --home-line: #e1e5ea;
+  --home-grid: #eef1f5;          /* сетка графика: тише линий интерфейса */
+  --home-brand: #0078bf;         /* синий знака W и акцентов */
+  --home-sign: #0078bf;
+  --home-accent: #d98840;        /* оранжевый кнопок; текст на нём --home-on-accent, 6,6:1 */
+  --home-accent-h: #e69d5c;
+  --home-accent-ink: #ad5f1e;    /* оранжевый ТЕКСТ на белом: 4,74 (сам #d98840 даёт 2,78) */
+  --home-on-accent: #14141f;
+  --home-ring: rgba(0,120,191,.18);
+  --home-header: #14141f;        /* шапка и тёмные плашки (Wecon Rush, Telegram) */
+  --home-on-header: #ffffff;
+  --home-on-header-2: #c5c8d1;
+  --home-on-header-link: #5aaeea;
+  --home-pat-a: .055;
+  --home-pat-b: .10;
 }
 [data-theme="dark"] {
   --brand-mark: #2A7DBA;
@@ -696,6 +720,21 @@
      В макете дизайнера (_incoming/фончик.svg) разные плотности тоже были:
      бирюза .2, янтарь .15. Наша сборка их схлопнула — здесь возвращено. */
   --bg-pattern-bright-alpha: .08;
+  /* Новая главная, тёмные значения (смысл — в светлом блоке выше). */
+  --home-bg: #0e1117;
+  --home-surface: #171b23;
+  --home-text: #e8eaf0;
+  --home-text-2: #a9afbc;
+  --home-line: #262c37;
+  --home-grid: rgba(232,234,240,.07);
+  --home-brand: #3d9be0;
+  --home-sign: #2a7dba;
+  --home-on-accent: #0e1117;
+  --home-accent-ink: #d98840;
+  --home-ring: rgba(61,155,224,.26);
+  --home-header: #080a0e;
+  --home-pat-a: .10;
+  --home-pat-b: .07;
 }
 
 /* ── ФОНОВЫЙ ПАТТЕРН ИЗ ЛОГОТИПОВ ──────────────────────────────────────

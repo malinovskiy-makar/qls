@@ -581,3 +581,20 @@ class RecordsPanelClientTests(TestCase):
         сессию не входило и вреда ключ не делает.
         """
         self.assertIn("'econrush_best_v2_'", self.js)
+
+
+class BoardReloadAfterRoundTests(TestCase):
+    u"""⚠️ ДОСКА НА СТАРТЕ ОБЯЗАНА ОБНОВИТЬСЯ ПОСЛЕ РАУНДА (19.12.2026).
+
+    Страница игры не перезагружается между раундами, а `renderModeTabs`
+    тянет доску только при смене режима. Игрок, вернувшийся на старт, видел
+    таблицу с момента открытия страницы — без своего нового результата — и
+    читал это как «попытка не засчиталась». Проверяем, что конец раунда
+    (`endRun`) перезапрашивает доску сам.
+    """
+
+    def test_end_of_round_reloads_the_board(self):
+        js = inline_js(page_source())
+        m = re.search(r'\n  function endRun\(reason\) \{\n(.*?)\n  \}\n', js, re.S)
+        self.assertIsNotNone(m, 'endRun не найден')
+        self.assertIn('loadBoard()', m.group(1))
