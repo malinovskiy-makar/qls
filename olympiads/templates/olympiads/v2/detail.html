@@ -28,7 +28,7 @@
     <div class="o2-fact"><dt>Уровень олимпиады</dt><dd>{{ level_fact }}</dd></div>
     {% if grades_fact %}<div class="o2-fact"><dt>Классы</dt><dd>{{ grades_fact }}</dd></div>{% endif %}
     <div class="o2-fact"><dt>Этапы</dt><dd>{{ facts.stages }} {{ facts.stages|ru_plural:"этап,этапа,этапов" }}</dd></div>
-    {% if facts.nearest %}<div class="o2-fact"><dt>Ближайший этап</dt><dd>{{ facts.nearest_name }}{% if facts.nearest.is_confirmed %}, {{ facts.nearest.display_date }}{% elif facts.nearest_when %}, {{ facts.nearest_when }} <span class="o2-pill o2-pill--mid">{{ facts.nearest.status_word }}</span>{% else %} <span class="o2-pill o2-pill--mid">{{ facts.nearest.status_word }}</span>{% endif %}</dd></div>{% endif %}
+    {% if facts.nearest %}<div class="o2-fact"><dt>Ближайший этап</dt><dd>{{ facts.nearest_name }}{% if facts.nearest.is_confirmed %}, {{ facts.nearest.display_date }}{% elif facts.nearest_when %}, {{ facts.nearest_when }} <span class="o2-pill o2-pill--mid">{{ facts.nearest_pill }}</span>{% else %} <span class="o2-pill o2-pill--mid">{{ facts.nearest.status_word }}</span>{% endif %}</dd></div>{% endif %}
   </dl>
 
   {% if picker %}
@@ -121,7 +121,8 @@
       {% for n in flow %}
       <li class="o2-flow__i{% if n.now %} is-now{% elif n.before %} is-past{% endif %}">
         <div class="o2-flow__hd"><span class="o2-flow__n" aria-hidden="true">{{ n.n }}</span><span class="o2-h3">{{ n.name }}</span></div>
-        {% if n.when %}<div class="o2-flow__w">{{ n.when }}{% if n.soft %} <span class="o2-pill o2-pill--mid">ожидается</span>{% endif %}</div>{% endif %}
+        {% if n.when %}<div class="o2-flow__w">{{ n.when }}{% if n.soft %} <span class="o2-pill o2-pill--mid">{{ n.pill }}</span>{% endif %}</div>{% endif %}
+        {% if n.note %}<div class="o2-small o2-flow__note">{{ n.note }}</div>{% endif %}
         {% if n.pts or n.regional or n.law %}<ul class="o2-flow__pts">{% for p in n.pts %}<li>{{ p }}</li>{% endfor %}{% if n.regional %}<li>Формат свой в каждом регионе</li>{% endif %}{% if n.law %}<li>Льготу даёт только диплом этого этапа</li>{% endif %}</ul>{% endif %}
         {% if n.now %}<span class="o2-sr">Ближайший этап</span>{% endif %}
         {% if not forloop.last %}<span class="o2-flow__ar" aria-hidden="true">{% include 'olympiads/v2/_ico.html' with name='arrow' %}</span>{% endif %}

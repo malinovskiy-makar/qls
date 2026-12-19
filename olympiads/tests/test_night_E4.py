@@ -54,7 +54,7 @@ class SeasonTests(TestCase):
         lane = [l for l in self.season()['lanes'] if l['olympiad'].slug == 'vp'][0]
         reg = [b for b in lane['bars'] if b['word'] == 'Регистрация'][0]
         self.assertEqual((reg['kind'], len(reg['events'])), ('ok', 2))
-        self.assertEqual(reg['sub'], '20\u00a0авг\u00a0— 21\u00a0сен')
+        self.assertEqual(reg['sub'], '20\u00a0авг\u00a0– 21\u00a0сен')
 
     def test_unconfirmed_event_is_never_solid(self):
         for lane in self.season()['lanes']:

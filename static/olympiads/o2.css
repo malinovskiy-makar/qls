@@ -230,6 +230,7 @@ body.o2-body :focus-visible{outline:2px solid var(--o2-acc);outline-offset:2px}
 .o2-flow__i.is-now .o2-flow__n{background:var(--o2-acc);color:var(--o2-on-acc)}
 .o2-flow__w{font-weight:600}
 .o2-flow__i.is-now .o2-flow__w{color:var(--o2-acc-tx)}
+.o2-flow__note{margin-top:4px;color:var(--o2-tx2)}
 .o2-flow__pts{margin:0;padding-left:18px;color:var(--o2-tx2);font-size:15px;display:flex;flex-direction:column;gap:4px}
 .o2-flow__ar{position:absolute;right:-27px;top:22px;color:var(--o2-tx3)}
 

@@ -651,11 +651,17 @@ def nearest_stage_event(events, today=None):
     today = today or date.today()
     stage_events = [e for e in events
                     if e.kind == OlympiadEvent.Kind.STAGE and e.stage_id]
-    dated = [e for e in stage_events
+    dated = [(e.date_start, e) for e in stage_events
              if e.is_confirmed and e.date_start and
              (e.date_end or e.date_start) >= today]
+    # Неподтверждённый этап с числом в ориентире («до 25.12.2026») тоже имеет
+    # дату: муниципальный ВсОШ в декабре ближе регионального (аудит 19.12).
+    for e in stage_events:
+        exact = None if e.is_confirmed else text_day(e.approx_text)
+        if exact is not None and exact[0] >= today:
+            dated.append((exact[0], e))
     if dated:
-        return min(dated, key=lambda e: e.date_start)
+        return min(dated, key=lambda pair: (pair[0], pair[1].pk))[1]
     rest = [e for e in stage_events
             if not e.is_confirmed and not _undated_passed(e, today)]
     rest.sort(key=lambda e: (e.stage.order, e.pk))
@@ -691,6 +697,7 @@ def olympiad_page(olympiad, user=None, session_key='', today=None):
             'nearest': nearest,
             'nearest_name': stage_short(nearest.stage) if nearest else '',
             'nearest_when': _approx_when(nearest),
+            'nearest_pill': approx_pill(nearest),
         },
         'variants_count': len(variants),
     }
@@ -818,9 +825,44 @@ def _undated_passed(event, today):
     Аудит 16.12: у Вернадского в строке главной стояло «регистрация · около
     19 ноября» в середине декабря — оценка по прошлому сезону, которая уже
     не сбылась, выглядела как ближайшее событие.
+
+    Аудит 19.12: число в ориентире сильнее месяца. «С ноября 2026 по
+    24.01.2027» в декабре ещё идёт, хотя «ноябрь» уже позади.
     """
+    exact = text_day(event.approx_text)
+    if exact is not None:
+        return exact[0] < today
     span = months_in_text(event.approx_text, event.academic_year)
     return span is not None and span[1] < today
+
+
+def text_day(text):
+    """Первое число вида 05.02.2027 в ориентире: (дата, стоит ли «по/до» перед ним).
+
+    Одно место для карточки, ленты и календаря (`design._text_day` зовёт его).
+    """
+    m = re.search(r'(?:(по|до)\s+)?(\d{1,2})\.(\d{2})\.(\d{4})', text or '')
+    if not m:
+        return None
+    try:
+        day = date(int(m.group(4)), int(m.group(3)), int(m.group(2)))
+    except ValueError:
+        return None
+    return day, bool(m.group(1))
+
+
+def approx_exact(event):
+    """Неподтверждённое событие с числом в ориентире: «до 24 января 2027» /
+    «5 февраля 2027» — или '' (числа нет, событие подтверждено)."""
+    from .models import MONTHS_GENITIVE
+    if event is None or event.is_confirmed:
+        return ''
+    exact = text_day(event.approx_text)
+    if exact is None:
+        return ''
+    day, until = exact
+    return '{}{} {} {}'.format('до ' if until else '', day.day,
+                               MONTHS_GENITIVE[day.month - 1], day.year)
 
 
 def _undated_rank(event):
@@ -1202,7 +1244,17 @@ def _usual(event):
 def _approx_when(event):
     if event is None or event.is_confirmed:
         return ''
-    return months_phrase(event.approx_text, usual=_usual(event))
+    # Число в ориентире («проект на 05.02.2027», «по 24.01.2027») показываем
+    # числом с пометкой «предварительно», а не одним месяцем (аудит 19.12).
+    return approx_exact(event) or months_phrase(event.approx_text, usual=_usual(event))
+
+
+def approx_pill(event):
+    """Пометка рядом с неподтверждённой датой: «предварительно», если в
+    ориентире есть число, иначе обычный статус («ждём объявления»)."""
+    if event is None:
+        return ''
+    return 'предварительно' if approx_exact(event) else event.status_word
 
 
 def event_date_label(event):
@@ -1444,7 +1496,7 @@ def calendar_season(year=None, today=None, user=None, only_mine=False):
                        else event.date_end or event.date_start)
                 kind = 'ok'
                 sub = (_short_day(start) if start == end
-                       else '{}\u00a0— {}'.format(_short_day(start), _short_day(end)))
+                       else '{}\u00a0– {}'.format(_short_day(start), _short_day(end)))
                 events_in = [event] + ([close] if close is not None else [])
             else:
                 span = months_in_text(event.approx_text, year)

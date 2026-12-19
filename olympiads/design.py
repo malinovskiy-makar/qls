@@ -421,21 +421,30 @@ def benefit_rows(benefits):
 
 def stage_flow(summary, nearest):
     """Этапы карточками со стрелками; текущий — ближайший по календарю."""
+    from .navigator import approx_pill
     flow = []
     for s in summary:
         event = s['event']
+        pill = ''
         if event is not None and event.is_confirmed:
             when = event.display_date
         elif s['when']:
             when = s['when']
+            pill = approx_pill(event) if not s['passed'] else ''
         elif event is not None:
+            # Статус сам и есть подпись: без второй пометки, иначе выходило
+            # «Ждём объявления ожидается» (аудит 19.12).
             when = event.status_word
         else:
             when = ''
         flow.append({
             'n': s['number'], 'name': s['title'].replace(' этап', '').split(' (')[0],
             'when': when[:1].upper() + when[1:],
-            'soft': event is not None and not event.is_confirmed and not s['passed'],
+            'soft': bool(pill), 'pill': pill,
+            # Пояснение к подтверждённой дате: дни по классам, кому этап,
+            # туры внутри окна (аудит 19.12: «31 января – 7 февраля» не
+            # говорит, в какой день пишет 8 класс).
+            'note': (event.approx_text or '').strip() if event is not None and event.is_confirmed else '',
             'passed': s['passed'],
             'now': nearest is not None and event is not None and event.pk == nearest.pk,
             'pts': flow_points(s),
@@ -857,6 +866,24 @@ def calendar_months(season, today=None):
         left = []
         for item in lane['undated']:
             event = item['event']
+            if event.kind != 'results' and event.is_confirmed and event.date_start:
+                # Подтверждённая дата за краем сетки сезона (финал IEO в августе):
+                # строкой со своей датой, а не в «Даты пока не объявлены» (аудит 19.12).
+                end = event.date_end or event.date_start
+                if end < today:
+                    past += 1
+                    continue
+                stage = stage_title(event.stage if getattr(event, 'stage_id', None) else None)
+                reg = event.kind in ('registration_open', 'registration_close')
+                what = ('Регистрация' + (' на ' + stage[:1].lower() + stage[1:] if stage else '')
+                        if reg else (stage or 'Олимпиада'))
+                if subject:
+                    what += ', ' + subject.lower()
+                rows.append({'start': event.date_start, 'date': _span(event.date_start, end),
+                             'soft': False, 'hint': 'ожидается', 'olympiad': olympiad,
+                             'name': display_name(olympiad), 'logo': logo(olympiad),
+                             'what': what, 'reg': reg, 'followed': lane['followed']})
+                continue
             exact = _text_day(event.approx_text) if event.kind != 'results' else None
             if exact is None:
                 left.append(item)
@@ -892,15 +919,8 @@ def calendar_months(season, today=None):
 
 def _text_day(text):
     """Первое число вида 05.02.2027 в ориентире: (дата, «по/до» перед ним)."""
-    import datetime
-    import re
-    m = re.search(r'(?:(по|до)\s+)?(\d{1,2})\.(\d{2})\.(\d{4})', text or '')
-    if not m:
-        return None
-    try:
-        return datetime.date(int(m.group(4)), int(m.group(3)), int(m.group(2))), bool(m.group(1))
-    except ValueError:
-        return None
+    from .navigator import text_day
+    return text_day(text)
 
 
 def _with_subject(olympiad):

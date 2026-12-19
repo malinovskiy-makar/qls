@@ -80,9 +80,9 @@ class EventDateRuleTests(TestCase):
                 date_start=start, date_end=end).display_date
         self.assertEqual(shown(date(2027, 3, 17), date(2027, 3, 24)), '17–24 марта 2027')
         self.assertEqual(shown(date(2026, 9, 26), date(2026, 11, 21)),
-                         '26 сентября — 21 ноября 2026')
+                         '26 сентября – 21 ноября 2026')
         self.assertEqual(shown(date(2026, 12, 18), date(2027, 1, 5)),
-                         '18 декабря 2026 — 5 января 2027')
+                         '18 декабря 2026 – 5 января 2027')
         self.assertEqual(shown(date(2027, 1, 26), date(2027, 1, 26)), '26 января 2027')
 
     def test_unconfirmed_shows_words_not_a_number(self):
