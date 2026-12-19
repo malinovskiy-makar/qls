@@ -24,6 +24,7 @@
 <link rel="preload" href="{% static 'fonts/unbounded-cyr.woff2' %}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{% static 'fonts/golos-cyr.woff2' %}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{% static 'home/home.css' %}">
+<link rel="stylesheet" href="{% static 'catalog/css/topic_map_preview.css' %}">
 {% endblock %}
 
 {% block extra_style %}
@@ -89,9 +90,13 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
  <div>
   <h2 id="orb-t">Вся экономика на&nbsp;одной карте</h2>
   <p>{{ map_stats.themes }} {{ map_stats.themes|plural_ru:"тема,темы,тем" }} и&nbsp;{{ map_stats.tags }} {{ map_stats.tags|plural_ru:"тег,тега,тегов" }} связаны между собой.</p>
-  <div class="orb-a"><button class="obtn" id="oopen" type="button">Попробовать 3D-карту</button></div>
+  <div class="orb-a"><a class="obtn" href="{% url 'catalog:topic_map' %}">Открыть карту тем</a></div>
  </div>
- <div class="orb-c" id="orbc"><canvas id="ocv" aria-label="Карта тем, крутится. Нажми, чтобы развернуть на весь экран" role="img"></canvas><div class="orb-tip" id="otip"></div></div>
+ {% comment %}19.12.2026: на главной ТА ЖЕ карта, что в каталоге (решение владельца: «карта на первом
+ экране должна быть точно такой же»). Встраиваемый режим движка карты — topic_map_preview.js: те же
+ данные, то же зерно раскладки, те же цвета пяти блоков (--map-g-*). Нажатие открывает полную карту
+ /catalog/map/. Своей сферы у главной больше нет.{% endcomment %}
+ <a class="orb-c tmap-preview" id="orbc" data-tmap-preview data-tmap-preview-zoom="1.45" data-tmap-preview-data="{% url 'catalog:topic_map_data' %}" href="{% url 'catalog:topic_map' %}" aria-label="Карта тем и тегов: открыть полную карту"></a>
 </section>
 
 <section class="sub wrap" id="rush" aria-labelledby="rush-t">
@@ -206,12 +211,12 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
  {% for s in socials %}{% if s.key == 'ig' %}<p class="soc-note"><sup>*</sup>Instagram принадлежит компании Meta, которая признана экстремистской организацией и&nbsp;запрещена в&nbsp;России.</p>{% endif %}{% endfor %}
 </section>{% endif %}
 <nav class="rail" id="rail" aria-label="Главы"><a href="#ch1">Решай</a><a href="#ch2">Разбирайся</a><a href="#ch3">Побеждай</a></nav>
-<div class="fmap" id="fmap" role="dialog" aria-label="Карта тем" aria-hidden="true"><canvas id="fcv"></canvas><div class="fmap-top"><span>Карта тем · {{ map_stats.themes }}&nbsp;{{ map_stats.themes|plural_ru:"тема,темы,тем" }}, {{ map_stats.tags }}&nbsp;{{ map_stats.tags|plural_ru:"тег,тега,тегов" }}</span><a href="/catalog/map/">Открыть в&nbsp;каталоге&nbsp;→</a><button type="button" id="fclose" aria-label="Закрыть карту">×</button></div><p class="fmap-hint">Тяни, чтобы вращать. Нажми на&nbsp;точку, чтобы открыть тему в&nbsp;каталоге</p><div class="fmap-tip" id="ftip"></div></div>
 {% endblock %}
 
 {% block extra_js %}
 {% include "_typing_placeholder.html" with el_id="q" phrases=home_phrases %}
 <script src="{% static 'home/home.js' %}" defer></script>
+<script defer src="{% static 'catalog/js/topic_map_preview.js' %}"></script>
 {% endblock %}
 
 {% block site_footer %}{% include '_site_footer.html' %}{% endblock %}

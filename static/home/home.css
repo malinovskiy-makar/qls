@@ -83,23 +83,9 @@
 .h6 .mq span{margin-right:.9em}
 .h6 .mq span::after{content:"·";margin-left:.9em;color:var(--accent)}
 @keyframes h6-mq{to{transform:translateX(-50%)}}
-.h6 .fmap{position:fixed;inset:0;z-index:40;background:var(--sign);color:var(--on-header);clip-path:circle(var(--r,0px) at var(--cx,80%) var(--cy,50%));visibility:hidden}
-.h6 .fmap.vis{visibility:visible}
-.h6 .fmap canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
-.h6 .fmap canvas.drag{cursor:grabbing}
-.h6 .fmap-top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:24px;padding:22px 40px;font:600 18px var(--fd);pointer-events:none;opacity:0;transition:opacity .3s}
-.h6 .fmap.open .fmap-top{opacity:1}
-.h6 .fmap-top>*{pointer-events:auto}
-.h6 .fmap-top a{margin-left:auto;font:600 15px var(--ft);color:var(--on-header)}
-.h6 .fmap-top button{width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.4);background:none;color:var(--on-header);font-size:22px;cursor:pointer}
-.h6 .fmap-hint{position:absolute;left:40px;bottom:28px;font-size:15px;color:rgba(255,255,255,.8);opacity:0;transition:opacity .3s}
-.h6 .fmap.open .fmap-hint{opacity:1}
-.h6 .fmap-tip{position:absolute;pointer-events:none;font:600 14px var(--ft);background:var(--on-header);color:var(--header);padding:6px 10px;border-radius:10px;transform:translate(12px,-50%);white-space:nowrap;display:none}
 @media (max-width:720px){
  .h6 .tl{display:none}
  .h6 .mq{margin-top:40px}
- .h6 .fmap-top{padding:16px 18px;font-size:15px}
- .h6 .fmap-hint{left:18px}
 }
 @media (max-width:720px){
  .h6 .wrap{padding-inline:18px}
@@ -146,10 +132,8 @@
 .h6 .orb-a{display:flex;gap:28px;align-items:center;margin-top:30px;flex-wrap:wrap}
 .h6 .obtn{text-decoration:none;display:inline-flex;align-items:center;gap:10px;height:52px;padding:0 22px;border:0;border-radius:14px;background:var(--accent);color:var(--on-accent);font:600 15px var(--fd);cursor:pointer}
 .h6 .obtn:hover{background:var(--accent-h)}
-.h6 .orb-c{position:relative;aspect-ratio:1;width:100%;max-width:560px;justify-self:center}
-.h6 .orb-c canvas{width:100%;height:100%;cursor:grab;touch-action:none;display:block}
-.h6 .orb-c canvas.drag{cursor:grabbing}
-.h6 .orb-tip{position:absolute;left:0;top:0;pointer-events:none;font:600 14px var(--ft);background:var(--header);color:var(--on-header);padding:6px 10px;border-radius:10px;transform:translate(14px,-50%);white-space:nowrap;display:none;z-index:2}
+/* Карта тем — та же, что в каталоге (topic_map_preview.css даёт вид блока); здесь только размер. */
+.h6 .orb-c{aspect-ratio:1;width:100%;max-width:560px;justify-self:center;border-radius:24px}
 .h6 .clock{height:4px;margin-top:8px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
 .h6 .clock i{display:block;height:100%;background:var(--accent);transform-origin:left;animation:h6-clock 60s linear infinite}
 @keyframes h6-clock{from{transform:scaleX(1)}to{transform:scaleX(0)}}
