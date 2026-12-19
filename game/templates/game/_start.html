@@ -3,7 +3,7 @@
 ЭКРАН 1: СТАРТ — «стартовый экран аркады» (решение владельца 17.09.2026,
 ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mobile`).
 
-Три зоны: «Забег» (режим → подробности → фильтры → одна кнопка «Играть»),
+Три зоны: «Забег» (режим → фильтры → полоса запуска с кнопкой «Играть»),
 «Таблица / Статистика» (лидерборд в режиме, выбранном слева) и «Другие способы
 играть» (четыре ячейки одной анатомии). На окне 1440×800 у документа нет
 вертикальной прокрутки — держит браузерный тест `browser_start.mjs`.
@@ -31,33 +31,13 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
         {% comment %} ⚠️ Знак — ОБЩИЙ с блоком игры на личной статистике
         (`templates/_rush_logo.html`), размер задаёт `.rush-logo--start`. {% endcomment %}
         <h1 class="st-wm">{% include "_rush_logo.html" with extra="rush-logo--start" %}</h1>
-        <p class="st-pitch">три жизни, четыре режима, вопросы из реальных олимпиад</p>
       </div>
 
       {% comment %} Вкладки рисует сервер: режим без единого вопроса не показывается
          вовсе. Иконку, выбранный режим и числа под фильтром дорисовывает скрипт. {% endcomment %}
       <div class="mtabs" id="mode-grid" role="radiogroup" aria-label="Режим" style="--tabs: {{ start_modes|length }}">
-        {% for m in start_modes %}<button type="button" class="mtab" role="radio" aria-checked="false" data-mode="{{ m.key }}"><span class="key" aria-hidden="true">{{ forloop.counter }}</span><span class="mtab-i" aria-hidden="true"></span><span class="mtab-txt"><span class="mtab-t">{{ m.title }}</span><span class="mtab-m">{{ m.duration }} · <span class="mtab-n">{{ m.pool }}</span> вопр.</span></span></button>
+        {% for m in start_modes %}<button type="button" class="mtab" role="radio" aria-checked="false" data-mode="{{ m.key }}"><span class="mtab-i" aria-hidden="true"></span><span class="mtab-txt"><span class="mtab-t">{{ m.title }}</span><span class="mtab-k"></span><span class="mtab-m">{{ m.duration }} · <span class="mtab-n">{{ m.pool }}</span> вопр.</span></span></button>
         {% endfor %}
-      </div>
-
-      <div class="detail" id="mode-detail">
-        <div class="detail-main">
-          <p class="detail-kind" id="detail-kind"></p>
-          <div class="terms">
-            <div class="term"><span class="term-l">Время</span><b class="term-v" id="term-time"></b></div>
-            <div class="term"><span class="term-l">За верный</span><b class="term-v" id="term-bonus"></b></div>
-            <div class="term"><span class="term-l">Жизни</span><span class="term-v term-lives" id="term-lives"></span></div>
-          </div>
-          <p class="detail-pool">
-            <span id="detail-pool"></span>
-            <span class="detail-rec" id="detail-rec" hidden></span>
-          </p>
-        </div>
-        <div class="mock" aria-hidden="true">
-          <span class="mock-q">Так выглядит вопрос</span>
-          <div class="mock-body" id="mode-mock"></div>
-        </div>
       </div>
 
       {# Сервер честно отказался начинать раунд — спокойная строка, не alert(). #}
@@ -73,14 +53,22 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
       </div>
       <p class="filter-note" id="filter-note" hidden></p>
 
-      <div class="cta">
-        <button type="button" class="play" id="play-btn">{% include "_icon.html" with name="play" %}<span id="play-label">Играть</span></button>
-        <p class="cta-hint"><kbd>Enter</kbd> – старт, <kbd>1</kbd>–<kbd id="key-last">4</kbd> – режим,<br><kbd>F</kbd> – фильтры</p>
+      {% comment %} ⚠️ ПОЛОСА ЗАПУСКА (19.12.2026, разбор владельца): как в лобби игры —
+         внизу «что сейчас запускаешь» и одна крупная кнопка справа, в конце
+         взгляда (режим → фильтры → старт). Суть режима словами осталась: это
+         учебная игра, игрок должен знать, какой вид задач его ждёт. Пример
+         вопроса, номера режимов, подпись про жизни и счётчик квоты убраны. {% endcomment %}
+      <div class="launch" id="mode-detail">
+        <div class="launch-info">
+          <p class="terms"><span class="term"><b class="term-v" id="term-time"></b> на старте</span><span class="term"><b class="term-v" id="term-bonus"></b> за верный</span><span class="term term-lives" id="term-lives" role="img" aria-label="три жизни"></span></p>
+          <p class="detail-pool">
+            <span id="detail-pool"></span>
+            <span class="detail-rec" id="detail-rec" hidden></span>
+          </p>
+        </div>
+        <button type="button" class="play" id="play-btn">{% include "_icon.html" with name="play" %}<span id="play-label">Играть</span><kbd class="play-key" aria-hidden="true">Enter</kbd></button>
         {% if not request.user.is_authenticated %}
         <p class="cta-guest">Играть можно без входа; в таблицу попадают только вошедшие</p>
-        {% endif %}
-        {% if ranked_quota %}
-        <p class="quota" id="quota"><b id="quota-num">0 из {{ ranked_quota.max }}</b>зачётных раундов сегодня</p>
         {% endif %}
       </div>
     </section>
@@ -102,7 +90,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
       </div>
 
       <div class="pane" id="pane-board" role="tabpanel" aria-labelledby="tab-board">
-        <h2 class="bt">{% include "_icon.html" with name="trophy" %}<span>Лидеры · <span id="lb-title"></span></span><small>режим тот же, что слева</small></h2>
+        <h2 class="bt">{% include "_icon.html" with name="trophy" %}<span>Лидеры · <span id="lb-title"></span></span></h2>
         <div class="lb-segs">
           <span class="seg" id="lb-period" role="group" aria-label="Окно">
             <button type="button" data-period="week" aria-pressed="false">Неделя</button>
@@ -116,7 +104,6 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
         </div>
         <div class="lb-rows" id="lb-rows"></div>
         <div class="lb-pinned" id="lb-pinned"></div>
-        <p class="lb-total" id="lb-total"></p>
         {% if not request.user.is_authenticated %}
         <p class="lb-foot">Играть можно без входа, но в таблицу попадают только вошедшие. <a href="/login/?next=/game/">Войти</a></p>
         {% endif %}
@@ -124,7 +111,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
 
       <div class="pane" id="pane-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
         {% if request.user.is_authenticated %}
-        <h2 class="bt"><span>Моя статистика · <span id="ms-title"></span></span><small>режим тот же, что слева</small></h2>
+        <h2 class="bt"><span>Моя статистика · <span id="ms-title"></span></span></h2>
         <div class="ms-rows" id="ms-rows"></div>
         <div class="side-acts">
           <button type="button" class="st-btn" id="records-open">Все рекорды: по режимам, темам и дуэлям {% include "_icon.html" with name="arrow_right" %}</button>
@@ -149,7 +136,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
         <h2 class="cell-t">{% include "_icon.html" with name="infinity" %}Бесконечные тесты</h2>
         <p class="cell-s">без времени, жизней и очков: просто решайте</p>
         <div class="cell-a">
-          <button type="button" class="st-btn st-btn--solid" id="practice-go">Начать</button>
+          <button type="button" class="st-btn" id="practice-go">Начать</button>
           <span class="cell-cnt" id="practice-count"></span>
         </div>
       </div>
@@ -168,7 +155,6 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
         <p class="cell-s">те же вопросы у обоих, старт одновременно</p>
         <div class="cell-a">
           <button type="button" class="st-btn" id="entry-duel">Создать</button>
-          <span class="cell-cnt">соперник по ссылке или коду</span>
         </div>
       </div>
 
