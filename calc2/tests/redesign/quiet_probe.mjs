@@ -10,7 +10,7 @@
      Ш  шрифты: в «Условии», панели «Точки и площади» и окне «Вид графика» всех 42 моделей каждый видимый текст —
         одна из ступеней 18/600, 14/600, 14/500, 14/400, 13/600, 12/500, шрифт Montserrat (KaTeX и MathLive не
         считаются); узлов с моноширинным шрифтом вне окна клавиатуры — 0; зазор подпись → поле ≥ 6 px;
-     К  тёмная тема: фон полей и списков «Условия» #232019; «Сдвиг MC» в mono, mono-nat, mono-d1 без индекса
+     К  тёмная тема: фон полей и списков «Условия» #12161D; «Сдвиг MC» в mono, mono-nat, mono-d1 без индекса
         (texifyName имени регулятора — \mathrm{MC}; строка с сессии 6 — «Сдвиг» словами и число, README 4), у smallopen «Pw» с индексом; в calc2.css нет #11151d;
      З  (сессия 5, правка А3 по приёмке 14.10) 42 модели и costs «Задам кривые»: в «Условии» нет видимого заголовка
         группы или раздела (h3.sec-head, .curve-group-title, .vsub, .section-title) без видимого органа под ним.
@@ -214,10 +214,10 @@ async function sectionK() {
     await pick(page, key);
     const r = await page.evaluate(() => [...document.querySelectorAll('#tools-panel input[type=text], #tools-panel input[type=number], #tools-panel select, #tools-panel .f-row, #tools-panel .fc-card .crow-formula')]
       .filter(e => e.getClientRects().length).map(e => getComputedStyle(e).backgroundColor).filter(c => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent'));
-    const odd = [...new Set(r)].filter(c => c !== 'rgb(35, 32, 25)');
+    const odd = [...new Set(r)].filter(c => c !== 'rgb(18, 22, 29)');
     if (odd.length) blue.push(key + ': ' + odd.join(', '));
   }
-  ok('тёмная тема: фон полей и списков «Условия» #232019', !blue.length, blue.slice(0, 6).join(' | '));
+  ok('тёмная тема: фон полей и списков «Условия» #12161D', !blue.length, blue.slice(0, 6).join(' | '));
   // Подписи ползунков «Условия» (.pchip-label): исходная запись — из annotation KaTeX.
   const label = async (key, re) => { await pick(page, key); return page.evaluate((src) => {
     const re = new RegExp(src);
