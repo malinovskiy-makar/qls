@@ -165,7 +165,7 @@
   {% if olympiad.description or regions or sources or admission.note %}
   <section class="o2-sec o2-sec--l" id="notes" aria-label="Справка">
     {% if olympiad.description or regions or sources %}
-    <details class="o2-det" open>
+    <details class="o2-det">
       <summary>Справка{% include 'olympiads/v2/_ico.html' with name='down' %}</summary>
       <div class="o2-det__bd">
         {% if olympiad.description %}<p>{{ olympiad.description }}</p>{% endif %}
