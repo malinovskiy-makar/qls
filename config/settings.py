@@ -553,6 +553,11 @@ SITE_VERSION = 'Beta 1.1'
 # На бою образ собирается без --build-arg, приезжает `unknown`, но плашку
 # рисует не хеш, а SITE_ENV — так что на бою это значение никуда не выводится.
 SITE_ENV = os.environ.get('SITE_ENV', 'prod').strip()
+
+# Новогодняя тема (19.12.2026): снег на эмблеме главной и кнопка снегопада в шапке.
+# auto — сама включается с 20 декабря по 14 января; on / off — принудительно
+# (on нужен, чтобы посмотреть тему вне сезона, off — выключить без выкатки).
+NEWYEAR_THEME = os.environ.get('NEWYEAR_THEME', 'auto').strip().lower()
 SITE_BUILD = os.environ.get('GIT_SHA', '').strip()[:7]
 
 # Пароль двух тестовых аккаунтов площадки (`dev-teacher`, `dev-student`).

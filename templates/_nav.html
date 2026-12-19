@@ -1,3 +1,4 @@
+{% load static %}
 {% comment %}
 Шапка сайта — ОДИН ряд ссылок на все роли.
 
@@ -152,6 +153,7 @@ nav.site-nav {
   transition: background var(--t), color var(--t);
 }
 .nav-icon-btn:hover { color: #fff; background: rgba(255, 255, 255, .10); }
+.nav-snow-btn[aria-pressed="true"] { color: #fff; background: rgba(255, 255, 255, .14); }
 .nav-icon-btn:focus-visible, .nav-user:focus-visible { outline: 2px solid var(--nav-accent); outline-offset: 2px; }
 a.nav-icon-btn { text-decoration: none; }
 .nav-docs-btn .qi { width: 18px; height: 18px; }
@@ -367,6 +369,14 @@ a.nav-icon-btn { text-decoration: none; }
     (6/7/7) решает владелец, и его сторожит `config/tests/test_nav.py`.
     {% endcomment %}
     {% if nav_docs_link %}<a class="nav-icon-btn nav-docs-btn" href="{% url 'legal:index' %}" aria-label="Документы" title="Документы">{% include '_icon.html' with name='info' %}</a>{% endif %}
+    {% if newyear %}
+      {% comment %}Новогодняя тема: снегопад по кнопке, по умолчанию выключен (static/snow.js).{% endcomment %}
+      <button id="snow-toggle" type="button" class="nav-icon-btn nav-snow-btn" aria-pressed="false"
+              aria-label="Снегопад" title="Снегопад: включить">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2M4 10.5l3.4-.4-1.4-3.1M18 6.9l-1.4 3.1 3.4.4M4 13.5l3.4.4-1.4 3.1M18 17.1l-1.4-3.1 3.4-.4"/></svg>
+      </button>
+      <script src="{% static 'snow.js' %}" defer></script>
+    {% endif %}
     {% include '_theme_toggle.html' %}
     {% if user.is_authenticated %}
       {% comment %}
