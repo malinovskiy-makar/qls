@@ -132,8 +132,12 @@ nav.site-nav {
 }
 
 /* Вариант «растянуто» (19.12.2026, на выбор владельцу): ряд разделов занимает всё место
-   между логотипом и уголком, пункты стоят равномерно. Включается классом `nav--wide`. */
-nav.site-nav.nav--wide > .nav-links { flex: 1 1 auto; justify-content: space-evenly; margin-right: 24px; }
+   между логотипом и уголком, пункты стоят равномерно. Включается классом `nav--wide`.
+   Расстояния РАВНЫЕ ПО ТЕКСТУ: у пунктов нет боковых полей (--nav-pad: 0, линия под словом
+   тогда ровно по слову), у логотипа нет своего отступа, и space-evenly даёт одинаковый
+   промежуток от логотипа до первого слова, между словами и от последнего слова до правого угла. */
+nav.site-nav.nav--wide { --nav-pad: 0px; --nav-logo-gap: 0px; }
+nav.site-nav.nav--wide > .nav-links { flex: 1 1 auto; justify-content: space-evenly; }
 .nav-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 
 /* Кнопки-иконки шапки (тема, ☰, «Документы») — ОДНА форма на весь сайт (19.12.2026):
