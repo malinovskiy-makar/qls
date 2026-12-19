@@ -121,6 +121,15 @@ def _avatar_url(user):
     return '/profile/avatar/%d/?v=%d' % (user.pk, stamp)
 
 
+def newyear_on(today=None):
+    """Идёт ли новогодний сезон: настройка NEWYEAR_THEME, при auto — 20.12–14.01."""
+    mode = getattr(settings, 'NEWYEAR_THEME', 'auto')
+    if mode in ('on', 'off'):
+        return mode == 'on'
+    today = today or timezone.localdate()
+    return (today.month == 12 and today.day >= 20) or (today.month == 1 and today.day <= 14)
+
+
 def site_meta(request):
     """Версия сайта, меню шапки и плашка пользователя."""
     user = getattr(request, 'user', None)
@@ -135,6 +144,7 @@ def site_meta(request):
         # плашки разбор бага легко пойдёт не по тому сайту.
         'site_env': settings.SITE_ENV,
         'site_build': settings.SITE_BUILD,
+        'newyear': newyear_on(),
         'nav_items': _menu(request),
         'nav_user_initials': _initials(user) if authed else '',
         'nav_user_name': (user.get_full_name() or user.get_username()) if authed else '',
