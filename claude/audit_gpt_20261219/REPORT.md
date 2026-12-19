@@ -31,6 +31,24 @@ for f in sources olympiads levels stages events regions; do docker compose exec 
 устарела: уровни 2026/27 и сроки в ней старые, отсюда половина замечаний про
 уровни и даты.
 
+## Скрыты из каталога (решение владельца 19.12)
+
+Шесть задач с подтверждённым дефектом убраны из каталога, не удалены:
+7498, 7484, 29979, 29978, 2684, 2687. Механизм `status='hidden'`, у каждой
+причина в `ReviewVerdict` (пакет `hide_audit_gpt_20261219`, видно в админке).
+Список с причинами: `data/bank_hide/audit_gpt_20261219.json`. Команда сверяет
+начало названия: на бою номер чужой задачи пропустится, а не скроется.
+
+```bash
+docker compose exec web python manage.py hide_problems_with_reason data/bank_hide/audit_gpt_20261219.json            # проба
+docker compose exec web python manage.py hide_problems_with_reason data/bank_hide/audit_gpt_20261219.json --apply    # скрыть
+docker compose exec web python manage.py hide_problems_with_reason data/bank_hide/audit_gpt_20261219.json --revert --apply  # вернуть
+```
+
+30017 «Лыжню!» не скрыта: знак ответа под вопросом. Опечатки в названиях
+(30004, 29973) и длинное тире в названии источника задачу не ломают и
+остаются на ручную правку.
+
 ## Банк задач: точечные правки на ручное ревью
 
 Банк не правлю: ADR 0005 и данные боя живут отдельно. Ниже оригинал и предложение.
