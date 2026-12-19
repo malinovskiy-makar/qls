@@ -200,7 +200,7 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
  <h2 id="team-t">Кто делает Weconomics</h2>
  {% if team_intro %}<p class="team-l">{{ team_intro }}</p>{% endif %}
  <div class="ppl">
-  {% for p in team %}<figure><div class="ph">{% if p.photo %}<img src="{% static p.photo %}" alt="{{ p.name }}" width="600" height="600" loading="lazy">{% else %}<span>{{ p.name|first }}</span>{% endif %}</div><figcaption><b>{{ p.name }}</b>{% if p.role %}<span>{{ p.role }}</span>{% endif %}</figcaption></figure>
+  {% for p in team %}<figure><div class="ph">{% if p.photo %}<img src="{% static p.photo %}" alt="{{ p.name }}" width="480" height="600" loading="lazy">{% else %}<span>{{ p.name|first }}</span>{% endif %}</div><figcaption><b>{{ p.name }}</b>{% if p.role %}<span>{{ p.role }}</span>{% endif %}</figcaption></figure>
   {% endfor %}
  </div>
  {% if socials %}<h3 class="soc-t">Где нас читать</h3>
