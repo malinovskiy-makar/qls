@@ -512,6 +512,8 @@ liveCanvas.addEventListener('pointerdown', (e) => {
       size: t.size,
       th: even || k === 'marker' ? 0 : k === 'pencil' ? 0.35 : pressureInput ? 0.6 : 0.45,
       sim: pressureInput ? 0 : 1,
+      // Масштаб, на котором писали: от него зависит сглаживание (render.js, smoothInk).
+      q: Math.round(1000 / cam.z) / 1000,
       pts: [at.x, at.y, pressureOf(e)],
       name: me.name,
     },
@@ -3054,6 +3056,15 @@ window.__board = {
   stopRecording,
   textBox,
   privCount: () => strokesOf(privDoc).size,
+  // Для проверок: приблизить так, чтобы точка листа (x, y) первой страницы встала в центр.
+  zoomTo: (z, x, y) => {
+    cam.z = clampZoom(z);
+    cam.x = x - viewW / cam.z / 2;
+    cam.y = y - viewH / cam.z / 2;
+    clampCam();
+    cameraMoved();
+  },
+  cam: () => ({ ...cam }),
   privateMode: () => privateMode,
   showPrivate: () => showPrivate,
   setPrivate,

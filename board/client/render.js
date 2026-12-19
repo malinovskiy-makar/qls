@@ -41,26 +41,89 @@ export function outlinePath(outline) {
   return p;
 }
 
-export function inkPath(s, last, extra) {
-  const pts = pointsOf(s.pts);
-  if (extra && extra.length) pts.push(...extra);
-  const opts = strokeOptions(s, last);
-  const path = outlinePath(getStroke(pts, opts));
-  // Контур perfect-freehand на резком развороте пера (Apple Pencil шлёт точки
-  // почти вплотную) заходит сам на себя, и при заливке там остаются белые
-  // треугольнички — на экране и в PDF они выглядят как «прерывистая» линия.
-  // Закрываем их второй заливкой: кружки по осевой линии чуть меньше её толщины.
-  // Только у ручки: у маркера (полупрозрачный) и карандаша («зерно») вторая
-  // заливка дала бы тёмные пятна.
-  if (!s.tool || s.tool === 'pen') path.stamps = stampsPath(pts, opts);
-  return path;
+// Сглаживание осевой линии. Координаты пера приходят с точностью пикселя
+// экрана: если писать издалека (масштаб 0,5), шаг «лесенки» — два пикселя
+// листа, а при приближении в 6 раз он становится заметным дрожанием края.
+// Поэтому точки сначала ставим равномерно по длине (шаг ~1,2 пикселя экрана
+// того масштаба, на котором писали, — поле q у линии), а потом дважды
+// сглаживаем ядром [1 4 6 4 1]. Концы линии остаются на месте.
+export function smoothInk(pts, q = 1) {
+  if (pts.length < 3) return pts;
+  const step = Math.max(0.05, q * 1.2);
+  const out = [pts[0]];
+  let [px, py, pp] = pts[0];
+  let carry = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [x, y, pr] = pts[i];
+    let seg = Math.hypot(x - px, y - py);
+    let sx = px;
+    let sy = py;
+    let sp = pp;
+    while (carry + seg >= step) {
+      const t = (step - carry) / seg;
+      sx += (x - sx) * t;
+      sy += (y - sy) * t;
+      sp += (pr - sp) * t;
+      out.push([sx, sy, sp]);
+      seg = Math.hypot(x - sx, y - sy);
+      carry = 0;
+    }
+    carry += seg;
+    px = x;
+    py = y;
+    pp = pr;
+  }
+  const last = pts[pts.length - 1];
+  const tail = out[out.length - 1];
+  if (tail[0] !== last[0] || tail[1] !== last[1]) out.push(last.slice());
+  if (out.length < 5) return out;
+  let cur = out;
+  for (let pass = 0; pass < 2; pass++) {
+    const next = new Array(cur.length);
+    next[0] = cur[0];
+    next[cur.length - 1] = cur[cur.length - 1];
+    for (let i = 1; i < cur.length - 1; i++) {
+      if (i === 1 || i === cur.length - 2) {
+        const a = cur[i - 1];
+        const b = cur[i];
+        const c = cur[i + 1];
+        next[i] = [(a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4, (a[2] + 2 * b[2] + c[2]) / 4];
+      } else {
+        const a = cur[i - 2];
+        const b = cur[i - 1];
+        const c = cur[i];
+        const d = cur[i + 1];
+        const e = cur[i + 2];
+        next[i] = [
+          (a[0] + 4 * b[0] + 6 * c[0] + 4 * d[0] + e[0]) / 16,
+          (a[1] + 4 * b[1] + 6 * c[1] + 4 * d[1] + e[1]) / 16,
+          (a[2] + 4 * b[2] + 6 * c[2] + 4 * d[2] + e[2]) / 16,
+        ];
+      }
+    }
+    cur = next;
+  }
+  return cur;
 }
 
-// Радиус в точке осевой линии — как его считает perfect-freehand (без концов).
-function stampsPath(pts, o) {
+export function inkPath(s, last, extra) {
+  const raw = pointsOf(s.pts);
+  if (extra && extra.length) raw.push(...extra);
+  const pts = smoothInk(raw, s.q || 1);
+  const opts = strokeOptions(s, last);
+  // Ручка непрозрачная: рисуем её не контуром, а самой осевой линией с круглыми
+  // концами и толщиной по нажиму. Контур perfect-freehand при сильном
+  // приближении давал «бусины» и белые треугольнички на резком развороте пера.
+  if (!s.tool || s.tool === 'pen') return penPath(pts, opts);
+  return outlinePath(getStroke(pts, opts));
+}
+
+// Осевая линия ручки, разложенная на пачки одной толщины: каждая пачка — один
+// Path2D из квадратичных кусков между серединами соседних точек.
+function penPath(pts, o) {
   const spine = getStrokePoints(pts, o);
-  const p = new Path2D();
   const { size, thinning } = o;
+  const widths = [];
   let prev = spine.length ? spine[0].pressure : 0.5;
   for (const sp of spine) {
     let pr = sp.pressure;
@@ -69,12 +132,45 @@ function stampsPath(pts, o) {
       pr = Math.min(1, prev + (Math.min(1, 1 - sp2) - prev) * (sp2 * 0.275));
     }
     prev = pr;
-    const r = (thinning ? size * (0.5 - thinning * (0.5 - pr)) : size / 2) * 0.9;
-    if (r <= 0) continue;
-    p.moveTo(sp.point[0] + r, sp.point[1]);
-    p.arc(sp.point[0], sp.point[1], r, 0, Math.PI * 2);
+    const r = thinning ? size * (0.5 - thinning * (0.5 - pr)) : size / 2;
+    widths.push(Math.max(0.3, r * 2));
   }
-  return p;
+  const groups = new Map();
+  const add = (w, fn) => {
+    const key = Math.round(w * 8) / 8;
+    let p = groups.get(key);
+    if (!p) {
+      p = new Path2D();
+      groups.set(key, p);
+    }
+    fn(p);
+  };
+  const P = spine.map((sp) => sp.point);
+  if (P.length === 1) {
+    add(widths[0], (p) => {
+      p.moveTo(P[0][0], P[0][1]);
+      p.lineTo(P[0][0] + 0.01, P[0][1]);
+    });
+  } else if (P.length === 2) {
+    add((widths[0] + widths[1]) / 2, (p) => {
+      p.moveTo(P[0][0], P[0][1]);
+      p.lineTo(P[1][0], P[1][1]);
+    });
+  } else {
+    // Кусок i: от середины (i-1,i) до середины (i,i+1) с вершиной в точке i;
+    // первый и последний куски начинаются и кончаются в самих концах линии.
+    for (let i = 1; i < P.length - 1; i++) {
+      const a = i === 1 ? P[0] : [(P[i - 1][0] + P[i][0]) / 2, (P[i - 1][1] + P[i][1]) / 2];
+      const b = i === P.length - 2 ? P[i + 1] : [(P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2];
+      add(widths[i], (p) => {
+        p.moveTo(a[0], a[1]);
+        p.quadraticCurveTo(P[i][0], P[i][1], b[0], b[1]);
+      });
+    }
+  }
+  const path = new Path2D();
+  path.pen = [...groups.entries()];
+  return path;
 }
 
 // Карандаш: тот же контур, но заливка «зерном» — шум с прозрачностью.
@@ -116,8 +212,19 @@ function hexRgb(hex) {
 export function paintInk(ctx, s, path) {
   ctx.globalAlpha = s.tool === 'marker' ? 0.35 : 1;
   ctx.fillStyle = s.tool === 'pencil' ? pencilFill(ctx, s.color) : s.color;
-  ctx.fill(path);
-  if (path.stamps) ctx.fill(path.stamps);
+  if (path.pen) {
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const [w, p] of path.pen) {
+      ctx.lineWidth = w;
+      ctx.stroke(p);
+    }
+    ctx.restore();
+  } else {
+    ctx.fill(path);
+  }
   ctx.globalAlpha = 1;
 }
 
