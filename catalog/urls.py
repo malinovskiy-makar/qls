@@ -30,6 +30,9 @@ urlpatterns = [
     # Единый помощник (ADR 0182): реплика с главной и привязка к задаче. Флаг выключен — 404.
     path('api/assistant/turn/',                 views_assistant.api_assistant_turn, name='assistant_turn'),
     path('api/assistant/context/',              views_assistant.api_assistant_context, name='assistant_context'),
+    path('api/assistant/source-check/',         views_assistant.api_source_check, name='assistant_source_check'),
+    path('api/assistant/fragment/read/',        views_assistant.api_fragment_read, name='assistant_fragment_read'),
+    path('api/assistant/fragment/check/',       views_assistant.api_fragment_check, name='assistant_fragment_check'),
     path('api/chat/',                           views.api_chat,           name='api_chat'),
     # Фото или PDF решения к реплике чата: только вход, 10 файлов в сутки.
     path('api/chat/upload/',                    views.api_chat_upload,    name='api_chat_upload'),

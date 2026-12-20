@@ -1094,3 +1094,13 @@ ASSISTANT_FAKE_FOR = os.environ.get('ASSISTANT_FAKE_FOR', 'staff').strip().lower
 # Показ на dev под заглушкой ИИ: `staff` — модель помощника отвечает сотрудникам
 # (is_staff), хотя AI_PLACEHOLDER=1 и остальные функции ИИ выключены. По умолчанию off.
 ASSISTANT_LIVE_FOR = os.environ.get('ASSISTANT_LIVE_FOR', 'off').strip().lower()
+# Два независимых режима только для сотрудников (R8, 20.12.2026), оба выключены.
+# «Проверить по источнику»: живой GET страниц организаторов из списка доменов
+# (catalog/assistant/source_check.py). «Показать фрагмент»: картинка → строка или
+# оси → «Верно / Исправить» → проверка одного перехода (catalog/assistant/fragment.py).
+# Визуальный поставщик: mock | glm | yandex; живые вызовы — только при
+# ASSISTANT_FRAGMENT_LIVE=1, в этом выпуске не включаются.
+ASSISTANT_SOURCE_CHECK = os.environ.get('ASSISTANT_SOURCE_CHECK', '0').strip() == '1'
+ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
+ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
+ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()
