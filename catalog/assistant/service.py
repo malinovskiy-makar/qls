@@ -385,9 +385,11 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
             raise core.AiUnavailable(BUDGET_TEXT, kind='budget')
     settled = False
     try:
-        result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
-                          model=model, system=system, private=True, max_tokens=max_tokens,
-                          parse=parse)
+        # Без повторов SDK: резерв денег рассчитан на один вызов (решение 20.12.2026).
+        with providers.no_retries():
+            result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
+                              model=model, system=system, private=True,
+                              max_tokens=max_tokens, parse=parse)
         settled = True
     except core.AiUnavailable as exc:
         # Отказ до отправки (ключ, лимит) — денег нет; обрыв после — неизвестно.

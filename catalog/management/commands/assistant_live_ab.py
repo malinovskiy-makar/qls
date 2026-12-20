@@ -44,6 +44,15 @@ from django.test import Client, override_settings
 
 TOKENS_PER_CHAR = Decimal('0.6')
 OVERHEAD = Decimal('1.25')
+# Запас под потолком: новый вызов не начинается, если после его оценки сверху до
+# потолка осталось бы меньше запаса. 5 % потолка, но не больше 25 ₽ (500 ₽ → 25 ₽,
+# диагностика 20 ₽ → 1 ₽). Вместе с остановкой после первого вызова дороже оценки
+# это держит итог под потолком, даже если поставщик посчитал больше ожидаемого.
+HEADROOM_SHARE, HEADROOM_MAX = Decimal('0.05'), Decimal('25')
+
+
+def headroom(cap):
+    return min(cap * HEADROOM_SHARE, HEADROOM_MAX)
 
 
 class StopBudget(Exception):
@@ -88,10 +97,11 @@ class Ledger:
             raise StopBudget('журнал не записался: %s' % exc)
 
     def reserve(self, upper_rub, side, chain, turn):
-        if self.spent() + upper_rub > self.cap:
-            raise StopBudget('общий потолок %s ₽' % self.cap)
-        if self.spent(self.stage) + upper_rub > self.stage_cap:
-            raise StopBudget('потолок этапа %s: %s ₽' % (self.stage, self.stage_cap))
+        if self.spent() + upper_rub + headroom(self.cap) > self.cap:
+            raise StopBudget('общий потолок %s ₽ (запас %s ₽)' % (self.cap, headroom(self.cap)))
+        if self.spent(self.stage) + upper_rub + headroom(self.stage_cap) > self.stage_cap:
+            raise StopBudget('потолок этапа %s: %s ₽ (запас %s ₽)' % (
+                self.stage, self.stage_cap, headroom(self.stage_cap)))
         rid = uuid.uuid4().hex
         self._write({'event': 'reserve', 'id': rid, 'stage': self.stage, 'side': side,
                      'chain': chain, 'turn': turn, 'rub': str(upper_rub), 'ts': time.time()})
@@ -244,12 +254,17 @@ class Command(BaseCommand):
                 # Симуляция: токены по длине текста, чтобы проверить сам журнал.
                 tokens_in = int(Decimal(chars) * TOKENS_PER_CHAR) + 50
                 tokens_out = int(len(getattr(reply, 'text', '') or '') * TOKENS_PER_CHAR)
-            cmd.ledger.settle(rid, cmd._rub(Decimal(tokens_in), Decimal(tokens_out)).quantize(
-                Decimal('0.0001')), simulated=not cmd.live)
-            cmd._cost += cmd._rub(Decimal(tokens_in), Decimal(tokens_out))
+            actual = cmd._rub(Decimal(tokens_in), Decimal(tokens_out)).quantize(Decimal('0.0001'))
+            cmd.ledger.settle(rid, actual, simulated=not cmd.live)
+            cmd._cost += actual
+            if actual > upper:
+                # Оценка сверху нарушена: дальше лимит не гарантирован, прогон стоп.
+                raise StopBudget('вызов стоил %s ₽ при оценке сверху %s ₽' % (actual, upper))
             return reply
 
         stack.enter_context(patch.object(cls, 'complete', complete))
+        if hasattr(providers, 'no_retries'):  # у версии A (r4) этой функции нет
+            stack.enter_context(providers.no_retries())
         try:
             import openai
 

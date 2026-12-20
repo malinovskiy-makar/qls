@@ -21,7 +21,7 @@ from decimal import Decimal
 
 from django.conf import settings
 
-from problems.ai import core
+from problems.ai import core, providers
 
 VOICE = """Ты — помощник Weconomics по олимпиадной экономике. Разговаривай на «ты», если
 ученик не выбрал «вы». Отвечай на последний вопрос, пиши простыми короткими фразами.
@@ -213,9 +213,11 @@ def respond(turn, message, last_attempt, homework, provider, model, transcript, 
     mode, system, payload = prepare(turn, message, last_attempt, homework, transcript)
     if not payload:
         return TOO_LONG
-    result = core.run('catalog_chat', payload, schema, turn.user, provider=provider,
-                      model=model, system=system, private=True, max_tokens=3000,
-                      parse=parse_reply)
+    # Без повторов SDK, как у помощника (решение 20.12.2026).
+    with providers.no_retries():
+        result = core.run('catalog_chat', payload, schema, turn.user, provider=provider,
+                          model=model, system=system, private=True, max_tokens=3000,
+                          parse=parse_reply)
     usage = result.usage or {}
     turn.input_tokens = usage.get('input_tokens', 0)
     turn.output_tokens = usage.get('output_tokens', 0)

@@ -93,3 +93,69 @@ class CommandTests(TestCase):
         with open(os.path.join(self.dir, 'ledger.jsonl'), encoding='utf-8') as fh:
             events = [json.loads(line)['event'] for line in fh]
         self.assertEqual(events.count('reserve'), events.count('settle'))
+
+
+class HeadroomTests(SimpleTestCase):
+    """Потолок с запасом: последний вызов не начинается впритык к потолку (20.12.2026)."""
+
+    def setUp(self):
+        self.path = os.path.join(tempfile.mkdtemp(), 'ledger.jsonl')
+
+    def test_call_that_fits_only_without_headroom_is_refused(self):
+        ledger = Ledger(self.path, 500, 'main', 500)
+        ledger.settle(ledger.reserve(Decimal('470'), 'A', 'C01', 1), Decimal('470'), True)
+        # 470 + 10 = 480 < 500, но запас 25 ₽ не помещается.
+        with self.assertRaises(StopBudget):
+            ledger.reserve(Decimal('10'), 'B', 'C01', 1)
+        ledger.reserve(Decimal('4'), 'B', 'C01', 1)
+
+    def test_diag_stage_keeps_its_own_headroom(self):
+        ledger = Ledger(self.path, 500, 'diag', 20)
+        ledger.reserve(Decimal('18'), 'A', 'C01', 1)
+        with self.assertRaises(StopBudget):
+            ledger.reserve(Decimal('1.5'), 'A', 'C01', 2)
+
+
+class NoRetriesTests(SimpleTestCase):
+    """Помощник и эксперимент: клиенты SDK без собственных повторов; остальное как было."""
+
+    def test_client_kwargs_only_inside_block(self):
+        from problems.ai import providers
+
+        self.assertEqual(providers.client_kwargs(), {})
+        with providers.no_retries():
+            self.assertEqual(providers.client_kwargs(), {'max_retries': 0})
+        self.assertEqual(providers.client_kwargs(), {})
+
+    def test_glm_client_gets_zero_retries_from_assistant(self):
+        from unittest.mock import MagicMock, patch
+
+        import openai
+
+        from problems.ai import providers
+
+        seen = []
+
+        class Spy:
+            def __init__(self, **kw):
+                seen.append(kw)
+                self.chat = MagicMock()
+                self.chat.completions.create.return_value = MagicMock(
+                    usage=None, choices=[])
+
+        prov = providers.GLMProvider()
+        with patch.object(openai, 'OpenAI', Spy), patch.object(prov, 'api_key', return_value='k'):
+            prov.complete(['s'], 'u', None, 'glm-5.3', 10)
+            with providers.no_retries():
+                prov.complete(['s'], 'u', None, 'glm-5.3', 10)
+        self.assertNotIn('max_retries', seen[0])
+        self.assertEqual(seen[1]['max_retries'], 0)
+
+    def test_assistant_wraps_model_call(self):
+        import inspect
+
+        from catalog import coach
+        from catalog.assistant import service
+
+        self.assertIn('providers.no_retries()', inspect.getsource(service._ask_model))
+        self.assertIn('providers.no_retries()', inspect.getsource(coach.respond))
