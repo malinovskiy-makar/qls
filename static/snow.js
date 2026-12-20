@@ -4,7 +4,7 @@
  * config.context_processors). По умолчанию снегопад ВЫКЛЮЧЕН: это игрушка,
  * на которую человек соглашается сам; выбор помнится в localStorage.
  *
- * Бережём компьютер: один <canvas> и одна заливка на кадр, не больше 80
+ * Бережём компьютер: один <canvas> и одна обводка на кадр, не больше 80
  * снежинок (от площади экрана), 30 кадров в секунду, плотность пикселей не
  * выше 1,5, пауза на скрытой вкладке. При «уменьшить движение» в системе не
  * запускается вовсе. Замер 19.12 (1920×1080, браузер без видеокарты, худший
@@ -29,9 +29,23 @@
     ctx = cv.getContext('2d');
   }
   function make(anywhere) {
-    var r = 1 + Math.random() * 2.4;
-    return { x: Math.random() * W, y: anywhere ? Math.random() * H : -5, r: r,
-             vy: 12 + r * 14 + Math.random() * 10, ph: Math.random() * 6.28, amp: 8 + Math.random() * 18 };
+    // 20.12.2026: снежинки, а не точки (решение владельца): шесть лучей с веточками.
+    var r = 3 + Math.random() * 4;
+    return { x: Math.random() * W, y: anywhere ? Math.random() * H : -10, r: r,
+             vy: 10 + r * 6 + Math.random() * 10, ph: Math.random() * 6.28, amp: 8 + Math.random() * 18,
+             a: Math.random() * 1.05, va: (Math.random() - 0.5) * 0.8 };
+  }
+  // Одна снежинка: шесть лучей, на каждом пара веточек. Всё в общий путь кадра,
+  // поэтому обводка по-прежнему одна на кадр.
+  function flake(x, y, r, a) {
+    for (var k = 0; k < 6; k++) {
+      var t = a + k * 1.0472, c = Math.cos(t), s = Math.sin(t);
+      var ex = x + c * r, ey = y + s * r;
+      ctx.moveTo(x, y); ctx.lineTo(ex, ey);
+      var bx = x + c * r * 0.55, by = y + s * r * 0.55, b = r * 0.35;
+      ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(t + 0.7) * b, by + Math.sin(t + 0.7) * b);
+      ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(t - 0.7) * b, by + Math.sin(t - 0.7) * b);
+    }
   }
   function size() {
     var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -48,17 +62,17 @@
     var dt = Math.min((t - last) / 1000 || 0, 0.1);
     last = t;
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.1;
+    ctx.lineCap = 'round';
     ctx.beginPath();
     for (var i = 0; i < flakes.length; i++) {
       var f = flakes[i];
-      f.y += f.vy * dt; f.ph += dt * 0.8;
-      if (f.y > H + 5) flakes[i] = f = make(false);
-      var x = f.x + Math.sin(f.ph) * f.amp;
-      ctx.moveTo(x + f.r, f.y);
-      ctx.arc(x, f.y, f.r, 0, 6.283);
+      f.y += f.vy * dt; f.ph += dt * 0.8; f.a += f.va * dt;
+      if (f.y > H + 10) flakes[i] = f = make(false);
+      flake(f.x + Math.sin(f.ph) * f.amp, f.y, f.r, f.a);
     }
-    ctx.fill();
+    ctx.stroke();
   }
   function start() {
     if (raf || reduce.matches || document.hidden) return;

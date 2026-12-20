@@ -166,7 +166,7 @@ class HomePageTests(TestCase):
         self.assertNotIn('Кто делает Weconomics', html)
         self.assertNotIn('id="team"', html)
         self.assertIn('id="socials"', html)
-        self.assertIn('Где нас читать', html)
+        self.assertIn('Мы в&nbsp;соцсетях', html)
 
     def test_social_without_url_is_hidden_with_its_footnote(self):
         only_tg = tuple(s for s in home_data.SOCIALS if s['key'] == 'tg')
@@ -187,7 +187,7 @@ class HomePageTests(TestCase):
             html = self.client.get('/').content.decode()
         self.assertIn('id="askf" action="/catalog/" method="get">', html)
         self.assertNotIn('data-endpoint', html)
-        self.assertIn('Помощник ещё учится', html)
+        self.assertNotIn('Помощник ещё учится', html)  # строку сняли 20.12.2026
 
     def test_assistant_window_with_endpoint_talks_to_it(self):
         """Адрес задан: окно отправляет вопрос помощнику (нужен CSRF), пометок «в разработке» нет."""
@@ -203,3 +203,15 @@ class HomePageTests(TestCase):
         self.assertIn('home/home.css', html)
         self.assertIn('home/home.js', html)
         self.assertNotIn('fonts.googleapis.com', html)
+
+    def test_separate_assistant_window_link_only_when_configured(self):
+        """Место под отдельное окно помощника (20.12.2026): адрес задан — ссылка есть, пусто — нет."""
+        with self.settings(ASSISTANT_WINDOW_URL=''):
+            self.assertNotIn('class="ask-win"', self.client.get('/').content.decode())
+        with self.settings(ASSISTANT_WINDOW_URL='/assistant/'):
+            self.assertIn('<a class="ask-win" href="/assistant/">', self.client.get('/').content.decode())
+
+    def test_tag_count_sits_next_to_themes(self):
+        """Число тегов карты стоит в статистике рядом с темами (20.12.2026)."""
+        html = self.client.get('/').content.decode()
+        self.assertIn('на&nbsp;карте тем</span>', html)

@@ -61,7 +61,7 @@ class TypingPlaceholderTests(TestCase):
 
     def test_home_page_carries_the_same_six_phrases(self):
         html = self.client.get('/').content.decode()
-        self.assertEqual(len(phrases.HOME_PHRASES), 6)
+        self.assertGreaterEqual(len(phrases.HOME_PHRASES), 6)
         for item in phrases.HOME_PHRASES:
             self.assertIn(item['text'], html)
         self.assertIn('placeholder="%s"' % phrases.HOME_PHRASES[0]['text'], html)

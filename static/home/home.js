@@ -81,18 +81,22 @@
   var ax=el('g',{class:'c2-axes'});el('line',{x1:X(0),y1:Y(0),x2:X(100)+18,y2:Y(0),'marker-end':'url(#c2arr)'},ax);el('line',{x1:X(0),y1:Y(0),x2:X(0),y2:Y(100)-18,'marker-end':'url(#c2arr)'},ax);
   var nums=el('g',{class:'c2-num'});for(v=10;v<100;v+=10){el('line',{x1:X(v),y1:Y(0),x2:X(v),y2:Y(0)+4,class:'c2-tick'},nums);el('text',{x:X(v),y:Y(0)+17,'text-anchor':'middle',id:'qx'+v},nums,v);if(v%20===0){el('line',{x1:X(0)-4,y1:Y(v),x2:X(0),y2:Y(v),class:'c2-tick'},nums);el('text',{x:X(0)-8,y:Y(v)+3.5,'text-anchor':'end',id:'py'+v},nums,v)}}
   el('text',{x:X(0)-8,y:Y(0)+17,'text-anchor':'end'},nums,'0');
+  // крайние точки спроса: P = 100 при Q = 0 и Q = 100 при P = 0 (20.12.2026)
+  el('line',{x1:X(100),y1:Y(0),x2:X(100),y2:Y(0)+4,class:'c2-tick'},nums);el('text',{x:X(100),y:Y(0)+17,'text-anchor':'middle'},nums,'100');
+  el('line',{x1:X(0)-4,y1:Y(100),x2:X(0),y2:Y(100),class:'c2-tick'},nums);el('text',{x:X(0)-8,y:Y(100)+3.5,'text-anchor':'end'},nums,'100');
   el('text',{class:'c2-axn',x:X(100)+26,y:Y(0)+5},null,'Q');el('text',{class:'c2-axn',x:X(0)-6,y:Y(100)-24},null,'P');
   var gb=el('line',{class:'c2-guide'}),gs=el('line',{class:'c2-guide'}),gq=el('line',{class:'c2-guide'});
   el('line',{class:'c2-d',x1:X(0),y1:Y(100),x2:X(100),y2:Y(0)});el('line',{class:'c2-s',x1:X(0),y1:Y(0),x2:X(100),y2:Y(100)});
   var st=el('line',{class:'c2-st'}),sthit=el('line',{class:'c2-hit'});
   el('text',{class:'c2-name c2-dn',x:X(97),y:Y(3)-10},null,'D');el('text',{class:'c2-name c2-sn',x:X(97),y:Y(97)+18},null,'S');var stn=el('text',{class:'c2-name c2-sn'},null,'S + t');
-  var lb=el('text',{class:'c2-coord','text-anchor':'end'}),ls=el('text',{class:'c2-coord','text-anchor':'end'}),lq=el('text',{class:'c2-coord','text-anchor':'middle'});
+  var lb=el('text',{class:'c2-coord','text-anchor':'end'}),ls=el('text',{class:'c2-coord','text-anchor':'end'}),lq=el('text',{class:'c2-coord','text-anchor':'middle'}),lq0=el('text',{class:'c2-coord','text-anchor':'middle'});
   var pB=el('circle',{class:'c2-pd',r:4}),pS=el('circle',{class:'c2-ps-pt',r:4});
   var seg=el('line',{class:'c2-seg'}),hl=el('text',{class:'c2-hlab'}),hd=el('circle',{class:'c2-handle',r:9,tabindex:0,role:'slider','aria-label':'Налог t','aria-valuemin':0,'aria-valuemax':80});
   // легенда, как в calc2
   var lg=el('g',{class:'c2-leg',transform:'translate('+(X(100)-96)+','+Y(66)+')'});el('rect',{class:'c2-leg-bg',x:0,y:0,width:92,height:112,rx:5},lg);
   [['CS','c2-sw-cs'],['PS','c2-sw-ps'],['Tx','c2-sw-tx'],['DWL','c2-sw-dw']].forEach(function(r,i){el('rect',{class:r[1],x:11,y:14+i*24,width:12,height:12,rx:2},lg);el('text',{class:'c2-leg-t',x:31,y:25+i*24},lg,r[0])});
-  // подпись точки как в учебнике: индекс у буквы, а не у числа (P_b = 60)
+  // подпись точки как в учебнике: индекс у буквы, а не у числа (P_d = 60). Цена покупателя — P_d, продавца — P_s,
+  // объём с налогом — Q_t, без налога — Q_0 (решение владельца 20.12.2026)
   function sub(e,v,i,n){e.textContent='';el('tspan',{'font-style':'italic'},e,v);el('tspan',{dy:4,'font-size':'9.5'},e,i);el('tspan',{dy:-4},e,'\u00a0=\u00a0'+n)}
   function L2(e,a,b){e.setAttribute('x1',X(a[0]));e.setAttribute('y1',Y(a[1]));e.setAttribute('x2',X(b[0]));e.setAttribute('y2',Y(b[1]))}
   var cur=20;
@@ -104,16 +108,17 @@
    A.ps.setAttribute('points',pts([[0,ps],[q,ps],[0,0]]));A.dw.setAttribute('points',pts([[q,pb],[q,ps],[50,50]]));
    L2(st,[0,t],[100-t,100]);L2(sthit,[0,t],[100-t,100]);st.style.opacity=t?1:0;stn.style.opacity=t>3?1:0;stn.setAttribute('x',X(100-t)-34);stn.setAttribute('y',Y(100)+14);
    L2(gb,[0,pb],[q,pb]);L2(gs,[0,ps],[q,ps]);L2(gq,[q,ps],[q,0]);
-   sub(lb,'P','b',n1(pb));lb.setAttribute('x',X(0)-8);lb.setAttribute('y',Y(pb)+4);
+   sub(lb,'P','d',n1(pb));lb.setAttribute('x',X(0)-8);lb.setAttribute('y',Y(pb)+4);
    sub(ls,'P','s',n1(ps));ls.setAttribute('x',X(0)-8);ls.setAttribute('y',Y(ps)+4);ls.style.opacity=t?1:0;
-   sub(lq,'Q','1',n1(q));lq.setAttribute('x',X(q));lq.setAttribute('y',Y(0)+17);
+   sub(lq,'Q',t?'t':'0',n1(q));lq.setAttribute('x',X(q));lq.setAttribute('y',Y(0)+17);
+   sub(lq0,'Q','0','50');lq0.setAttribute('x',X(50));lq0.setAttribute('y',Y(0)+34);lq0.style.opacity=t>3?1:0;
    // прячем обычные деления, на которые наезжают подписи точек
-   for(var v=10;v<100;v+=10){var a=document.getElementById('qx'+v);if(a)a.style.opacity=Math.abs(v-q)<4?0:1;var b=document.getElementById('py'+v);if(b)b.style.opacity=(Math.abs(v-pb)<4||(t&&Math.abs(v-ps)<4))?0:1}
+   for(var v=10;v<100;v+=10){var a=document.getElementById('qx'+v);if(a)a.style.opacity=(Math.abs(v-q)<4||(t>3&&v===50))?0:1;var b=document.getElementById('py'+v);if(b)b.style.opacity=(Math.abs(v-pb)<4||(t&&Math.abs(v-ps)<4))?0:1}
    pB.setAttribute('cx',X(q));pB.setAttribute('cy',Y(pb));pS.setAttribute('cx',X(q));pS.setAttribute('cy',Y(ps));
    seg.setAttribute('x1',X(q));seg.setAttribute('x2',X(q));seg.setAttribute('y1',Y(pb));seg.setAttribute('y2',Y(ps));seg.style.opacity=t?1:0;
    hd.setAttribute('cx',X(q));hd.setAttribute('cy',Y(50));hd.setAttribute('aria-valuenow',t);
    hl.setAttribute('x',X(q)+15);hl.setAttribute('y',Y(50)+4);hl.textContent='';hl.appendChild(document.createTextNode(''));var it=el('tspan',{'font-style':'italic'},hl,'t');hl.appendChild(document.createTextNode('='+t));
-   document.getElementById('tv').textContent=t;['vcs','vps','vtx','vdw'].forEach(function(id,i){document.getElementById(id).textContent=fmt([cs,pr,txv,dw][i])});
+   ['vcs','vps','vtx','vdw'].forEach(function(id,i){document.getElementById(id).textContent=fmt([cs,pr,txv,dw][i])});
   }
   var drag=null;
   function sp(e){var p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;p=p.matrixTransform(svg.getScreenCTM().inverse());return{q:(p.x-L)*100/Wd,p:(T+Hd-p.y)*100/Hd}}
@@ -128,10 +133,10 @@
  // ── Wecon Rush: выбранное время меняет заголовок, таймер и вид ответа (режимы — game/config.py; вопросы — образцы вида ответа, не из пула) ──
  (function(){
   var M=[
-   {min:1,t:'1\u00a0минута',m:'ПУЛЯ · ВЕРНО ИЛИ НЕВЕРНО · ТРИ ЖИЗНИ',q:'Потоварный налог всегда целиком платит покупатель.',a:'<div class="opts two"><div class="o big">Верно</div><div class="o big sel">Неверно</div></div>'},
-   {min:2,t:'2\u00a0минуты',m:'БЛИЦ · ОДИН ВАРИАНТ',q:'Спрос Q = 100 − P, предложение Q = P. Равновесная цена?',a:'<div class="opts four"><div class="o"><i class="bx r"></i>25</div><div class="o sel"><i class="bx r"></i>50</div><div class="o"><i class="bx r"></i>75</div><div class="o"><i class="bx r"></i>100</div></div>'},
-   {min:5,t:'5\u00a0минут',m:'РАПИД · ВСЕ ВЕРНЫЕ ВАРИАНТЫ',q:'Ввели потоварный налог. Что верно?',a:'<div class="opts four"><div class="o sel"><i class="bx c"></i>Продажи падают</div><div class="o sel"><i class="bx c"></i>Цена для покупателя растёт</div><div class="o"><i class="bx c"></i>Излишек продавцов растёт</div><div class="o"><i class="bx c"></i>Потерь общества нет</div></div>'},
-   {min:10,t:'10\u00a0минут',m:'КЛАССИКА · ОТВЕТ ЧИСЛОМ',q:'Налог 20 с единицы на рынке Q = 100 − P и Q = P. Сколько единиц продадут?',a:'<div class="num"><span>40</span><em>Enter, чтобы ответить</em></div>'}
+   {min:1,t:'1\u00a0минута',m:'ПУЛЯ. ВЕРНО ИЛИ НЕВЕРНО, ТРИ ЖИЗНИ',q:'Потоварный налог всегда целиком платит покупатель.',a:'<div class="opts two"><div class="o big">Верно</div><div class="o big sel">Неверно</div></div>'},
+   {min:2,t:'2\u00a0минуты',m:'БЛИЦ. ОДИН ВАРИАНТ',q:'Спрос Q = 100 − P, предложение Q = P. Равновесная цена?',a:'<div class="opts four"><div class="o"><i class="bx r"></i>25</div><div class="o sel"><i class="bx r"></i>50</div><div class="o"><i class="bx r"></i>75</div><div class="o"><i class="bx r"></i>100</div></div>'},
+   {min:5,t:'5\u00a0минут',m:'РАПИД. ВСЕ ВЕРНЫЕ ВАРИАНТЫ',q:'Ввели потоварный налог. Что верно?',a:'<div class="opts four"><div class="o sel"><i class="bx c"></i>Продажи падают</div><div class="o sel"><i class="bx c"></i>Цена для покупателя растёт</div><div class="o"><i class="bx c"></i>Излишек продавцов растёт</div><div class="o"><i class="bx c"></i>Потерь общества нет</div></div>'},
+   {min:10,t:'10\u00a0минут',m:'КЛАССИКА. ОТВЕТ ЧИСЛОМ',q:'Налог 20 с единицы на рынке Q = 100 − P и Q = P. Сколько единиц продадут?',a:'<div class="num"><span>40</span></div>'}
   ];
   var bs=document.querySelectorAll('#mm button'),big=document.getElementById('rbig'),rq=document.getElementById('rq'),clk=document.getElementById('rclock'),cur=0,auto=null;
   function pick(i){cur=i;var m=M[i];bs.forEach(function(b,j){b.setAttribute('aria-pressed',i===j)});big.innerHTML=m.t+'<em>.</em>';

@@ -5,7 +5,7 @@
 {% comment %}
 НОВАЯ ГЛАВНАЯ (19.12.2026, тред «Редизайн главной»; макет redesign/home6 в общей папке проекта).
 Первый экран: лозунг и окно помощника (адрес — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос
-уходит в поиск каталога, и это написано под окном). Три главы по лозунгу: «Решай» (умный поиск, числа, карта тем, Wecon Rush),
+уходит в поиск каталога; строку «Помощник ещё учится» под окном сняли 20.12.2026 по решению владельца). Три главы по лозунгу: «Решай» (умный поиск, числа, карта тем, Wecon Rush),
 «Разбирайся» (подсказки, помощник, решение; тесты без таймера; «Графики»), «Побеждай» (олимпиады
 и «Что нового»). Ниже — соцсети. Раздел «Кто делает Weconomics» снят 19.12.2026 до хороших фото
 (решение владельца в треде «Редизайн главной»); данные команды ждут в catalog/home_data.py.
@@ -40,6 +40,7 @@ body.home6 {
 body.home6 > main.h6 { display: block; max-width: none; padding: 0; margin: 0; }
 /* Полоса между страницей и подвалом с документами, как была на прежней главной. */
 body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
+body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; line-height: 1.4; color: var(--home-text-2); }
 {% endblock %}
 
 {% block content %}
@@ -51,11 +52,11 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
   <span><b>Решай<em>.</em></b></span><span><b>Разбирайся<em>.</em></b></span><span><b>Побеждай<em>.</em></b></span>
  </h1>
  {% comment %}Окно помощника. Адрес эндпоинта — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос уходит
-    в поиск каталога, и под окном честно написано, что помощник ещё учится. Договор — home.js.{% endcomment %}
+    в поиск каталога (пометка «в разработке» у названия окна). Договор — home.js.{% endcomment %}
  <div class="under">
   <form class="ask" id="askf" action="/catalog/" method="get"{% if assistant_url %} data-endpoint="{{ assistant_url }}"{% endif %}>
    {% if assistant_url %}{% csrf_token %}{% endif %}
-   <div class="ask-top"><span class="ask-k" id="ask-k"><i aria-hidden="true"></i>Помощник Weconomics</span>{% if not assistant_url %}<span class="ask-s">в&nbsp;разработке</span>{% endif %}<button type="button" class="ask-new" id="asknew" hidden>Новый разговор</button></div>
+   <div class="ask-top"><span class="ask-k" id="ask-k"><i aria-hidden="true"></i>Помощник Weconomics</span>{% if not assistant_url %}<span class="ask-s">в&nbsp;разработке</span>{% endif %}<button type="button" class="ask-new" id="asknew" hidden>Новый разговор</button>{% if assistant_window_url %}<a class="ask-win" href="{{ assistant_window_url }}">Открыть отдельным окном<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>{% endif %}</div>
    <div class="ask-log" id="asklog" aria-live="polite" hidden></div>
    <div class="ask-row"><input name="q" type="text" id="ask" placeholder="Спроси о&nbsp;задачах или подготовке" aria-labelledby="ask-k" autocomplete="off" autofocus><button type="submit">Спросить</button></div>
    <div class="ask-chips" id="askchips" role="group" aria-label="Примеры вопросов">
@@ -65,7 +66,6 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
     <button type="button" data-q="Я в 9 классе. С чего начать подготовку?">Я в&nbsp;9 классе, с&nbsp;чего начать?</button>
    </div>
   </form>
-  {% if not assistant_url %}<p class="ask-note">Помощник ещё учится. Пока по&nbsp;вопросу откроются подходящие задачи каталога.</p>{% endif %}
  </div>
  <a class="cue" href="#ch1" aria-label="Дальше: что есть на сайте"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5 12 19l6.5-6.5"/></svg></a>
 </section>
@@ -75,13 +75,14 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
  <h2 class="ch-w" id="ch1-t">Решай<em>.</em></h2>
  <p class="ch-l">Олимпиадные задачи по&nbsp;экономике собраны в&nbsp;одном месте. Ищи как удобно: по&nbsp;смыслу или по&nbsp;словам, по&nbsp;описанию или по&nbsp;темам.</p>
  <form class="search" action="/catalog/" method="get" role="search">
-  <label class="search-k" for="q">Умный поиск<span>попробуй</span></label>
+  <label class="search-k" for="q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>Умный поиск<span>по&nbsp;смыслу, а&nbsp;не&nbsp;только по&nbsp;словам</span></label>
   <div class="search-row"><input name="q" type="search" id="q" placeholder="{{ home_phrases.0.text }}" autocomplete="off"><button type="submit">Найти</button></div>
  </form>
  <div class="nums">
   <a href="/catalog/"><b>{{ problems_count }}</b><span>{{ problems_n|plural_ru:"задача,задачи,задач" }} в&nbsp;каталоге</span></a>
   {% if solutions_n %}<a href="/catalog/?has_solution=1"><b>{{ solutions_count }}</b><span>с&nbsp;разобранным решением</span></a>{% endif %}
   <a href="/catalog/map/"><b>{{ map_stats.themes }}</b><span>{{ map_stats.themes|plural_ru:"тема,темы,тем" }} в&nbsp;пяти блоках</span></a>
+  {% if map_stats.tags %}<a href="/catalog/map/"><b>{{ map_stats.tags }}</b><span>{{ map_stats.tags|plural_ru:"тег,тега,тегов" }} на&nbsp;карте тем</span></a>{% endif %}
   {% if olympiads_n %}<a href="/olympiads/"><b>{{ olympiads_n }}</b><span>{{ olympiads_n|plural_ru:"олимпиада,олимпиады,олимпиад" }} в&nbsp;справочнике</span></a>{% endif %}
  </div>
 </section>
@@ -102,7 +103,7 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
 <section class="sub wrap" id="rush" aria-labelledby="rush-t">
  <div class="rush">
   <div class="rush-l">
-   <span class="k">WECON RUSH</span>
+   <span class="k">{% include "_rush_logo.html" with extra="rush-logo--home" %}</span>
    <h2 id="rush-t">Решай на&nbsp;скорость</h2>
    <div class="big" id="rbig">1&nbsp;минута<em>.</em></div>
    <div class="clock" aria-hidden="true"><i id="rclock"></i></div>
@@ -130,14 +131,13 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
  </ol>
  <div class="cat">
   <p>Так устроена каждая задача в&nbsp;каталоге.</p>
-  <a class="obtn big" href="/catalog/">Открыть каталог задач</a>
+  <a class="obtn" href="/catalog/">Открыть каталог задач</a>
  </div>
 </section>
 
 <section class="sub wrap tests" id="tests" aria-labelledby="tests-t">
  <div>
-  <span class="k">ТЕСТЫ БЕЗ ТАЙМЕРА</span>
-  <h2 id="tests-t">Тест за&nbsp;тестом, в&nbsp;своём темпе</h2>
+  <h2 id="tests-t">Тесты без&nbsp;таймера, в&nbsp;своём темпе</h2>
   <ul>
    <li><b>Без таймера.</b> Решаешь, пока не&nbsp;будешь уверен</li>
    <li><b>Без конца.</b> Закончил тест, и&nbsp;следующий по&nbsp;той&nbsp;же теме уже готов</li>
@@ -154,20 +154,19 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
  </div>
 </section>
 
-<section class="sub wrap" id="mkt" aria-label="Рынок с налогом, как в «Графиках»">
+<section class="sub wrap mkt" id="mkt" aria-labelledby="mkt-t">
+ <div class="mkt-head"><h2 id="mkt-t">Графики, которые можно двигать</h2><a class="obtn" href="/calc2/">Открыть в&nbsp;Графиках</a></div>
  <div class="cv2">
-  <div class="cv2-bar"><span class="cv2-k">Совершенная конкуренция</span><b>Налоги и&nbsp;субсидии</b><span class="cv2-f"><i>D</i>: <i>P</i>&nbsp;=&nbsp;100&nbsp;−&nbsp;<i>Q</i></span><span class="cv2-f"><i>S</i>: <i>P</i>&nbsp;=&nbsp;<i>Q</i></span><span class="cv2-f"><i>t</i>&nbsp;=&nbsp;<b id="tv">20</b></span><a class="cv2-go" href="/calc2/">Открыть в&nbsp;Графиках</a></div>
   <div class="cv2-body">
    <svg viewBox="0 0 900 470" id="msvg" role="img" aria-label="Спрос, предложение и налог, как в Графиках. Ручку налога можно тянуть"></svg>
    <div class="cv2-out">
-    <div><span>Излишек покупателей</span><b id="vcs">800</b></div>
-    <div><span>Излишек продавцов</span><b id="vps">800</b></div>
-    <div><span>Налог в&nbsp;бюджет</span><b id="vtx">800</b></div>
-    <div class="dw"><span>Потери общества</span><b id="vdw">100</b></div>
+    <div><span>Излишек покупателей, CS</span><b id="vcs">800</b></div>
+    <div><span>Излишек продавцов, PS</span><b id="vps">800</b></div>
+    <div><span>Налог в&nbsp;бюджет, Tx</span><b id="vtx">800</b></div>
+    <div class="dw"><span>Потери общества, DWL</span><b id="vdw">100</b></div>
    </div>
   </div>
  </div>
- <p class="note">Это модель из&nbsp;«Графиков»: там&nbsp;же монополия, потолок цены и&nbsp;другие сюжеты.</p>
 </section>
 
 {# ═══ 3. ПОБЕЖДАЙ: олимпиады и «Что нового» ═══ #}
@@ -193,6 +192,7 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
 <section class="news" id="news" aria-labelledby="news-t">
  <div class="wrap news-head"><h2 id="news-t">Что нового</h2><div class="arr"><button type="button" id="nprev" aria-label="Назад">←</button><button type="button" id="nnext" aria-label="Вперёд">→</button></div></div>
  <div class="track" id="track" tabindex="0" aria-label="Новости, листаются вбок">
+  <a class="card" href="https://t.me/weconomics_ru" rel="noopener" target="_blank"><span class="tag tgn">Telegram</span><span class="when">Мир олимпиад</span><h3>Новости олимпиад</h3><p>Даты регистраций, итоги туров, разборы свежих заданий. Всё, что происходит в&nbsp;олимпиадах, выходит в&nbsp;нашем канале.</p><span class="more">Читать в&nbsp;Telegram&nbsp;→</span></a>
   <a class="card" href="/olympiads/"><span class="tag site">На сайте</span><span class="when">Олимпиады</span><h3>Календарь сезона</h3><p>Даты туров, льготы вузов и&nbsp;задачи прошлых лет по&nbsp;каждой олимпиаде в&nbsp;одном разделе.</p><span class="more">Открыть&nbsp;→</span></a>
   <a class="card" href="/catalog/map/"><span class="tag site">На сайте</span><span class="when">Каталог</span><h3>Карта тем</h3><p>{{ map_stats.themes }} {{ map_stats.themes|plural_ru:"тема,темы,тем" }} и&nbsp;{{ map_stats.tags }} {{ map_stats.tags|plural_ru:"тег,тега,тегов" }} в&nbsp;пяти блоках: микро, макро, финансы, математика и&nbsp;прочее. Нажми на&nbsp;тему, и&nbsp;откроются её задачи.</p><span class="more">Открыть карту&nbsp;→</span></a>
   <a class="card" href="/game/"><span class="tag site">На сайте</span><span class="when">Wecon Rush</span><h3>Дуэли на&nbsp;скорость</h3><p>Короткие задачи на&nbsp;время. Кинь ссылку другу и&nbsp;решайте один набор наперегонки.</p><span class="more">Сыграть&nbsp;→</span></a>
@@ -203,12 +203,11 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
 </section>
 
 {% if socials %}<section class="sub wrap socs" id="socials" aria-labelledby="soc-t">
- <h2 class="soc-t" id="soc-t">Где нас читать</h2>
+ <h2 class="soc-t" id="soc-t">Мы в&nbsp;соцсетях</h2>
  <div class="soc">
-  {% for s in socials %}<a href="{{ s.url }}" class="{{ s.key }}" rel="noopener" target="_blank"><span class="k">{{ s.label }}{% if s.key == 'ig' %}<sup>*</sup>{% endif %}</span><b>{{ s.handle }}</b><span class="d">{{ s.about }}</span></a>
+  {% for s in socials %}<a href="{{ s.url }}" class="{{ s.key }}" rel="noopener" target="_blank"><span class="k"><svg class="soc-i" viewBox="0 0 24 24" aria-hidden="true">{% if s.key == 'tg' %}<path d="M21.5 4.2 2.9 11.4c-1 .4-1 1.6 0 1.9l4.6 1.5 1.8 5.6c.2.7 1.1.9 1.6.4l2.6-2.4 4.7 3.5c.6.4 1.4.1 1.6-.6l3.3-15.6c.2-.9-.7-1.7-1.6-1.3zM9.6 14.4l8.1-6.6-6.5 7.7-.3 3.1z"/>{% elif s.key == 'tt' %}<path d="M16.6 3c.4 2.4 1.8 3.9 4.2 4v3.1c-1.5.1-2.9-.4-4.1-1.2v6.3c0 4-3.3 6.4-6.6 5.7-3.9-.8-5.3-5.7-2.6-8.4 1.2-1.2 2.9-1.8 4.6-1.5v3.3c-.6-.2-1.3-.2-1.9.1-1.5.7-1.6 2.9-.2 3.7 1.4.8 3.4-.1 3.4-2.1V3z"/>{% elif s.key == 'ig' %}<path d="M7.5 2.5h9a5 5 0 0 1 5 5v9a5 5 0 0 1-5 5h-9a5 5 0 0 1-5-5v-9a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v9a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3v-9a3 3 0 0 0-3-3zM12 7.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM17.3 5.6a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2z"/>{% endif %}</svg>{{ s.label }}{% if s.key == 'ig' %}<sup>*</sup>{% endif %}</span><b>{{ s.handle }}</b><span class="d">{{ s.about }}</span></a>
   {% endfor %}
  </div>
- {% for s in socials %}{% if s.key == 'ig' %}<p class="soc-note"><sup>*</sup>Instagram принадлежит компании Meta, которая признана экстремистской организацией и&nbsp;запрещена в&nbsp;России.</p>{% endif %}{% endfor %}
 </section>{% endif %}
 <nav class="rail" id="rail" aria-label="Главы"><a href="#ch1">Решай</a><a href="#ch2">Разбирайся</a><a href="#ch3">Побеждай</a></nav>
 {% endblock %}
@@ -219,4 +218,4 @@ body.home6 > main.h6 { border-bottom: 1px solid var(--home-line); }
 <script defer src="{% static 'catalog/js/topic_map_preview.js' %}"></script>
 {% endblock %}
 
-{% block site_footer %}{% include '_site_footer.html' %}{% endblock %}
+{% block site_footer %}{% include '_site_footer.html' %}{% comment %}Сноска про Meta — ниже нижней черты, мелким текстом (решение владельца 20.12.2026).{% endcomment %}{% for s in socials %}{% if s.key == 'ig' %}<p class="home-ig-note">* Instagram принадлежит компании Meta, которая признана экстремистской организацией и&nbsp;запрещена в&nbsp;России.</p>{% endif %}{% endfor %}{% endblock %}
