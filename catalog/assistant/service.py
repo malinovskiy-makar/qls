@@ -92,7 +92,7 @@ def tour_active(user, message=''):
     from problems.models_platform import ExamAttempt
 
     running = Q(expires_at__gt=now(), submitted_at__isnull=True)
-    return bool(policy.TOUR_WORDS.search(message or '')
+    return bool(policy.looks_like_tour(message or '')
                 or ExamAttempt.objects.filter(running, student=user).exists()
                 or TrainingAttempt.objects.filter(running, user=user, with_timer=True).exists())
 

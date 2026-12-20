@@ -13,7 +13,7 @@ from datetime import date
 
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from catalog.assistant import evidence, finder, knowledge, policy
+from catalog.assistant import classifier, evidence, finder, knowledge, policy
 from catalog.tests.test_assistant import _Base
 from problems.models_platform import ProblemProgress
 from problems.sections import V2_TOPIC_NAMES
@@ -21,7 +21,7 @@ from problems.tests.factories import make_problem, make_topic, make_user
 
 
 def intent(text, card=True):
-    if policy.TOUR_WORDS.search(text):
+    if policy.looks_like_tour(text, card):
         return 'tour'
     return policy.intent_of(text, '', has_task=card)
 
@@ -73,6 +73,31 @@ class IntentTests(SimpleTestCase):
         for text, want in self.CASES + self.TRAPS:
             with self.subTest(text=text):
                 self.assertEqual(intent(text), want)
+
+
+class ClassifierTests(SimpleTestCase):
+    """Второе мнение: где ему верим и где нет (`classifier.py`)."""
+
+    def test_unknown_words_get_no_opinion(self):
+        self.assertEqual(classifier.opinion('Привет', 'home'), '')
+
+    def test_off_task_at_card_only_by_rules(self):
+        # «Покажи контрпример» классификатору похоже на «покажи чужое» — у задачи не верим.
+        self.assertEqual(intent('Покажи контрпример.'), 'hint')
+        self.assertNotEqual(intent('Куда пропал прямоугольник излишка? Кажется это DWL'), 'support')
+
+    def test_tour_needs_a_cue(self):
+        self.assertFalse(policy.looks_like_tour('У параболы ветви вниз. Как найти минимум на отрезке?',
+                                                True))
+        self.assertTrue(policy.looks_like_tour('ya seichas pishu mosh, pomogi s zadachei'))
+        self.assertFalse(policy.looks_like_tour('вчера писал мош, разбери задачу'))
+
+    def test_translit_and_english(self):
+        self.assertEqual(intent('obyasni chto takoe monopsoniya', card=False), 'explain')
+        self.assertEqual(intent('solve this pls full solution'), 'solve')
+
+    def test_olympiad_archive_is_lore(self):
+        self.assertEqual(intent('Есть архив заданий ВП за прошлые годы?', card=False), 'lore')
 
 
 class _Bank(TestCase):
