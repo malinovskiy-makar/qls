@@ -120,6 +120,17 @@ class FinderTests(_Bank):
         self.assertEqual(set(found), set(self.demand))
         self.assertEqual([p.difficulty for p in found], [1, 2, 3, 4, 5])
 
+    def test_unrated_goes_last_in_ladder(self):
+        # Показ 20.12.2026: задача без сложности стояла между ★★★ и ★★★★.
+        unrated = make_problem('Суммарный спрос без оценки сложности.', topic=self.topics[3])
+        unrated.difficulty = None
+        unrated.save(update_fields=['difficulty'])
+        self.demand[4].delete()
+        found, _, _ = finder.pick('Подбери мне пять задач на сложение спроса с возрастающей '
+                                  'сложностью')
+        self.assertEqual(found[-1], unrated)
+        self.assertEqual([p.difficulty for p in found[:-1]], [1, 2, 3, 5])
+
     def test_similar_but_with_taxes(self):
         found, req, notes = finder.pick('Найди похожую задачу, только чтобы там ещё были налоги',
                                         current=self.mono)

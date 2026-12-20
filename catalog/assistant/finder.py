@@ -159,11 +159,13 @@ def _has(problem_text, stem):
 def _difficulty_key(order, current_level):
     def key(item):
         level = item['p'].difficulty
+        # Задача без оценки сложности идёт в конец: в лесенке «от простой к сложной»
+        # она без звёзд посередине сбивала порядок (показ 20.12.2026).
         if order in ('ladder', 'easy'):
-            return level if level is not None else 3
+            return (level is None, level or 0)
         if order == 'hard':
-            return -(level if level is not None else 3)
-        return 0
+            return (level is None, -(level or 0))
+        return (False, 0)
     return key
 
 
