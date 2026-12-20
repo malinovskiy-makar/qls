@@ -314,6 +314,13 @@ class SourceQuestionEndpointTests(_Base):
         self.assertEqual(r.status_code, 423)
         net.assert_not_called()
 
+    @override_settings(ASSISTANT_SOURCE_CHECK=True)
+    def test_question_about_tour_rules_is_not_a_tour(self):
+        with patch.object(source_check, 'fetch_document', side_effect=OSError('нет сети')):
+            r = self.post('Я набрал 8 из 20 в первом туре финала МОШ 2026/27. Проверят второй тур?')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['status'], 'offline')
+
 
 class FragmentStepTests(_FragmentBase):
     """E16: шаг проверяет код, один вопрос о первом пробеле, жетон одноразовый."""
@@ -338,6 +345,11 @@ class FragmentStepTests(_FragmentBase):
         r = self.check(token=seen['token'], verdict='fix', text='125', branch='low').json()
         self.assertEqual(r['step_status'], 'ok')
         self.assertIn('подпиши', r['reply'])
+
+    def test_two_reads_in_one_second_give_two_tokens(self):
+        a = self.read(png({'ocr': '80'})).json()['token']
+        b = self.read(png({'ocr': '80'})).json()['token']
+        self.assertNotEqual(a, b)
 
     def test_token_is_single_use_and_bound_to_revision(self):
         seen = self.read(png({'ocr': '80'})).json()

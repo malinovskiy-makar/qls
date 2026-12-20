@@ -81,8 +81,10 @@ def api_source_check(request):
         raise Http404
     data = _body(request)
     question = str(data.get('q') or '')[:300]
-    # Тур проверяем ДО любого обращения к сети: на туре предметный запрос не уходит даже в поиск.
-    if service.tour_active(request.user, question):
+    # Тур проверяем ДО любого обращения к сети: на туре запрос не уходит даже в поиск. Только
+    # по базе (идущая попытка с таймером): вопрос «проверят ли второй тур» сам говорит о туре,
+    # и словесная примета закрыла бы вопрос о правилах ровно там, где он нужен.
+    if service.tour_active(request.user):
         return JsonResponse({'error': policy.TOUR_TEXT, 'error_kind': 'tour'}, status=423)
     if question:
         return JsonResponse(source_check.ask(question, season=str(data.get('season') or '')[:9]))

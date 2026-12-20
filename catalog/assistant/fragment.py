@@ -284,8 +284,13 @@ def read(user, problem, raw, kind='line', name=''):
     ms = int((time.monotonic() - started) * 1000)
     from catalog.assistant import context
 
+    import secrets
+
+    # n — случайная метка: два показа одного кадра в одну секунду дают РАЗНЫЕ жетоны,
+    # иначе одноразовость второго показа сработала бы на первом.
     token = signing.dumps({'u': user.pk, 'p': problem.pk, 'r': context.revision(problem),
-                           'k': kind, 't': seen['text'][:600], 'v': prov.name}, salt=SALT)
+                           'k': kind, 't': seen['text'][:600], 'v': prov.name,
+                           'n': secrets.token_hex(8)}, salt=SALT)
     return {'kind': kind, 'text': seen['text'], 'confidence': seen.get('confidence'),
             'provider': prov.name, 'ms': ms, 'rub': prov.rub_per_image, 'token': token}
 
