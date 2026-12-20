@@ -187,7 +187,7 @@ class QuotaTests(_Api):
         self.assertEqual(out['reply'], quota.DAY_TEXT)
         self.assertEqual(self.seen, [])
         self.assertEqual(out['quota_state']['day_left'], 0)
-        self.assertIn('remaining_today', out['quota_state'])
+        self.assertEqual(out['quota_state']['remaining_today'], 0)
 
     def test_navigation_does_not_spend_and_is_not_blocked(self, _now):
         self.spend(10)

@@ -197,7 +197,9 @@ class FindReplyTests(_Base):
         dot = SimpleNamespace(title='Сложение спроса с изломами.', statement='', difficulty=3)
         dots = SimpleNamespace(title='Восстановите спрос по рынку и...', statement='', difficulty=4)
         self.assertEqual(label(dot), 'Сложение спроса с изломами, ★★★')
-        self.assertEqual(label(dots), 'Восстановите спрос по рынку и…, ★★★★')
+        self.assertEqual(label(dots), 'Восстановите спрос по рынку и… ★★★★')
+        ask = SimpleNamespace(title='Страховая асимметрия?', statement='', difficulty=5)
+        self.assertEqual(label(ask), 'Страховая асимметрия? ★★★★★')
 
     def test_more_does_not_repeat_shown_and_says_when_none(self):
         # R8, C24 и C37: «ещё посложнее» и «полегче» возвращали те же задачи.

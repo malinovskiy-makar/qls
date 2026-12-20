@@ -71,6 +71,16 @@ class ExactPickTests(TestCase):
         self.assertEqual(pks, [tax.pk], notes)
         self.assertEqual(notes, [])
 
+    def test_best_matches_survive_the_400_slice(self):
+        # Проверка dev 20.12.2026: 400 задач темы с одним словом «спрос» по номеру
+        # вытесняли задачу про суммарный спрос групп с большим номером.
+        Problem.objects.bulk_create([Problem(statement='Спрос на товар %d при росте цены.' % i,
+                                             status=Problem.Status.PUBLISHED)
+                                     for i in range(401)])
+        target = make_problem('Суммарный спрос двух групп покупателей: сложите кривые.')
+        pks, notes = _pks('Подбери одну задачу на сложение спроса')
+        self.assertEqual(pks, [target.pk], notes)
+
     def test_hidden_match_stays_hidden(self):
         make_problem('Спрос при налоге на продажу.', status=Problem.Status.HIDDEN)
         make_problem('Рыночный спрос при росте доходов.')

@@ -17,7 +17,7 @@
 """
 import re
 
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.urls import reverse
 
 from problems.sections import V2_TOPIC_NAMES
@@ -237,8 +237,15 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
         exact = exact.filter(_text_q(stem))
     for stem in req['avoid']:
         exact = exact.exclude(_text_q(stem))
-    rows = list(exact.distinct().prefetch_related('topics')
-                .only('pk', 'title', 'statement', 'difficulty').order_by('pk')[:400])
+    # Срез — по числу совпавших слов просьбы, а не по номеру (проверка dev 20.12.2026):
+    # «сложение спроса» на настоящем банке давало первые 400 задач темы по номеру, и
+    # задачи про суммарный спрос с большими номерами в выборку не попадали.
+    hits = Value(0, output_field=IntegerField())
+    for stem in terms:
+        hits = hits + Case(When(_text_q(stem), then=Value(1)), default=Value(0),
+                           output_field=IntegerField())
+    rows = list(exact.distinct().annotate(hits=hits).prefetch_related('topics')
+                .only('pk', 'title', 'statement', 'difficulty').order_by('-hits', 'pk')[:400])
     if not rows:
         if req['must'] or req['avoid']:
             notes.append(relax_note(req))
@@ -388,7 +395,8 @@ def label(problem):
             title = title[:-3].rstrip() + '…'
         elif title.endswith('.'):
             title = title[:-1]
-        title += ', ' + '★' * problem.difficulty
+        # После «?», «!» и многоточия запятая лишняя: «Страховая асимметрия? ★★★★★».
+        title += (' ' if title.endswith(('?', '!', '…')) else ', ') + '★' * problem.difficulty
     return title
 
 
