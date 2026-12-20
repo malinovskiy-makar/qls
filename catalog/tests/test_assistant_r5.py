@@ -357,9 +357,11 @@ class RollbackOrderTests(_Base):
         values = [f.get_db_prep_save(f.pre_save(turn, True), connection) for f in fields]
         table = connection.ops.quote_name(ChatTurn._meta.db_table)
         cols = ', '.join(connection.ops.quote_name(f.column) for f in fields)
+        marks = ', '.join(['%s'] * len(fields))
+        # Имена таблицы и колонок из _meta модели и в кавычках, значения параметрами.
+        sql = 'INSERT INTO %s (%s) VALUES (%s)' % (table, cols, marks)  # nosec B608
         with connection.cursor() as cur:
-            cur.execute('INSERT INTO %s (%s) VALUES (%s)' % (table, cols, ', '.join(['%s'] * len(fields))),
-                        values)
+            cur.execute(sql, values)
         row = ChatTurn.objects.get(user=self.user, user_text='вопрос')
         self.assertEqual((row.surface, row.effective_mode, row.revision, row.envelope),
                          ('', '', '', {}))
