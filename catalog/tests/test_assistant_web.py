@@ -254,6 +254,7 @@ class TurnTests(TestCase):
         self.assertEqual(first['host'], 'olimpiada.ru')
         self.assertTrue(first['official'])
         self.assertTrue(first['checked_at'])
+        self.assertEqual(first['status'], 'сноска [1], официальный сайт')
         self.assertFalse(r['sources'][2]['official'])
         self.assertIn('Источники расходятся', ' '.join(r['notes']))
         self.assertEqual(len(self.transport.calls), 1)

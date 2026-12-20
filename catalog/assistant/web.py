@@ -320,9 +320,12 @@ def for_model(results):
 def sources(results, cited):
     """Источники для конверта: только те, на которые есть сноска, в порядке номеров."""
     checked = datetime.now(timezone.utc).isoformat(timespec='seconds')
-    return [{'n': n, 'title': results[n - 1]['title'], 'url': results[n - 1]['url'],
-             'host': results[n - 1]['host'], 'official': results[n - 1]['official'],
-             'checked_at': checked}
+    # id и status читает виджет главной (home.js: «Источник: название (status)»).
+    return [{'n': n, 'id': 'w%d' % n, 'title': results[n - 1]['title'],
+             'url': results[n - 1]['url'], 'host': results[n - 1]['host'],
+             'official': results[n - 1]['official'], 'checked_at': checked,
+             'status': 'сноска [%d], %s' % (n, 'официальный сайт' if results[n - 1]['official']
+                                           else 'не официальный сайт')}
             for n in sorted(cited) if 1 <= n <= len(results)]
 
 
