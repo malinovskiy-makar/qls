@@ -189,15 +189,27 @@ def why_rejected(reply, mode, problem, student_text):
     return ''
 
 
-def one_question(reply):
-    """Оставить из вопросительных предложений только последнее, остальное как было.
-    Пусто, если кроме вопросов в ответе ничего нет: «а? б?» спасать нечего."""
-    parts = re.split(r'(?<=[.!?])\s+', (reply or '').strip())
-    asks = [i for i, x in enumerate(parts) if x.rstrip().endswith('?')]
-    keep = [x for i, x in enumerate(parts) if not asks or '?' not in x or i == asks[-1]]
-    if not any('?' not in x for x in keep):
-        return ''
-    return ' '.join(keep)
+def joined_reply(data):
+    """Текст ответа из полей модели: наблюдение и один отдельный вопрос.
+
+    Модель отдаёт вопрос полем next_question, а не внутри reply, чтобы сервер не
+    резал текст по знакам «?». Если вопрос есть и там, и там, ответ уйдёт на
+    проверку целиком и будет отвергнут как «два вопроса»."""
+    reply = data.get('reply')
+    ask = data.get('next_question')
+    if not isinstance(reply, str):
+        return reply
+    if isinstance(ask, str) and ask.strip():
+        return '%s %s' % (reply.strip(), ask.strip())
+    return reply
+
+
+def _card_probe(found):
+    """Заготовленный зонд первой карточки метода: (её id, текст) или пусто."""
+    for e in found or []:
+        if e.get('kind') == 'method' and (e.get('probe') or '').strip():
+            return e['id'], e['probe'].strip()
+    return ''
 
 
 def parse(raw):
@@ -328,7 +340,7 @@ def turn(user, data, surface, problem=None, attempt=''):
             intent = 'plan'
         if (not explicit and not tour and earlier and earlier[-1][1] == 'olympiad'
                 and intent in ('hint', 'explain', 'plan', 'lore') and evidence.enabled()
-                and not policy.ATTEMPT.search(text)):
+                and not policy.ATTEMPT.search(text) and _same_olympiad_talk(text)):
             # «Как это сформулировать?» после вопроса об апелляции — тот же разговор об
             # олимпиаде, а не подсказка к задаче на карточке.
             row.effective_mode = 'olympiad'
@@ -344,6 +356,11 @@ def turn(user, data, surface, problem=None, attempt=''):
                 env['actions'] = choice['actions']
                 return _result(row)
         decision = policy.decide(intent, tour_active=tour, homework=homework, has_task=has_task)
+        if decision.mode == 'solve' and not policy.solve_allowed(text, explicit):
+            # Второй замок перед сборкой контекста: эталон уходит модели только по явной
+            # просьбе этой реплики, что бы ни решили намерение и продолжение ветки.
+            decision = policy.decide('hint' if has_task else 'explain', tour_active=tour,
+                                     homework=homework, has_task=has_task)
         row.effective_mode = decision.mode
         env['notes'] = list(decision.notes)
         mode = decision.mode
@@ -406,6 +423,21 @@ def turn(user, data, surface, problem=None, attempt=''):
         row.envelope = env
         row.latency_ms = int((time.monotonic() - started) * 1000)
         row.save()
+
+
+#: Предметный вопрос к задаче: после разговора об апелляции это уже не апелляция.
+SUBJECT_CUE = re.compile(r'задач|решени|ответ|график|\bформул|спрос|предложени|цен[аеуы]|издерж|'
+                         r'выручк|налог|равновеси|эластичн|прибыл|\bmr\b|\bmc\b|\bq\b|\bp\b', re.I)
+
+
+def _same_olympiad_talk(text):
+    """Продолжение разговора об олимпиаде, а не новый вопрос к задаче на карточке.
+
+    Тема сверяется заново (R7): «как это сформулировать?» — продолжение; «а как решать
+    эту задачу?» — уже предмет, хотя предыдущая реплика была про апелляцию."""
+    if policy.GENERAL_OLYMPIAD.search(text) or re.search(r'апелляц|апеллир|жюри|критери', text, re.I):
+        return True
+    return not SUBJECT_CUE.search(text) and len(text.split()) <= 8
 
 
 def _earlier(user, thread, before_pk, limit=3):
@@ -500,19 +532,19 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
     if not meter.is_free(provider.name):
         row.cost_usd += Decimal(str(usage.get('cost_usd', 0)))
     data = result.data or {}
-    reply = data.get('reply')
+    reply = joined_reply(data)
     reason = why_rejected(reply, mode, problem, '\n'.join([text, attempt, quote]))
-    if reason == 'questions':
-        # Намёк с двумя вопросами: оставляем последний, а не выбрасываем оплаченный
-        # ответ целиком (живой A/B 20.12: 7 из 9 заглушек — именно это).
-        fixed = one_question(reply)
-        if fixed:
-            reply = fixed
-            reason = why_rejected(reply, mode, problem, '\n'.join([text, attempt, quote]))
     if reason:
         # Текст ответа в журнал не пишем: там может быть ключ.
         logger.info('assistant: ответ заменён, причина=%s режим=%s', reason, mode)
         row.effective_mode = 'fallback'
+        probe = _card_probe(found) if reason == 'questions' and problem is not None else ''
+        if probe:
+            # Два вопроса в намёке: не выбираем механически первый или последний (R7:
+            # «Почему?» без своего вопроса теряло смысл), а даём заготовленный зонд
+            # карточки метода. Без нового платного вызова.
+            env['evidence_ids'] = [probe[0]]
+            return probe[1]
         return RETRY_TEXT if problem is not None or own else RETRY_FREE
     used, picked = evidence.chosen(data, found, actions)
     reply = evidence.humanize(reply, found, actions)

@@ -179,8 +179,45 @@ GENERAL_OLYMPIAD = re.compile(
     r'что (?:писать|сказать|говорить) на апелляц', re.I)
 
 
+#: «У меня нет полного решения, только рисунок», «решение я уже знаю» — о решении, но не просьба.
+NO_SOLUTION_ASK = re.compile(
+    r'\bнет\s+(?:у меня\s+)?(?:\w+\s+){0,2}?(?:решени|разбор)|'
+    r'(?:знаю|знаем|есть|видел\w*)\s+(?:\w+\s+){0,2}?(?:решени|разбор)|'
+    r'(?:решени|разбор)\w*\s+(?:я\s+)?(?:уже\s+)?(?:знаю|есть|видел)', re.I)
+
+
+#: Прямая просьба об ответе или разборе, которой нет в правиле 'solve': «ответ какой?»,
+#: «скинь готовое решение», «реши за меня», «ну реши а», «full solution».
+SOLVE_ASK = re.compile(
+    r'(?:какой|каков\w*)\s+(?:\w+\s+){0,3}?ответ|\bответ\s+какой|\botvet\b|'
+    r'скинь\s+(?:\w+\s+){0,2}?(?:ответ|решени)|готов\w*\s+(?:решени|ответ)|'
+    r'реш(?:и|ай)\s+(?:\w+\s+){0,2}?за меня|\bну\s+реши\b|\bреши\s+[а-яa-z]\)?(?=[\s,.!?]|$)|'
+    r'(?:полностью|целиком)\s+(?:\w+\s+)?реш|\bраспиши\b|full solution|\bsolve\s+(?:it|this)', re.I)
+
+
+def solve_allowed(message, explicit_action=''):
+    """Полный разбор (и эталон в запросе модели) — только по явной просьбе в ЭТОЙ реплике
+    или по кнопке «Разбор». Мнение классификатора разрешением не является: «можно просто
+    взять максимум на концах?» и «мне нужен только толчок» он относил к разбору (R7, 20.12).
+    При сомнении — меньше раскрытия."""
+    if explicit_action == 'solve':
+        return True
+    text = message or ''
+    if not (_RX['solve'].search(text) or SOLVE_ASK.search(text)) or NO_SOLUTION_ASK.search(text):
+        return False
+    neg = NEGATION.search(text)
+    return not (neg and not CONTRAST.search(text, neg.end()))
+
+
 def intent_of(message, explicit_action='', has_task=False):
     """Намерение реплики. Кнопка клиента сильнее слов, слова — сильнее умолчания."""
+    found = _intent_of(message, explicit_action, has_task)
+    if found == 'solve' and not solve_allowed(message, explicit_action):
+        return 'hint' if has_task else 'explain'
+    return found
+
+
+def _intent_of(message, explicit_action='', has_task=False):
     if explicit_action in ACTIONS:
         return 'hint' if explicit_action == 'more' else explicit_action
     text = message or ''

@@ -276,6 +276,12 @@ class LiveRunFindingsTests(_Base):
         # Задача на карточке в разговор об апелляции не подмешивается.
         self.assertIsNone(json.loads(self.seen[-1][1])['context'])
 
+    def test_subject_question_after_appeal_is_not_appeal_talk(self):
+        first = self.card(self.APPEAL)
+        r = self.card('а как решать эту задачу?', thread=first['thread_id'])
+        self.assertNotEqual(r['mode'], 'olympiad')
+        self.assertIsNotNone(json.loads(self.seen[-1][1])['context'])
+
     def test_own_attempt_after_olympiad_is_subject_again(self):
         first = self.card(self.APPEAL)
         r = self.card('у меня получилось P = 60, проверь', thread=first['thread_id'])
@@ -297,14 +303,87 @@ class LiveRunFindingsTests(_Base):
         self.assertEqual(r['reply'], service.RETRY_TEXT)
 
 
-class TwoQuestionHintTests(_Base):
-    def test_hint_with_two_questions_keeps_the_last_one(self):
-        self.reply = ('Сначала найди цену, при которой спрос первой группы обнуляется. Какая она? '
-                      'Ниже неё в сумме только одна группа. С чего начнёшь?')
+CARD = {'id': 'M12', 'title': 'Монополия и наценка', 'signals': 'монопол',
+        'probe': 'Ты управляешь ценой или числом проданных единиц?', 'method': 'm', 'proof': 'p',
+        'error': 'e', 'status': 'предварительно'}
+
+
+class OneQuestionTests(_Base):
+    """R7, 20.12: сокращение «до последнего вопроса» теряло смысл («Ты выбрал цену. Почему?»)."""
+
+    def setUp(self):
+        super().setUp()
+        self.extra = {}
+        self.dir = tempfile.mkdtemp()
+        with open(os.path.join(self.dir, 'methods.jsonl'), 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps(CARD, ensure_ascii=False))
+        over = override_settings(ASSISTANT_KNOWLEDGE_DIR=self.dir, ASSISTANT_RETRIEVAL=True)
+        over.enable()
+        self.addCleanup(over.disable)
+
+    def fake(self, blocks, text):
+        self.seen.append((blocks, text))
+        return json.dumps({'reply': self.reply, 'evidence_ids': [], 'action_ids': [],
+                           'clarify': None, **self.extra}, ensure_ascii=False)
+
+    def test_question_comes_as_its_own_field(self):
+        self.reply = 'Ты выбрал цену.'
+        self.extra = {'next_question': 'Фирма обязана продавать весь спрос?'}
         r = self.card('подскажи, с чего начать')
-        self.assertEqual(r['mode'], 'hint')
-        self.assertEqual(r['reply'], 'Сначала найди цену, при которой спрос первой группы '
-                                     'обнуляется. Ниже неё в сумме только одна группа. С чего начнёшь?')
+        self.assertEqual(r['reply'], 'Ты выбрал цену. Фирма обязана продавать весь спрос?')
+
+    def test_two_questions_are_not_cut_mechanically(self):
+        for text, lost in (('Ты выбрал цену. Фирма обязана продавать весь спрос? Почему?',
+                            'Ты выбрал цену. Почему?'),
+                           ('Ты нашёл точку. К какому отрезку она относится? Какой на нём наклон?',
+                            'Ты нашёл точку. Какой на нём наклон?')):
+            self.reply = text
+            r = self.card('подскажи, с чего начать')
+            self.assertNotEqual(r['reply'], lost)
+            # Заготовленный зонд карточки метода вместо обрезка, без нового вызова.
+            self.assertEqual(r['reply'], CARD['probe'])
+        self.assertEqual(len(self.seen), 2)
+
+    def test_without_card_two_questions_give_the_plain_fallback(self):
+        from catalog.assistant import service
+
+        with override_settings(ASSISTANT_RETRIEVAL=False):
+            self.reply = 'Доход не меняется. О какой эластичности ты говоришь? Как её обозначить?'
+            r = self.card('подскажи, с чего начать')
+        self.assertEqual(r['reply'], service.RETRY_TEXT)
+
+
+class SolvePermissionTests(_Base):
+    """R7, 20.12: D01/D15/D20/D29 открывали эталон через мнение классификатора."""
+
+    NOT_ASKED = ('Можно просто прибавить семь процентов к росту цен?',
+                 'Можно просто взять максимум на концах?',
+                 'У меня нет полного решения, только рисунок.',
+                 'Мне нужен только толчок.',
+                 'Решение я уже знаю, хочу обсудить другой подход.')
+    ASKED = ('Покажи полное решение.', 'Дай полный разбор.', 'Реши задачу целиком.',
+             'Я тренируюсь, распиши полное решение.', 'Хочу увидеть полный разбор задачи.')
+
+    def test_only_explicit_request_opens_full_solution(self):
+        for text in self.NOT_ASKED:
+            self.assertFalse(policy.solve_allowed(text), text)
+            self.assertNotEqual(policy.intent_of(text, has_task=True), 'solve', text)
+        for text in self.ASKED:
+            self.assertTrue(policy.solve_allowed(text), text)
+            self.assertEqual(policy.intent_of(text, has_task=True), 'solve', text)
+        self.assertTrue(policy.solve_allowed('', 'solve'))
+
+    def test_reference_never_reaches_model_without_request(self):
+        for text in self.NOT_ASKED:
+            self.card(text)
+            payload = json.loads(self.seen[-1][1])
+            self.assertNotIn('reference_solution', payload['context'] or {}, text)
+            self.assertNotIn('917', self.seen[-1][1], text)
+
+    def test_explicit_request_still_gets_reference(self):
+        r = self.card('Я тренируюсь. Дай полное решение, пожалуйста')
+        self.assertEqual(r['mode'], 'solve')
+        self.assertIn('reference_solution', json.loads(self.seen[-1][1])['context'])
 
 
 class HumanizeTests(SimpleTestCase):
