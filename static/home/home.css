@@ -420,6 +420,9 @@
 .h6 .msg.wait{color:var(--text-2)}
 .h6 .msg.err{border-color:var(--accent);color:var(--text)}
 .h6 .ask.talk .ask-chips{display:none}
+.h6 .msg .ask-act{display:inline-block;margin-top:6px;padding:4px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font:500 15px var(--ft);color:var(--brand);text-decoration:none;cursor:pointer}
+.h6 .msg .ask-act:hover{border-color:var(--brand);color:var(--text)}
+.h6 .msg .ask-clarify{margin-top:8px;font-size:15px;color:var(--text-2)}
 @media (max-width:1100px){
  .h6 .whales,.h6 .rush,.h6 .tests{grid-template-columns:1fr}
  .h6 .rush{padding:32px}

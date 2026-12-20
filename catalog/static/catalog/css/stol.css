@@ -640,6 +640,8 @@ span.pp--src:active { transform: none; }
 .ai-files a { color: inherit; text-decoration: underline; }
 .ai-thumb { display: block; max-width: 120px; max-height: 120px; border-radius: 6px; }
 .ai-msg-note { margin-top: 6px; font-size: 12.5px; color: var(--text3); }
+.ai-msg-act { display: inline-block; margin-top: 6px; font-size: 13.5px; font-weight: 500; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.ai-msg-act:hover { color: var(--text); }
 
   border-radius: 12px; padding: 12px 14px; text-decoration: none; color: var(--text); transition: border-color var(--t); }
   background: color-mix(in srgb, var(--gc) 14%, var(--surface)); color: var(--text); }
