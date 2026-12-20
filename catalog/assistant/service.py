@@ -24,7 +24,7 @@ from django.utils import timezone
 from catalog import coach
 from problems.ai import core, providers
 
-from . import context, evidence, finder, knowledge, meter, policy, prompts, site
+from . import calc, context, evidence, finder, knowledge, meter, policy, prompts, site
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,11 @@ REPLY_MAX = {'hint': 540, 'explain': 900, 'solve': 8000, 'check': 1500, 'dispute
              'plan': 1500, 'support': 900, 'olympiad': 1100}
 #: Где нужна прошлая попытка ученика. В объяснении понятия и плане — нет.
 ATTEMPT_MODES = ('hint', 'check', 'dispute')
+#: Где сервер считает арифметику ученика калькулятором и кладёт модели факты.
+CALC_MODES = ('hint', 'check', 'dispute')
+#: Тяжёлые ходы идут на ASSISTANT_MODEL (GLM-5.3), простые — на ASSISTANT_SIMPLE_MODEL
+#: (GLM-5.3-Flash), только при ASSISTANT_FLASH_SIMPLE=1. Решение после замера.
+SIMPLE_MODES = ('hint', 'explain', 'theory')
 RETRY_TEXT = coach.RETRY
 #: Без задачи «какая строка вызывает сомнение?» бессмысленно: строк нет.
 RETRY_FREE = 'Не получилось собрать короткий ответ. Сузь вопрос: тема, олимпиада или сколько у тебя времени.'
@@ -725,6 +730,25 @@ def _homework(user, problem):
     return in_active_homework(user, problem)
 
 
+def pick_model(mode, model):
+    """Модель хода: простые на Flash только при флаге, остальные на заданной (GLM-5.3)."""
+    if getattr(settings, 'ASSISTANT_FLASH_SIMPLE', False) and mode in SIMPLE_MODES:
+        return getattr(settings, 'ASSISTANT_SIMPLE_MODEL', '') or model
+    return model
+
+
+def server_checked(mode, text, attempt=''):
+    """Факты калькулятора по записи ученика (реплика и его ход), без повторов."""
+    if mode not in CALC_MODES:
+        return []
+    out = []
+    for source in (text, attempt):
+        for fact in calc.facts(source or ''):
+            if fact not in out:
+                out.append(fact)
+    return out[:calc.MAX_FACTS]
+
+
 def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, model, *,
                quote='', quote_source='statement', attempt='', topics=None, version='',
                about_solve='', homework_flag=False):
@@ -733,6 +757,8 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
                    and not policy.live_despite_placeholder(row.user))
     if placeholder or not provider.is_available():
         raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+    model = pick_model(mode, model)
+    row.model = model or ''
     found, actions = evidence.gather(mode, text, problem=problem, own_task=own, user=row.user,
                                      topics=topics)
     shown_ev, shown_act = evidence.for_model(found, actions)
@@ -749,8 +775,12 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
         'permitted_evidence': shown_ev,
         'allowed_actions': shown_act,
     }
-    body = json.dumps(payload, ensure_ascii=False)
     system = [prompts.CORE, prompts.TEACHING, prompts.MODE[mode]]
+    checked = server_checked(mode, text, attempt)
+    if checked:
+        payload['server_checked'] = checked
+        system.append(prompts.CALC_NOTE)
+    body = json.dumps(payload, ensure_ascii=False)
     max_tokens = MAX_TOKENS[mode]
     hold = None
     if not meter.is_free(provider.name):
