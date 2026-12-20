@@ -375,3 +375,56 @@ class StaffToolsPageTests(_Base):
             self.assertIn(b'data-staff-source', html)
             self.assertIn(b'data-staff-fragment', html)
         self.assertNotIn(b'data-staff-tools', self.page())  # флаги выключены
+
+
+class VisionExamTests(SimpleTestCase):
+    """Экзамен R9: перемешанные коды, счёт как у exam.py, живые модели только сухим прогоном."""
+
+    def setUp(self):
+        import tempfile
+
+        self.dir = tempfile.mkdtemp()
+        os_path = self.dir + '/synthetic'
+        import os
+        os.makedirs(os_path)
+        with open(os_path + '/S01.png', 'wb') as fh:
+            fh.write(png({'ocr': '80'}))
+        with open(os_path + '/S02.png', 'wb') as fh:
+            fh.write(png())
+        with open(self.dir + '/blind.jsonl', 'w', encoding='utf-8') as fh:
+            fh.write('{"id": "S01", "path": "synthetic/S01.png"}\n{"id": "S02", "path": "synthetic/S02.png"}\n')
+        with open(self.dir + '/gold.jsonl', 'w', encoding='utf-8') as fh:
+            fh.write('{"id": "S01", "action": "confirm", "text": "80"}\n'
+                     '{"id": "S02", "action": "reread", "text": ""}\n')
+
+    def run_exam(self, *extra):
+        import tempfile
+
+        from django.core.management import call_command
+
+        out = tempfile.mkdtemp()
+        call_command('assistant_vision_bench', '--blind', self.dir + '/blind.jsonl', '--gold',
+                     self.dir + '/gold.jsonl', '--out', out, *extra, stdout=io.StringIO())
+        with open(out + '/summary.json', encoding='utf-8') as fh:
+            return out, json.load(fh)
+
+    def test_mock_scores_exact_and_reread(self):
+        out, summary = self.run_exam()
+        self.assertEqual(summary['exact'], 1)
+        self.assertEqual(summary['failed_reread'], [])
+        with open(out + '/mapping.local.json', encoding='utf-8') as fh:
+            self.assertEqual(set(json.load(fh).values()), {'S01', 'S02'})
+
+    def test_live_models_only_dry_run_and_nothing_sent(self):
+        from django.core.management.base import CommandError
+
+        with self.assertRaises(CommandError):
+            self.run_exam('--provider', 'gpt5mini')
+        with patch('openai.OpenAI', side_effect=AssertionError('сеть')):
+            out, summary = self.run_exam('--provider', 'glm', '--dry-run')
+        self.assertEqual(summary['sent'], 0)
+        self.assertEqual(summary['requests'], 2)
+        with open(out + '/requests.dry.jsonl', encoding='utf-8') as fh:
+            body = fh.read()
+        self.assertNotIn('base64', body)
+        self.assertIn('Только JSON', body)
