@@ -1,6 +1,6 @@
 {% extends "teacher/base.html" %}
 
-{% block title %}{{ exam.name }} · результаты{% endblock %}
+{% block title %}{{ exam.name }}. результаты{% endblock %}
 
 {% block extra_style %}
 {% include "platform/_stats_style.html" %}
@@ -22,7 +22,7 @@ tr.footer-row td { border-top: 1px solid var(--border); font-weight: 700; }
     <div class="stats-sub">
       <a href="{% url 'teacher:group_detail' group.pk %}"
          style="color:var(--accent);text-decoration:none;">← {{ group.name }}</a>
-      · результаты контрольной
+     , результаты контрольной
     </div>
   </div>
   <a href="{% url 'teacher:group_submissions' group.pk exam.pk %}"
@@ -68,8 +68,8 @@ tr.footer-row td { border-top: 1px solid var(--border); font-weight: 700; }
             <td data-type="num"><b>{{ row.scored }}</b> / {{ row.max_score }}</td>
             <td class="muted">
               {% if row.pending %}ждёт проверки: {{ row.pending }}{% endif %}
-              {% if row.attempt.is_auto_submitted %} · сдана автоматически{% endif %}
-              {% if not row.attempt.submitted_at %} · пишет сейчас{% endif %}
+              {% if row.attempt.is_auto_submitted %}, сдана автоматически{% endif %}
+              {% if not row.attempt.submitted_at %}, пишет сейчас{% endif %}
             </td>
           {% else %}
             <td colspan="{{ items|length|add:2 }}" class="muted">не приступал</td>

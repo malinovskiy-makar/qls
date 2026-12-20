@@ -33,7 +33,7 @@
     {% elif kind == 'level' %}
     <span class="pf-dd-value{% if not field.value %} pf-dd-value--empty{% endif %}">
       {% if field.value %}
-        {% for code, text, hint in levels %}{% if code == field.value %}<b>{{ text }}</b><span class="pf-dd-desc"> · {{ hint }}</span>{% endif %}{% endfor %}
+        {% for code, text, hint in levels %}{% if code == field.value %}<b>{{ text }}</b><span class="pf-dd-desc">, {{ hint }}</span>{% endif %}{% endfor %}
       {% else %}Не выбрано{% endif %}
     </span>
     {% else %}

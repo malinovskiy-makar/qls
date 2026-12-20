@@ -195,8 +195,8 @@
       <div class="sg-name">{{ group.name }}</div>
       <div class="sg-meta">
         {{ group.teacher.get_full_name|default:group.teacher.username }}
-        · {{ group.get_kind_display }}
-        · {{ group.works|count_ru:"работа,работы,работ" }}
+       , {{ group.get_kind_display }}
+       , {{ group.works|count_ru:"работа,работы,работ" }}
       </div>
     </div>
     {% endfor %}

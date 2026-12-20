@@ -271,7 +271,7 @@ class CardFeaturesTests(TestCase):
     def test_tags_are_a_button_and_a_hidden_list_below(self):
         html = _page(self.client, self.problem)
         self.assertIn('<button type="button" class="pp-tags-btn" aria-expanded="false" '
-                      'aria-controls="pp-tags-list">Теги · 2</button>', html)
+                      'aria-controls="pp-tags-list">Теги, 2</button>', html)
         self.assertNotIn('<details class="pp-tags"', html)
         start = html.index('<div class="pp-tag-list" id="pp-tags-list" hidden>')
         tag_list = html[start:html.index('</div>', start)]

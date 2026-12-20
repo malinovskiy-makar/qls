@@ -41,9 +41,9 @@ const base = await page.evaluate(`(function(){
   return { Qq: q.Qq, Plo: q.Plo, Phi: q.Phi, binding: q.binding ? 1 : 0,
            active: STATE.quotaActive ? 1 : 0, eqQ: (STATE.eq||{}).Q };
 })()`);
-check('квота 40 · разрешённый объём', base.Qq, 40, 1e-9);
-check('квота 40 · нижняя граница коридора P_s(40)', base.Plo, 40, 1e-6);
-check('квота 40 · верхняя граница коридора P_d(40)', base.Phi, 60, 1e-6);
+check('квота 40, разрешённый объём', base.Qq, 40, 1e-9);
+check('квота 40, нижняя граница коридора P_s(40)', base.Plo, 40, 1e-6);
+check('квота 40, верхняя граница коридора P_d(40)', base.Phi, 60, 1e-6);
 flag('квота 40 связывает (Q* = 50)', base.binding === 1 && base.active === 1 && Math.abs(base.eqQ - 50) < 0.3,
      JSON.stringify(base));
 
@@ -69,8 +69,8 @@ console.log('');
 const sw0 = table[0].sw, dwl0 = table[0].dwl;
 const swSpread = Math.max(...table.map(r => Math.abs(r.sw - sw0)));
 const dwlSpread = Math.max(...table.map(r => Math.abs(r.dwl - dwl0)));
-check('коридор пройден снизу доверху · первая цена', table[0].P, 40, 1e-6);
-check('коридор пройден снизу доверху · последняя цена', table[9].P, 60, 1e-6);
+check('коридор пройден снизу доверху, первая цена', table[0].P, 40, 1e-6);
+check('коридор пройден снизу доверху, последняя цена', table[9].P, 60, 1e-6);
 check('CS+PS одинаков во всех десяти строках (разброс)', swSpread, 0, 1e-9);
 check('DWL одинаков во всех десяти строках (разброс)', dwlSpread, 0, 1e-9);
 check('CS+PS равен 2400 (ручной расчёт)', sw0, 2400, 1e-6);

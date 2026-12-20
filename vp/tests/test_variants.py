@@ -68,11 +68,11 @@ class VariantsScreenTests(TestCase):
         self.assertEqual(html.count('Учебная сборка'), 4)
         self.assertIn('Архивный вариант 1', html)
         self.assertIn('Тренировочный вариант 1', html)
-        self.assertNotIn('Пробный · вариант', html)
+        self.assertNotIn('Пробный, вариант', html)
 
     def test_05_guest_sees_the_format_and_no_status(self):
         html = page(Client())
-        self.assertIn('44 задания · 30 мин', html)       # строка меты (сессия R)
+        self.assertIn('44 задания, 30 мин', html)       # строка меты (сессия R)
         for absent in ('Не решали', 'в лидерборде', 'Начат ·', 'Продолжить'):
             self.assertNotIn(absent, html, absent)
         self.assertIn('понадобится короткая бесплатная регистрация', html)
@@ -84,7 +84,7 @@ class VariantsScreenTests(TestCase):
         attempt = VPAttempt.objects.get()
 
         html = page(client, band='9-10')
-        self.assertIn('Начат · 0 из 44', html)
+        self.assertIn('Начат, 0 из 44', html)
         self.assertIn(reverse('vp:take', args=[attempt.public_code]), html)
 
     def test_07_a_submitted_ranked_attempt_says_it_is_in_the_board(self):

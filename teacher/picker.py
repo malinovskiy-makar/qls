@@ -168,7 +168,7 @@ def card_meta(topics, problem_type, difficulty):
     # читается как «сложность где-то есть, просто не поместилась».
     parts.append('сложность %d из 5' % difficulty if difficulty
                  else 'сложность не указана')
-    return ' · '.join(parts)
+    return ', '.join(parts)
 
 def word_cut(text, limit):
     """Обрезка по границе слова. Пусто/коротко — возвращаем как есть.
@@ -218,7 +218,7 @@ def source_label(problem):
         if any(text.lower() in known.lower() for known in parts):
             continue
         parts.append(text + (' класс' if value is reference.grade else ''))
-    return ' · '.join(parts)
+    return ', '.join(parts)
 
 
 def card_facts(problem, is_test, parts_count):

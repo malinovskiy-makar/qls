@@ -22,8 +22,8 @@
       {{ opt.text }}
     </span>
     <span class="opt-note">
-      {% if opt.state == 'hit' %}вы выбрали · верно
-      {% elif opt.state == 'wrong' %}вы выбрали · неверно
+      {% if opt.state == 'hit' %}вы выбрали, верно
+      {% elif opt.state == 'wrong' %}вы выбрали, неверно
       {% elif opt.state == 'missed' %}надо было выбрать
       {% endif %}
     </span>

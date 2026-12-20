@@ -744,7 +744,7 @@ class ProblemFeature(models.Model):
         verbose_name_plural = 'Особенности задач'
 
     def __str__(self):
-        return f'#{self.problem_id} · {self.feature_id} ({self.source})'
+        return f'#{self.problem_id}, {self.feature_id} ({self.source})'
 
 
 class ProblemFigure(models.Model):

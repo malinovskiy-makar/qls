@@ -2,14 +2,14 @@
 и итог. Есть проверка ИИ (Э7) — балл и разбор по критериям жюри по частям; нет — разбор и критерии
 жюри для самопроверки. «Оспорить оценку» — Э8.{% endcomment %}
 <div class="k-card k-card--flat om-sent">
-  <div class="om-sol__hd"><h3 class="om-h2 om-grow">Решение</h3><span class="meta">{% if row.sheets %}фото{% if o2 %},{% else %} ·{% endif %} {{ row.sheets|length }} {{ row.sheets|length|ru_plural:"лист,листа,листов" }}{% elif row.solution_value %}текстом{% endif %}{% if row.sheets or row.solution_value %}{% if o2 %}, отправлено{% else %} · отправлено{% endif %}{% else %}Отправлено{% endif %}</span></div>
+  <div class="om-sol__hd"><h3 class="om-h2 om-grow">Решение</h3><span class="meta">{% if row.sheets %}фото{% if o2 %},{% else %} ·{% endif %} {{ row.sheets|length }} {{ row.sheets|length|ru_plural:"лист,листа,листов" }}{% elif row.solution_value %}текстом{% endif %}{% if row.sheets or row.solution_value %}{% if o2 %}, отправлено{% else %}, отправлено{% endif %}{% else %}Отправлено{% endif %}</span></div>
   {% if row.solution_value %}<div class="om-sent__text math-content">{{ row.solution_value|linebreaksbr }}</div>{% endif %}
   {% if row.sheets %}<div class="om-sheets">{% for sheet in row.sheets %}{% include 'olympiads/_sheet.html' %}{% endfor %}</div>{% endif %}
   {% if row.is_test %}<div class="meta">Ответ: <span class="math-content">{{ row.chosen_text|default:"—" }}</span></div>{% endif %}
 </div>
 <div class="k-card om-check" id="check-{{ row.item.pk }}">
   {% if row.status.code == 'no_work' %}
-  <div class="om-check__hd"><span class="om-big">Решения нет{% if o2 %}, 0 баллов{% else %} · 0{% endif %}</span><span class="meta">Задание сдано без решения — проверки не было.</span></div>
+  <div class="om-check__hd"><span class="om-big">Решения нет{% if o2 %}, 0 баллов{% else %}, 0{% endif %}</span><span class="meta">Задание сдано без решения — проверки не было.</span></div>
   {% elif row.status.code == 'failed' %}
   <div class="om-check__hd"><span class="om-big">Не проверено</span><span class="meta">{% if row.check.status == 'unavailable' %}ИИ сейчас недоступен{% else %}Проверка не удалась{% endif %} — балл не поставлен.</span></div>
   <div class="om-check__acts">{# не форма: блок внутри формы тура, см. _sheet.html #}<button type="submit" form="exam-form" formaction="{% url 'olympiads:training_recheck' olympiad.slug variant.pk %}" formenctype="application/x-www-form-urlencoded" formnovalidate name="problem" value="{{ row.problem.pk }}" class="k-btn k-btn--main">Проверить ещё раз</button></div>

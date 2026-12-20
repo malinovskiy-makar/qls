@@ -1,7 +1,7 @@
 {% extends "student/base.html" %}
 {% load score %}{% load catalog_filters %}
 
-{% block title %}{{ assignment.name }} · разбор{% endblock %}
+{% block title %}{{ assignment.name }}. разбор{% endblock %}
 
 {% block extra_style %}
 /* ⚠️ ПОЛОСА УЖЕ ОБЫЧНОЙ: 860 вместо 960 (канон 1.9). Основное содержание
@@ -169,7 +169,7 @@
 <div class="wr-head">
   <div class="wr-kind">
     {% if assignment.is_exam %}Контрольная{% else %}Домашка{% endif %}
-    {% if for_tutor %} · {{ student.get_full_name|default:student.username }}{% endif %}
+    {% if for_tutor %}, {{ student.get_full_name|default:student.username }}{% endif %}
   </div>
   <h1 class="wr-name">{{ assignment.name }}</h1>
 

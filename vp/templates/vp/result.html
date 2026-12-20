@@ -14,7 +14,7 @@
 задание без JS; справа «По блокам», «Что дальше», «Мои попытки». Фильтры, карта, «Раскрыть
 все», `#zN` и «Дорешать / Показать ответ» — `static/vp/js/result.js`.
 {% endcomment %}
-{% block title %}Результат · {{ variant|variant_title }}{% endblock %}
+{% block title %}Результат. {{ variant|variant_title }}{% endblock %}
 {% block content %}
 <div class="vp-wrap vp-res" data-variant="{{ variant.slug }}">
   <nav class="vp-crumbs" aria-label="Путь">
@@ -31,7 +31,7 @@
         {% if archived %}<span class="vp-res-tag">архив {{ variant.tour }} тура</span>{% elif attempt.is_ranked %}<span class="vp-res-tag is-ok">первая попытка – в лидерборде</span>{% else %}<span class="vp-res-tag">тренировка</span>{% endif %}
       </div>
     </div>
-    <div class="vp-res-when">{% if not is_owner %}{{ author }} · {% endif %}сдано {{ attempt.submitted_at|date:"j E в H:i" }}{% if auto %}<br>по истечении времени{% endif %}</div>
+    <div class="vp-res-when">{% if not is_owner %}{{ author }}, {% endif %}сдано {{ attempt.submitted_at|date:"j E в H:i" }}{% if auto %}<br>по истечении времени{% endif %}</div>
   </div>
 
   {# ─── Полоса итога ─────────────────────────────────────────────── #}
@@ -60,7 +60,7 @@
     </div>
     {% if is_owner and place %}
     <div class="vp-res-cell">
-      <div class="vp-res-cap">Лидерборд{% if variant.tour != 1 %} · {{ band_label }}{% endif %}</div>
+      <div class="vp-res-cap">Лидерборд{% if variant.tour != 1 %}, {{ band_label }}{% endif %}</div>
       <div class="vp-res-big"><b>{{ place }}-е</b> место</div>
       <a class="vp-link vp-res-small" href="{{ board_url }}">Открыть лидерборд</a>
     </div>
@@ -104,8 +104,8 @@
     <section class="vp-card vp-snake" id="vp-chain" aria-labelledby="vp-chain-h">
       <div class="vp-snake-top">
         <h2 class="vp-h3" id="vp-chain-h">Змейка целиком</h2>
-        <span class="vp-mute">{{ variant|with_band }}{% if variant.tour not in visible_tours %} · архив{% endif %}</span>
-        <span class="vp-snake-sum"><b>{{ chain_score|num }}</b> / {{ chain_max|num }} · {{ chain_ok }} {{ chain_ok|plural_word:"слово,слова,слов" }} из {{ chain|length }}</span>
+        <span class="vp-mute">{{ variant|with_band }}{% if variant.tour not in visible_tours %}, архив{% endif %}</span>
+        <span class="vp-snake-sum"><b>{{ chain_score|num }}</b> / {{ chain_max|num }}, {{ chain_ok }} {{ chain_ok|plural_word:"слово,слова,слов" }} из {{ chain|length }}</span>
       </div>
       <p class="vp-mute">Каждый ответ начинается со второй буквы предыдущего. Нажмите на слово – откроется определение, ваш ответ и связка.</p>
       <ol class="vp-chips-w" aria-label="Цепочка слов">
@@ -118,16 +118,16 @@
         {% for c in chain %}
         <div class="vp-crow vp-cpanel {% if c.blank %}is-blank{% elif c.is_correct %}is-ok{% else %}is-bad{% endif %}" id="vp-r-{{ c.number }}" data-panel="{{ c.number }}">
           <div class="vp-cpanel-q">
-            <div class="vp-zmeta">Задание {{ c.number }} · змейка · {{ c.item.points|points_word }}</div>
+            <div class="vp-zmeta">Задание {{ c.number }}, змейка, {{ c.item.points|points_word }}</div>
             <p class="vp-crow-text">{{ c.statement|nbsp_num|vp_inline|linebreaksbr }}</p>
           </div>
           <div class="vp-cpanel-a">
             {% if c.blank %}
-            <div class="vp-numbox"><dt>Ваш ответ · 0</dt><dd class="vp-mute">не отвечено</dd></div>
+            <div class="vp-numbox"><dt>Ваш ответ, 0</dt><dd class="vp-mute">не отвечено</dd></div>
             {% include 'vp/_practice.html' with number=c.number kind='short_text' options=None prefix=c.prefix suffix=c.suffix %}
             {% else %}
             <dl class="vp-cpanel-nums">
-              <div class="vp-numbox{% if not c.is_correct %} is-bad{% else %} is-ok{% endif %}"><dt>Ваш ответ · {{ c.score|num }}</dt><dd class="vp-crow-mine"><span class="vp-sr">Задание {{ c.number }}, {% if c.is_correct %}верно{% else %}неверно{% endif %}: </span>{{ c.mine }}</dd></div>
+              <div class="vp-numbox{% if not c.is_correct %} is-bad{% else %} is-ok{% endif %}"><dt>Ваш ответ, {{ c.score|num }}</dt><dd class="vp-crow-mine"><span class="vp-sr">Задание {{ c.number }}, {% if c.is_correct %}верно{% else %}неверно{% endif %}: </span>{{ c.mine }}</dd></div>
               {% if not c.is_correct %}<div class="vp-numbox is-ok"><dt>Верный ответ</dt><dd class="vp-crow-right">эталон: <b>{{ c.right }}</b></dd></div>{% endif %}
             </dl>
             {% endif %}
@@ -163,11 +163,11 @@
         <div class="vp-zhead" aria-hidden="true"><span>№</span><span>Задание</span><span>Ваш ответ</span><span>Верный</span><span>Балл</span></div>
         <div class="vp-zrows">
         {% for t in tests %}
-        {% if t.group_first %}<div class="vp-zgroup" data-zgroup>Задачи {{ t.group_range }} · общее условие</div>{% endif %}
+        {% if t.group_first %}<div class="vp-zgroup" data-zgroup>Задачи {{ t.group_range }}, общее условие</div>{% endif %}
         <details class="vp-zrow is-{{ t.status }}" id="z{{ t.number }}" data-status="{{ t.status }}">
           <summary class="vp-zsum">
             <span class="vp-zn">{{ t.number }}</span>
-            <span class="vp-zq"><span class="vp-zlead">{{ t.lead|nbsp_num }}</span><small>{{ t.block_title }} · {{ t.max|points_word }}</small></span>
+            <span class="vp-zq"><span class="vp-zlead">{{ t.lead|nbsp_num }}</span><small>{{ t.block_title }}, {{ t.max|points_word }}</small></span>
             <span class="vp-zgiven">{{ t.given_text }}{% if t.status == 'fmt' %} <span class="vp-ztag">{% with e=t.explain %}{% if e.format_error == 'minus' %}минус{% elif e.format_error == 'dot' %}точка{% elif e.format_error == 'space' %}пробел{% elif e.format_error == 'units' %}единицы{% elif e.format_error == 'decimals' %}до сотых{% else %}запись{% endif %}{% endwith %}</span>{% endif %}</span>
             <span class="vp-zright">{% if t.right_text %}<span class="vp-zarr" aria-hidden="true">→ </span>{{ t.right_text }}{% endif %}</span>
             <span class="vp-zscore"><b>{{ t.score|num }}</b> / {{ t.max|num }}</span>
@@ -181,7 +181,7 @@
               {% if t.shared.table_html %}<div class="vp-scroll">{{ t.shared.table_html|safe }}</div>{% endif %}
             </details>
             {% endif %}
-            <div class="vp-zmeta">Задание {{ t.number }} · {{ t.block_title }} · {{ t.max|points_word }}</div>
+            <div class="vp-zmeta">Задание {{ t.number }}, {{ t.block_title }}, {{ t.max|points_word }}</div>
             {% if t.block == 'gaptext' %}
             <div class="vp-tcard-text">{% for g in t.gap_chunks %}{{ g.text|nbsp_num|vp_inline|linebreaksbr }}{% if g.key %}<span class="vp-gapmark" aria-label="пропуск {{ g.key }}">{{ g.key }}</span>{% endif %}{% endfor %}</div>
             {% else %}
@@ -271,7 +271,7 @@
         <div class="vp-rows">
           {% for b in blocks %}
           <div class="vp-brow">
-            <span class="vp-brow-name">{{ b.name }} · {{ b.range }}</span>
+            <span class="vp-brow-name">{{ b.name }}, {{ b.range }}</span>
             <span class="vp-brow-score"><b>{{ b.score|num }}</b> / {{ b.max|num }}</span>
             <span class="vp-brow-track"><span class="vp-brow-fill is-{{ b.tone }}" style="width: {{ b.percent }}%"></span></span>
           </div>
@@ -310,7 +310,7 @@
         <ul class="vp-own">
           {% for o in own_attempts %}
           <li{% if o.is_this %} class="is-this"{% endif %}>
-            <span><b>{{ o.attempt.submitted_at|date:"j E" }}</b><small>{% if o.attempt.with_timer %}с таймером{% else %}без таймера{% endif %}{% if o.is_this %} · эта попытка{% endif %}</small></span>
+            <span><b>{{ o.attempt.submitted_at|date:"j E" }}</b><small>{% if o.attempt.with_timer %}с таймером{% else %}без таймера{% endif %}{% if o.is_this %}, эта попытка{% endif %}</small></span>
             {% if o.is_this %}<b class="vp-own-score">{{ o.attempt.score|num }}</b>{% else %}<a class="vp-own-score" href="{% url 'vp:result' o.attempt.public_code %}">{{ o.attempt.score|num }}</a>{% endif %}
           </li>
           {% endfor %}
@@ -334,7 +334,7 @@
     <div class="vp-rows">
       {% for b in blocks %}
       <div class="vp-brow">
-        <span class="vp-brow-name">{{ b.name }} · {{ b.range }}</span>
+        <span class="vp-brow-name">{{ b.name }}, {{ b.range }}</span>
         <span class="vp-brow-score"><b>{{ b.score|num }}</b> / {{ b.max|num }}</span>
         <span class="vp-brow-track"><span class="vp-brow-fill is-{{ b.tone }}" style="width: {{ b.percent }}%"></span></span>
       </div>

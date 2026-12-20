@@ -1767,7 +1767,7 @@ await t('из модели «Все модели» ведёт на экран, �
       if (!cont || cont.textContent.trim() !== name) bad.push(key + ': в «Продолжить» «' + (cont ? cont.textContent : '—') + '»');
       // Подпись — ровно «Продолжить · <когда>» (решение 09.10).
       const when = document.querySelector('#picker-continue .pk-when');
-      if (!when || !/^Продолжить · (только что|\d+ мин назад|\d+ ч назад|вчера|\d+ (день|дня|дней) назад)$/.test(when.textContent))
+      if (!when || !/^Продолжить, (только что|\d+ мин назад|\d+ ч назад|вчера|\d+ (день|дня|дней) назад)$/.test(when.textContent))
         bad.push(key + ': подпись «' + (when ? when.textContent : '—') + '»');
     });
     closePicker();

@@ -59,14 +59,14 @@ for (const set of SETS) {
       try { await shoot(r, site); } catch (e) { note = 'ошибка: ' + String(e.message || e).slice(0, 160); }
     }
     rows.push({ name: set + '/' + r.file, ref: fs.existsSync(ref) ? ref : null, site: fs.existsSync(site) ? site : null, note });
-    console.log(set + '/' + r.file + (note ? ' · ' + note : ''));
+    console.log(set + '/' + r.file + (note ? ', ' + note : ''));
   }
   // Склейка: каждая пара строкой, слева макет, справа сайт, подпись над парой.
   const html = '<!doctype html><meta charset="utf-8"><style>body{margin:0;font:14px sans-serif;background:#fff}'
     + '.r{display:flex;gap:12px;padding:10px;border-bottom:1px solid #ccc}.c{flex:1}.c img{width:100%;border:1px solid #999}'
     + 'h3{margin:0 0 6px;font-size:14px}.n{color:#a00}</style>'
-    + rows.map(x => `<div class="r"><div class="c"><h3>макет · ${x.name}</h3>${x.ref ? `<img src="file://${x.ref}">` : '<p class="n">эталона нет</p>'}</div>`
-      + `<div class="c"><h3>сайт · ${x.name} <span class="n">${x.note}</span></h3>${x.site ? `<img src="file://${x.site}">` : '<p class="n">снимка нет</p>'}</div></div>`).join('');
+    + rows.map(x => `<div class="r"><div class="c"><h3>макет, ${x.name}</h3>${x.ref ? `<img src="file://${x.ref}">` : '<p class="n">эталона нет</p>'}</div>`
+      + `<div class="c"><h3>сайт, ${x.name} <span class="n">${x.note}</span></h3>${x.site ? `<img src="file://${x.site}">` : '<p class="n">снимка нет</p>'}</div></div>`).join('');
   const hp = path.resolve(OUT, 'sheet_' + set + '.html');
   fs.writeFileSync(hp, html);
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });

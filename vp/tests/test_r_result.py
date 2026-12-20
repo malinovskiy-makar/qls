@@ -53,7 +53,7 @@ class ResultPageTests(TestCase):
         eighteen = html.split('id="z18"', 1)[1]
         self.assertIn('Общее условие (задача 17)', eighteen)
         self.assertNotIn('Общее условие (задача', html.split('id="z17"', 1)[1].split('id="z18"', 1)[0])
-        self.assertIn('Задачи 17–18 · общее условие', html)
+        self.assertIn('Задачи 17–18, общее условие', html)
         self.assertIn('Тренажёр ВП</a>', html)                          # хлебные крошки
         self.assertIn('первая попытка – в лидерборде', html)
         self.assertIn('1-е</b> место', html)

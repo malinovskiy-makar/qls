@@ -621,7 +621,7 @@ def problem_card(problem, confidence='', how=''):
     topics = ', '.join(t.name for t in problem.topics.all()
                        if t.name != 'Тест')
     source = card_source(problem)
-    meta = ' · '.join(part for part in (
+    meta = ', '.join(part for part in (
         topics,
         'сложность %s' % problem.difficulty if problem.difficulty else '',
         source,

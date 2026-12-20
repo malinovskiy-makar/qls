@@ -92,7 +92,7 @@ class FinalScreenLogicTests(TestCase):
     def test_record_badge_comes_from_the_server_rule(self):
         notes = self.body('paintNotes')
         self.assertIn('badge.hidden = !(rec && rec.is_record);', notes)
-        self.assertIn("'личный рекорд · было ' + rec.prev_best", notes)
+        self.assertIn("'личный рекорд, было ' + rec.prev_best", notes)
         self.assertNotIn('localStorage', notes)
 
     def test_first_action_by_kind_of_round(self):

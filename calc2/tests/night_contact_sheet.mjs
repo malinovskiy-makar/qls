@@ -70,7 +70,7 @@ const cards = list => list.map((s, i) => `
 
 const html = `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
-<title>calc2 · левая панель — контактный лист ночной сессии</title>
+<title>calc2. левая панель — контактный лист ночной сессии</title>
 <style>
   :root { color-scheme: light; }
   body { margin: 0; padding: 28px 32px 60px; background: #f6f7f9; color: #10141c;
@@ -89,7 +89,7 @@ const html = `<!doctype html>
           margin: 14px 0 0; max-width: 90ch; }
   .note ul { margin: 8px 0 0; padding-left: 20px; }
 </style></head><body>
-<h1>calc2 · левая панель — контактный лист</h1>
+<h1>calc2, левая панель — контактный лист</h1>
 <p class="lead">Ночная сессия 22.08. Светлая тема, ширина окна 1440&nbsp;px, все 41 сцена.
 Первым идёт «Спрос и предложение» — эталон новой панели.</p>
 <div class="note">
@@ -103,11 +103,11 @@ const html = `<!doctype html>
     <li>У точки равновесия одна буква «E» без звёздочки, кривые сквозь неё не проходят.</li>
   </ul>
 </div>
-<h2>Все модели · светлая тема · 1440&nbsp;px</h2>
+<h2>Все модели, светлая тема, 1440&nbsp;px</h2>
 <div class="grid">${cards(light)}</div>
-<h2>Тёмная тема · 1440&nbsp;px · пять опорных моделей</h2>
+<h2>Тёмная тема, 1440&nbsp;px, пять опорных моделей</h2>
 <div class="grid">${cards(dark)}</div>
-<h2>Узкий экран · 380&nbsp;px · пять опорных моделей</h2>
+<h2>Узкий экран, 380&nbsp;px, пять опорных моделей</h2>
 <div class="grid">${cards(narrow)}</div>
 ${errs.length ? '<h2>Ошибки страницы при съёмке</h2><pre>' + esc(errs.join('\n')) + '</pre>' : ''}
 </body></html>`;

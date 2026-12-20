@@ -35,9 +35,9 @@
       <span class="row-main">{{ problem.display_title }}</span><br>
       <span class="row-meta">
         {{ problem.get_kind_display }}
-        {% if problem.topic %} · {{ problem.topic.name }}{% endif %}
-        {% if problem.difficulty %} · сложность {{ problem.difficulty }}{% endif %}
-        {% if problem.solution %} · есть решение{% endif %}
+        {% if problem.topic %}, {{ problem.topic.name }}{% endif %}
+        {% if problem.difficulty %}, сложность {{ problem.difficulty }}{% endif %}
+        {% if problem.solution %}, есть решение{% endif %}
       </span>
     </span>
     <span class="row-side">

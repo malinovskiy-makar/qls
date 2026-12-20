@@ -2570,7 +2570,7 @@ function frozenForMe(page) {
 function classMenu(box) {
   const kids = students();
   const round = latestRound();
-  box.appendChild(el('div', 'pop-title', `Режим класса · на доске ${kids.length} ${kids.length === 1 ? 'ученик' : 'учеников'}`));
+  box.appendChild(el('div', 'pop-title', `Режим класса, на доске ${kids.length} ${kids.length === 1 ? 'ученик' : 'учеников'}`));
   const col = el('div', 'pop-col');
   const give = button(col, `<span class="txt2">Раздать каждому копию этого листа</span>`, 'Раздать каждому копию этого листа', false, () => {
     closePopover();
@@ -2673,7 +2673,7 @@ function drawClassGrid() {
   const pages = round ? roundPages(round) : [];
   gridShade.textContent = '';
   const head = el('div', 'classgrid-head');
-  head.appendChild(Object.assign(el('b'), { textContent: `Режим класса · листов ${pages.length}` }));
+  head.appendChild(Object.assign(el('b'), { textContent: `Режим класса, листов ${pages.length}` }));
   const back = el('button', 'probgo', 'Вернуться к доске');
   back.type = 'button';
   back.addEventListener('click', closeClassGrid);
@@ -2686,7 +2686,7 @@ function drawClassGrid() {
     const card = el('div', `classcard ${st.css}`);
     const top = el('div', 'classcard-top');
     top.appendChild(Object.assign(el('b'), { textContent: m.ownerName || 'Ученик' }));
-    top.appendChild(Object.assign(el('span', 'muted'), { textContent: `${st.text}${m.locked ? ' · заморожен' : ''}` }));
+    top.appendChild(Object.assign(el('span', 'muted'), { textContent: `${st.text}${m.locked ? ', заморожен' : ''}` }));
     card.appendChild(top);
     const c = document.createElement('canvas');
     const k = 0.42;
@@ -2831,7 +2831,7 @@ function recMenu(box) {
           openPlayer(r).catch((err) => toast(`Запись не открылась: ${err.message}`, 5000));
         });
         const t = el('span', 'txt2');
-        t.textContent = `${r.title} · ${fmtTime(r.dur)}${r.audio ? '' : ' · без звука'}`;
+        t.textContent = `${r.title}, ${fmtTime(r.dur)}${r.audio ? '' : ', без звука'}`;
         b.appendChild(t);
       }
     })
@@ -3861,7 +3861,7 @@ function updateStatus() {
     text = 'Только это устройство';
   } else if (provider?.connected) {
     cls = 'on';
-    text = provider.rtt == null ? 'В сети' : `В сети · ${provider.rtt} мс`;
+    text = provider.rtt == null ? 'В сети' : `В сети, ${provider.rtt} мс`;
   } else {
     cls = 'off';
     text = 'Нет связи — всё сохранится';

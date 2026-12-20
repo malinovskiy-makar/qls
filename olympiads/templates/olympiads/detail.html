@@ -15,7 +15,7 @@
     {% if olympiad.logo %}<img class="om-logo" src="{{ olympiad.logo.url }}" alt="" width="64" height="64">{% else %}<span class="ol-logo--empty om-logo" aria-hidden="true">{{ logo_text }}</span>{% endif %}
     <div class="om-grow">
       <h1 class="ol-title">{{ olympiad.name_full }}</h1>
-      <p class="ol-sub">{{ olympiad.organizer }}{% if olympiad.kind == 'vsosh' %} · государственная{% elif level and level.level %} · {{ level.level|roman }} уровень перечня{% endif %} · сезон {{ academic_year }}</p>
+      <p class="ol-sub">{{ olympiad.organizer }}{% if olympiad.kind == 'vsosh' %}, государственная{% elif level and level.level %}, {{ level.level|roman }} уровень перечня{% endif %}, сезон {{ academic_year }}</p>
     </div>
   </div>
 
@@ -25,7 +25,7 @@
     <div><dt>Этапов</dt><dd class="num">{{ facts.stages }}</dd></div>
     <div><dt>Заданий у нас</dt><dd class="num">{{ facts.problems|nbsp_int }}</dd></div>
     <div><dt>Сезонов</dt><dd class="num">{{ facts.seasons }}</dd></div>
-    {% if facts.nearest %}<div class="om-facts__wide"><dt>Ближайший этап</dt><dd>{{ facts.nearest_name }}<span>{% if facts.nearest.is_confirmed %}{{ facts.nearest.display_date }}{% elif facts.nearest_when %}{{ facts.nearest_when }} · {{ facts.nearest.status_word }}{% else %}{{ facts.nearest.status_word }}{% endif %}</span></dd></div>{% endif %}
+    {% if facts.nearest %}<div class="om-facts__wide"><dt>Ближайший этап</dt><dd>{{ facts.nearest_name }}<span>{% if facts.nearest.is_confirmed %}{{ facts.nearest.display_date }}{% elif facts.nearest_when %}{{ facts.nearest_when }}, {{ facts.nearest.status_word }}{% else %}{{ facts.nearest.status_word }}{% endif %}</span></dd></div>{% endif %}
   </dl>
 
   <div class="ol-actions">
@@ -57,7 +57,7 @@
       <div class="om-card-list">
         {% for benefit in admission.examples %}
         <div class="om-bn">
-          <span class="om-grow"><span class="om-bn__t">{% if not admission.law %}{{ benefit.program.university_short }} · {% endif %}{{ benefit.program.program_name }}</span><span class="meta">{% if admission.law %}{{ benefit.program.university_short }}{% else %}{{ benefit.confirm_label }}{% if benefit.grades_note %} · {{ benefit.grades_note }}{% endif %}{% endif %}{% if benefit.who_label %} · {{ benefit.who_label }}{% endif %}</span></span>
+          <span class="om-grow"><span class="om-bn__t">{% if not admission.law %}{{ benefit.program.university_short }}, {% endif %}{{ benefit.program.program_name }}</span><span class="meta">{% if admission.law %}{{ benefit.program.university_short }}{% else %}{{ benefit.confirm_label }}{% if benefit.grades_note %}, {{ benefit.grades_note }}{% endif %}{% endif %}{% if benefit.who_label %}, {{ benefit.who_label }}{% endif %}</span></span>
           {% if not admission.law %}<span class="k-chip-kind">{% if benefit.benefit_type == 'bvi' %}БВИ{% else %}100 баллов{% endif %}</span>{% endif %}
         </div>
         {% endfor %}
@@ -97,7 +97,7 @@
         {% if page.grids|length > 1 %}
         <div class="om-seg om-seg--stage" role="tablist" aria-label="Этап">{% for g in page.grids %}{% if g.code == grid.code %}<span class="on" role="tab" aria-selected="true">{{ g.short }}</span>{% else %}<a href="?stage={{ g.code }}#materials" role="tab" aria-selected="false">{{ g.short }}</a>{% endif %}{% endfor %}</div>
         {% endif %}
-        <span class="meta">{{ grid.seasons_label }}{% if grid.first_label %} · с {{ grid.first_label }}{% endif %}</span>
+        <span class="meta">{{ grid.seasons_label }}{% if grid.first_label %}, с {{ grid.first_label }}{% endif %}</span>
       </div>
 
       {# ── Компьютер: таблица «сезон × класс» ── #}
@@ -148,7 +148,7 @@
       <div class="om-row om-step">
         <span class="om-stepno{% if s.last %} om-stepno--last{% endif %}" aria-hidden="true">{{ s.number }}</span>
         <div class="om-grow">
-          <div class="om-step__hd"><span class="om-grow om-step__t">{{ s.title }}</span>{% if s.event %}<span class="ol-status ol-status--{% if s.event.date_status == 'confirmed' %}confirmed{% elif s.event.date_status == 'approx_last_year' %}approx{% else %}awaiting{% endif %}"><i class="ol-dot"></i>{% if s.event.is_confirmed %}{{ s.event.display_date }}{% elif s.passed %}{{ s.when }} · прошёл{% elif s.when %}{{ s.when }} · {{ s.event.status_word }}{% else %}{{ s.event.status_word }}{% endif %}</span>{% endif %}</div>
+          <div class="om-step__hd"><span class="om-grow om-step__t">{{ s.title }}</span>{% if s.event %}<span class="ol-status ol-status--{% if s.event.date_status == 'confirmed' %}confirmed{% elif s.event.date_status == 'approx_last_year' %}approx{% else %}awaiting{% endif %}"><i class="ol-dot"></i>{% if s.event.is_confirmed %}{{ s.event.display_date }}{% elif s.passed %}{{ s.when }}, прошёл{% elif s.when %}{{ s.when }}, {{ s.event.status_word }}{% else %}{{ s.event.status_word }}{% endif %}</span>{% endif %}</div>
           {% if s.regional_format %}<div class="meta om-step__m">Формат отличается в каждом регионе</div>{% elif s.meta %}<div class="meta om-step__m">{{ s.meta }}</div>{% endif %}
           {% if s.law_note %}<div class="meta om-step__law">Льготу при поступлении даёт только диплом этого этапа</div>{% endif %}
           {% if s.grid %}<div class="om-step__go"><span class="meta">{{ s.grid.seasons_label }}</span><a class="k-btn k-btn--plain k-btn--sm" href="?stage={{ s.stage.code }}#materials">Задания этапа</a></div>{% endif %}

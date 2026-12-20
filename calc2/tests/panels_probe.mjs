@@ -70,8 +70,8 @@ inv.forEach(r => {
   (byIds[sig] = byIds[sig] || []).push(r.key);
 });
 Object.keys(byIds).sort().forEach(sig => {
-  console.log('  ' + String(byIds[sig].length).padStart(2) + ' сцен · ' + sig.padEnd(30)
-    + ' · ' + byIds[sig].join(', '));
+  console.log('  ' + String(byIds[sig].length).padStart(2) + ' сцен, ' + sig.padEnd(30)
+    + ', ' + byIds[sig].join(', '));
 });
 cmp('сцен без единой панели', inv.filter(r => !r.ids.length).length, 0);
 cmp('панелей за краем холста', inv.reduce((a, r) => a + (r.bad || 0), 0), 0);
@@ -300,7 +300,7 @@ cmp('  CS', r.cs, 1625, 1e-3);
 cmp('  PS', r.ps, 1325, 1e-3);
 
 /* ── 7. Ноль значит ноль, погашенная кривая отсутствует (фаза 5) ──────── */
-head('Ноль значит ноль · погашенная кривая отсутствует');
+head('Ноль значит ноль, погашенная кривая отсутствует');
 r = await run(MKT + `setDS('ceil', '100-Q', 'Q'); setType('ceiling'); setPReg(0); redrawAll();
   var e = document.getElementById('info-eq');
   return { Q: STATE.pc.Qtrade, cs: STATE.pc.cs, ps: STATE.pc.ps, dwl: STATE.pc.dwl,

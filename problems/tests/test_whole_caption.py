@@ -52,7 +52,7 @@ class WholeCaptionTests(TestCase):
         caption = whole_caption(items)
         self.assertEqual(caption['count'], 2)
         self.assertEqual(caption['caption'],
-                         'Тестовая часть · 2 вопроса · 6 баллов')
+                         'Тестовая часть, 2 вопроса, 6 баллов')
 
     def test_mixed_work_is_left_to_section_marks(self):
         """⚠️ Две подписи об одном — хуже, чем ни одной: у смешанной работы
@@ -68,7 +68,7 @@ class WholeCaptionTests(TestCase):
     def test_tex_prints_the_caption(self):
         work = self.work(self.test_one, self.test_two)
         tex, _ = export.build_tex(work, for_teacher=True)
-        self.assertIn('Тестовая часть · 2 вопроса · 6 баллов', tex)
+        self.assertIn('Тестовая часть, 2 вопроса, 6 баллов', tex)
 
     def test_tex_of_mixed_work_keeps_two_captions(self):
         work = self.work(self.test_one, self.task)

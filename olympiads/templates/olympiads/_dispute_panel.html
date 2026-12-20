@@ -3,7 +3,7 @@
 подсказки — кнопки отправки формы, история — из журнала `ChatTurn`. Балл чат не меняет.
 Контекст: dispute, olympiad, variant, back (адрес страницы).{% endcomment %}
 {% o2_on as o2 %}<aside class="ai-panel om-dispute" id="dispute" data-dispute aria-label="Оспорить оценку">
-  <div class="ai-head"><span class="ic" aria-hidden="true">{% include 'olympiads/_ico.html' with name='chat' %}</span><div class="om-grow"><h2>Оценка задания {{ dispute_number }}</h2><small>{% if o2 %}Проверка ИИ по критериям жюри{% else %}ИИ · по критериям жюри{% endif %}</small></div><a class="k-btn k-btn--quiet" href="{{ back }}" aria-label="Закрыть">{% include 'olympiads/_ico.html' with name='x' %}</a></div>
+  <div class="ai-head"><span class="ic" aria-hidden="true">{% include 'olympiads/_ico.html' with name='chat' %}</span><div class="om-grow"><h2>Оценка задания {{ dispute_number }}</h2><small>{% if o2 %}Проверка ИИ по критериям жюри{% else %}ИИ, по критериям жюри{% endif %}</small></div><a class="k-btn k-btn--quiet" href="{{ back }}" aria-label="Закрыть">{% include 'olympiads/_ico.html' with name='x' %}</a></div>
   <div class="ai-body" data-dispute-log>
     {% for turn in dispute.history %}
     <div class="ai-msg ai-msg--me">{% if turn.quote %}<div class="ai-quote">{{ turn.quote|nodots }}</div>{% endif %}{{ turn.user_text|linebreaksbr }}</div>

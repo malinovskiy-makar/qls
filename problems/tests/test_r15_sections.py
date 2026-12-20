@@ -74,7 +74,7 @@ class SectionCaptionTests(TestCase):
 
     def test_caption_glues_the_title(self):
         self.assertEqual(section_caption('test', 3, 6),
-                         'Тестовая часть · 3 вопроса · 6 баллов')
+                         'Тестовая часть, 3 вопроса, 6 баллов')
 
 
 class SectionMarksTests(TestCase):
@@ -108,8 +108,8 @@ class SectionMarksTests(TestCase):
     def test_caption_is_ready_for_the_screen(self):
         marks = section_marks(ordered_items(self.work))
         self.assertEqual(marks[0]['caption'],
-                         'Тестовая часть · 2 вопроса · 6 баллов')
-        self.assertEqual(marks[2]['caption'], 'Задачи · 1 задача · 10 баллов')
+                         'Тестовая часть, 2 вопроса, 6 баллов')
+        self.assertEqual(marks[2]['caption'], 'Задачи, 1 задача, 10 баллов')
 
 
 class SectionOnScreenTests(TestCase):
@@ -148,8 +148,8 @@ class SectionOnScreenTests(TestCase):
     def test_assignment_page_shows_the_composition(self):
         html = self.page()
         self.assertIn('Тестовая часть', html)
-        self.assertIn('1 вопрос · 3 балла', html)
-        self.assertIn('1 задача · 10 баллов', html)
+        self.assertIn('1 вопрос, 3 балла', html)
+        self.assertIn('1 задача, 10 баллов', html)
 
     def test_assignment_page_paints_the_type_stripe(self):
         html = self.page()
@@ -179,7 +179,7 @@ class SectionOnScreenTests(TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.content.decode()
         self.assertIn('Тестовая часть', html)
-        self.assertIn('1 вопрос · 3 балла', html)
+        self.assertIn('1 вопрос, 3 балла', html)
         self.assertEqual(html.count('class="k-kind k-kind--'), 2)
 
     def test_review_screen_keeps_state_on_the_left_edge(self):

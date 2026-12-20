@@ -21,7 +21,7 @@
     <a class="tmap-back" href="{% url 'catalog:problem_list' %}{% if filters_query %}?{{ filters_query }}{% endif %}" data-map-exit>{% include '_icon.html' with name='chevron_left' %}В каталог</a>
     <div class="tmap-head-title">
       <h1>Карта тем</h1>
-      <p class="tmap-sub">{{ theme_count }}&nbsp;{{ theme_count|plural_ru:"тема,темы,тем" }} · {{ tag_count }}&nbsp;{{ tag_count|plural_ru:"тег,тега,тегов" }}<span class="tmap-sub-x"> · связи между разделами</span></p>
+      <p class="tmap-sub">{{ theme_count }}&nbsp;{{ theme_count|plural_ru:"тема,темы,тем" }}, {{ tag_count }}&nbsp;{{ tag_count|plural_ru:"тег,тега,тегов" }}<span class="tmap-sub-x">, связи между разделами</span></p>
     </div>
     <div class="tmap-search">
       {% include '_icon.html' with name='search' %}

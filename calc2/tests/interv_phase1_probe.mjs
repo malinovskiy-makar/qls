@@ -45,7 +45,7 @@ const unit = await page.evaluate(`(function(){ ${setup}
 check('потоварный t=20 · Q1', unit.Q1, 40, 0.3);
 check('потоварный t=20 · Pb', unit.Pb, 60, 0.3);
 check('потоварный t=20 · Ps', unit.Ps, 40, 0.3);
-check('потоварный t=20 · сбор', unit.tx, 800, 6);
+check('потоварный t=20, сбор', unit.tx, 800, 6);
 check('потоварный t=20 · DWL', unit.dwl, 100, 2);
 flag('потоварный считается сдвигом', unit.kind === 'unit', unit.kind);
 
@@ -61,12 +61,12 @@ const vat = await page.evaluate(`(function(){ ${setup}
            kind: STATE.taxKind, ratio: te.Pb / te.Ps, sideShown: isShown('taxside-row') ? 1 : 0 };
   function isShown(id){ var e=document.getElementById(id); return e && e.offsetParent !== null; }
 })()`);
-check('НДС τ=20% · Q1', vat.Q1, 45.4545, 0.02);
-check('НДС τ=20% · Pb', vat.Pb, 54.5455, 0.02);
-check('НДС τ=20% · Ps', vat.Ps, 45.4545, 0.02);
-check('НДС τ=20% · Pb/Ps = 1+τ', vat.ratio, 1.2, 0.002);
-check('НДС τ=20% · сбор', vat.tx, 413.2231, 0.6);
-check('НДС τ=20% · DWL', vat.dwl, 20.6612, 0.3);
+check('НДС τ=20%, Q1', vat.Q1, 45.4545, 0.02);
+check('НДС τ=20%, Pb', vat.Pb, 54.5455, 0.02);
+check('НДС τ=20%, Ps', vat.Ps, 45.4545, 0.02);
+check('НДС τ=20%, Pb/Ps = 1+τ', vat.ratio, 1.2, 0.002);
+check('НДС τ=20%, сбор', vat.tx, 413.2231, 0.6);
+check('НДС τ=20%, DWL', vat.dwl, 20.6612, 0.3);
 flag('НДС считается поворотом', vat.kind === 'advalorem', vat.kind);
 flag('у НДС стороны не спрашивают', vat.sideShown === 0);
 
@@ -83,7 +83,7 @@ const exc = await page.evaluate(`(function(){ ${setup}
 check('акциз t=20 · Q1', exc.Q1, 40, 0.3);
 check('акциз t=20 · Pb', exc.Pb, 60, 0.3);
 check('акциз t=20 · Ps', exc.Ps, 40, 0.3);
-check('акциз t=20 · сбор', exc.tx, 800, 6);
+check('акциз t=20, сбор', exc.tx, 800, 6);
 check('акциз t=20 · DWL', exc.dwl, 100, 2);
 flag('акциз считается сдвигом (как потоварный)', exc.kind === 'unit', exc.kind);
 flag('у акциза плательщик закреплён за продавцом', exc.side === 'seller', exc.side);
@@ -100,8 +100,8 @@ const sides = await page.evaluate(`(function(){ ${setup}
            burdBs: aB, burdBb: STATE.incBuyer, burdSs: aS, burdSb: STATE.incSeller,
            txs: aT, txb: STATE.tx, dwls: aD, dwlb: STATE.dwl };
 })()`);
-check('платит продавец · Q1', sides.Qs, 40, 0.3);
-check('платит покупатель · Q1', sides.Qb, 40, 0.3);
+check('платит продавец, Q1', sides.Qs, 40, 0.3);
+check('платит покупатель, Q1', sides.Qb, 40, 0.3);
 check('Q1 совпал (разница)', Math.abs(sides.Qs - sides.Qb), 0, 1e-9);
 check('Pb совпал (разница)', Math.abs(sides.Pbs - sides.Pbb), 0, 1e-9);
 check('Ps совпал (разница)', Math.abs(sides.Pss - sides.Psb), 0, 1e-9);

@@ -117,7 +117,7 @@ class LandingTests(LandingBase):
         # проверка зубастости 22.09.2026 показала это прямо.
         # Сессия R: плитки заменены строкой состава над полосой долей — те же числа из данных.
         tiles = hero(html)
-        self.assertIn('43 задания · 25 минут · 96 баллов', tiles)
+        self.assertIn('43 задания, 25 минут, 96 баллов', tiles)
         self.assertNotIn('44 задания', tiles)
         self.assertNotIn('30 минут', tiles)
         self.assertNotIn('100 баллов', tiles)
@@ -128,7 +128,7 @@ class LandingTests(LandingBase):
         """Плитки зоны «тур»: число, минуты, баллы и дни — из данных, не из шаблона."""
         block = hero(page(self.guest))
         # Сессия R: строка состава над полосой долей и даты в надзаголовке.
-        self.assertIn('44 задания · 30 минут · 100 баллов', block)
+        self.assertIn('44 задания, 30 минут, 100 баллов', block)
         self.assertIn('26 и 30 сентября 2026', block)
 
     def test_three_zones_are_on_the_page(self):
@@ -286,7 +286,7 @@ class ClassesTests(LandingBase):
         self.assertEqual(scoring.count('или полный балл, или ноль'), 2)
         # Сессия R: формата два — полоса показывает один класс, его строка подписана им, а
         # отличие другого — строкой легенды; общего «на всех» числа нет.
-        self.assertIn('9–10 классы: 44 задания · 30 минут · 100 баллов', hero(html))
+        self.assertIn('9–10 классы: 44 задания, 30 минут, 100 баллов', hero(html))
         self.assertIn('11 класс: 44 задания, 101 балл', hero(html))
         self.assertIn('Формат различается по классам', rules(html))
 

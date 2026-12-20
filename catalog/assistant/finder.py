@@ -345,7 +345,7 @@ def label(problem):
         text = ' '.join((problem.statement or '').split())
         title = text if len(text) <= 64 else text[:64].rsplit(' ', 1)[0].rstrip(',.:;') + '…'
     if problem.difficulty:
-        title += ' · ' + '★' * problem.difficulty
+        title += ', ' + '★' * problem.difficulty
     return title
 
 

@@ -89,14 +89,14 @@ const neg = await page.evaluate(`(function(){
            corr: e.corrective, sign: STATE.extSign, disabled: inp.disabled ? 1 : 0,
            hasMSC: labels.indexOf('MSC') >= 0 ? 1 : 0, hasMSB: labels.indexOf('MSB') >= 0 ? 1 : 0 };
 })()`);
-check('отрицательный · рынок Q', neg.Qmkt, 50, 0.3);
-check('отрицательный · рынок P', neg.Pmkt, 50, 0.3);
-check('отрицательный · оптимум Q', neg.Qopt, 40, 0.3);
-check('отрицательный · оптимум P', neg.Popt, 60, 0.3);
-check('отрицательный · DWL', neg.dwl, 100, 1.5);
-check('отрицательный · налог Пигу', neg.corr, 20, 0.3);
-flag('отрицательный · знак определён расчётом', neg.sign === 'neg', neg.sign);
-flag('отрицательный · MSC появилась, MSB нет', neg.hasMSC === 1 && neg.hasMSB === 0, JSON.stringify(neg));
+check('отрицательный, рынок Q', neg.Qmkt, 50, 0.3);
+check('отрицательный, рынок P', neg.Pmkt, 50, 0.3);
+check('отрицательный, оптимум Q', neg.Qopt, 40, 0.3);
+check('отрицательный, оптимум P', neg.Popt, 60, 0.3);
+check('отрицательный, DWL', neg.dwl, 100, 1.5);
+check('отрицательный, налог Пигу', neg.corr, 20, 0.3);
+flag('отрицательный, знак определён расчётом', neg.sign === 'neg', neg.sign);
+flag('отрицательный, MSC появилась, MSB нет', neg.hasMSC === 1 && neg.hasMSB === 0, JSON.stringify(neg));
 flag('включённое поле открыто для правки', neg.disabled === 0);
 
 // --- 3. Положительный внешний эффект: MSB = 120 − Q ---------------------
@@ -115,13 +115,13 @@ const pos = await page.evaluate(`(function(){
            sign: STATE.extSign,
            hasMSC: labels.indexOf('MSC') >= 0 ? 1 : 0, hasMSB: labels.indexOf('MSB') >= 0 ? 1 : 0 };
 })()`);
-check('положительный · рынок Q', pos.Qmkt, 50, 0.3);
-check('положительный · оптимум Q', pos.Qopt, 60, 0.3);
-check('положительный · оптимум P', pos.Popt, 60, 0.3);
-check('положительный · DWL', pos.dwl, 100, 1.5);
-check('положительный · субсидия (со знаком «минус» = субсидия)', pos.corr, -20, 0.3);
-flag('положительный · знак определён расчётом', pos.sign === 'pos', pos.sign);
-flag('положительный · MSB появилась, MSC нет', pos.hasMSB === 1 && pos.hasMSC === 0, JSON.stringify(pos));
+check('положительный, рынок Q', pos.Qmkt, 50, 0.3);
+check('положительный, оптимум Q', pos.Qopt, 60, 0.3);
+check('положительный, оптимум P', pos.Popt, 60, 0.3);
+check('положительный, DWL', pos.dwl, 100, 1.5);
+check('положительный, субсидия (со знаком «минус» = субсидия)', pos.corr, -20, 0.3);
+flag('положительный, знак определён расчётом', pos.sign === 'pos', pos.sign);
+flag('положительный, MSB появилась, MSC нет', pos.hasMSB === 1 && pos.hasMSC === 0, JSON.stringify(pos));
 
 // --- 4. Корректирующий инструмент приводит рынок ровно в оптимум --------
 const pigou = await page.evaluate(`(function(){

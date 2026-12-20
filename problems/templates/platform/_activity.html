@@ -33,7 +33,7 @@
              role="img" aria-label="Активность по дням">
           {% for cell in activity.cells %}
           <div class="act-day act-l{{ cell.level }}{% if not cell.inside %} is-out{% endif %}{% if cell.is_today %} is-today{% endif %}"
-               data-hint="{{ cell.date|date:'j E' }} · {{ cell.minutes }} мин · решено {{ cell.solved }}">{% if activity.mode == 'days' %}{{ cell.number }}{% endif %}</div>
+               data-hint="{{ cell.date|date:'j E' }}, {{ cell.minutes }} мин, решено {{ cell.solved }}">{% if activity.mode == 'days' %}{{ cell.number }}{% endif %}</div>
           {% endfor %}
         </div>
       </div>

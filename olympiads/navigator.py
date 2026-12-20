@@ -788,7 +788,7 @@ def home_rows(user=None, today=None):
                                    or STATUS_SHORT.get(nearest.date_status, ('', 'ждём'))[1])
             # «конец регистрации», а не чип ленты «до какого числа» (аудит 16.12).
             row['nearest_what'] = _event_word(nearest).lower()
-            row['nearest_label'] = '{} · {}'.format(row['nearest_what'], row['nearest_when'])
+            row['nearest_label'] = '{}, {}'.format(row['nearest_what'], row['nearest_when'])
     rows.sort(key=lambda r: (r['section'] != 'main',
                              -r['olympiad'].manual_rank,
                              r['olympiad'].name_short))
@@ -981,7 +981,7 @@ def page_view(page, stage_code='', open_key='', show_all=False, grade=None):
         'cell': cell,
         'rows': visible,
         'hidden_rows': hidden,
-        'more_label': ('Ещё {} · с {}'.format(
+        'more_label': ('Ещё {}, с {}'.format(
             seasons_label(len(hidden)), hidden_dated[-1]['label'])
             if hidden_dated else
             ('Ещё {}'.format(seasons_label(len(hidden))) if hidden else '')),
@@ -1046,7 +1046,7 @@ def stages_summary(olympiad, page, today=None):
             # объявления» — месяц-ориентир прошёл, ждать уже нечего.
             'passed': bool(events.get(stage.pk)) and not events[stage.pk].is_confirmed
             and _undated_passed(events[stage.pk], today or date.today()),
-            'meta': ' · '.join(parts),
+            'meta': ', '.join(parts),
             'regional_format': regional_format,
             'law_note': (olympiad.kind == Olympiad.Kind.VSOSH
                          and stage.code == 'final'),
@@ -1093,7 +1093,7 @@ def continue_cell(page):
         'stage_season': '{} {}'.format(stage_short(grid['stage']).lower(),
                                        row_label),
         'grades': grades,
-        'sub': ' · '.join(parts),
+        'sub': ', '.join(parts),
         'tour': target,
         'resume': target['state']['status'] == 'started',
         'progress': round(100 * len(done) / total) if total else 0,
@@ -1230,7 +1230,7 @@ def event_title(event):
             OlympiadEvent.Kind.RESULTS: _results_word(event).lower()}.get(event.kind)
     if what is None:
         what = stage_title(event.stage).lower() if event.stage else 'тур'
-    return '{} · {}'.format(event.olympiad.name_short, what)
+    return '{}, {}'.format(event.olympiad.name_short, what)
 
 
 def _usual(event):

@@ -46,7 +46,7 @@ const tax = await page.evaluate(`(function(){ ${setup}
 check('налог t=20 · Q1', tax.Q1, 40, 0.3);
 check('налог t=20 · Pb', tax.Pb, 60, 0.3);
 check('налог t=20 · Ps', tax.Ps, 40, 0.3);
-check('налог t=20 · сбор', tax.tx, 800, 6);
+check('налог t=20, сбор', tax.tx, 800, 6);
 check('налог t=20 · DWL', tax.dwl, 100, 2);
 
 // 2. Субсидия s = 20
@@ -56,7 +56,7 @@ const sub = await page.evaluate(`(function(){ ${setup}
   return { Q1: te.Q, budget: STATE.budget, dwl: STATE.dwl };
 })()`);
 check('субсидия s=20 · Q1', sub.Q1, 60, 0.3);
-check('субсидия s=20 · расход', sub.budget, -1200, 8);
+check('субсидия s=20, расход', sub.budget, -1200, 8);
 check('субсидия s=20 · DWL', sub.dwl, 100, 2);
 
 // 3. Потолок 30
@@ -67,8 +67,8 @@ const ceil = await page.evaluate(`(function(){ ${setup}
 })()`);
 check('потолок 30 · Qd', ceil.Qd, 70, 0.3);
 check('потолок 30 · Qs', ceil.Qs, 30, 0.3);
-check('потолок 30 · дефицит', ceil.gap, 40, 0.5);
-check('потолок 30 · связывает', ceil.binding, 1, 0.1);
+check('потолок 30, дефицит', ceil.gap, 40, 0.5);
+check('потолок 30, связывает', ceil.binding, 1, 0.1);
 
 // 4. Пол 70
 const floor = await page.evaluate(`(function(){ ${setup}
@@ -78,8 +78,8 @@ const floor = await page.evaluate(`(function(){ ${setup}
 })()`);
 check('пол 70 · Qs', floor.Qs, 70, 0.3);
 check('пол 70 · Qd', floor.Qd, 30, 0.3);
-check('пол 70 · избыток', floor.gap, 40, 0.5);
-check('пол 70 · связывает', floor.binding, 1, 0.1);
+check('пол 70, избыток', floor.gap, 40, 0.5);
+check('пол 70, связывает', floor.binding, 1, 0.1);
 
 rows.forEach(r => console.log((r.good ? 'OK   ' : 'FAIL ') + r.label + ' = ' + r.got + ' (ожид ' + r.want + ')'));
 if (errs.length) { ok = false; console.log('ОШИБКИ СТРАНИЦЫ: ' + errs.slice(0, 5).join(' | ')); }

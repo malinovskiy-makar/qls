@@ -343,10 +343,10 @@ class SetInvitationPageTests(TestCase):
         self.assertNotIn('id="screen-start"', html)
         self.assertIn('Контрольная по спросу', html)
         self.assertIn('автор uchitel', html)
-        self.assertIn('Блиц · один верный ответ', html)
+        self.assertIn('Блиц, один верный ответ', html)
         self.assertIn('<b>5</b> вопросов', html)
         self.assertIn('href="%s?auto=1"' % self.url, html)
-        self.assertIn('Кто прошёл · 0', html)
+        self.assertIn('Кто прошёл, 0', html)
         self.assertIn('Где ошиблись', html)
         self.assertNotIn('открыт до', html)
 
@@ -388,7 +388,7 @@ class SetInvitationPageTests(TestCase):
         self.result(None, score=160)
         self.result(User.objects.create_user(username='katya', password='pw12345'), score=214)
         html = self.page()
-        self.assertIn('Кто прошёл · 2', html)
+        self.assertIn('Кто прошёл, 2', html)
         self.assertIn('class="who anon">аноним</td>', html)
 
     def test_board_address_redirects_and_daily_without_auto_goes_to_daily(self):
@@ -503,7 +503,7 @@ class TeacherSetsP7Tests(TestCase):
         self.assertNotIn('method="get"', html)
         self.assertNotIn('?page=', html)
         self.assertEqual(main.count('<button type="button" class="sb-mode'), 1)   # в тестовом пуле только Блиц
-        self.assertIn('один верный ответ · 2 мин · 70', main)
+        self.assertIn('один верный ответ, 2 мин, 70', main)
 
     def test_no_internal_type_names_on_the_list_and_the_set_page(self):
         gset = make_set(self.pool[:3], author=self.teacher, title='Моя контрольная')
@@ -548,7 +548,7 @@ class TeacherSetsP7Tests(TestCase):
         html = self.client.get(url).content.decode()
         self.assertIn('из них 1 без входа', html)
         self.assertIn('>Когда</th>', html)
-        self.assertIn('№&nbsp;3 · 0&nbsp;%', html)
+        self.assertIn('№&nbsp;3, 0&nbsp;%', html)
         first = lambda page: page.split('<li class="sd-q', 1)[1].split('</span>', 1)[0]  # noqa: E731
         self.assertEqual(first(html), ' hard"><span class="qn">3')
         self.assertIn('ответ: Центральный банк Российской Федерации</small>', html)

@@ -74,7 +74,7 @@ const NOISE = () => {
 };
 
 async function sectionA(ctx, eng) {
-  head(`А · ${eng}: поля отрезка «Построения графиков»`);
+  head(`А, ${eng}: поля отрезка «Построения графиков»`);
   for (const noisy of [false, true]) {
     const tag = noisy ? ' (с помехой)' : '';
     const page = await open(ctx, 'm-graph');
@@ -102,7 +102,7 @@ async function sectionA(ctx, eng) {
 }
 
 async function sectionB(browser, eng) {
-  head(`Б · ${eng}: поле «Сначала сам» целиком в колонке`);
+  head(`Б, ${eng}: поле «Сначала сам» целиком в колонке`);
   for (const W of [1280, 1440]) for (const scheme of ['light', 'dark']) {
     const ctx = await browser.newContext({ viewport: { width: W, height: 860 }, colorScheme: scheme });
     const page = await open(ctx, 'm-graph');

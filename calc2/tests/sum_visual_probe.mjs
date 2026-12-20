@@ -446,7 +446,7 @@ const shot = async (name) => {
 /* ═══ Ц. ЦВЕТА ══════════════════════════════════════════════════════ */
 if (need('Ц')) {
   for (const key of ['А', 'Б']) {
-    console.log(`\n=== Ц · ЦВЕТА · набор ${key} ===`);
+    console.log(`\n=== Ц, ЦВЕТА, набор ${key} ===`);
     await setup(key);
     await setTheme('light');
     const snap = await run(`return svCurves();`);
@@ -482,7 +482,7 @@ if (need('Ц')) {
 if (need('К')) {
   for (const key of ['А', 'Б']) {
     for (const th of ['light', 'dark']) {
-      console.log(`\n=== К · КОНТРАСТ · набор ${key} · тема ${th} ===`);
+      console.log(`\n=== К, КОНТРАСТ, набор ${key}, тема ${th} ===`);
       await setup(key);
       await setTheme(th);
       const snap = await run(`return svCurves();`);
@@ -505,7 +505,7 @@ if (need('К')) {
 /* ═══ Н. НЕПРЕРЫВНОСТЬ ══════════════════════════════════════════════ */
 if (need('Н')) {
   for (const key of ['А', 'Б']) {
-    console.log(`\n=== Н · НЕПРЕРЫВНОСТЬ · набор ${key} ===`);
+    console.log(`\n=== Н, НЕПРЕРЫВНОСТЬ, набор ${key} ===`);
     await setup(key);
     const snap = await run(`return svCurves();`);
     snap.curves.filter(c => c.kind === 'sum').forEach(c => {
@@ -533,7 +533,7 @@ if (need('Н')) {
 
 /* ═══ Ш. ШТРИХ НА НЕСУЩЕСТВУЮЩЕМ УЧАСТКЕ ═══════════════════════════ */
 if (need('Ш')) {
-  console.log(`\n=== Ш · «РЫНКА ЗДЕСЬ НЕТ» · набор Б (S: Q−100, Q+20) ===`);
+  console.log(`\n=== Ш, «РЫНКА ЗДЕСЬ НЕТ», набор Б (S: Q−100, Q+20) ===`);
   await setup('Б');
   const ghost = await run(`return svGhostRange('S');`);
   note('участок, где суммарное предложение лежит на оси: ' +
@@ -565,7 +565,7 @@ if (need('Ш')) {
      Но участок «рынка здесь нет» — это ровная нулевая цена от Q = 0: любой
      падающий спрос доходит до нуля и обязан пересечь её. Проверяем это не
      рассуждением, а перебором. */
-  console.log('\n=== Ш · встречаются ли два вида пунктира в одной сцене ===');
+  console.log('\n=== Ш, встречаются ли два вида пунктира в одной сцене ===');
   const TRY = [
     { d: ['10-Q'], s: ['Q-100', 'Q+20'] },
     { d: ['40-Q', '30-Q'], s: ['Q-100', 'Q-50'] },
@@ -600,7 +600,7 @@ if (need('Ш')) {
 if (need('П')) {
   for (const key of ['А', 'Б']) {
     for (const th of ['light', 'dark']) {
-      console.log(`\n=== П · ПОДПИСИ · набор ${key} · тема ${th} ===`);
+      console.log(`\n=== П, ПОДПИСИ, набор ${key}, тема ${th} ===`);
       await setup(key);
       await setTheme(th);
       const L = await run(`return svLabels();`);
@@ -621,7 +621,7 @@ if (need('П')) {
 
 /* ═══ Л. ЛЕВАЯ ПАНЕЛЬ ══════════════════════════════════════════════ */
 if (need('Л')) {
-  console.log(`\n=== Л · ЛЕВАЯ ПАНЕЛЬ · набор Б ===`);
+  console.log(`\n=== Л, ЛЕВАЯ ПАНЕЛЬ, набор Б ===`);
   await setup('Б');
   const rows = await run(`return svRows();`);
   rows.forEach(r => note(`${(r.kind === 'sum' ? '[СУММА] ' : '        ') + r.label}`.padEnd(38) +
@@ -636,7 +636,7 @@ if (need('Л')) {
 /* ═══ Р. ПРАВАЯ ПАНЕЛЬ ═════════════════════════════════════════════ */
 if (need('Р')) {
   for (const key of ['А', 'Б']) {
-    console.log(`\n=== Р · ПРАВАЯ ПАНЕЛЬ · набор ${key} ===`);
+    console.log(`\n=== Р, ПРАВАЯ ПАНЕЛЬ, набор ${key} ===`);
     await setup(key);
     const sl = await run(`return svSliders();`);
     sl.forEach(s => note(`полный «${s.full}»  видно «${s.seen}»  ` +
@@ -656,7 +656,7 @@ if (need('Р')) {
 /* ═══ Г. 2, 3, 4 ГРУППЫ ════════════════════════════════════════════ */
 if (need('Г')) {
   for (const n of [2, 3, 4]) {
-    console.log(`\n=== Г · ${n} групп в каждом семействе ===`);
+    console.log(`\n=== Г, ${n} групп в каждом семействе ===`);
     const d = ['100-Q', '60-Q', '40-Q', '30-Q'].slice(0, n);
     const s = ['Q', 'Q+20', 'Q+40', 'Q+55'].slice(0, n);
     await run(`svSetup(${JSON.stringify(d)}, ${JSON.stringify(s)}); svExpandAll();`);
@@ -669,7 +669,7 @@ if (need('Г')) {
     const dup = [];
     for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++)
       if (groups[i].color === groups[j].color) dup.push(groups[i].label + ' = ' + groups[j].label);
-    note('цвета: ' + snap.curves.map(c => c.label + ' ' + c.color).join(' · '));
+    note('цвета: ' + snap.curves.map(c => c.label + ' ' + c.color).join(', '));
     flag(`${n} групп: цвет группы не совпал с цветом суммы`, clash.length === 0, clash.join('; ') || 'совпадений 0');
     flag(`${n} групп: две группы не делят один цвет`, dup.length === 0, dup.join('; ') || 'совпадений 0');
     let worst = Infinity, wn = '';
@@ -682,7 +682,7 @@ if (need('Г')) {
 /* ═══ В. ВЫПУКЛОСТЬ ════════════════════════════════════════════════ */
 if (need('В')) {
   for (const key of ['А', 'Б']) {
-    console.log(`\n=== В · ВЫПУКЛОСТЬ суммарного спроса · набор ${key} ===`);
+    console.log(`\n=== В, ВЫПУКЛОСТЬ суммарного спроса, набор ${key} ===`);
     await setup(key);
     const cv = await run(`return svConvexity('D');`);
     if (!cv) { flag('суммарный спрос найден', false, 'нет'); continue; }
@@ -703,7 +703,7 @@ if (need('В')) {
 
 /* ═══ Ширина 380 px ═════════════════════════════════════════════════ */
 if (need('380')) {
-  console.log(`\n=== 380 px · узкий экран ===`);
+  console.log(`\n=== 380 px, узкий экран ===`);
   await page.setViewportSize({ width: 380, height: 900 });
   await page.waitForTimeout(400);
   for (const key of ['А', 'Б']) {

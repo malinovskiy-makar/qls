@@ -106,7 +106,7 @@ def get_daily_set(mode, day=None, create=True):
     try:
         return GameSet.objects.create(
             code=make_code(), mode=mode, kind='daily',
-            title='Вызов дня · {} · {}'.format(
+            title='Вызов дня, {}, {}'.format(
                 config.MODES[mode]['title'], day.strftime('%d.%m.%Y')),
             author=None, question_ids=chosen, filter_snapshot={},
             opens_at=opens, closes_at=closes, attempts_allowed=1, day=day)
@@ -140,7 +140,7 @@ def set_line(mode, size=None):
     if size is None:
         return duration
     words = QUESTION_WORDS.get(config.MODES[mode]['question_type'], DEFAULT_WORDS)
-    return '%d %s · %s' % (size, pick(size, *words), duration)
+    return '%d %s, %s' % (size, pick(size, *words), duration)
 
 
 def board_url(mode, day):

@@ -1972,7 +1972,7 @@ def set_invitation(request, gset, allowed, why):
         'my_row': my_row,
         'total': total,
         'more': max(0, total - len(top)),
-        'board_title': 'Кто прошёл · %d' % total,
+        'board_title': 'Кто прошёл, %d' % total,
         'questions': questions,
         'show_text': show_text,
         'has_stats': any(q['correct'] or q['wrong'] or q['skip'] for q in questions),
@@ -2124,7 +2124,7 @@ def duel_new(request):
     rematch = (GameSet.objects.filter(
         code=make_code_lookup(request.GET.get('rematch', '')), kind='duel')
         .first() if request.GET.get('rematch') else None)
-    title = ('Реванш · %s' if rematch else 'Дуэль · %s')         % config.MODES[mode]['title']
+    title = ('Реванш, %s' if rematch else 'Дуэль, %s')         % config.MODES[mode]['title']
     gset = GameSet.objects.create(
         code=make_result_code(), mode=mode, kind='duel',
         title=title,
@@ -2244,11 +2244,11 @@ def _duel_author_line(gset):
     parts = []
     stats = lb.duel_stats(gset.author)
     if stats['played']:
-        parts.append('дуэлей: %d · побед %d' % (stats['played'], stats['wins']))
+        parts.append('дуэлей: %d, побед %d' % (stats['played'], stats['wins']))
     best = lb.best_scores(gset.author).get(gset.mode)
     if best:
         parts.append('лучший счёт %s %s' % (MODE_IN.get(gset.mode, ''), _thousands(best)))
-    return ' · '.join(parts)
+    return ', '.join(parts)
 
 
 def _duel_waiting(gset, viewer, is_author):
@@ -2302,7 +2302,7 @@ def _filter_text(f):
         diff = 'любая сложность'
     else:
         diff = 'сложность ' + ', '.join('%d★' % d for d in f['stars'])
-    return '%s · %s · %s' % (topics, sources, diff)
+    return '%s, %s, %s' % (topics, sources, diff)
 
 
 
@@ -2374,7 +2374,7 @@ def _duel_compare(gset, a, b, mine=None):
         answered = r.correct_count + r.wrong_count + r.skip_count
         cards.append({'name': names[r.id], 'initials': initials(names[r.id]),
                       'is_me': r.id == me_id, 'score': r.score,
-                      'sub': 'верных %d из %d · точность %d %% · комбо %s' % (
+                      'sub': 'верных %d из %d, точность %d %%, комбо %s' % (
                           r.correct_count, answered, r.accuracy, combo(r.max_combo)),
                       'win': False})
     if left.score != right.score:
@@ -2418,7 +2418,7 @@ def _duel_compare(gset, a, b, mine=None):
     reached = max(len(left.question_outcomes or []), len(right.question_outcomes or []))
     strip = [{'number': n + 1, 'a': ma.get(qid, 'none'), 'b': mb.get(qid, 'none')}
              for n, qid in enumerate((gset.question_ids or [])[:reached])]
-    return {'cards': cards, 'verdict': verdict, 'line': ' · '.join(line),
+    return {'cards': cards, 'verdict': verdict, 'line': ', '.join(line),
             'rows': rows, 'strip': strip,
             'story': _duel_story(strip, cards)}
 
@@ -3287,7 +3287,7 @@ def result_page(request, code):
                'sub': 'обогнать %s' % result.score if result.score else '',
                'url': reverse('game:page') + '?mode=' + result.mode}
     if gset is not None and gset.kind == 'daily':
-        set_line = 'вызов дня · ' + _moscow_text(gset.opens_at or result.created_at, 'j E')
+        set_line = 'вызов дня, ' + _moscow_text(gset.opens_at or result.created_at, 'j E')
         if gset.day == daily_mod.today():
             primary = {'text': 'Сыграть этот же вызов', 'sub': '',
                        'url': reverse('game:set_page', args=[gset.code]) + '?auto=1'}
@@ -3334,7 +3334,7 @@ def result_page(request, code):
         'game_url': request.build_absolute_uri(reverse('game:page')),
         'og_image': request.build_absolute_uri(static('game/og_default.png')),
         'og_title': '%s%d %s в Wecon Rush – обгонишь?' % (name + ': ' if name else '', result.score, points),
-        'og_description': (f'Режим «{mode_title}» · точность {result.accuracy}% '
+        'og_description': (f'Режим «{mode_title}», точность {result.accuracy}% '
                            f'· комбо ×{result.max_combo}'),
         'curve_points': _curve_points(result.score_curve),
     })

@@ -133,7 +133,7 @@ h2 { font-size: 15px; font-weight: 700; }
         <div class="av" aria-hidden="true">{% if name %}{{ initials }}{% else %}{% include "_icon.html" with name="bolt" %}{% endif %}</div>
         <div>
           <p class="nm">{% if name %}{{ name }}{% else %}Игрок{% endif %}</p>
-          <p class="sb">{{ mode_title }}{% if type_text %} · {{ type_text }}{% endif %} · {{ r.created_at|date:"j E Y" }}</p>
+          <p class="sb">{{ mode_title }}{% if type_text %}, {{ type_text }}{% endif %}, {{ r.created_at|date:"j E Y" }}</p>
         </div>
       </div>
       <p class="score">{{ r.score }}<small>{{ points_word }}</small></p>

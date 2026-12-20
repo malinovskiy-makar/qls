@@ -335,7 +335,7 @@
           <td data-type="num">
             {% if column.accuracy is not None %}
             <span class="matrix-cell {% if column.accuracy < 50 %}matrix-bad{% elif column.accuracy < 75 %}matrix-mid{% else %}matrix-good{% endif %}"
-                  data-hint="{{ column.accuracy }}% · посчитано по {{ column.covered }} из {{ column.students|count_ru:'ученика,учеников,учеников' }}">
+                  data-hint="{{ column.accuracy }}%, посчитано по {{ column.covered }} из {{ column.students|count_ru:'ученика,учеников,учеников' }}">
               {{ column.accuracy }}%
             </span>
             {% else %}

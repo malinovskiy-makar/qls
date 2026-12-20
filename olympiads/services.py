@@ -138,7 +138,7 @@ def events_for_external_calendar(academic_year=None):
                   .order_by('date_start')):
         rows.append({
             'source_key': 'olympiad-event-{}'.format(event.pk),
-            'title': '{} · {}'.format(event.olympiad.name_short,
+            'title': '{}, {}'.format(event.olympiad.name_short,
                                       event.get_kind_display()),
             'event_type': 'olympiad',
             'start_datetime': event.date_start,

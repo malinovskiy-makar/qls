@@ -218,7 +218,7 @@ class UnitElasticity(Scenario):
         head = (
             u'Как надо. У линейного спроса %s единичная эластичность ровно на '
             u'середине отрезка: спрос упирается в ось Q при Q = %s, значит '
-            u'Q = %s и P = %s. Там же выручка максимальна: TR = %s · %s = %s.'
+            u'Q = %s и P = %s. Там же выручка максимальна: TR = %s, %s = %s.'
             % (linear(params['a'], -params['b']), fmt(params['qmax']),
                fmt(q), fmt(p), fmt(p), fmt(q), fmt(reference.value)))
         return head + u' ' + verdict(injector)

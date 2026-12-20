@@ -1160,7 +1160,7 @@ class ProblemProgress(models.Model):
                                                name='uniq_progress_user_problem')]
 
     def __str__(self):
-        return '%s · %s' % (self.problem_id, self.get_status_display())
+        return '%s, %s' % (self.problem_id, self.get_status_display())
 
 class SavedGraph(models.Model):
     """График, сохранённый пользователем из калькулятора.
@@ -1811,7 +1811,7 @@ class Feedback(models.Model):
 
     def __str__(self):
         who = self.user.username if self.user_id else 'гость'
-        return '%s · %s · %s' % (self.get_kind_display(), self.page_key, who)
+        return '%s, %s, %s' % (self.get_kind_display(), self.page_key, who)
 
     @property
     def short(self):
@@ -1873,7 +1873,7 @@ class ProblemReport(models.Model):
 
     def __str__(self):
         who = self.user.username if self.user_id else 'гость'
-        return '%s · %s · %s' % (self.get_kind_display(), self.get_source_display(), who)
+        return '%s, %s, %s' % (self.get_kind_display(), self.get_source_display(), who)
 
     @property
     def short(self):
@@ -1916,7 +1916,7 @@ class Event(models.Model):
                    models.Index(fields=['visitor', 'ts'])]
 
     def __str__(self):
-        return '%s · %s' % (self.name, self.path)
+        return '%s, %s' % (self.name, self.path)
 
 
 class SearchLog(models.Model):
@@ -2008,7 +2008,7 @@ class SignupSource(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return '%s · %s' % (self.get_signup_kind_display(),
+        return '%s, %s' % (self.get_signup_kind_display(),
                             self.utm_source or 'без метки')
 
 
@@ -2054,7 +2054,7 @@ class ChatAttachment(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return '%s · %s' % (self.mime, self.file.name)
+        return '%s, %s' % (self.mime, self.file.name)
 
 
 class ChatTurn(models.Model):
@@ -2144,7 +2144,7 @@ class ChatTurn(models.Model):
             name='chatturn_user_client_uuid_uniq')]
 
     def __str__(self):
-        return '%s · %s' % (self.get_mode_display(), self.user_text[:60])
+        return '%s, %s' % (self.get_mode_display(), self.user_text[:60])
 
 
 class AssistantReservation(models.Model):

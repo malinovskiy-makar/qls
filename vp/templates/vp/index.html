@@ -25,7 +25,7 @@
   {# ─── Зона A: тур ─────────────────────────────────────────────── #}
   <div class="vp-land-card vp-land-hero">
     <div class="vp-land-eyebrow">
-      <span>{% if tour == 2 %}Экономика{% else %}Отборочный этап{% endif %} · {{ tour }} тур</span>
+      <span>{% if tour == 2 %}Экономика{% else %}Отборочный этап{% endif %}, {{ tour }} тур</span>
       {% if tour_dates %}<span class="vp-land-dot" aria-hidden="true"></span><span class="vp-land-dates">{{ tour_dates }}</span>{% endif %}
       {% if countdown %}<span class="vp-land-count">{{ countdown|capfirst }}</span>{% endif %}
     </div>
@@ -41,11 +41,11 @@
     {% if composition %}
     {# Полоса долей по баллам — только из данных опубликованных вариантов (`landing.composition`). #}
     <div class="vp-land-comp" aria-label="Формат варианта">
-      <div class="vp-land-comp-h"><b>Из чего состоит вариант</b><span>{{ composition.label }}: {{ composition.count|plural:"задание,задания,заданий" }}{% if composition.minutes %} · {{ composition.minutes|plural:"минута,минуты,минут" }}{% endif %} · {{ composition.total|points_word }}</span></div>
+      <div class="vp-land-comp-h"><b>Из чего состоит вариант</b><span>{{ composition.label }}: {{ composition.count|plural:"задание,задания,заданий" }}{% if composition.minutes %}, {{ composition.minutes|plural:"минута,минуты,минут" }}{% endif %}, {{ composition.total|points_word }}</span></div>
       <div class="vp-land-bar" role="img" aria-label="{% for r in composition.rows %}{{ r.range }} – {{ r.title|lower }}, {{ r.total|points_word }}{% if not forloop.last %}; {% endif %}{% endfor %}">
-        {% for r in composition.rows %}<span class="vp-land-seg is-{{ r.block }}" style="width: {{ r.percent|stringformat:'.2f' }}%" data-points="{{ r.total|num }}">{{ r.range }}{% if r.percent >= 40 %}<span class="vp-land-seg-detail"> · {{ r.title|lower }} · {{ r.total|points_word }}</span>{% endif %}</span>{% endfor %}
+        {% for r in composition.rows %}<span class="vp-land-seg is-{{ r.block }}" style="width: {{ r.percent|stringformat:'.2f' }}%" data-points="{{ r.total|num }}">{{ r.range }}{% if r.percent >= 40 %}<span class="vp-land-seg-detail">, {{ r.title|lower }}, {{ r.total|points_word }}</span>{% endif %}</span>{% endfor %}
       </div>
-      <div class="vp-land-legend">{% for r in composition.rows %}<span>{{ r.range }} {{ r.title|lower }} · {{ r.total|num }}</span>{% endfor %}{% for o in composition.others %}<span>{{ o }}</span>{% endfor %}</div>
+      <div class="vp-land-legend">{% for r in composition.rows %}<span>{{ r.range }} {{ r.title|lower }}, {{ r.total|num }}</span>{% endfor %}{% for o in composition.others %}<span>{{ o }}</span>{% endfor %}</div>
     </div>
     {% endif %}
 
@@ -55,7 +55,7 @@
     {% if has_snake %}
     <div class="vp-land-snake">
       <div class="vp-land-snake-t">
-        <span>Змейка · задания {{ snake_range }}</span>
+        <span>Змейка, задания {{ snake_range }}</span>
         {% if snake %}<em>пример из варианта «{{ snake.variant.title }}»</em>{% endif %}
       </div>
       <p>Каждый следующий ответ начинается <b>со второй буквы предыдущего</b>: не сходится буква – где-то ошибка. В прохождении связка не подсказывается, как на олимпиаде, а раскрывается в разборе.</p>
@@ -108,7 +108,7 @@
       {% for r in b.rows %}
       <div class="vp-land-row{% if r.place == b.my_place %} is-me{% endif %}">
         <span class="vp-land-pl">{% if r.place < 4 %}{% include "game/_medal.html" with place=r.place %}{% else %}{{ r.place }}{% endif %}</span>
-        <span class="vp-land-who">{% if r.place == b.my_place %}Вы · {% endif %}{{ r.name }}</span>
+        <span class="vp-land-who">{% if r.place == b.my_place %}Вы, {% endif %}{{ r.name }}</span>
         {% if boards|length == 1 %}<span class="vp-land-cls">{{ r.band|grade_chip }}</span>{% endif %}
         <span class="vp-land-sc">{{ r.score|num }}</span>
         <span class="vp-land-tm">{{ r.seconds|mmss }}</span>
@@ -119,7 +119,7 @@
     <div class="vp-land-pin ym-hide-content{% if boards|length > 1 %} is-nocls{% endif %}">
       <div class="vp-land-row is-me">
         <span class="vp-land-pl">{{ b.my_row.place }}</span>
-        <span class="vp-land-who">Вы · {{ b.my_row.name }}</span>
+        <span class="vp-land-who">Вы, {{ b.my_row.name }}</span>
         {% if boards|length == 1 %}<span class="vp-land-cls">{{ b.my_row.band|grade_chip }}</span>{% endif %}
         <span class="vp-land-sc">{{ b.my_row.score|num }}</span>
         <span class="vp-land-tm">{{ b.my_row.seconds|mmss }}</span>
@@ -162,10 +162,10 @@
 
     {# Ячейка 1: лучшая попытка #}
     <div class="vp-land-card vp-land-cell">
-      <p class="vp-land-ct">Лучшая попытка{% if mine.best_band_label %} · {{ mine.best_band_label }}{% endif %}</p>
+      <p class="vp-land-ct">Лучшая попытка{% if mine.best_band_label %}, {{ mine.best_band_label }}{% endif %}</p>
       {% if mine.best %}
-      <p class="vp-land-cv"><b>{{ mine.best.score|num }}</b> из {{ mine.best.max_score|num }} · {{ mine.best_place }}-е место</p>
-      <p class="vp-land-cs">{{ mine.best.variant|with_band }} · {{ mine.best.submitted_at|date:"j E" }} · {{ mine.best_seconds|mmss }}</p>
+      <p class="vp-land-cv"><b>{{ mine.best.score|num }}</b> из {{ mine.best.max_score|num }}, {{ mine.best_place }}-е место</p>
+      <p class="vp-land-cs">{{ mine.best.variant|with_band }}, {{ mine.best.submitted_at|date:"j E" }}, {{ mine.best_seconds|mmss }}</p>
       <div class="vp-land-ca"><a class="vp-land-btn" href="{% url 'vp:result' mine.best.public_code %}">Разбор</a></div>
       {% else %}
       <p class="vp-land-cv">Пока нет</p>
@@ -178,7 +178,7 @@
       <p class="vp-land-ct">{% if mine.step == 'continue' %}Начатая попытка{% if mine.current.with_timer %} <span class="vp-land-live"><i aria-hidden="true"></i>время идёт</span>{% endif %}{% elif mine.step == 'next' %}Следующий вариант{% else %}Тренировка записи ответа{% endif %}</p>
       {% if mine.step == 'continue' %}
       <p class="vp-land-cv">{{ mine.current.variant|variant_title }}</p>
-      <p class="vp-land-cs">{{ mine.current.variant.grade_band|grade_label }} · Отвечено {{ mine.current_answered }} из {{ mine.current_count }} · {% if mine.current.with_timer %}осталось {{ mine.current_left|mmss }}{% else %}без таймера{% endif %}</p>
+      <p class="vp-land-cs">{{ mine.current.variant.grade_band|grade_label }}, Отвечено {{ mine.current_answered }} из {{ mine.current_count }}, {% if mine.current.with_timer %}осталось {{ mine.current_left|mmss }}{% else %}без таймера{% endif %}</p>
       <div class="vp-land-ca"><a class="vp-land-btn is-solid" href="{% url 'vp:take' mine.current.public_code %}">Продолжить</a></div>
       {% elif mine.step == 'drill_loss' %}
       <p class="vp-land-cv">На записи потеряно {{ mine.lost|points_word }}</p>
@@ -197,8 +197,8 @@
 
     {# Ячейка 3: пройдено вариантов своего класса #}
     <div class="vp-land-card vp-land-cell">
-      <p class="vp-land-ct">Пройдено{% if mine.band_label %} · {{ mine.band_label }}{% else %} вариантов{% endif %}</p>
-      <p class="vp-land-cv"><b>{{ mine.done }}</b> из {{ mine.total }}{% if mine.all_done %} · новые варианты – в <a class="vp-link" href="{% url 'vp:variants' %}">«Вариантах»</a>{% endif %}</p>
+      <p class="vp-land-ct">Пройдено{% if mine.band_label %}, {{ mine.band_label }}{% else %} вариантов{% endif %}</p>
+      <p class="vp-land-cv"><b>{{ mine.done }}</b> из {{ mine.total }}{% if mine.all_done %}, новые варианты – в <a class="vp-link" href="{% url 'vp:variants' %}">«Вариантах»</a>{% endif %}</p>
       <a class="vp-land-history vp-link" href="{% url 'vp:my' %}">Мои попытки</a>
       <span class="vp-land-pbar" aria-hidden="true"><i style="width: {{ mine.done_percent }}%"></i></span>
     </div>

@@ -6,7 +6,7 @@
 рисует поверх него шесть ячеек: вставка всего кода заполняет все, после шестой
 цифры форма отправляется сама. Без скрипта — обычное поле.
 {% endcomment %}
-{% block title %}Подтвердите почту · Weconomics{% endblock %}
+{% block title %}Подтвердите почту. Weconomics{% endblock %}
 {% block extra_head %}
   {% include 'registration/_mail_style.html' %}{% endblock %}
 {% block main_class %} au-main--single{% endblock %}
@@ -14,7 +14,7 @@
   <span class="au-badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
   <div>
     <h1 class="au-card-h">Код из письма</h1>
-    <div class="au-sub"><span class="ym-hide-content">{{ email }}</span> · <a href="/register/?edit=1">изменить</a></div>
+    <div class="au-sub"><span class="ym-hide-content">{{ email }}</span>, <a href="/register/?edit=1">изменить</a></div>
   </div>
 
   {% if error %}<div class="error-list" role="alert">{{ error }}</div>{% endif %}

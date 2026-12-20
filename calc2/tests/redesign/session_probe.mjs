@@ -81,7 +81,7 @@ function firstDiff(a, b) {
   if (k) return 'STATE.' + k + ': ' + String(JSON.stringify(A[0][k])).slice(0, 80) + ' → ' + String(JSON.stringify(B[0][k])).slice(0, 80);
   const sb = new Set(B[1]), sa = new Set(A[1]);
   const gone = A[1].filter(x => !sb.has(x)), extra = B[1].filter(x => !sa.has(x));
-  return 'органы: было ' + gone.slice(0, 3).join(' ; ').slice(0, 200) + ' · стало ' + extra.slice(0, 3).join(' ; ').slice(0, 200);
+  return 'органы: было ' + gone.slice(0, 3).join(' ; ').slice(0, 200) + ', стало ' + extra.slice(0, 3).join(' ; ').slice(0, 200);
 }
 async function openUser(page, key) {
   await page.evaluate((k) => openModelByUser(k), key);
@@ -157,7 +157,7 @@ async function worker() {
     } catch (e) { fails.push(key + ': прибор: ' + String(e.stack || e).slice(0, 300)); }
     await f.ctx.close();
     results[key] = r;
-    console.log(key + ': правок ' + r.edits + ', ссылка ' + r.linkLen + ' знаков' + (r.notes.length ? ' · ' + r.notes.join('; ') : ''));
+    console.log(key + ': правок ' + r.edits + ', ссылка ' + r.linkLen + ' знаков' + (r.notes.length ? ', ' + r.notes.join('; ') : ''));
   }
 }
 await Promise.all(Array.from({ length: Math.min(JOBS, keys.length) }, worker));

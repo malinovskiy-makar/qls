@@ -391,7 +391,7 @@ def variant_meta(variant, parts=('count', 'minutes'), origin=True):
             bits.append(f'{variant.duration_seconds // 60} мин')
         elif part == 'points':
             bits.append(points_word(sum((i.points for i in items), _ZERO)))
-    return ' · '.join(bits)
+    return ', '.join(bits)
 
 
 def wall_eyebrow(variant):
@@ -402,7 +402,7 @@ def wall_eyebrow(variant):
     if band and band.lower() not in bits[0].lower():
         bits.append(band)
     bits.append(duration_words(variant))
-    return ' · '.join(bits)
+    return ', '.join(bits)
 
 
 def duration_words(variant):

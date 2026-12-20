@@ -158,7 +158,7 @@ def with_band(variant):
     """Название варианта с классом: «Тестовый вариант · 9–10 классы». Если подпись
     класса уже есть в названии («Демоверсия 2 тура – 10 класс»), класс не повторяется."""
     title, label = variant_title(variant), grade_label(variant.grade_band)
-    return title if label.lower() in title.lower() else f'{title} · {label}'
+    return title if label.lower() in title.lower() else f'{title}, {label}'
 
 
 _PREP_WORDS = ('', 'одной', 'двух', 'трёх', 'четырёх', 'пяти', 'шести', 'семи', 'восьми',

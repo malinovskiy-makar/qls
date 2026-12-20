@@ -672,7 +672,7 @@ def _chips(carry, active, topics, tags, kind, character, sources, feature):
     if active['kind']:
         label = 'Развёрнутая задача' if active['kind'] == 'open' else 'Тест'
         if active['test_type']:
-            label = 'Тест · ' + problem_types.KIND_LABELS[active['test_type']]
+            label = 'Тест, ' + problem_types.KIND_LABELS[active['test_type']]
         chips.append({'kind': 'kind', 'value': active['kind'], 'label': label,
                       'remove_url': query(carry, active, kind='', test_type='')})
     if active['character']:

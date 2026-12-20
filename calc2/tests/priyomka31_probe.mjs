@@ -329,7 +329,7 @@ await page.waitForTimeout(1000);
 
 /* ═══════════ Д1. Предложение обрывается на служебном потолке ═════════ */
 if (need('Д1')) {
-  head('Д1 · суммарное предложение обрывается на потолке цены (180; 100)');
+  head('Д1, суммарное предложение обрывается на потолке цены (180; 100)');
   const r = await page.evaluate(() => {
     resetSceneMemory(); pickScene('sdsum'); redrawAll();
     CONFIG.Qmin = 0; CONFIG.Qmax = 320; redrawAll();
@@ -368,7 +368,7 @@ if (need('Д1')) {
      значит, что линия доходит до края кадра ПРИ ЛЮБОМ отдалении, а не до
      какого-то одного числа. Проверяем на трёх окнах подряд, и заодно —
      что подпись кривой не осталась висеть у пустого места. */
-  head('Д1б · предложение при отдалении до 500 и 1000');
+  head('Д1б, предложение при отдалении до 500 и 1000');
   for (const W of [500, 1000]) {
     const q = await page.evaluate((qmax) => {
       CONFIG.Qmin = 0; CONFIG.Qmax = qmax; redrawAll();
@@ -390,7 +390,7 @@ if (need('Д1')) {
                cs: STATE.cs, ps: STATE.ps,
                labS: lab('S', STATE.S), labD: lab('D', STATE.D) };
     }, W);
-    console.log('  · окно до Q = ' + W);
+    console.log(' , окно до Q = ' + W);
     show('  последняя точка S по Q', q.S && q.S.last ? q.S.last[0] : NaN, W, 0.8);
     show('  последняя точка D по Q', q.D && q.D.last ? q.D.last[0] : NaN, 160, 0.8);
     show('  равновесие Q*', q.eq ? q.eq.Q : NaN, 70, 1e-4);
@@ -418,7 +418,7 @@ if (need('Д1')) {
 
 /* ═══════════ Д2. Запись после вмешательства не раскрывает скобки ═════ */
 if (need('Д2')) {
-  head('Д2 · запись кривой после вмешательства не раскрывает скобки');
+  head('Д2, запись кривой после вмешательства не раскрывает скобки');
   const cases = [
     ['субсидия покупателю', '100 - Q', 'Q', 'subsidy', '', 'buyer', 20, '120 - Q'],
     ['субсидия продавцу', '100 - Q', 'Q', 'subsidy', '', 'seller', 20, 'Q - 20'],
@@ -439,7 +439,7 @@ if (need('Д2')) {
       };
     }, [dE, sE, type, form, side, rate]);
     const shown = (r.final && r.final.blocks[0]) ? r.final.blocks[0].expr : '';
-    console.log('  · ' + label);
+    console.log(' , ' + label);
     note('запись на табло: ' + (shown || '—') + '   (ожид «' + wantExpr + '»)');
     note('taxAfterD.texExpr = ' + (r.afterD || '—'));
     note('taxAfterS.texExpr = ' + (r.afterS || '—'));
@@ -460,7 +460,7 @@ if (need('Д2')) {
                 shown: (p31Final().blocks[0] || {}).expr || '' };
     return { sub: a, tax: b, pct: c };
   });
-  console.log('  · числа модели');
+  console.log(' , числа модели');
   show('субсидия 20: Q', nums.sub.Q, 60, 1e-6);
   show('субсидия 20: Pd', nums.sub.Pd, 40, 1e-6);
   show('субсидия 20: Ps', nums.sub.Ps, 60, 1e-6);
@@ -471,7 +471,7 @@ if (need('Д2')) {
   show('налог 20: Ps', nums.tax.Ps, 40, 1e-6);
   show('налог 20: сбор', nums.tax.budget, 800, 1e-6);
   show('налог 20: DWL', nums.tax.dwl, 100, 1e-6);
-  console.log('  · процентная форма (50 % от цены покупателя, D 120−Q, S Q)');
+  console.log(' , процентная форма (50 % от цены покупателя, D 120−Q, S Q)');
   show('Q', nums.pct.Q, 72, 1e-6);
   show('Pd', nums.pct.Pd, 48, 1e-6);
   show('Ps', nums.pct.Ps, 72, 1e-6);
@@ -486,7 +486,7 @@ if (need('Д2')) {
      Простое math.simplify на цепочке «?:» не работает вовсе: Math.js отвечает
      «Unimplemented node type in simplifyConstant: ConditionalNode». Упрощение
      обязано идти ПОКУСОЧНО, условия — не трогать. */
-  head('Д2б · упрощение кусочной записи: ветки упрощены, условия целы');
+  head('Д2б, упрощение кусочной записи: ветки упрощены, условия целы');
   const pw = await page.evaluate(() => {
     const D = '(Q >= 0 and Q < 40) ? 100 - Q : ((Q >= 40 and Q <= 160) ? 80 - 0.5*Q : NaN)';
     p31TaxSetup(D, 'Q', 'subsidy', '', 'buyer', 20);
@@ -519,7 +519,7 @@ if (need('Д2')) {
 
 /* ═══════════ Д3. Запись выглядит кривой ═════════════════════════════ */
 if (need('Д3')) {
-  head('Д3 · запись в блоке «Итоговая функция» кривая (строки центрированы)');
+  head('Д3, запись в блоке «Итоговая функция» кривая (строки центрированы)');
   const r = await page.evaluate(() => {
     resetSceneMemory(); pickScene('sdsum'); redrawAll();
     p31Expand(); redrawAll();
@@ -570,7 +570,7 @@ if (need('Д3')) {
   /* ⚠️ НАДЗАГОЛОВОК ЛОМАЕТСЯ НЕ ВЕЗДЕ, И ОДНОЙ ШИРИНЫ ДЛЯ ОТВЕТА МАЛО.
      Владелец видел «ИТОГОВАЯ ФУНКЦИЯ» в две строки; на широком окне надпись
      стоит в одну. Проходим по ширинам и печатаем, где именно ломается. */
-  head('Д3б · надзаголовок и ширина записи по ширинам окна');
+  head('Д3б, надзаголовок и ширина записи по ширинам окна');
   for (const W of [1920, 1440, 1000, 760, 380]) {
     await page.setViewportSize({ width: W, height: 950 });
     await page.waitForTimeout(350);
@@ -598,7 +598,7 @@ if (need('Д3')) {
 
 /* ═══════════ Д4. Окно разворота записи ══════════════════════════════ */
 if (need('Д4')) {
-  head('Д4 · разворот записи: слово «если», кегль, колесо, guardPanelBoxes');
+  head('Д4, разворот записи: слово «если», кегль, колесо, guardPanelBoxes');
   await page.setViewportSize({ width: 1440, height: 950 });
   const pre = await page.evaluate(() => {
     resetSceneMemory(); pickScene('sdsum'); redrawAll();
@@ -720,7 +720,7 @@ if (need('Д4')) {
 
 /* ═══════════ Д5. Блок «Итоговая функция» во всех четырёх сценах ═════ */
 if (need('Д5')) {
-  head('Д5 · компактная запись в четырёх сценах: ширина внутри .katex против контейнера');
+  head('Д5, компактная запись в четырёх сценах: ширина внутри .katex против контейнера');
   const scenes = [
     ['sdsum', 'Сложение спросов и предложений', () => { resetSceneMemory(); pickScene('sdsum'); redrawAll(); }],
     ['ppfsum', 'Сложение КПВ', () => { resetSceneMemory(); pickScene('ppfsum'); redrawAll(); }],
@@ -735,7 +735,7 @@ if (need('Д5')) {
       if (typeof fitFinalMath === 'function') fitFinalMath();
       return p31Final();
     }, key);
-    console.log('  · сцена «' + key + '» — ' + name);
+    console.log(' , сцена «' + key + '» — ' + name);
     if (!r || !r.blocks.length) { note('блоков «Итоговая функция» нет'); continue; }
     r.blocks.forEach((b, i) => {
       const kind = b.katexW != null && b.conds ? 'кусочная' : 'однострочная';
@@ -759,7 +759,7 @@ if (need('Д5')) {
 
 /* ═══════════ Д6. Обзор: обрезанные подписи и чужие поля у ползунков ══ */
 if (need('Д6')) {
-  head('Д6 · обзор всех сцен: обрезанные подписи и числовые поля у ползунков');
+  head('Д6, обзор всех сцен: обрезанные подписи и числовые поля у ползунков');
   const keys = await page.evaluate(() => Object.keys(SCENE_NAMES));
   note('сцен к обходу: ' + keys.length);
   const cutAll = [], numAll = [];
@@ -830,7 +830,7 @@ if (need('Д6')) {
 
 /* ═══════════ Д7. Квота в монополии ══════════════════════════════════ */
 if (need('Д7')) {
-  head('Д7 · квота в монополии: D = 100 − Q, MC = 20');
+  head('Д7, квота в монополии: D = 100 − Q, MC = 20');
   const r = await page.evaluate(() => {
     const snap = () => {
       const m = STATE.mono || {}, q = STATE.monoQuota;
@@ -867,22 +867,22 @@ if (need('Д7')) {
     const base = snap();
     return { base: base, q60: setQ(60), q40: setQ(40), q20: setQ(20) };
   });
-  console.log('  · без квоты');
+  console.log(' , без квоты');
   show('Qm', r.base.Qm, 40, 1e-6);
   show('Pm', r.base.Pm, 60, 1e-6);
   show('PS', r.base.psM, 1600, 1e-3);
   show('CS', r.base.csM, 800, 1e-3);
   show('DWL', r.base.dwl, 800, 1e-3);
-  console.log('  · квота 60 — выше выпуска, связывать не должна');
+  console.log(' , квота 60 — выше выпуска, связывать не должна');
   flag('  расчёт квоты выполнен вообще', r.q60.has === 1, String(r.q60.has));
   flag('  квота НЕ связывает', r.q60.binding === 0, String(r.q60.binding));
   show('  Qm не сдвинулся', r.q60.Qm, 40, 1e-6);
   show('  Pm не сдвинулся', r.q60.Pm, 60, 1e-6);
-  console.log('  · квота 40 — ровно выпуск, связывать не должна');
+  console.log(' , квота 40 — ровно выпуск, связывать не должна');
   flag('  квота НЕ связывает', r.q40.binding === 0, String(r.q40.binding));
   show('  Qm не сдвинулся', r.q40.Qm, 40, 1e-6);
   show('  Pm не сдвинулся', r.q40.Pm, 60, 1e-6);
-  console.log('  · квота 20 — ниже выпуска, СВЯЗЫВАЕТ');
+  console.log(' , квота 20 — ниже выпуска, СВЯЗЫВАЕТ');
   flag('  квота связывает', r.q20.binding === 1, String(r.q20.binding));
   show('  выпуск Q', r.q20.Q, 20, 1e-6);
   show('  цена P', r.q20.P, 80, 1e-6);
@@ -907,7 +907,7 @@ if (need('Д7')) {
 
 /* ═══════════ Д8. Матрица охвата: сцена × вид вмешательства ══════════ */
 if (need('Д8')) {
-  head('Д8 · матрица охвата: все сцены × все виды вмешательства');
+  head('Д8, матрица охвата: все сцены × все виды вмешательства');
   const keys = await page.evaluate(() => Object.keys(SCENE_NAMES));
   const TYPES = [
     ['налог потоварный', 'tax', 'unit'],
@@ -1013,7 +1013,7 @@ if (need('Д8')) {
 
 /* ═══════════ Д9. Смешанные пары КПВ и параметрическая запись ════════ */
 if (need('Д9')) {
-  head('Д9 · смешанная пара: 100 − x² (растут) и 20 − 10√x (убывают)');
+  head('Д9, смешанная пара: 100 − x² (растут) и 20 − 10√x (убывают)');
   const r = await page.evaluate(() => {
     const setUp = (list) => {
       resetSceneMemory(); pickScene('ppfsum');
@@ -1090,14 +1090,14 @@ if (need('Д9')) {
   flag('среди участков есть параметрический', r.hasParam === 1, r.pieces.join(', '));
   show('конец по X', r.Xtot, 14, 1e-4);
   show('конец по Y', r.Ytot, 120, 1e-6);
-  console.log('  · ЗУБАСТОСТЬ КАНДИДАТА (5)');
+  console.log(' , ЗУБАСТОСТЬ КАНДИДАТА (5)');
   show('  ответ при X = 5', r.at5, 99.07, 0.01);
   show('  он же численным Минковским', r.numAt5, 99.07, 0.01);
   show('  ответ по ОДНИМ УГЛАМ (без кандидата 5)', r.corner5, 99.00, 1e-6);
   flag('  внутреннее решение выше углового на 0,07',
        Math.abs((r.at5 - r.corner5) - 0.0746) < 0.005,
        num(r.at5) + ' против ' + num(r.corner5) + ', разница ' + num(r.at5 - r.corner5));
-  console.log('  · СВЕРКА И НЕПРЕРЫВНОСТЬ');
+  console.log(' , СВЕРКА И НЕПРЕРЫВНОСТЬ');
   show('  наибольшее расхождение с численным Минковским в 200 точках', r.worst, 0, 1e-6);
   /* ⚠️ РАЗРЫВ МЕРЯЕМ ОТНОСИТЕЛЬНО МАСШТАБА КРИВОЙ, А НЕ АБСОЛЮТНО.
      Оставшийся абсолютный остаток (около 1,1·10⁻⁶ при Y порядка 120) берётся
@@ -1107,7 +1107,7 @@ if (need('Д9')) {
      кривой, а разница двух формул в округлённой точке. */
   show('  наибольший разрыв записи в узлах, абсолютный', r.gap, null);
   show('  он же относительно Ymax', r.gap / r.Ytot, 0, 1e-7);
-  console.log('  · ПАРАМЕТРИЧЕСКАЯ ЗАПИСЬ');
+  console.log(' , ПАРАМЕТРИЧЕСКАЯ ЗАПИСЬ');
   flag('в записи есть X(λ) и Y(λ)',
        r.tex.indexOf('X(\\lambda)') >= 0 && r.tex.indexOf('Y(\\lambda)') >= 0, 'нет');
   flag('строк в панели РОВНО столько же, сколько участков',
@@ -1117,7 +1117,7 @@ if (need('Д9')) {
        r.ffNote.indexOf('альтернативные издержки единицы') >= 0, r.ffNote.slice(0, 60));
   flag('кнопки копирования у параметрической записи НЕТ', r.ffCopy === 0, String(r.ffCopy));
   flag('записи для поля ввода нет (expr пуст)', !r.expr, String(r.expr));
-  console.log('  · ТРИ КРИВЫЕ СМЕШАННОГО НАБОРА (пункт 7.4)');
+  console.log(' , ТРИ КРИВЫЕ СМЕШАННОГО НАБОРА (пункт 7.4)');
   flag('аналитической записи НЕТ', !r.three.tex, r.three.tex.slice(0, 40));
   note('причина: ' + r.three.why.slice(0, 160));
   flag('причина названа словами', r.three.why.length > 30, r.three.why.slice(0, 40));
@@ -1138,7 +1138,7 @@ if (need('Д9')) {
 
 /* ═══════════ Д10. Узкое окно: 1000 px и 380 px ══════════════════════ */
 if (need('Д10')) {
-  head('Д10 · блок «Итоговая функция» при ширине окна 1000 и 380 px');
+  head('Д10, блок «Итоговая функция» при ширине окна 1000 и 380 px');
   for (const W of [1000, 380]) {
     await page.setViewportSize({ width: W, height: 900 });
     await page.waitForTimeout(400);
@@ -1176,7 +1176,7 @@ if (need('Д10')) {
         pageSpill: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
       };
     });
-    console.log('  · окно ' + W + ' px');
+    console.log(' , окно ' + W + ' px');
     note('  правая панель видима: ' + r.panelVisible + ', ширина ' + r.panelW + ' px');
     if (!r.ffVisible) {
       /* ⚠️ СВЁРНУТАЯ ПАНЕЛЬ — НЕ ОТВЕТ. На узком окне правая панель свёрнута
@@ -1286,7 +1286,7 @@ if (need('Д10')) {
 
 /* ═══════════ Д11. Единообразие блока: 4 сцены × 2 темы ══════════════ */
 if (need('Д11')) {
-  head('Д11 · блок «Итоговая функция» в четырёх сценах и двух темах');
+  head('Д11, блок «Итоговая функция» в четырёх сценах и двух темах');
   await page.setViewportSize({ width: 1440, height: 950 });
   const scenes = [['sdsum', 'Сложение спросов и предложений'],
                   ['ppfsum', 'Сложение КПВ'],
@@ -1314,7 +1314,7 @@ if (need('Д11')) {
                                 width: Math.round(rect.width) + 12,
                                 height: Math.round(rect.height) + 12 } : null };
       }, key);
-      note(theme + ' · ' + name + ': блоков ' + r.n + ', строк записи ' + r.mathLines
+      note(theme + ', ' + name + ': блоков ' + r.n + ', строк записи ' + r.mathLines
            + ', надзаголовок «' + r.eyebrow
            + '» в ' + r.eyebrowLines + ' строку, кегль ' + r.fontPx
            + (r.condPx ? '/' + r.condPx : '') + ', вылет карточки ' + r.cardSpill + ' px');

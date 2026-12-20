@@ -148,7 +148,7 @@ if (want('Б')) {
         await __ma.fit(); out.steps.push(['«Вписать»', '', __ma.all()]);
         return out;
       }, { key: m.key, setup: m.setup(f.e), v: m.key === 'm-constraint' ? [5, 5] : f.v });
-      const name = m.key + (m.once ? '' : ' · ' + f.e);
+      const name = m.key + (m.once ? '' : ', ' + f.e);
       const changed = r.steps.filter(s => s[2] !== r.start);
       diffs += changed.length;
       ok(name + ': ответ один и тот же (' + r.steps.map(s => s[0] + (s[1] ? ' ' + s[1] : '')).join(', ') + ')',

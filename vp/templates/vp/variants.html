@@ -45,7 +45,7 @@
         {% endif %}{# год — в строке меты, отдельно в углу не повторяется #}
       </div>
       <h2 class="vp-vcard-t"><a href="{% url 'vp:intro' card.variant.slug %}">{{ card.variant|variant_title }}</a></h2>
-      <p class="vp-vcard-m">{{ card.variant.grade_band|grade_label }} · {{ card.meta }}</p>
+      <p class="vp-vcard-m">{{ card.variant.grade_band|grade_label }}, {{ card.meta }}</p>
 
       <div class="vp-vcard-f">
         {% if not card.variant.is_published %}
@@ -53,14 +53,14 @@
         {% elif not card.status %}{# гостю строки статуса нет: состав варианта уже в строке меты #}
         <span class="vp-st"></span>
         {% elif card.status.kind == 'live' %}
-        <span class="vp-st is-live"><span class="vp-land-live"><i aria-hidden="true"></i></span>Начат · {{ card.status.answered }} из {{ card.status.count }}</span>
+        <span class="vp-st is-live"><span class="vp-land-live"><i aria-hidden="true"></i></span>Начат, {{ card.status.answered }} из {{ card.status.count }}</span>
         {% elif card.status.kind == 'ranked' %}
         <span class="vp-st is-ok">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
-          {{ card.status.ranked.score|num }} · {{ card.status.seconds|mmss }} · в лидерборде
+          {{ card.status.ranked.score|num }}, {{ card.status.seconds|mmss }}, в лидерборде
         </span>
         {% elif card.status.kind == 'done' %}
-        <span class="vp-st">Пройден · лучший {{ card.status.best|num }}</span>
+        <span class="vp-st">Пройден, лучший {{ card.status.best|num }}</span>
         {% else %}
         <span class="vp-st">Не решали</span>
         {% endif %}

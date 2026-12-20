@@ -2570,7 +2570,7 @@ function renderHover(n) {
   var html = '';
   if (n.k === 'theme') {
     var cnt = (tagsOfTheme[n.n] || []).length;
-    html += '<span class="tmap-kind">тема ' + n.n + ' · ' + cnt + ' тегов</span>';
+    html += '<span class="tmap-kind">тема ' + n.n + ', ' + cnt + ' тегов</span>';
     html += '<div class="tmap-name">' + esc(n.l) + '</div>';
     if (n.d) html += '<div class="tmap-def">' + esc(n.d) + '</div>';
     html += n.c === null || n.c === undefined
@@ -2627,7 +2627,7 @@ function renderRoute(r) {
   html += '<div class="tmap-name">' + esc(far.l) + '</div>';
 
   if (far.k === 'theme') {
-    html += '<div class="tmap-parent"><span>тема ' + far.n + ' · ' +
+    html += '<div class="tmap-parent"><span>тема ' + far.n + ', ' +
             (tagsOfTheme[far.n] || []).length + ' тегов</span></div>';
   } else {
     var th = byId['t' + far.n];
@@ -2709,7 +2709,7 @@ function renderPicked() {
                plural(keys.length, 'тег', 'тега', 'тегов');
     cEl.textContent = !keys.length
       ? 'Выбрано: 0 тегов'
-      : head + ' · ' + (counted.length
+      : head + ', ' + (counted.length
           ? 'примерно ' + fmtNum(sum) + ' ' +
             plural(sum, 'задача', 'задачи', 'задач')
           : 'число задач пока неизвестно');

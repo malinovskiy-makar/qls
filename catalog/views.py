@@ -312,7 +312,7 @@ def _cards_with_marks(user, problems):
 def _kind_label(problem_type):
     """Подпись вида теста в карточке."""
     label = problem_types.kind_label(problem_type)
-    return 'тест · ' + label if label else 'тест'
+    return 'тест, ' + label if label else 'тест'
 
 
 def _teacher_assignments(request):
@@ -808,7 +808,7 @@ def _kind_cloud_label(problem_type):
     if not problem_types.is_test(problem_type):
         return 'Развёрнутая задача'
     label = problem_types.kind_label(problem_type)
-    return 'Тест · ' + label if label else 'Тест'
+    return 'Тест, ' + label if label else 'Тест'
 
 
 def _clouds(problem, topics, tags, sources, card_features=()):

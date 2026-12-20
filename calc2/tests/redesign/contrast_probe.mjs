@@ -55,11 +55,11 @@ for (const theme of ['light', 'dark']) {
     r.forEach(x => {
       n++;
       if (x.c < worst.c) worst = Object.assign({ key, theme }, x);
-      if (x.c < MIN) { bad++; console.log(`FAIL ${theme} ${key} · ${x.name}: ${x.c.toFixed(2)} : 1 (${x.stroke}, прозрачность ${x.a})`); }
+      if (x.c < MIN) { bad++; console.log(`FAIL ${theme} ${key}, ${x.name}: ${x.c.toFixed(2)} : 1 (${x.stroke}, прозрачность ${x.a})`); }
     });
   }
   await ctx.close();
 }
 await browser.close();
-console.log(`линий ${n}, ниже ${MIN} : 1 — ${bad}; худшая: ${worst.theme || ''} ${worst.key || ''} · ${worst.name || ''} ${worst.c ? worst.c.toFixed(2) : ''} : 1`);
+console.log(`линий ${n}, ниже ${MIN} : 1 — ${bad}; худшая: ${worst.theme || ''} ${worst.key || ''}, ${worst.name || ''} ${worst.c ? worst.c.toFixed(2) : ''} : 1`);
 process.exit(bad || !n ? 1 : 0);

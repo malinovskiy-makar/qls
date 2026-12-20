@@ -983,7 +983,7 @@ def student_cards(assignment, group):
         if done:
             parts.append(state_label)
         cards.append({
-            'status_line': ' · '.join(parts),
+            'status_line': ', '.join(parts),
             'student': student,
             'submitted': len(done),
             'total': total,

@@ -506,7 +506,7 @@ class WebvisorTests(TestCase):
         html = self.client.get(reverse('vp:my')).content.decode()
         recorded = recorded_text(html)
         # Список с баллами и местами скрыт…
-        self.assertIn('в лидерборде · <span class="vp-nowrap">1-е</span>', html)
+        self.assertIn('в лидерборде, <span class="vp-nowrap">1-е</span>', html)
         self.assertNotIn('в лидерборде', recorded)
         # Название и класс теперь отдельные узлы; оба остаются приватными.
         self.assertIn('Официальная демоверсия', html)
@@ -515,8 +515,8 @@ class WebvisorTests(TestCase):
         self.assertNotIn('10 класс', recorded)
         # …а шапка страницы и фильтры остаются в записи.
         self.assertIn('Мои попытки', recorded)
-        self.assertIn('Все · 1', html)
-        self.assertIn('Все · 1', recorded)
+        self.assertIn('Все, 1', html)
+        self.assertIn('Все, 1', recorded)
 
 
 class EveryRootTemplateTests(SimpleTestCase):
