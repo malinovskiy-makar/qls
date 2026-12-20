@@ -58,7 +58,7 @@ NUMBERS = {'одну': 1, 'одна': 1, 'пару': 2, 'две': 2, 'два': 2
            'несколько': 3}
 COUNT = re.compile(r'\b(\d{1,2}|' + '|'.join(NUMBERS) + r')\s+(?:\w+\s+){0,2}?'
                    r'(?:задач|номер|упражнен|штук)', re.I)
-LADDER = re.compile(r'возраста\w*|по нарастающ|от (?:прост|л[её]гк)\w* к (?:сложн|трудн)|'
+LADDER = re.compile(r'по (?:порядку|возрастанию|мере) (?:роста )?сложност|по сложности|возраста\w*|по нарастающ|от (?:прост|л[её]гк)\w* к (?:сложн|трудн)|'
                     r'постепенно|лесенк', re.I)
 EASIER = re.compile(r'полегче|попроще|л[её]гк\w+|прост\w+ задач|для начала|с нуля|разминк', re.I)
 HARDER = re.compile(r'посложнее|потруднее|сложн\w+ (?:задач|уровн)|трудн\w+ задач|олимпиадн\w+ уровн|'
@@ -347,12 +347,13 @@ def describe(req):
     return '; '.join(bits)
 
 
-def plan_set(text, *, user=None, minutes=None):
-    """Задачи на сегодня под время ученика. Тема из реплики, иначе — то, что не вышло."""
+def plan_set(text, *, user=None, minutes=None, topics=None):
+    """Задачи на сегодня под время ученика. Тема из реплики (или из прошлой реплики
+    этой ветки: `topics`), иначе — то, что не вышло."""
     minutes = minutes or minutes_of(text) or 60
     # В плане ищем только по названной теме: «три часа и ноль рублей» — не тема.
-    if parse(text)['topics']:
-        found, req, notes = pick(text, user=user, count=8, minutes=minutes)
+    if parse(text)['topics'] or topics:
+        found, req, notes = pick(text, user=user, count=8, minutes=minutes, topics=topics)
         if found:
             return found, minutes, 'по теме из твоего сообщения'
     weak = []

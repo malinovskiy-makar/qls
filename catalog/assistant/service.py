@@ -24,7 +24,7 @@ from django.utils import timezone
 from catalog import coach
 from problems.ai import core, providers
 
-from . import context, evidence, knowledge, meter, policy, prompts
+from . import context, evidence, finder, knowledge, meter, policy, prompts, site
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +35,9 @@ HISTORY_PAIRS = 3
 #: Через сколько секунд незавершённая реплика считается оборванной.
 STALE_SECONDS = 120
 MAX_TOKENS = {'hint': 1500, 'explain': 2000, 'solve': 6000, 'check': 3000, 'dispute': 3000,
-              'plan': 2500, 'support': 1200}
+              'plan': 2500, 'support': 1200, 'olympiad': 1800}
 REPLY_MAX = {'hint': 540, 'explain': 900, 'solve': 8000, 'check': 1500, 'dispute': 1500,
-             'plan': 1500, 'support': 900}
+             'plan': 1500, 'support': 900, 'olympiad': 1100}
 #: Где нужна прошлая попытка ученика. В объяснении понятия и плане — нет.
 ATTEMPT_MODES = ('hint', 'check', 'dispute')
 RETRY_TEXT = coach.RETRY
@@ -61,9 +61,9 @@ LINK = re.compile(r'https?://\S+|www\.\S+|<[a-z/][^>]*>', re.I)
 OWN_TASK = re.compile(r'спрос|предложени|издерж|прибыл|выручк|функци|монопол|цен[аеуы]|'
                       r'\b[QPq]\s*[=(]|\b[A-Z]?[CR]\s*=|налог|ввп|инфляц', re.I)
 #: Режимы, где модель видит разговор. Отказы, справка, заглушки — нет.
-HISTORY_MODES = policy.MODEL_MODES
+HISTORY_MODES = policy.MODEL_MODES + ('olympiad',)
 #: Режимы ответа сервера без вызова модели, которые можно повторить и на туре.
-SAFE_REPLAY = ('lore', 'privacy', 'refuse', 'tour', 'context', 'media_off', 'need_task')
+SAFE_REPLAY = ('lore', 'site', 'privacy', 'refuse', 'tour', 'context', 'media_off', 'need_task')
 
 
 class BadRequest(Exception):
@@ -297,6 +297,11 @@ def turn(user, data, surface, problem=None, attempt=''):
         has_task = problem is not None or bool(own)
         homework = problem is not None and _homework(user, problem)
         intent = policy.intent_of(text, explicit, has_task=has_task)
+        earlier = _earlier(user, thread, row.pk) if data.get('thread_id') else []
+        if (not has_task and not explicit and intent in policy.SUBJECT and earlier
+                and earlier[-1][1] == 'plan'):
+            # «А если завтра ещё час, что дальше?» — продолжение плана, а не задача.
+            intent = 'plan'
         if not has_task and not tour and intent in policy.SUBJECT + ('lore', 'plan'):
             choice = knowledge.variant_choices(text)
             if choice:
@@ -306,28 +311,50 @@ def turn(user, data, surface, problem=None, attempt=''):
         decision = policy.decide(intent, tour_active=tour, homework=homework, has_task=has_task)
         row.effective_mode = decision.mode
         env['notes'] = list(decision.notes)
+        mode = decision.mode
         if not decision.call_model:
-            if decision.mode == 'lore':
-                found = knowledge.lore(text)
+            found = None
+            if mode == 'lore':
+                lore_text = _with_olympiad(text, earlier)
+                found = knowledge.lore(lore_text)
                 # В базе олимпиад нет ответа: справочник подскажет, где это проверить.
-                cards = evidence.lore_reply(text) if evidence.enabled() and (
+                cards = evidence.lore_reply(lore_text) if evidence.enabled() and (
                     found.get('unknown') or found.get('no_fact')) else None
-                if cards and found.get('unknown'):
+                if (not tour and evidence.enabled() and policy.GENERAL_OLYMPIAD.search(text)
+                        and (found.get('unknown') or found.get('no_fact'))):
+                    # «Чем рег отличается от закла»: не дата, а устройство олимпиады.
+                    # Модель отвечает по карточкам справочника; числа — только из них.
+                    mode = row.effective_mode = 'olympiad'
+                    text_for_model = lore_text
+                elif cards and found.get('unknown'):
                     found = cards
                 elif cards:
                     found = dict(found, reply=found['reply'] + '\n' + cards['reply'],
                                  sources=found['sources'] + cards['sources'])
-            elif decision.mode == 'find':
-                found = knowledge.find(text, current=problem, user=user)
+                elif evidence.enabled():
+                    defs = evidence.define_lines(lore_text)
+                    if defs:
+                        found = dict(found, reply='\n'.join(defs + [found['reply']]))
+            elif mode == 'find':
+                found = knowledge.find(text, current=problem, user=user,
+                                       topics=_carried_topics(text, earlier))
+            elif mode == 'site':
+                found = site.answer(text)
             else:
                 found = {'reply': decision.canned, 'actions': [], 'sources': []}
-            row.reply = found['reply']
-            env['actions'], env['sources'] = found['actions'], found['sources']
-            return _result(row)
+            if mode != 'olympiad':
+                row.reply = found['reply']
+                env['actions'], env['sources'] = found['actions'], found['sources']
+                return _result(row)
         if not _fake_allowed(user, provider):
             raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+        if mode == 'olympiad':
+            row.reply = _ask_model(row, env, mode, None, '', text_for_model, thread, False,
+                                   provider, model)
+            return _result(row)
         row.reply = _ask_model(row, env, decision.mode, problem, own, text, thread, homework,
                                provider, model, quote=quote, quote_source=quote_source,
+                               topics=_carried_topics(text, earlier),
                                attempt=attempt if decision.mode in ATTEMPT_MODES else '')
         # Тур мог начаться, пока модель думала: проверяем ещё раз перед доставкой.
         if tour_active(user):
@@ -346,6 +373,38 @@ def turn(user, data, surface, problem=None, attempt=''):
         row.save()
 
 
+def _earlier(user, thread, before_pk, limit=3):
+    """Прежние реплики ученика в этой ветке и их режимы, от старых к новым: «а полегче
+    есть?» без них не понять. Только своя ветка и только свой пользователь."""
+    from problems.models_platform import ChatTurn
+
+    rows = (ChatTurn.objects.filter(user=user, thread=thread, pk__lt=before_pk)
+            .order_by('-pk').values_list('user_text', 'effective_mode')[:limit])
+    return list(reversed(list(rows)))
+
+
+def _carried_topics(text, earlier):
+    """Тема из прошлых реплик, если в этой её нет («а можно сразу три штуки?»)."""
+    if finder.parse(text)['topics'] or not earlier:
+        return None
+    for old, _ in reversed(earlier):
+        topics = finder.parse(old)['topics']
+        if topics:
+            return topics
+    return None
+
+
+def _with_olympiad(text, earlier):
+    """«А сколько задач на региональном?» после вопроса про ВсОШ — тоже про ВсОШ."""
+    if knowledge.named_olympiad(text) or not earlier:
+        return text
+    for old, _ in reversed(earlier):
+        name = knowledge.named_olympiad(old)
+        if name:
+            return '%s (%s)' % (text, name)
+    return text
+
+
 def _homework(user, problem):
     from catalog.chat import in_active_homework
 
@@ -353,11 +412,12 @@ def _homework(user, problem):
 
 
 def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, model, *,
-               quote='', quote_source='statement', attempt=''):
+               quote='', quote_source='statement', attempt='', topics=None):
     # Заглушка ИИ (AI_PLACEHOLDER) закрывает и явного поставщика: core.run её не смотрит.
     if getattr(settings, 'AI_PLACEHOLDER', False) or not provider.is_available():
         raise core.AiUnavailable(OFF_TEXT, kind='no_key')
-    found, actions = evidence.gather(mode, text, problem=problem, own_task=own, user=row.user)
+    found, actions = evidence.gather(mode, text, problem=problem, own_task=own, user=row.user,
+                                     topics=topics)
     shown_ev, shown_act = evidence.for_model(found, actions)
     payload = {
         'policy': {'mode': mode, 'homework': homework, 'score_allowed': False,

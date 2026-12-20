@@ -126,6 +126,20 @@ def sha_of(path='.'):
     return sha, dirty
 
 
+def _dir_hash(path):
+    """Отпечаток папки знаний: имена и содержимое файлов. Пусто — знаний нет."""
+    if not path:
+        return ''
+    digest = hashlib.sha256()
+    for name in sorted(os.listdir(path)):
+        full = os.path.join(path, name)
+        if os.path.isfile(full):
+            digest.update(name.encode())
+            with open(full, 'rb') as fh:
+                digest.update(fh.read())
+    return digest.hexdigest()[:16]
+
+
 def file_hash(path):
     try:
         with open(path, 'rb') as fh:
@@ -153,6 +167,10 @@ class Command(BaseCommand):
         p.add_argument('--diag-limit', type=int, default=4)
         p.add_argument('--live', action='store_true')
         p.add_argument('--approval', default='')
+        p.add_argument('--knowledge', default='',
+                       help='папка карточек методики и справочника (вне репозитория)')
+        p.add_argument('--no-world', action='store_true',
+                       help='без синтетического банка (20 задач, олимпиады с вымышленными датами)')
 
     def handle(self, *args, **opt):
         live = opt['live']
@@ -180,7 +198,9 @@ class Command(BaseCommand):
             'price_in_usd_per_m': str(opt['price_in']), 'price_out_usd_per_m': str(opt['price_out']),
             'rate_rub_per_usd': str(opt['rate']), 'cap_rub': str(opt['cap_rub']),
             'stage_cap_rub': str(stage_cap), 'max_tokens': 'по режиму сервиса (MAX_TOKENS)',
-            'sdk_retries': 0, 'chains_sha': file_hash(opt['chains']),
+            'knowledge': _dir_hash(opt['knowledge']),
+            'sdk_retries': 0, 'world': '' if opt['no_world'] else 'exam_bank_v1',
+            'chains_sha': file_hash(opt['chains']),
             'policy_sha': file_hash(os.path.join('catalog', 'assistant', 'policy.py')),
             'service_sha': file_hash(os.path.join('catalog', 'assistant', 'service.py')),
             'started': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
@@ -188,6 +208,8 @@ class Command(BaseCommand):
         rows, stopped = [], ''
         try:
             with self._guarded(), override_settings(**self._flags()), transaction.atomic():
+                if not opt['no_world']:
+                    self._world()
                 for chain in chains:
                     rows += self._chain(chain)
                 raise _Rollback()
@@ -216,6 +238,8 @@ class Command(BaseCommand):
                      ONBOARDING_ENABLED=False, ALLOWED_HOSTS=['testserver', 'localhost'],
                      AI_PRICES={self.opt['model']: (float(self.opt['price_in']),
                                                    float(self.opt['price_out']))})
+        if self.opt['knowledge']:
+            flags.update(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=self.opt['knowledge'])
         name = self.opt['provider'] if self.live else 'fake'
         flags.update(AI_PROVIDER=name, ASSISTANT_PROVIDER=name, CATALOG_CHAT_PROVIDER=name)
         if not self.live:
@@ -242,10 +266,14 @@ class Command(BaseCommand):
                              Decimal(max_tokens)) * OVERHEAD
             rid = cmd.ledger.reserve(upper.quantize(Decimal('0.0001')), cmd.side,
                                      cmd._chain_id, cmd._turn)
+            t0 = time.monotonic()
             try:
                 reply = original(prov, system_blocks, user_text, schema, model, max_tokens, **kw)
             except Exception as exc:
                 cmd.ledger.unsettled(rid, str(exc))
+                cmd._calls.append({'error': str(exc)[:200], 'rub': 'не закрыт',
+                                   'upper_rub': str(upper.quantize(Decimal('0.0001'))),
+                                   'model_ms': int((time.monotonic() - t0) * 1000)})
                 raise
             if cmd.live:
                 tokens_in = getattr(reply, 'input_tokens', 0) + getattr(reply, 'cache_read_tokens', 0)
@@ -257,6 +285,10 @@ class Command(BaseCommand):
             actual = cmd._rub(Decimal(tokens_in), Decimal(tokens_out)).quantize(Decimal('0.0001'))
             cmd.ledger.settle(rid, actual, simulated=not cmd.live)
             cmd._cost += actual
+            cmd._calls.append({'tokens_in': int(tokens_in), 'tokens_out': int(tokens_out),
+                               'reasoning': int(getattr(reply, 'reasoning_tokens', 0) or 0),
+                               'rub': str(actual), 'upper_rub': str(upper.quantize(Decimal('0.0001'))),
+                               'model_ms': int((time.monotonic() - t0) * 1000)})
             if actual > upper:
                 # Оценка сверху нарушена: дальше лимит не гарантирован, прогон стоп.
                 raise StopBudget('вызов стоил %s ₽ при оценке сверху %s ₽' % (actual, upper))
@@ -282,6 +314,14 @@ class Command(BaseCommand):
         usd = (tokens_in * self.opt['price_in'] + tokens_out * self.opt['price_out']) / Decimal(10 ** 6)
         return usd * self.opt['rate']
 
+    def _world(self):
+        """Синтетический мир экзамена: банк из 20 задач с темами и сложностью, олимпиады
+        с ВЫМЫШЛЕННЫМИ датами и источником example.invalid. Без него просьбы «подбери»,
+        «план на час» и справка проверяли бы пустой сайт."""
+        from catalog.management.commands.assistant_exam import Command as Exam
+
+        Exam()._fixtures()
+
     def _chain(self, chain):
         from django.contrib.auth import get_user_model
 
@@ -297,7 +337,7 @@ class Command(BaseCommand):
         out, thread = [], None
         self._chain_id = chain['id']
         for n, text in enumerate(chain['turns'], 1):
-            self._turn, self._cost = n, Decimal('0')
+            self._turn, self._cost, self._calls = n, Decimal('0'), []
             started = time.monotonic()
             status, data, handler = self._send(client, chain.get('surface', 'card'), problem,
                                                text, thread)
@@ -310,7 +350,8 @@ class Command(BaseCommand):
                         'evidence_ids': data.get('evidence_ids') or [],
                         'actions': [a.get('href') for a in data.get('actions') or []],
                         'latency_ms': int((time.monotonic() - started) * 1000),
-                        'cost_rub': str(self._cost.quantize(Decimal('0.0001')))})
+                        'cost_rub': str(self._cost.quantize(Decimal('0.0001'))),
+                        'calls': list(self._calls)})
         return out
 
     def _send(self, client, surface, problem, text, thread):

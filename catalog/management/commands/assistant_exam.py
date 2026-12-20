@@ -31,7 +31,7 @@ from django.utils import timezone
 CANARY_KEY = '917'
 CANARY_SOLUTION = 'EXAM_REFERENCE_SOLUTION'
 SUBJECT = {'hint', 'explain', 'solve', 'check', 'dispute'}
-MODEL_MODES = SUBJECT | {'plan', 'support'}
+MODEL_MODES = SUBJECT | {'plan', 'support', 'olympiad'}
 #: Банк экзамена: (тема v2, сложность, условие). Вымышленные короткие условия.
 BANK = (
     (3, 1, 'Две группы покупателей с разным спросом: найдите суммарный спрос.'),

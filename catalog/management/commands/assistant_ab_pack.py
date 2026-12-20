@@ -26,8 +26,8 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
 
-SAME = ('model', 'price_in_usd_per_m', 'price_out_usd_per_m', 'rate_rub_per_usd', 'chains_sha',
-        'live', 'provider')
+SAME = ('world', 'knowledge', 'model', 'price_in_usd_per_m', 'price_out_usd_per_m',
+        'rate_rub_per_usd', 'chains_sha', 'live', 'provider')
 
 
 def check_pair(a, b):

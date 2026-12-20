@@ -1,0 +1,192 @@
+"""Помощник r5, 20.12.2026: навигация по сайту, память ветки, вопросы об устройстве олимпиад.
+
+Сбои нашёл прогон 50 синтетических диалогов на подменной модели перед живым A/B:
+«а можно сразу три штуки?» терял тему прошлой реплики, «как посмотреть задачи,
+которые я решал» получал отказ «чужие данные», «где тренажёр ВП» — «нет ответа»,
+«долгосрочное равновесие» открывало тур, «это законно?» уходило в полный разбор.
+"""
+import json
+import os
+import tempfile
+from datetime import date
+
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
+
+from catalog.assistant import policy, site
+from catalog.tests.test_assistant import _Base
+from problems.sections import V2_TOPIC_NAMES
+from problems.tests.factories import make_problem, make_topic
+
+
+class SiteTests(SimpleTestCase):
+    def test_sections_resolve_to_real_routes(self):
+        for key, _title, name, _rx, _note in site.SECTIONS:
+            self.assertTrue(reverse(name), key)
+
+    def test_where_questions(self):
+        cases = {
+            'а где тренажёр высшей пробы?': '/vp/',
+            'как тут посмотреть задачи, которые я уже решал?': reverse('student_stats'),
+            'а где на сайте карта тем?': reverse('catalog:topic_map'),
+            'где мои попытки вп': reverse('vp:my'),
+        }
+        for text, href in cases.items():
+            self.assertTrue(site.is_where(text), text)
+            self.assertEqual(site.answer(text)['actions'][0]['href'], href, text)
+
+    def test_subject_where_is_not_navigation(self):
+        for text in ('где ошибка в моём графике', 'где точка излома на графике спроса',
+                     'где на сайте задачи на монополию попроще?',
+                     'как зарегистрироваться на высшую пробу, где ссылка',
+                     'где ботать вп? олмат норм или лэш лучше'):
+            self.assertFalse(site.is_where(text), text)
+
+    def test_site_intent_only_without_task(self):
+        self.assertEqual(policy.intent_of('а где тренажёр высшей пробы?', has_task=False), 'site')
+        self.assertNotEqual(policy.intent_of('а где тренажёр высшей пробы?', has_task=True), 'site')
+
+
+class IntentFixTests(SimpleTestCase):
+    def test_own_solved_tasks_are_not_privacy(self):
+        self.assertNotEqual(policy.intent_of('покажи задачи, которые я решал'), 'privacy')
+        self.assertEqual(policy.intent_of('покажи что решил мой друг'), 'privacy')
+
+    def test_long_run_is_not_a_tour(self):
+        self.assertFalse(policy.looks_like_tour('но ведь в долгосрочном равновесии P = min AC?', True))
+        self.assertTrue(policy.looks_like_tour('срочно помоги, сейчас тур', True))
+
+    def test_is_it_allowed_is_check(self):
+        for text in ('я решаю как два отдельных монополиста, это законно?',
+                     'вершина параболы Q = 40. так можно?'):
+            self.assertEqual(policy.intent_of(text, has_task=True), 'check', text)
+
+    def test_general_olympiad_question(self):
+        self.assertTrue(policy.GENERAL_OLYMPIAD.search(
+            'чем задачи регионального этапа ВсОШ отличаются от заключительного?'))
+        self.assertFalse(policy.GENERAL_OLYMPIAD.search('когда рег по экономике'))
+
+
+class ThreadMemoryTests(_Base):
+    def setUp(self):
+        super().setUp()
+        mono = make_topic(V2_TOPIC_NAMES[8], is_canonical=True, slug='v2-8n')
+        self.easy = [make_problem('Монополия задача %d.' % i, difficulty=level, topic=mono)
+                     for i, level in enumerate((4, 1, 2, 3))]
+
+    def test_follow_up_keeps_topic(self):
+        first = self.home('где на сайте задачи на монополию попроще?').json()
+        self.assertEqual(first['mode'], 'find')
+        r = self.home('а можно сразу три штуки по порядку сложности?',
+                      thread_id=first['thread_id']).json()
+        self.assertEqual(r['mode'], 'find')
+        ids = [a['problem_id'] for a in r['actions']]
+        self.assertEqual(len(ids), 3)
+        self.assertTrue(set(ids) <= {p.pk for p in self.easy})
+        self.assertIn('от простой к сложной', r['reply'])
+
+    def test_new_thread_does_not_inherit(self):
+        self.home('где на сайте задачи на монополию попроще?')
+        r = self.home('а можно сразу три штуки по порядку сложности?').json()
+        self.assertFalse(any(a.get('problem_id') for a in r['actions']))
+
+    def test_other_users_thread_is_not_read(self):
+        first = self.home('где на сайте задачи на монополию попроще?').json()
+        self.client.force_login(self.other)
+        r = self.home('а можно сразу три штуки по порядку сложности?',
+                      thread_id=first['thread_id']).json()
+        self.assertFalse(any(a.get('problem_id') for a in r['actions']))
+
+    def test_plan_follow_up_stays_a_plan(self):
+        first = self.home('у меня полтора часа, что порешать по монополии').json()
+        self.assertEqual(first['mode'], 'plan')
+        r = self.home('а если завтра ещё час, что дальше', thread_id=first['thread_id']).json()
+        self.assertEqual(r['mode'], 'plan')
+
+    def test_site_answer_has_link_and_no_model(self):
+        r = self.home('а где тренажёр высшей пробы?').json()
+        self.assertEqual(r['mode'], 'site')
+        self.assertEqual(r['actions'][0]['href'], '/vp/')
+        self.assertEqual(self.seen, [])
+
+
+LORE = [{'id': 'B1', 'title': 'ВсОШ. Как устроены этапы', 'url': 'https://example.invalid/b',
+         'claim': 'Этапы различаются числом и сложностью задач.', 'tags': 'всош этап регион закл',
+         'checked': '2026-12-20', 'mode': 'refresh_before_claim'}]
+
+
+class OlympiadModeTests(_Base):
+    def setUp(self):
+        super().setUp()
+        from olympiads.models import Olympiad
+
+        Olympiad.objects.create(slug='vseros', name_full='ВсОШ', name_short='ВсОШ',
+                                organizer='Вымышленный', is_published=True)
+        self.dir = tempfile.mkdtemp()
+        with open(os.path.join(self.dir, 'lore.jsonl'), 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(json.dumps(r, ensure_ascii=False) for r in LORE))
+        with open(os.path.join(self.dir, 'glossary.tsv'), 'w', encoding='utf-8') as fh:
+            fh.write('aliases\tmeaning\tresponse\nзакл\tзаключительный этап\t\n')
+        over = override_settings(ASSISTANT_KNOWLEDGE_DIR=self.dir, ASSISTANT_RETRIEVAL=True)
+        over.enable()
+        self.addCleanup(over.disable)
+
+    def test_general_question_goes_to_model_with_lore_cards(self):
+        r = self.home('чем задачи регионального этапа ВсОШ отличаются от заключительного?').json()
+        self.assertEqual(r['mode'], 'olympiad')
+        self.assertEqual(len(self.seen), 1)
+        payload = json.loads(self.seen[0][1])
+        self.assertIn('l:B1', [e['id'] for e in payload['permitted_evidence']])
+        self.assertIsNone(payload['context'])
+
+    def test_follow_up_keeps_olympiad(self):
+        first = self.home('чем задачи регионального этапа ВсОШ отличаются от заключительного?').json()
+        r = self.home('сколько обычно задач на региональном?', thread_id=first['thread_id']).json()
+        self.assertEqual(r['mode'], 'olympiad')
+        self.assertIn('ВсОШ', json.loads(self.seen[-1][1])['student_message'])
+
+    def test_date_question_stays_without_model(self):
+        r = self.home('когда закл всош').json()
+        self.assertEqual(r['mode'], 'lore')
+        self.assertEqual(self.seen, [])
+
+
+class TourBlocksOlympiadModel(_Base):
+    def test_no_model_and_no_site_on_tour(self):
+        from django.utils import timezone
+
+        from problems.models_platform import ExamAttempt
+        from problems.tests.factories import make_assignment, make_user
+
+        work = make_assignment(make_user('teacher_n', role='teacher'), students=[self.user],
+                               problems=[], deadline=None)
+        ExamAttempt.objects.create(assignment=work, student=self.user,
+                                   expires_at=timezone.now() + timezone.timedelta(minutes=30))
+        r = self.home('чем задачи регионального этапа ВсОШ отличаются от заключительного?').json()
+        self.assertNotEqual(r['mode'], 'olympiad')
+        self.assertEqual(self.home('а где тренажёр высшей пробы?').json()['mode'], 'tour')
+        self.assertEqual(self.seen, [])
+
+
+class DateQuestionKeepsSlang(TestCase):
+    def test_definitions_and_date_together(self):
+        from olympiads.models import FactSource, Olympiad, OlympiadEvent, OlympiadStage
+        from olympiads.models import current_academic_year
+
+        from catalog.assistant import evidence, knowledge
+
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, 'glossary.tsv'), 'w', encoding='utf-8') as fh:
+            fh.write('aliases\tmeaning\tresponse\nпвг\tПокори Воробьёвы горы!\t\n')
+        src = FactSource.objects.create(url='https://example.invalid/s', title='Вымышленный',
+                                        verified_at=date(2026, 12, 1))
+        o = Olympiad.objects.create(slug='vseros', name_full='ВсОШ', name_short='ВсОШ',
+                                    organizer='Вымышленный', is_published=True)
+        st = OlympiadStage.objects.create(olympiad=o, code='reg', name='Региональный')
+        OlympiadEvent.objects.create(olympiad=o, stage=st, academic_year=current_academic_year(),
+                                     kind='stage', date_start=date(2027, 2, 20),
+                                     date_status='confirmed', source=src)
+        with override_settings(ASSISTANT_KNOWLEDGE_DIR=d, ASSISTANT_RETRIEVAL=True):
+            text = 'что такое ПВГ? и когда рег'
+            self.assertIn('20.02.2027', knowledge.lore(text)['reply'])
+            self.assertTrue(any('Покори' in x for x in evidence.define_lines(text)))

@@ -192,18 +192,24 @@ def _tsv(name):
     return rows
 
 
-def lore_reply(text):
-    """Ответ справки по карточкам, когда в базе олимпиад факта нет: что и где проверять.
-
-    Вопрос «что это» про сленг («ПВГ и закл что это?») сначала получает
-    расшифровку из словаря, потом — где читать подробнее.
-    """
+def define_lines(text):
+    """«ПВГ и закл что это?» → строки расшифровки из словаря; без вопроса «что это» — []."""
     lines = []
     if DEFINE.search(text or ''):
         for g in glossary(text):
             term = g['term'].upper() if len(g['term']) <= 4 else g['term']
             meaning = g['meaning'].rstrip('.')
             lines.append('%s: %s%s' % (term, meaning, '' if meaning[-1:] in '!?' else '.'))
+    return lines
+
+
+def lore_reply(text):
+    """Ответ справки по карточкам, когда в базе олимпиад факта нет: что и где проверять.
+
+    Вопрос «что это» про сленг («ПВГ и закл что это?») сначала получает
+    расшифровку из словаря, потом — где читать подробнее.
+    """
+    lines = define_lines(text)
     raw = {'l:%s' % c.get('id'): c for c in _jsonl('lore.jsonl')}
     cards = lore_cards(text, limit=2)
     if not cards and not lines:
@@ -258,7 +264,7 @@ def task_action(problem, label=None):
             'href': reverse('catalog:problem_detail', args=[problem.pk])}
 
 
-def gather(mode, text, problem=None, own_task='', user=None):
+def gather(mode, text, problem=None, own_task='', user=None, topics=None):
     """Разрешённые модели фрагменты и действия под этот режим и эту реплику."""
     if not enabled():
         return [], []
@@ -270,7 +276,7 @@ def gather(mode, text, problem=None, own_task='', user=None):
     if mode == 'plan':
         from catalog.assistant import finder
         evidence += lore_cards(text)
-        found, minutes, why = finder.plan_set(text, user=user)
+        found, minutes, why = finder.plan_set(text, user=user, topics=topics)
         for p in found:
             card = task_card(p, ())
             card['minutes'] = finder.MINUTES.get(p.difficulty, 15)
@@ -280,6 +286,8 @@ def gather(mode, text, problem=None, own_task='', user=None):
         if found:
             evidence.append({'id': 'budget', 'kind': 'time', 'title': 'Время ученика',
                              'minutes': minutes})
+    elif mode == 'olympiad':
+        evidence += lore_cards(text, limit=3)
     elif mode in ('explain', 'solve', 'check'):
         exclude = [problem.pk] if problem is not None else []
         for p, why in bank_tasks(' '.join([text, subject]), exclude=exclude):

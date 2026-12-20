@@ -38,6 +38,17 @@ def _olympiad(message):
     return None
 
 
+NAMES = {'vseros': 'ВсОШ', 'mosh': 'МОШ', 'vp': 'Высшая проба'}
+
+
+def named_olympiad(message):
+    """Какую олимпиаду назвали словами (без базы): 'ВсОШ', 'МОШ', 'Высшая проба' или ''."""
+    for slug, rx in ALIASES:
+        if re.search(rx, message or '', re.I):
+            return NAMES[slug]
+    return 'ВсОШ' if VSEROS_ONLY.search(message or '') else ''
+
+
 VSEROS_ONLY = re.compile(r'\bрег\b|\bрега\b|\bрегу\b|\bрегион\w* этап|муниц\w*|школьн\w* этап|школк', re.I)
 
 
@@ -198,8 +209,8 @@ def _topic_answer(olympiad, message, actions):
         for st in stages[:2]:
             lines.append('%s, %s: %s' % (olympiad.name_short, st.name.lower(), st.how_to_qualify))
     sources = [x for x in [_source(olympiad.source)] if x]
-    reply = '\n'.join(lines) or ('Проверенного ответа на это в данных сайта нет, дат здесь не '
-                                  'подставляю. Сверь на официальном сайте %s.' % olympiad.name_short)
+    reply = '\n'.join(lines) or ('Точного ответа на это в данных сайта нет. Сверь на официальном '
+                                  'сайте %s.' % olympiad.name_short)
     return {'reply': reply, 'sources': sources, 'actions': actions, 'no_fact': not lines}
 
 
@@ -211,7 +222,7 @@ def _card(problem):
             'href': reverse('catalog:problem_detail', args=[problem.pk])}
 
 
-def find(message, current=None, limit=3, user=None):
+def find(message, current=None, limit=3, user=None, topics=None):
     """Задачи из живой выдачи каталога: точный номер или просьба словами.
 
     Номер открывается, только если задача видна в каталоге. Остальное —
@@ -229,7 +240,7 @@ def find(message, current=None, limit=3, user=None):
             return {'reply': 'Задача %d открыта в каталоге.' % pk, 'actions': [_card(hit)],
                     'sources': []}
         missing = 'Задачи %d в каталоге сейчас нет: её сняли или номер из старого плана. ' % pk
-    found, req, notes = finder.pick(message, user=user, current=current)
+    found, req, notes = finder.pick(message, user=user, current=current, topics=topics)
     if not found:
         ask = 'Назови тему или идею, и я подберу.' if missing else \
             'В каталоге по этим словам ничего не нашёл. Опиши идею иначе или выбери тему на карте.'
