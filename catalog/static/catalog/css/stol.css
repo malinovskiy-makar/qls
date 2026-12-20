@@ -1381,3 +1381,7 @@ body.stol-resizing { cursor: col-resize; user-select: none; }
   .seg .seg-long, .seg button .qi { display: none; }
   .seg button { height: 38px; font-size: 13.5px; padding: 0 4px; }
 }
+/* «Фокус»: помощь поверх задачи держит ту же ширину, что задала ручка. */
+@media (min-width: 760px) {
+  body.stol-is-focus .desk[data-focus-help="open"] .help-panel:has(> .grip) { width: var(--help-w, 392px); }
+}

@@ -223,16 +223,16 @@
 
   /* Ручка ширины панели помощи: 340–560 px, по умолчанию 392; двойной щелчок
      возвращает 392, стрелки двигают по 24 px. Ширина — переменная `--help-w`
-     у `.desk` (она переживает подмену задачи) и запоминается в браузере. */
+     у корня документа (переживает подмену задачи) и запоминается в браузере. */
   var HELP_W_KEY = 'weco_help_w', HELP_W = 392, HELP_MIN = 340, HELP_MAX = 560;
   function clampW(w) { return Math.max(HELP_MIN, Math.min(HELP_MAX, Math.round(w))); }
   function bindGrip(t) {
     var grip = t.$('help-grip');
-    var desk = document.getElementById('stol');
-    if (!grip || !desk || !once(grip)) return;
+    if (!grip || !once(grip)) return;
     function apply(w, keep) {
       w = clampW(w);
-      desk.style.setProperty('--help-w', w + 'px');
+      /* На корне документа: её читают и `.desk`, и кнопки угла (Telegram), что вне стола. */
+      document.documentElement.style.setProperty('--help-w', w + 'px');
       grip.setAttribute('aria-valuenow', String(w));
       if (keep) { try { localStorage.setItem(HELP_W_KEY, String(w)); } catch (e) { /* приватное окно */ } }
       return w;
