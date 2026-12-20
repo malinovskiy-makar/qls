@@ -80,7 +80,7 @@ def _mode_choices():
         n = counts.get(m['question_type'], 0)
         if n:
             out.append({'key': key, 'title': m['title'], 'pool': n,
-                        'sub': '%s · %d мин · %s' % (QUESTION_TYPE_TEXT.get(m['question_type'], ''),
+                        'sub': '%s, %d мин, %s' % (QUESTION_TYPE_TEXT.get(m['question_type'], ''),
                                                      m['duration'] // 60,
                                                      '{:,}'.format(n).replace(',', ' '))})
     return out
@@ -215,7 +215,7 @@ def game_sets_list(request):
         deadline, state = _deadline(s, now)
         rows.append({
             'gset': s,
-            'meta': '%s · %d %s · %d %s' % (
+            'meta': '%s, %d %s, %d %s' % (
                 game_config.MODES.get(s.mode, {}).get('title', s.mode),
                 s.size, _plural(s.size, 'вопрос', 'вопроса', 'вопросов'),
                 s.attempts_allowed, _plural(s.attempts_allowed, 'попытка', 'попытки', 'попыток')),

@@ -30,14 +30,14 @@ TakeFreePhone (без времени); ночь 30→31.10, Э5.
   {# ── Полоса тура вместо шапки сайта (TakeTimed) ── #}
   <header class="tt-bar om-ttbar">
     <a class="om-ttbar__logo" href="{% url 'olympiads:detail' olympiad.slug %}" aria-label="Страница олимпиады">{% include 'olympiads/_logo.html' %}</a>
-    <span class="om-ttbar__t om-ell">{% if o2 %}{{ olympiad.name_short }}, {{ info.stage_short|lower }} {{ info.season }}, {{ info.grades }}, {{ info.label|lower }}{% else %}{{ olympiad.name_short }} · {{ info.stage_short|lower }} {{ info.season }} · {{ info.grades }} · {{ info.label }}{% endif %}</span>
+    <span class="om-ttbar__t om-ell">{% if o2 %}{{ olympiad.name_short }}, {{ info.stage_short|lower }} {{ info.season }}, {{ info.grades }}, {{ info.label|lower }}{% else %}{{ olympiad.name_short }}, {{ info.stage_short|lower }} {{ info.season }}, {{ info.grades }}, {{ info.label }}{% endif %}</span>
     {% if o2 %}<span class="o2-answered">Отвечено <b><span data-o2-answered>{{ answered_count }}</span> из {{ rows|length }}</b></span>{% endif %}
     <span class="om-ttbar__time"><span class="om-timer" id="timer" data-seconds="{{ seconds_left|default_if_none:'' }}">–:–</span> <span class="meta">осталось</span></span>
     <span class="meta om-ttbar__save" id="save-state">сохранено</span>
     <button type="button" class="k-btn om-amber" id="finish-btn">Сдать тур</button>
   </header>
   {% else %}
-  <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → <a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }}{% if o2 %}, {% else %} · {% endif %}{{ info.grades }}</a> → {{ info.label }}</nav>
+  <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → <a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }}{% if o2 %}, {% else %}, {% endif %}{{ info.grades }}</a> → {{ info.label }}</nav>
   <div class="om-free-hd">
     <h1 class="ol-title">{{ info.label }}</h1><span class="k-chip-kind">без времени</span>
     <span class="om-grow"></span>

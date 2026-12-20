@@ -196,6 +196,8 @@ def home(request):
         'assistant_url':   (reverse('catalog:assistant_turn')
                             if assistant_policy.enabled(request.user)
                             else settings.HOME_ASSISTANT_URL),
+        # Переход в отдельное окно помощника; пусто — ссылки нет (20.12.2026).
+        'assistant_window_url': settings.ASSISTANT_WINDOW_URL,
         'seo_title':       seo.HOME_TITLE,
         'seo_description': seo.HOME_DESCRIPTION,
     }
@@ -310,7 +312,7 @@ def _cards_with_marks(user, problems):
 def _kind_label(problem_type):
     """Подпись вида теста в карточке."""
     label = problem_types.kind_label(problem_type)
-    return 'тест · ' + label if label else 'тест'
+    return 'тест, ' + label if label else 'тест'
 
 
 def _teacher_assignments(request):
@@ -806,7 +808,7 @@ def _kind_cloud_label(problem_type):
     if not problem_types.is_test(problem_type):
         return 'Развёрнутая задача'
     label = problem_types.kind_label(problem_type)
-    return 'Тест · ' + label if label else 'Тест'
+    return 'Тест, ' + label if label else 'Тест'
 
 
 def _clouds(problem, topics, tags, sources, card_features=()):

@@ -18,7 +18,7 @@
     <details class="fl-group"{% if grp.open %} open{% endif %}>
       <summary>
         <span class="fl-group-name">{{ grp.label }}</span>
-        <span class="fl-group-n">{{ grp.topics }}&nbsp;{{ grp.topics|plural_ru:"тема,темы,тем" }} · {{ grp.count|spaceint }}</span>
+        <span class="fl-group-n">{{ grp.topics }}&nbsp;{{ grp.topics|plural_ru:"тема,темы,тем" }}, {{ grp.count|spaceint }}</span>
       </summary>
       <ul class="fl-opts">
       {% for o in grp.options %}

@@ -91,7 +91,7 @@ class HelpPanelTests(TestCase):
         self.assertIn('Подсказка номер 2.', panel)
         self.assertNotIn('Подсказка номер 3.', panel)
         self.assertIn('id="help-ladder" hidden', panel)
-        self.assertIn('Подсказок 2 из 3 · решение', panel)
+        self.assertIn('Подсказок 2 из 3, решение', panel)
         self.assertIn('<span class="n" id="hint-n">3 из 3</span>', panel)
         self.assertIn('class="feed-card feed-sol sol is-on"', panel)
         self.assertIn('id="sol-btn" data-step="sol" hidden', panel)

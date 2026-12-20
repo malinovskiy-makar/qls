@@ -76,7 +76,7 @@ class GamePagesLayoutBrowserTest(StaticLiveServerTestCase):
         custom = make_set(questions[:5], title='Контрольная по спросу')
         GameResult.objects.create(game_set=custom, user=rival, mode='blitz', score=640,
                                   correct_count=6, total_count=8, wrong_count=2)
-        duel = make_set(questions[:5], kind='duel', title='Дуэль · Блиц', author=self.staff)
+        duel = make_set(questions[:5], kind='duel', title='Дуэль, Блиц', author=self.staff)
         for user, score in ((self.staff, 1250), (rival, 980)):
             GameResult.objects.create(game_set=duel, user=user, mode='blitz', score=score,
                                       correct_count=9, total_count=11, wrong_count=2,
@@ -159,7 +159,7 @@ class StartScreenBrowserTest(StaticLiveServerTestCase):
                                       ranked=True, economy_version=config.ECONOMY_VERSION)
         self.student = User.objects.create_user(username='start_student', password='p12345')
         duel = make_set(GameQuestion.objects.filter(question_type='single')[:5],
-                        kind='duel', title='Дуэль · Блиц', author=self.student)
+                        kind='duel', title='Дуэль, Блиц', author=self.student)
         self.duel_code = duel.code
 
     def test_start_screen_arcade(self):

@@ -5,12 +5,12 @@
 пропуск — токен в адресе, он ведёт только к листам ОДНОГО задания. Вкладок
 других заданий, как на доске, нет: токен на них не распространяется.
 {% endcomment %}
-{% block title %}Фото решения · задание {{ number }}{% endblock %}
+{% block title %}Фото решения. задание {{ number }}{% endblock %}
 {% block body_attrs %}{% o2_on as o2 %} class="om-take-body{% if o2 %} o2-body{% endif %}"{% endblock %}
 {% block olymp_content %}
 <div class="om om-phonepage">
   <header class="tt-bar om-ttbar">{% include 'olympiads/_logo.html' %}<span class="om-ttbar__t">Фото решения</span></header>
-  <p class="meta">{{ olympiad.name_short }} · {{ info.stage_short|lower }} {{ info.season }} · {{ info.grades }} · {{ info.label }}</p>
+  <p class="meta">{{ olympiad.name_short }}, {{ info.stage_short|lower }} {{ info.season }}, {{ info.grades }}, {{ info.label }}</p>
   <h1 class="ol-title om-ph-title">Задание {{ number }}</h1>
   <p class="om-ph-sub">{{ problem.title }}</p>
   <section class="k-card om-pad om-mt14">

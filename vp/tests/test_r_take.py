@@ -55,8 +55,8 @@ class TakePageTests(TestCase):
                          ['1', '1', '2', '2', '3', '3', '4', '4'])
         self.assertIn('<b>А</b> – абсолютная бедность', matching)
         self.assertIn('aria-label="Б – относительная бедность"', matching)
-        for caption in ('Выбор утверждений · 1–2', 'Пропуски · 3', 'Соотнесение · 4',
-                        'Задачи с числом · 5–18'):
+        for caption in ('Выбор утверждений, 1–2', 'Пропуски, 3', 'Соотнесение, 4',
+                        'Задачи с числом, 5–18'):
             self.assertIn(caption, html)
         self.assertEqual(len(re.findall(r'data-flag="\d+"', html)), 18)
 
@@ -67,14 +67,14 @@ class TakePageTests(TestCase):
         self.assertEqual(html.count('inputmode="text"'), 12)
         self.assertEqual(len(re.findall(r'<a class="vp-gapmark', item_html(html, 4))), 5)
         self.assertEqual(len(re.findall(r'type="radio" name="item-5\.\d+"', item_html(html, 5))), 8)
-        self.assertIn('Пропуски · 4', html)
+        self.assertIn('Пропуски, 4', html)
 
     def test_section_heads(self):
         _, attempt = self.start('10')
         html = self.page(attempt)
-        self.assertIn('Задание 4 · Соотнесение', html)
-        self.assertIn('9 баллов · каждая строка – своя доля', html)
-        self.assertIn('9 баллов · каждый пропуск – своя доля', html)
+        self.assertIn('Задание 4, Соотнесение', html)
+        self.assertIn('9 баллов, каждая строка – своя доля', html)
+        self.assertIn('9 баллов, каждый пропуск – своя доля', html)
         self.assertNotIn('по 9 баллов', html)
         self.assertIn('по 5 баллов: полный балл или ноль', html)
 

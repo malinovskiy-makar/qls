@@ -8,7 +8,7 @@
 ⚠️ Галочки рассылки здесь нет: её ставили на «Почти готово» или в профиле. Поэтому
 текущее согласие едет скрытым полем — иначе сохранение адреса отозвало бы его.
 {% endcomment %}
-{% block title %}Почта · Weconomics{% endblock %}
+{% block title %}Почта. Weconomics{% endblock %}
 {% block extra_head %}
   {% include 'registration/_mail_style.html' %}{% endblock %}
 {% block main_class %} au-main--single{% endblock %}
@@ -17,7 +17,7 @@
   <span class="au-badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
   <div>
     <h1 class="au-card-h">Код из письма</h1>
-    <div class="au-sub"><span class="ym-hide-content">{{ pending.email }}</span> · <a href="{{ change_url }}">изменить</a></div>
+    <div class="au-sub"><span class="ym-hide-content">{{ pending.email }}</span>, <a href="{{ change_url }}">изменить</a></div>
   </div>
   {% if error %}<div class="error-list" role="alert">{{ error }}</div>{% endif %}
   {% for message in messages %}
@@ -37,7 +37,7 @@
   </form>
   <button type="submit" form="code-form" class="k-btn k-btn--main au-submit">Подтвердить</button>
   {% else %}
-  {% if service %}<span class="au-chip ym-hide-content">{{ service }}{% if display_name %} · {{ display_name }}{% endif %}</span>{% endif %}
+  {% if service %}<span class="au-chip ym-hide-content">{{ service }}{% if display_name %}, {{ display_name }}{% endif %}</span>{% endif %}
   <div>
     <h1 class="au-card-h">{% if service %}Осталась почта{% else %}Добавьте почту{% endif %}</h1>
     {% if service %}<div class="au-sub">{{ service }} её не передал.</div>{% endif %}

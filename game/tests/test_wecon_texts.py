@@ -205,7 +205,7 @@ class KeyHintTests(TestCase):
 
     def test_multi_submit_mentions_enter(self):
         u"""Без Enter несколько выбранных вариантов не отправить."""
-        self.assertIn('id="btn-submit" disabled>Ответить · Enter</button>', self.src)
+        self.assertIn('id="btn-submit" disabled>Ответить (Enter)</button>', self.src)
 
     def test_classic_has_exactly_one_hint(self):
         u"""Под полем одна подсказка про дроби; «дробь как 1/3» убрана."""

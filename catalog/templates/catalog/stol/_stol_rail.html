@@ -30,7 +30,7 @@ M2M, за шлюзом качества) и присылает заново с �
       <button class="ask-go" type="submit" aria-label="Найти">{% include '_icon.html' with name='arrow_up' %}</button>
     </form>
     <div class="rail-filt">
-      <a class="rail-filt-btn" id="rail-filters" href="{% url 'catalog:problem_list' %}">{% include '_icon.html' with name='sliders' %}Фильтры<span id="rail-filt-n">{% if filters.selected_count %} · {{ filters.selected_count }}{% endif %}</span></a>
+      <a class="rail-filt-btn" id="rail-filters" href="{% url 'catalog:problem_list' %}">{% include '_icon.html' with name='sliders' %}Фильтры<span id="rail-filt-n">{% if filters.selected_count %}, {{ filters.selected_count }}{% endif %}</span></a>
       <span class="rail-filt-sum" id="rail-filt-sum"></span>
     </div>
   </div>

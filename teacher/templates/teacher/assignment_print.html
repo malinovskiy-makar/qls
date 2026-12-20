@@ -8,7 +8,7 @@ quirks mode, а KaTeX в quirks mode ОТКАЗЫВАЕТСЯ рисовать �
 скриншот-проверкой, держится тестом `test_doctype_is_first`.
 {% endcomment %}
 <meta charset="utf-8">
-<title>{{ assignment.name }}{% if for_teacher %} · с ответами{% endif %}</title>
+<title>{{ assignment.name }}{% if for_teacher %}. с ответами{% endif %}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {% include '_metrika.html' with metrika_private=True %}
 
@@ -170,9 +170,9 @@ KaTeX подключён РОВНО ТАК ЖЕ, как в `catalog/base.html`: 
   <h1>{{ assignment.name }}</h1>
   <div class="meta">
     {% if assignment.is_exam %}Контрольная работа{% else %}Домашнее задание{% endif %}
-    {% if group %} · {{ group.name }}{% endif %}
-    {% if deadline %} · срок: {{ deadline|date:"d.m.Y, H:i" }}{% endif %}
-    · задач: {{ rows|length }}{% if total_points %} · всего баллов: {{ total_points|ball }}{% endif %}
+    {% if group %}, {{ group.name }}{% endif %}
+    {% if deadline %}, срок: {{ deadline|date:"d.m.Y, H:i" }}{% endif %}
+   , задач: {{ rows|length }}{% if total_points %}, всего баллов: {{ total_points|ball }}{% endif %}
   </div>
   {% if for_teacher %}
   <div class="meta"><b>Вариант преподавателя:</b> с ответами и решениями.</div>
@@ -267,7 +267,7 @@ KaTeX подключён РОВНО ТАК ЖЕ, как в `catalog/base.html`: 
   туда, куда по нему можно прийти.
   {% endcomment %}
   <div class="foot">
-    <span><b>Weconomics</b> · задачи по олимпиадной экономике</span>
+    <span><b>Weconomics</b>, задачи по олимпиадной экономике</span>
     <span>{{ site_home }}</span>
   </div>
 

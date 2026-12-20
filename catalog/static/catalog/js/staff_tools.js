@@ -46,8 +46,8 @@
         }
       });
       var meta = 'Статус: ' + (STATUS[j.status] || j.status);
-      if (j.season) meta += ' · сезон ' + j.season;
-      if (j.checked_at) meta += ' · проверено ' + new Date(j.checked_at).toLocaleString('ru-RU');
+      if (j.season) meta += ', сезон ' + j.season;
+      if (j.checked_at) meta += ', проверено ' + new Date(j.checked_at).toLocaleString('ru-RU');
       parts.push(el('small', meta));
       show(out, parts);
     }).catch(function () { show(out, [el('span', 'Не удалось проверить. Попробуй позже.')], true); });

@@ -44,7 +44,7 @@ class StudentBandTests(TestCase):
         mine = response.context['mine']
         self.assertTrue(mine['next_variant'] is None or mine['next_variant'].grade_band == '10')
         self.assertEqual((mine['done'], mine['total']), (1, 1))
-        self.assertContains(response, 'Пройдено · 10 класс')
+        self.assertContains(response, 'Пройдено, 10 класс')
 
     def test_explicit_choice_is_remembered(self):
         self.client.get(reverse('vp:variants') + '?band=11')

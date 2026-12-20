@@ -62,12 +62,12 @@ class LayoutTests(PageBase):
     def test_block_headings_and_points(self):
         html = self.html()
         # Сессия R: «Задания 1–30 · Змейка», подпись баллов без ведущей точки.
-        self.assertIn('Задания 1–30 · Змейка', html)
+        self.assertIn('Задания 1–30, Змейка', html)
         self.assertIn('>по 2 балла<', html)
-        self.assertIn('Задания 31–35 · Пропущенные слова', html)
-        self.assertIn('Задания 36–40 · Выбор утверждений', html)
-        self.assertIn('>по 3 балла · за лишние варианты балл уменьшается<', html)
-        self.assertIn('Задания 43–44 · Расчётные, один ответ', html)
+        self.assertIn('Задания 31–35, Пропущенные слова', html)
+        self.assertIn('Задания 36–40, Выбор утверждений', html)
+        self.assertIn('>по 3 балла, за лишние варианты балл уменьшается<', html)
+        self.assertIn('Задания 43–44, Расчётные, один ответ', html)
         self.assertIn('>от 4 до 5 баллов<', html)         # 43 и 44 стоят по-разному
 
     def test_block_intro_is_the_first_items_intro_else_the_snake_default(self):

@@ -24,7 +24,7 @@
   {% if teacher_assignments %}
   <div class="basket-pop basket-pop--hw" id="basket-hw" role="menu" hidden>
     <p class="basket-pop-h">Добавить в</p>
-    {% for a in teacher_assignments %}<button type="button" class="basket-hw-row" role="menuitem" data-hw="{{ a.id }}" data-hw-name="{{ a.name }}"><span class="basket-hw-name">{{ a.name }}</span><small class="basket-hw-sub" data-hw-n="{{ a.n }}" data-hw-to="{{ a.to }}">{{ a.n }}&nbsp;{{ a.n|plural_ru:"задача,задачи,задач" }}{% if a.to %} · {{ a.to }}{% endif %}</small></button>{% endfor %}
+    {% for a in teacher_assignments %}<button type="button" class="basket-hw-row" role="menuitem" data-hw="{{ a.id }}" data-hw-name="{{ a.name }}"><span class="basket-hw-name">{{ a.name }}</span><small class="basket-hw-sub" data-hw-n="{{ a.n }}" data-hw-to="{{ a.to }}">{{ a.n }}&nbsp;{{ a.n|plural_ru:"задача,задачи,задач" }}{% if a.to %}, {{ a.to }}{% endif %}</small></button>{% endfor %}
   </div>
   {% endif %}
   <button type="button" class="basket-count" id="basket-count" aria-expanded="false" aria-controls="basket-list">Выбрано <b id="basket-n">0</b>{% include '_icon.html' with name='arrow_up' %}</button>

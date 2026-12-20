@@ -84,7 +84,7 @@ class ProblemPageTests(TestCase):
         self.assertIn('<span class="pp pp--src">МатЭк</span>', html)
         test_html = self.client.get(_url(self.p_test)).content.decode()
         self.assertIn('href="/catalog/?type=test&amp;test_type=single">'
-                      'тест · один верный</a>', test_html)
+                      'тест, один верный</a>', test_html)
 
     def test_empty_properties_render_nothing(self):
         html = self.client.get(_url(self.p_cut)).content.decode()

@@ -39,7 +39,7 @@ class MetaTests(TestCase):
         html = self.client.get(reverse('vp:variants') + '?band=10').content.decode()
         card = re.search(r'<article class="vp-vcard.*?</article>', html, re.S).group(0)
         self.assertEqual(re.findall(r'<p class="vp-vcard-m">(.*?)</p>', card),
-                         ['10 класс · 2026/27 · 18 заданий · 70 мин'])
+                         ['10 класс, 2026/27, 18 заданий, 70 мин'])
         self.assertIn('Демоверсия ВШЭ', card)                       # надзаголовок остался
         self.assertNotIn('<span class="vp-vcard-src">', card)        # года в углу нет
         for tail in TAIL:
@@ -48,14 +48,14 @@ class MetaTests(TestCase):
     def test_intro_meta_is_exact(self):
         html = self.client.get(reverse('vp:intro', args=[self.variant.slug])).content.decode()
         self.assertEqual(re.findall(r'<div class="vp-sub">(.*?)</div>', html),
-                         ['Демоверсия ВШЭ · 2026/27 · 18 заданий · 100 баллов'])
+                         ['Демоверсия ВШЭ, 2026/27, 18 заданий, 100 баллов'])
         for tail in TAIL:
             self.assertNotIn(tail, html)
 
     def test_my_attempts_meta_without_numbers(self):
         self.client.post(reverse('vp:start', args=[self.variant.slug]))
         html = self.client.get(reverse('vp:my')).content.decode()
-        self.assertIn('<small>Демоверсия ВШЭ · 2026/27</small>', html)
+        self.assertIn('<small>Демоверсия ВШЭ, 2026/27</small>', html)
         for tail in TAIL:
             self.assertNotIn(tail, html)
 
@@ -115,8 +115,8 @@ class ArchiveResultTests(TestCase):
 
     def test_ranked_counter_skips_the_hidden_tour(self):
         html = self.client.get(reverse('vp:my')).content.decode()
-        self.assertIn('Все · 2', html)
-        self.assertIn('В лидерборде · 1', html)
+        self.assertIn('Все, 2', html)
+        self.assertIn('В лидерборде, 1', html)
         ranked = self.client.get(reverse('vp:my') + '?f=ranked').content.decode()
         self.assertIn(self.current_url, ranked)
         self.assertNotIn(self.archived_url, ranked)

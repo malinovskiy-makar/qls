@@ -1405,7 +1405,7 @@ function interventionKeyValues() {
     const t = STATE.taxEq;
     const sub = (STATE.intervType === 'subsidy');
     return `<div class="stat"><span>$Q$ (объём торговли)</span><b>${fmt(t.Q)}</b></div>` +
-      `<div class="stat"><span>$P_b$ (платит покупатель)</span><b>${fmt(t.Pb)}</b></div>` +
+      `<div class="stat"><span>$P_d$ (платит покупатель)</span><b>${fmt(t.Pb)}</b></div>` +
       `<div class="stat"><span>$P_s$ (получает продавец)</span><b>${fmt(t.Ps)}</b></div>` +
       `<div class="hint">` + (STATE.taxPair
         ? 'Разница между ценами покупателя и продавца равна суммарному действию двух инструментов. '
@@ -2151,7 +2151,7 @@ function updateSumPanel() {
     });
     h += `<div class="stat"><span>вместе $Q$</span><b>${fmt(qSum)}</b></div>`;
     list.forEach(r => {
-      h += `<div class="stat"><span>${tag} · ${r.name}</span><b>${fmt(r.surplus)}</b></div>`;
+      h += `<div class="stat"><span>${tag}, ${r.name}</span><b>${fmt(r.surplus)}</b></div>`;
     });
     h += `<div class="stat"><span>вместе $${tag}$</span><b>${fmt(sSum)}</b></div>`;
     return h;
@@ -2470,9 +2470,9 @@ function drawTaxPoints() {
   dash(xQ1, yPb, ox, yPb);
   dash(xQ1, yPs, ox, yPs);
 
-  axisValueY(g, ox, yPb, fmt(Pb), 'b');
+  axisValueY(g, ox, yPb, fmt(Pb), 'd');  // P_d, не P_b (решение владельца 20.12.2026)
   axisValueY(g, ox, yPs, fmt(Ps), 's');
-  axisValueX(g, xQ1, oy, fmt(Q), '1');
+  axisValueX(g, xQ1, oy, fmt(Q), 't');  // объём с налогом — Q_t, исходный — Q_0
 
   // Точки покупателя (синяя) и продавца (красная).
   g.append('circle').attr('cx', xQ1).attr('cy', yPb).attr('r', 4)
@@ -2612,15 +2612,15 @@ const PCT_FORMS = {
                curveTex: '\\dfrac{S(Q)}{1-\\tau}',
                priceTex: 'P_s = (1-\\tau)\\cdot P_d', moneyTex: 'T = \\tau\\cdot P_d\\cdot Q',
                hint: 'Акциз берётся долей от цены ПОКУПАТЕЛЯ: продавцу остаётся ' +
-                 'P<sub>s</sub>&nbsp;=&nbsp;(1−τ)·P<sub>b</sub>. Предложение не сдвигается, а ' +
+                 'P<sub>s</sub>&nbsp;=&nbsp;(1−τ)·P<sub>d</sub>. Предложение не сдвигается, а ' +
                  '<b>поворачивается</b>: S<sub>после</sub>(Q)&nbsp;=&nbsp;S(Q)/(1−τ). Сбор равен ' +
-                 'τ·P<sub>b</sub>·Q. Ставка строго меньше 100 %: при ста продавцу не осталось бы ничего.' },
+                 'τ·P<sub>d</sub>·Q. Ставка строго меньше 100 %: при ста продавцу не осталось бы ничего.' },
   vat:       { type: 'tax',     label: 'НДС',                base: 'seller',
                factor: t => 1 + t,       capped: false, curve: 'S·(1+τ)', curveD: 'D/(1+τ)',
                curveTex: '(1+\\tau)\\cdot S(Q)',
                priceTex: 'P_s = \\dfrac{P_d}{1+\\tau}', moneyTex: 'T = \\tau\\cdot P_s\\cdot Q',
                hint: 'НДС берётся долей от цены ПРОДАВЦА и начисляется сверх неё: ' +
-                 'P<sub>b</sub>&nbsp;=&nbsp;P<sub>s</sub>·(1+τ). Предложение не сдвигается, а ' +
+                 'P<sub>d</sub>&nbsp;=&nbsp;P<sub>s</sub>·(1+τ). Предложение не сдвигается, а ' +
                  '<b>поворачивается</b>: S<sub>после</sub>(Q)&nbsp;=&nbsp;(1+τ)·S(Q). Сбор равен ' +
                  'τ·P<sub>s</sub>·Q. Верхнего предела у ставки нет.' },
   subbuyer:  { type: 'subsidy', label: '% от цены покупателя', base: 'buyer',
@@ -2628,15 +2628,15 @@ const PCT_FORMS = {
                curveTex: '\\dfrac{S(Q)}{1+\\tau}',
                priceTex: 'P_s = (1+\\tau)\\cdot P_d', moneyTex: 'G = \\tau\\cdot P_d\\cdot Q',
                hint: 'Зеркало акциза: субсидия считается долей от цены ПОКУПАТЕЛЯ, продавец ' +
-                 'получает P<sub>s</sub>&nbsp;=&nbsp;(1+τ)·P<sub>b</sub>. Предложение ' +
+                 'получает P<sub>s</sub>&nbsp;=&nbsp;(1+τ)·P<sub>d</sub>. Предложение ' +
                  '<b>поворачивается</b> вниз: S<sub>после</sub>(Q)&nbsp;=&nbsp;S(Q)/(1+τ). Расход ' +
-                 'бюджета равен τ·P<sub>b</sub>·Q. Верхнего предела у ставки нет.' },
+                 'бюджета равен τ·P<sub>d</sub>·Q. Верхнего предела у ставки нет.' },
   subseller: { type: 'subsidy', label: '% от цены продавца',  base: 'seller',
                factor: t => 1 - t,       capped: true,  curve: 'S·(1−τ)', curveD: 'D/(1−τ)',
                curveTex: '(1-\\tau)\\cdot S(Q)',
                priceTex: 'P_s = \\dfrac{P_d}{1-\\tau}', moneyTex: 'G = \\tau\\cdot P_s\\cdot Q',
                hint: 'Зеркало НДС: субсидия считается долей от цены ПРОДАВЦА, покупатель платит ' +
-                 'P<sub>b</sub>&nbsp;=&nbsp;P<sub>s</sub>·(1−τ). Предложение <b>поворачивается</b> ' +
+                 'P<sub>d</sub>&nbsp;=&nbsp;P<sub>s</sub>·(1−τ). Предложение <b>поворачивается</b> ' +
                  'вниз: S<sub>после</sub>(Q)&nbsp;=&nbsp;(1−τ)·S(Q). Расход бюджета равен ' +
                  'τ·P<sub>s</sub>·Q. Ставка строго меньше 100 %: при ста покупатель платил бы ноль.' },
 };
@@ -3123,7 +3123,7 @@ function updateTaxPanel() {
   const adv = !!pf;
   // Название формы стоит рядом с числом: «τ = 50 %» без слова «акциз» не
   // отличить от «τ = 50 %» у НДС, а точки у них разные.
-  let html = `<div class="stat"><span>${adv ? ('Ставка τ · ' + pf.label) : (isSub ? 'Субсидия s' : 'Налог t')}</span>` +
+  let html = `<div class="stat"><span>${adv ? ('Ставка τ, ' + pf.label) : (isSub ? 'Субсидия s' : 'Налог t')}</span>` +
              `<b>${CalcNumber.format(STATE.tax,{percent:adv})}</b></div>`;
   if (noBase) {
     html += '<table class="tx-table"><tr><th></th><th>После вмешательства</th></tr>';

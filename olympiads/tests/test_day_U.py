@@ -321,8 +321,8 @@ class HonestStatusTests(TestCase):
             self.submit(0)
         self.assertEqual(fake.calls, [])
         tab, html = self.task_html(1)
-        self.assertIn('решения нет · 0', tab)
-        self.assertIn('Решения нет · 0', html)
+        self.assertIn('решения нет, 0', tab)
+        self.assertIn('Решения нет, 0', html)
         self.assertNotIn('Без балла', html)
 
     def test_check_error_says_not_checked_and_retry_fixes_it(self):
@@ -350,7 +350,7 @@ class HonestStatusTests(TestCase):
             self.submit(2)
         html = self.client.get(self.url('training_result')).content.decode()
         self.assertIn('0 из 12', html)
-        self.assertEqual(html.count('решения нет · 0'), 2)
+        self.assertEqual(html.count('решения нет, 0'), 2)
 
 
 @override_settings(OLYMPIADS_PUBLIC=True, MEDIA_ROOT=MEDIA, OLYMPIAD_AI_CHECK=False)
@@ -481,7 +481,7 @@ class AuditDecember16Tests(TestCase):
 
     def test_results_name_their_stage(self):
         from olympiads import navigator as nav
-        self.assertEqual(nav.event_title(self.res), '{} · результаты отборочного'.format(
+        self.assertEqual(nav.event_title(self.res), '{}, результаты отборочного'.format(
             self.olymp.name_short))
 
     def test_plural_filter(self):

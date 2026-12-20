@@ -222,7 +222,7 @@ for (const [name, exprs, pts] of [
     if (!g) return null;
     return { tex: g.latex, vals: ${JSON.stringify(pts.map(p => p[0]))}.map(function (x) { var v = g.evalY(x); return isNaN(v) ? null : v; }) };`);
   if (!got) { cmp(name + ': закрытая форма', 'нет', 'есть', 0); continue; }
-  console.log('  · ' + name + ':  ' + got.tex);
+  console.log(' , ' + name + ':  ' + got.tex);
   pts.forEach(([x, want], i) => cmp(name + ': Y(' + x + ')', got.vals[i], want, 1e-6));
 }
 
@@ -274,7 +274,7 @@ cmp('пересечение f₁ и f₂: x', r.x, 1.5616, 1e-3);
 cmp('пересечение f₁ и f₂: y', r.y, 2.4384, 1e-3);
 
 /* --- приёмка 31.08: новые семейства КПВ и смешанные пары -------------- */
-head('Приёмка 31.08 · многочлен второй степени и степенная кривая');
+head('Приёмка 31.08, многочлен второй степени и степенная кривая');
 r = await run(`
   var cls = function (e) { var q = compileFormula(e);
     return classifyPpf(function (x) { return ppfEvalWith(q.compiled, x); }); };
@@ -332,7 +332,7 @@ cmp('степенная+прямая: узел 1 Y', r.bK1y, 86, 1e-6);
 cmp('степенная+прямая: узел 2 X', r.bK2x, 4.5, 1e-6);
 cmp('степенная+прямая: узел 2 Y', r.bK2y, 56, 1e-6);
 
-head('Приёмка 31.08 · смешанная пара КПВ и параметрическая запись');
+head('Приёмка 31.08, смешанная пара КПВ и параметрическая запись');
 r = await run(`
   resetSceneMemory(); pickScene('ppfsum');
   STATE.ppfSumCount = 2; ppfSumSet(0, 'y = 100 - x^2'); ppfSumSet(1, 'y = 20 - 10*sqrt(x)');
@@ -368,7 +368,7 @@ cmp('то же по одним УГЛАМ — было бы ровно 99', r.co
 cmp('сверка с численным Минковским, 200 точек', r.worst, 0, 1e-6);
 
 /* --- Сессия 01.09: ноль значит ноль, погашенная кривая, MSB/MSC ------- */
-head('Сессия 01.09 · ноль значит ноль');
+head('Сессия 01.09, ноль значит ноль');
 r = await run(MKT + `setDS('ceil', '100-Q', 'Q'); setType('ceiling'); setPReg(0); redrawAll();
   return { Q: STATE.pc.Qtrade, cs: STATE.pc.cs, ps: STATE.pc.ps, dwl: STATE.pc.dwl,
            no: !!STATE.pc.noMarket };`);
@@ -434,7 +434,7 @@ cmp('общественный оптимум Q', r.Qopt, 16.9492, 1e-3);
 cmp('общественный оптимум P', r.Popt, 44.0678, 1e-3);
 cmp('рыночное равновесие не сдвинулось', r.Qmkt, 50, 1e-4);
 
-head('Сессия 01.09 · ключевые точки');
+head('Сессия 01.09, ключевые точки');
 r = await run(MKT + `setDS('sd', '100-Q', 'Q');
   var k = keyTargets();
   var at = function (x, y) { return k.some(function (p) {
@@ -487,7 +487,7 @@ const AREA = `
   var VCA = 'Переменные издержки (VC)', DWLA = 'Потери общества (DWL)';
 `;
 
-head('Сессия 01.09 (2) · монополия под налогом');
+head('Сессия 01.09 (2), монополия под налогом');
 r = await run(MKT + AREA + `setDS('mono', '100-Q', '20');
   STATE.showMonoVC = true; STATE.showMonoPS = true; STATE.showMonoCS = true;
   setType('tax'); setTaxForm('unit'); setTax(20); redrawAll();
@@ -513,7 +513,7 @@ cmp('нарисован DWL', r.aDWL, 1250, 0.5);
 cmp('весь общественный излишек', r.whole, 3200, 1e-2);
 cmp('тождество CS + PS + сбор + DWL', r.ident, 3200, 1);
 
-head('Сессия 01.09 (2) · монополия под субсидией');
+head('Сессия 01.09 (2), монополия под субсидией');
 r = await run(MKT + AREA + `setDS('mono', '100-Q', '20');
   STATE.showMonoVC = true; STATE.showMonoPS = true; STATE.showMonoCS = true;
   setType('subsidy'); setTaxForm('unit'); setTax(10); redrawAll();
@@ -538,7 +538,7 @@ cmp('нарисована полоса расхода', r.aMoney, 450, 0.5);
 cmp('нарисован DWL', r.aDWL, 612.5, 0.5);
 cmp('тождество CS + PS − расход + DWL', r.ident, 3200, 1);
 
-head('Сессия 01.09 (2) · дискриминация 1-й степени в первой четверти');
+head('Сессия 01.09 (2), дискриминация 1-й степени в первой четверти');
 r = await run(MKT + AREA + `setDS('mono-d1', '100-Q', 'Q-30');
   var d = STATE.discr1 || {};
   return { Q: d.Qcomp, P: evalCurve(STATE.D, d.Qcomp), profit: d.profit,
@@ -559,7 +559,7 @@ cmp('контроль MC = Q: выпуск', r.Q, 50, 1e-3);
 cmp('контроль MC = Q: прибыль', r.profit, 2500, 1e-2);
 cmp('контроль MC = Q: нарисовано', r.drawn, 2500, 0.5);
 
-head('Сессия 01.09 (2) · составной спрос: излишки');
+head('Сессия 01.09 (2), составной спрос: излишки');
 r = await run(AREA + `resetSceneMemory(); pickScene('mono-kink');
   STATE.kinkInput = 'individual'; STATE.kiD1 = '100 - Q'; STATE.kiD2 = '60 - Q'; STATE.kiD3 = '';
   STATE.kinkMC = '20';
@@ -596,7 +596,7 @@ cmp('нарисован DWL', r.aDWL, 900, 0.5);
 cmp('площадь между ломаным спросом и MC', r.whole, 4000, 1e-2);
 cmp('тождество CS + PS + DWL', r.ident, 4000, 1);
 
-head('Сессия 02.09 · монополист и внешний рынок: ОДИН график');
+head('Сессия 02.09, монополист и внешний рынок: ОДИН график');
 /* Проверяется НАБЛЮДАЕМОЕ: сцена рисует один график на общем выпуске, на нём
    четыре линии (D, MR, MC, Pw) и отметки, а табло говорит своё. Число узлов и
    порядок элементов не закрепляются.
@@ -671,7 +671,7 @@ cmp('MC = 5 ниже Pw: реестр панелей', r.pans, 'main', 0);
 cmp('MC = 5 ниже Pw: подпись на линии мировой цены', r.note, 1, 0);
 cmp('MC = 5 ниже Pw: табло говорит «не ограничен»', r.says, 1, 0);
 
-head('Сессия 02.09 · ключевые точки одного графика');
+head('Сессия 02.09, ключевые точки одного графика');
 /* Раньше здесь сверялось, что точки ЛЕВОЙ панели не утекли в ПРАВУЮ. Панель
    теперь одна, и утекать некуда — но смысл проверки тот же: на общей оси Q
    стоят ОБЕ отметки сцены со своими проекциями, и обе читаются по её шкалам. */
@@ -692,7 +692,7 @@ cmp('его проекция (50; 0)', r.tx, 1, 0);
 cmp('панель у точек одна', r.pans, 'main', 0);
 cmp('имя проекции без мёртвой замены', /^проекция .* на ось [QP]$/.test(r.name), true, 0);
 
-head('Сессия 01.09 (2) · квота 31.08 не сдвинулась');
+head('Сессия 01.09 (2), квота 31.08 не сдвинулась');
 r = await run(MKT + `setDS('mono', '100-Q', '20'); setType('quota'); setQuota(20); redrawAll();
   var t = STATE.monoQuota || {};
   return { b: t.binding ? 1 : 0, Q: t.Q, P: t.price, ps: t.psM, cs: t.csM, dwl: t.dwl };`);
@@ -763,7 +763,7 @@ const OPEN = `
   };
 `;
 
-head('Сессия 01.09 (3) · свободная торговля при Pw = 62 (экспорт)');
+head('Сессия 01.09 (3), свободная торговля при Pw = 62 (экспорт)');
 r = await run(OPEN + `openWorld(62, 'none', 0);
   var o = STATE.open || {};
   return { Qd: o.Qd, Qs: o.Qs, vol: o.volume, imp: o.importing ? 1 : 0, cs: o.csFree, ps: o.psFree };`);
@@ -772,7 +772,7 @@ cmp('экспорт', r.vol, 24, 1e-3); cmp('страна экспортируе
 cmp('CS свободной торговли', r.cs, 722, 1e-2);
 cmp('PS свободной торговли', r.ps, 1922, 1e-2);
 
-head('Сессия 01.09 (3) · квота становится КВОТОЙ ЭКСПОРТА');
+head('Сессия 01.09 (3), квота становится КВОТОЙ ЭКСПОРТА');
 r = await run(OPEN + `openWorld(62, 'quota', 10);
   var o = STATE.open || {};
   return { P1: o.P1, Qd1: o.Qd1, Qs1: o.Qs1, vol1: o.vol1, money: o.money,
@@ -803,7 +803,7 @@ cmp('импортная квота 20 не сдвинулась: цена', r.P1
 cmp('импортная квота 20 не сдвинулась: рента', r.rent, 200, 1e-2);
 cmp('у импортёра квота снова ввозная', r.label, 'Квота ввоза', 0);
 
-head('Сессия 01.09 (3) · запретительный тариф');
+head('Сессия 01.09 (3), запретительный тариф');
 r = await run(OPEN + `openWorld(43, 'tariff', 11);
   var o = STATE.open || {};
   return { P1: o.P1, Qd1: o.Qd1, Qs1: o.Qs1, vol1: o.vol1, money: o.money,
@@ -835,7 +835,7 @@ cmp('обычный тариф 5: потери общества', r.dT, 25, 1e-2
 cmp('обычный тариф 5: не запретительный', r.proh, 0, 0);
 cmp('обычный тариф 5: потери нарисованы', r.aDwl, 25, 0.5);
 
-head('Сессия 01.09 (3) · мировая цена выше резервной цены покупателя');
+head('Сессия 01.09 (3), мировая цена выше резервной цены покупателя');
 r = await run(OPEN + `openWorld(120, 'none', 0);
   var o = STATE.open || {};
   return { pw: o.Pw, Qd: o.Qd, Qs: o.Qs, vol: o.volume, imp: o.importing ? 1 : 0,
@@ -861,7 +861,7 @@ cmp('Pw = 0: страна импортирует', r.imp, 1, 0);
 cmp('Pw = 0: CS', r.cs, 5000, 1e-2);
 cmp('Pw = 0: PS', r.ps, 0, 1e-6);
 
-head('Сессия 01.09 (3) · сцена «Автаркия» убрана, галочка переименована');
+head('Сессия 01.09 (3), сцена «Автаркия» убрана, галочка переименована');
 r = await run(`return {
     card: document.querySelector('[data-scene="autarky"]') ? 1 : 0,
     old: (document.body.textContent || '').indexOf('Два треугольника потерь') >= 0 ? 1 : 0,
@@ -876,7 +876,7 @@ cmp('галочка называется «Потери общества»', /П
    составной спрос и естественная монополия берут нижнюю границу площади
    у одного помощника mcFloor. Признак болезни — PS + VC ≠ TR.
    ================================================================ */
-head('Сессия 01.09 (3) · обрезка нулём: обычная монополия');
+head('Сессия 01.09 (3), обрезка нулём: обычная монополия');
 r = await run(MKT + AREA + `setDS('mono', '100-Q', 'Q-20');
   STATE.showMonoVC = true; STATE.showMonoPS = true; STATE.showMonoCS = true; redrawAll();
   var m = STATE.mono || {};
@@ -901,7 +901,7 @@ cmp('контроль MC = Q: цена не сдвинулась', r.P, 66.6667,
 cmp('контроль MC = Q: VC не сдвинулся', r.vc, 555.5556, 1e-2);
 cmp('контроль MC = Q: PS не сдвинулся', r.ps, 1666.6667, 1e-2);
 
-head('Сессия 01.09 (3) · обрезка нулём: вмешательство, квота, пол, потолок');
+head('Сессия 01.09 (3), обрезка нулём: вмешательство, квота, пол, потолок');
 /* ⚠️ Числа названы поимённо, а не проверены неравенством «VC > 0». У пола 80 и
    квоты 20 выпуск равен 20, предельные издержки Q − 20 на всём этом отрезке
    НЕ ПОЛОЖИТЕЛЬНЫ, и ноль там — верный ответ, а не болезнь. Отличает верный
@@ -992,7 +992,7 @@ const PANEL = `
    то же самое — смена модели не прячет ни одной секции: в обеих колонках каждая
    видимая секция раскрыта, кнопок сворачивания нет. Второй край у каждой
    проверки (секций больше нуля), чтобы пустая разметка не прошла вхолостую. */
-head('Сессия 01.09 (3) · карточки не сворачиваются: смена модели ничего не прячет');
+head('Сессия 01.09 (3), карточки не сворачиваются: смена модели ничего не прячет');
 r = await run(PANEL + `resetSceneMemory(); pickScene('sd'); redrawAll();
   var vis = function (e) { return e.offsetParent !== null && e.getClientRects().length > 0; };
   var count = function (sel) { return Array.prototype.filter.call(document.querySelectorAll(sel), vis).length; };
@@ -1015,7 +1015,7 @@ cmp('в «Условии» раскрыта каждая видимая секц
 cmp('«Функции» раскрыты', r.inpOpen, 1, 0);
 cmp('кнопок сворачивания нет', r.folds, 0, 0);
 
-head('Сессия 01.09 (3) · пояснения вмешательства переехали в «Объяснение модели»');
+head('Сессия 01.09 (3), пояснения вмешательства переехали в «Объяснение модели»');
 for (const [tag, setup, mark] of [
   ['потоварный налог',      `setType('tax'); setTaxForm('unit'); setTaxSide('seller');`, 'Потоварный налог на стороне производителя'],
   ['налог от цены продавца',`setType('tax'); setTaxForm('vat');`,                        'продавца'],
@@ -1033,7 +1033,7 @@ for (const [tag, setup, mark] of [
   cmp(tag + ': «Объяснение модели» не пусто', r.exLen > 80, true, 0);
 }
 
-head('Сессия 01.09 (3) · у потолка и пола пояснения РАЗНЫЕ');
+head('Сессия 01.09 (3), у потолка и пола пояснения РАЗНЫЕ');
 r = await run(MKT + PANEL + `setDS('ceil', '100-Q', 'Q'); setType('ceiling'); setPReg(40); redrawAll();
   openSection('explain');
   var c = intervPara();
@@ -1052,7 +1052,7 @@ cmp('пол: сказано про нераспроданное', r.fUnsold, 1, 
 cmp('тексты у пола и потолка разные', r.same, 0, 0);
 cmp('под ползунком цены пояснения нет', r.hintShown, 0, 0);
 
-head('Сессия 01.09 (3) · убранные строки');
+head('Сессия 01.09 (3), убранные строки');
 r = await run(`resetSceneMemory(); pickScene('m-constraint'); redrawAll();
   var sb = document.getElementById('sb-body');
   var t = sb ? (sb.textContent || '') : '';
@@ -1070,7 +1070,7 @@ cmp('«Неравенство»: сам ползунок α на месте', r.
 /* ================================================================
    СЕССИЯ 01.09 (3) · ПОЛЯ ВВОДА И СПИСКИ.
    ================================================================ */
-head('Сессия 01.09 (3) · выделение в поле формулы видно');
+head('Сессия 01.09 (3), выделение в поле формулы видно');
 // Проверяем видимый спрос этой сцены. Первый .f-slot страницы может
 // принадлежать скрытой модели (четыре поля bigopen стоят раньше рынка).
 r = await run(`resetSceneMemory(); pickScene('sd'); redrawAll();
@@ -1110,7 +1110,7 @@ cmp('подложка выделения нарисована', r.boxes > 0, tru
 cmp('подложка не прозрачная', /rgba?\(.*[1-9].*\)/.test(r.bg) && !/, 0\)$/.test(r.bg), true, 0);
 cmp('подложка ненулевого размера', r.w > 2 && r.h > 2, true, 0);
 
-head('Сессия 01.09 (3) · свои выпадающие списки вместо системных');
+head('Сессия 01.09 (3), свои выпадающие списки вместо системных');
 for (const [tag, scene, id] of [
   ['деформации графика', 'm-transform', 'math-trans'],
   ['число групп неравенства', 'ineq', 'ineq-ngroups']]) {
@@ -1132,7 +1132,7 @@ for (const [tag, scene, id] of [
   cmp(tag + ': выбор из меню доходит до модели', r.picked, r.lastVal, 0);
 }
 
-head('Сессия 01.09 (3) · силу неравенства можно задать числом');
+head('Сессия 01.09 (3), силу неравенства можно задать числом');
 r = await run(`resetSceneMemory(); pickScene('ineq'); redrawAll();
   var val = document.getElementById('ineq-master-slider-val');
   var sl = document.getElementById('ineq-master-slider');
@@ -1158,7 +1158,7 @@ r = await run(`var val = document.getElementById('ineq-master-slider-val');
   return { sl: parseFloat(sl.value), max: parseFloat(sl.max) };`);
 cmp('значение за границей зажимается потолком ползунка', r.sl, r.max, 1e-6);
 
-head('Сессия 01.09 (3) · пол цены выше резервной цены покупателя');
+head('Сессия 01.09 (3), пол цены выше резервной цены покупателя');
 r = await run(MKT + `setDS('ceil', '100-Q', 'Q'); setType('floor'); setPReg(101); redrawAll();
   var sl = document.getElementById('pc-slider');
   return { pReg: STATE.pReg, max: parseFloat(sl.max), Q: STATE.pc.Qtrade,
@@ -1174,7 +1174,7 @@ cmp('пол 101: потери общества', r.dwl, 2500, 1e-3);
 /* ================================================================
    СЕССИЯ 01.09 (3) · РАЗДЕЛ «МАТЕМАТИКА».
    ================================================================ */
-head('Сессия 01.09 (3) · производная: регуляторы рядом со смыслом, в «Условии»');
+head('Сессия 01.09 (3), производная: регуляторы рядом со смыслом, в «Условии»');
 r = await run(`resetSceneMemory(); pickScene('m-tangent'); redrawAll();
   var inSide = function (id, panel) {
     var e = document.getElementById(id);
@@ -1210,7 +1210,7 @@ r = await run(`var sec = document.getElementById('chk-secant');
   return { dxShown: (document.getElementById('mathdx-field').style.display !== 'none') ? 1 : 0 };`);
 cmp('снятая галочка снова прячет Δx', r.dxShown, 0, 0);
 
-head('Сессия 01.09 (3) · «Построение графиков» открывается с функцией');
+head('Сессия 01.09 (3), «Построение графиков» открывается с функцией');
 r = await run(`resetSceneMemory(); pickScene('m-graph'); redrawAll();
   var c = (STATE.curves || [])[0] || {};
   var box = document.getElementById('sb-body');
@@ -1224,7 +1224,7 @@ cmp('значение в нуле', r.at0, -4, 1e-9);
 cmp('значение в двойке', r.at2, 0, 1e-9);
 cmp('ключевые значения не пусты', r.panel > 10, true, 0);
 
-head('Сессия 01.09 (3) · «Функции min и max» и подсказки по наведению');
+head('Сессия 01.09 (3), «Функции min и max» и подсказки по наведению');
 r = await run(`resetSceneMemory(); pickScene('m-minmax'); redrawAll();
   var lab = document.querySelector('#math-pane-minmax .field label');
   var t = document.getElementById('mm-mode');
@@ -1271,7 +1271,7 @@ const GROW = `
     return null;
   };
 `;
-head('Сессия 01.09 (3) · масштаб расширяется под конец кривой');
+head('Сессия 01.09 (3), масштаб расширяется под конец кривой');
 r = await run(MKT + GROW + `setDS('sd', '100-a*Q', 'Q'); redrawAll();
   return { q: CONFIG.Qmax, p: CONFIG.Pmax, a: (STATE.params.a || {}).value,
            eqQ: STATE.eq.Q, eqP: STATE.eq.P };`);
@@ -1297,7 +1297,7 @@ r = await run(`return { q: CONFIG.Qmax, zero: curveZeroQ(STATE.D, 4096) };`);
 cmp('a = 5: конец кривой снова близко', r.zero, 20, 0.5);
 cmp('a = 5: окно НЕ сжалось', r.q >= grownQ - 1e-6, true, 0);
 
-head('Сессия 01.09 (3) · выбор человека главнее авто-расширения');
+head('Сессия 01.09 (3), выбор человека главнее авто-расширения');
 r = await run(MKT + GROW + `setDS('sd', '100-a*Q', 'Q'); redrawAll();
   setRanges(140, 140); STATE.zoomLock = true;
   var e = setA(0.2); if (e) return { err: e }; return { ok: 1 };`);
@@ -1312,7 +1312,7 @@ r = await run(`return { q: CONFIG.Qmax, lock: STATE.zoomLock ? 1 : 0 };`);
 cmp('«Вернуть исходный вид» снимает замок', r.lock, 0, 0);
 cmp('и показывает конец кривой целиком', r.q >= 500, true, 0);
 
-head('Сессия 01.09 (3) · составной спрос: конец потерь виден');
+head('Сессия 01.09 (3), составной спрос: конец потерь виден');
 r = await run(MKT + `setDS('mono-kink', '100-Q', '20');
   STATE.d3D1 = '100 - Q'; STATE.d3D2 = '60 - Q'; STATE.d3MC = '20'; redrawAll();
   return { qc: (STATE.kinked || {}).Qc, q0: CONFIG.Qmax };`);
@@ -1335,7 +1335,7 @@ const A1 = `
   var ffTex = function () { var a = document.querySelector('#info-final annotation'); var all = document.querySelectorAll('#info-final annotation');
     a = all.length ? all[all.length - 1] : null; return a ? a.textContent.replace(/\\\\cdot/g, '*').replace(/\\s/g, '') : ''; };
 `;
-head('А1 24.10 · монополия: максимум прибыли, а не первый корень MR = MC');
+head('А1 24.10, монополия: максимум прибыли, а не первый корень MR = MC');
 for (const [mc, want] of [
   ['160-4*Q', { Q: 40, P: 80, gain: 0, tie: 1, none: 0 }],
   ['150-3*Q', { Q: 0, P: 120, none: 1 }],
@@ -1396,7 +1396,7 @@ for (const [scene, d2, mc, wQ, wq1, wq2, tie, none] of [
   }
 }
 
-head('А1 24.10 · «Итоговая функция» для записи Q(P) (задача 9.13)');
+head('А1 24.10, «Итоговая функция» для записи Q(P) (задача 9.13)');
 for (const [tag, setup, ff, Pb, Q, money] of [
   ['налог 24 на продавца', "setType('tax'); setTaxForm('unit'); setTaxSide('seller'); setTax(24);", 'Q=3*P-132', 78, 102, null],
   ['НДС 50 %', "setType('tax'); setTaxForm('vat'); setTax(50);", 'Q=2*P-60', 80, 100, ['tx', 8000 / 3]],
@@ -1422,7 +1422,7 @@ for (const [tag, setup, ff] of [
 
 /* --- А2 24.10 (ADR 0158): «Ответ» при вмешательстве, внешние эффекты, квота, хвосты монополии -----------
    Числа сверены перебором (сессия А2, claude/calc2_a2/README.md). */
-head('А2 24.10 · «Внешние эффекты»: SW с внешними издержками (решения …810e…, …81e7…)');
+head('А2 24.10, «Внешние эффекты»: SW с внешними издержками (решения …810e…, …81e7…)');
 r = await run(`resetSceneMemory(); pickScene('ext'); redrawAll();
   var e = STATE.ext || {};
   return { on: STATE.mscOn ? 1 : 0, expr: STATE.mscExpr, msb: STATE.msbOn ? 1 : 0, Q: e.Qmkt, P: e.Pmkt, cs: STATE.cs, ps: STATE.ps,
@@ -1453,7 +1453,7 @@ cmp('MSB = 120 − Q: SW оптимума', r.swo, 3600, 1e-3);
 cmp('MSB = 120 − Q: DWL', r.dwl, 100, 1e-3);
 cmp('MSB = 120 − Q: корректирующая субсидия', r.sub, 20, 1e-4);
 
-head('А2 24.10 · квота: цена спроса по умолчанию, ползунок — коридор (…81e0…9219…)');
+head('А2 24.10, квота: цена спроса по умолчанию, ползунок — коридор (…81e0…9219…)');
 r = await run(`resetSceneMemory(); pickScene('quota'); redrawAll();
   var q = STATE.qt || {}, sl = document.getElementById('quota-price-slider');
   return { Qq: q.Qq, lo: q.Plo, hi: q.Phi, P: q.P, cs: q.cs, ps: q.ps, dwl: q.dwl, smin: +sl.min, smax: +sl.max, sval: +sl.value };`);
@@ -1477,7 +1477,7 @@ r = await run(`resetSceneMemory(); pickScene('quota'); STATE.quotaPos = 0.5; red
 cmp('старая ссылка quotaPos = 0,5 → цена 50', r.P, 50, 1e-9);
 cmp('…ползунок 50', r.v, 50, 1e-9);
 
-head('А2 24.10 · монополия: Qc и DWL при убывающей MC (…811a…)');
+head('А2 24.10, монополия: Qc и DWL при убывающей MC (…811a…)');
 r = await run(MKT + `setDS('mono', '120-P', '160-4*Q'); var m = STATE.mono || {};
   return { Qm: m.Qm, alts: (m.alts || []).join(','), Qc: m.Qc, Pc: m.Pc, dwl: m.dwl, dwl0: (m.dwlAlts || [])[0],
     panel: (document.getElementById('info-mono') || {}).textContent || '' };`);
@@ -1492,7 +1492,7 @@ cmp('регрессия D = 100 − Q, MC = 20: Qc', r.Qc, 80, 1e-6);
 cmp('…Pc', r.Pc, 20, 1e-6);
 cmp('…DWL', r.dwl, 800, 1e-3);
 
-head('А2 24.10 · «Составной спрос» при убывающей MC (…817a…)');
+head('А2 24.10, «Составной спрос» при убывающей MC (…817a…)');
 r = await run(`resetSceneMemory(); pickScene('mono-kink'); STATE.kinkInput = 'individual';
   STATE.kiD1 = '120 - P'; STATE.kiD2 = ''; STATE.kiD3 = ''; STATE.kinkMC = '160 - 4*Q'; redrawAll();
   var k = STATE.kinked || {}; return { Q: k.Qstar, P: k.Pstar, alts: (k.alts || []).join(','), prof: k.profit,
@@ -1509,7 +1509,7 @@ cmp('регрессия 01.09: Q', r.Q, 60, 1e-3); cmp('…P', r.P, 50, 1e-3);
 cmp('…кандидат 40 → 1 600', r.p40, 1600, 1e-2); cmp('…кандидат 60 → 1 800', r.p60, 1800, 1e-2);
 cmp('…безразличия нет', r.alts, 0, 0);
 
-head('А2 24.10 · открытая экономика: излишки после тарифа и квоты (…81e2…)');
+head('А2 24.10, открытая экономика: излишки после тарифа и квоты (…81e2…)');
 for (const [tool, money] of [['tariff', 200], ['quota', 200]]) {
   r = await run(`resetSceneMemory(); pickScene('smallopen'); STATE.openTariff = 10; STATE.openQuota = 20; setOpenTool('${tool}');
     var o = STATE.open || {}; return { P1: o.P1, Qd1: o.Qd1, Qs1: o.Qs1, vol: o.vol1, money: o.money, dwl: o.dwlTotal, cs1: o.cs1, ps1: o.ps1 };`);
@@ -1519,7 +1519,7 @@ for (const [tool, money] of [['tariff', 200], ['quota', 200]]) {
   cmp(tag + ': потери', r.dwl, 100, 1e-3); cmp(tag + ': CS', r.cs1, 1800, 1e-3); cmp(tag + ': PS', r.ps1, 800, 1e-3);
 }
 
-head('Ночь 29.10 · Э3 — единая запись чисел');
+head('Ночь 29.10, Э3 — единая запись чисел');
 r = await run(`return { values:[.625,100/3,171/64,1/7,5*Math.sqrt(2),2+Math.sqrt(21)/3,Math.cbrt(10),-100/3,1332].map(fmt),
   self:['33,3','100/3','33'].map(v=>checkGuess(v,'100/3')),
   percent:CalcNumber.format(167.1875,{percent:true}) };`);
@@ -1528,7 +1528,7 @@ e3Values.forEach((v,i)=>cmp('Э3: '+v,r.values[i],v,i===6?.0005:1e-8));
 cmp('Э3: 167,1875 % читаются из дроби',parseShown(r.percent),167.1875,1e-8);
 [true,true,false].forEach((v,i)=>cmp('Э3: Сначала сам — '+['33,3','100/3','33'][i],r.self[i],v,0));
 
-head('Ночь 29.10 · Э4 — два налоговых инструмента');
+head('Ночь 29.10, Э4 — два налоговых инструмента');
 r = await run(MKT + `setDS('taxes','Q=180-P','Q=3P-60');
   setType('subsidy');setTaxForm('unit');setTaxSide('buyer');setTax(12);
   addSecondTax();setSecondTax({type:'tax',form:'unit',side:'seller',rate:24});
@@ -1541,7 +1541,7 @@ r = await run(`setType('tax');setTaxForm('vat');setTax(20);
   return {...STATE.taxEq,budget:STATE.budget};`);
 for(const [k,v] of Object.entries({Q:116,Pb:64,Ps:176/3,budget:1856/3}))cmp('Э4 две процентные формы: '+k,r[k],v,1e-6);
 
-head('Ночь 29.10 · Э5 — дискриминация, единая цена, TC');
+head('Ночь 29.10, Э5 — дискриминация, единая цена, TC');
 r = await run(`resetSceneMemory();pickScene('mono-d3');STATE.d3D1='180-Q';STATE.d3D2='120-Q';STATE.d3MC='30';redrawAll();return STATE.discr3.comparison;`);
 for(const [tag,x,w] of [['дискриминация',r.discrimination,{P1:105,P2:75,q1:75,q2:45,profit:7650,dwl:3825}],
   ['единая цена',r.uniform,{P:90,q1:90,q2:30,profit:7200,dwl:3600}]])
@@ -1557,7 +1557,7 @@ r = await run(`resetSceneMemory();pickScene('mono-d1');updateCurveExpr(curveByRo
   var cost=mcSourceCurveAny();updateCurveExpr(cost,'Q^2+30*Q+200');setRole(cost,'tc');redrawAll();return STATE.discr1;`);
 cmp('Э5 6.27 выпуск',r.Qcomp,30,1e-6);cmp('Э5 6.27 прибыль с FC',r.profit,1150,1e-6);
 
-head('Ночь 29.10 · Э6 — глобальный раздел выпуска');
+head('Ночь 29.10, Э6 — глобальный раздел выпуска');
 r = await run(`resetSceneMemory();pickScene('plants');STATE.pl1='10*Q';STATE.pl2='Q^2';setPlantsQ(12);return plantsAt(12);`);
 for(const[k,v]of Object.entries({q1:7,q2:5,m:10,tcDirect:95,vc:95}))cmp('Э6 4.18г '+k,r[k],v,1e-7);
 r = await run(`STATE.pl2='6*Q';redrawAll();return plantsAt(12);`);
@@ -1567,7 +1567,7 @@ for(const[k,v]of Object.entries({q1:6,q2:6,tcDirect:72}))cmp('Э6 4.19а '+k,r[k
 r = await run(`setPlantInputRows([{expr:'Q^2+5',K:4,kind:'sunk'},{expr:'.5*Q^2+12',K:null,kind:'quasi'},{expr:'3*Q',K:6,kind:'sunk'}]);redrawAll();return plantsAt(12);`);
 [2,4,6].forEach((v,i)=>cmp('Э6 три завода: Q'+(i+1),r.qs[i],v,1e-7));cmp('Э6 три завода: TC',r.tcDirect,47,1e-7);
 
-head('Ночь 29.10 · Э7 — группы и союз стран');
+head('Ночь 29.10, Э7 — группы и союз стран');
 r=await run(`resetSceneMemory();pickScene('ineq');STATE.ineqGroups=[30,70];STATE.ineqPops=[60,40];redrawAll();return STATE.ineqStats;`);
 cmp('Э7 13.15 Джини',r.gini,.3,1e-8);cmp('Э7 невычислимые децили',r.decileAvailable,false,0);
 r=await run(`STATE.ineqGroups=[25,75];STATE.ineqPops=[50,50];STATE.ineqPopulation=4;STATE.ineqTotalIncome=1;STATE.ineqCountryB={input:'groups',groups:[25,75],pops:[50,50],population:1,totalIncome:1};redrawAll();return{g:STATE.ineqStats.gini,pts:STATE.ineqLorenz,gs:STATE.ineqCountries.map(c=>c.stats.gini)};`);
@@ -1576,7 +1576,7 @@ cmp('Э7 13.14 Джини союза',r.g,17/40,1e-8);r.gs.forEach((v,i)=>cmp('�
 r=await run(`STATE.ineqInput='formula';STATE.ineqFormula='p^2';STATE.ineqPopulation=3;STATE.ineqCountryB={input:'formula',formula:'p',population:1,totalIncome:1};redrawAll();return{g:STATE.ineqStats.gini,a:STATE.ineqDistribution.at(.5),b:STATE.ineqDistribution.at(.9)};`);
 cmp('Э7 13.18 Джини',r.g,3/8,1e-8);cmp('Э7 13.18 первая ветвь',r.a,2/9,1e-8);cmp('Э7 13.18 вторая ветвь',r.b,.8,1e-8);
 
-head('Ночь 29.10 · Э8 — параметры IS–LM');
+head('Ночь 29.10, Э8 — параметры IS–LM');
 r=await run(`resetSceneMemory();pickScene('islm');STATE.macro.islm.input='params';STATE.macro.islm.params={a:10,b:.75,I0:40,d:0,G:10,T:10,Xn:10,md:'20+.6*Y/i',Ms:260,P:1};redrawAll();return STATE.islmResult;`);
 cmp('Э8 14.55 Y',r.eq.Q,250,1e-7);cmp('Э8 14.55 r',r.eq.P,.625,1e-7);
 r=await run(`STATE.macro.islm.params=islmDefaults();STATE.macro.islm.shock={G:16,T:0,Ms:0};redrawAll();return STATE.islmResult;`);
@@ -1587,7 +1587,7 @@ cmp('Э8 ЦБ Y',r.eq.Q,593,1e-7);cmp('Э8 ЦБ r',r.eq.P,13,1e-7);
 r=await run(`STATE.macro.islm.shock.G=2;redrawAll();return STATE.islmResult;`);
 cmp('Э8 14.56а ΔMs',r.requiredDeltaMs,8,1e-7);
 
-head('Ночь 29.10 · Э9 — AD–AS с шоком');
+head('Ночь 29.10, Э9 — AD–AS с шоком');
 r=await run(`resetSceneMemory();pickScene('adas');STATE.macro.adas={...STATE.macro.adas,ad:'Y=400+1600/P',sras:'Y=2500*P-500',lrasMode:'initial',shock:{kind:'ad',ad:'Y=400+4275/P'}};redrawAll();return STATE.adasResult;`);
 for(const[tag,e,w]of[['base',r.base,{Q:2000,P:1}],['sr',r.sr,{Q:3250,P:1.5}],['lr',r.lr,{Q:2000,P:171/64}]])for(const[k,v]of Object.entries(w))cmp('Э9 14.52 '+tag+' '+k,e[k],v,1e-6);
 cmp('Э9 14.52 SR изменениеY,%',r.srChange.Y,62.5,1e-6);cmp('Э9 14.52 SR инфляция,%',r.srChange.P,50,1e-6);cmp('Э9 14.52 LR инфляция,%',r.lrChange.P,167.1875,1e-6);cmp('Э9 14.52 разрыв,%',r.gapPct,62.5,1e-6);
@@ -1596,7 +1596,7 @@ r=await run(`STATE.macro.adas={adMode:'mv',M:256,V:1,srasMode:'labor',production
 for(const[tag,e,w]of[['base',r.base,{Q:64,P:4}],['sr',r.sr,{Q:96,P:6}],['lr',r.lr,{Q:64,P:9}]])for(const[k,v]of Object.entries(w))cmp('Э9 14.54 '+tag+' '+k,e[k],v,1e-6);
 for(const[tag,l,w]of[['base',r.labor.base,{L:16,realW:2,nominalW:8}],['sr',r.labor.sr,{L:36,realW:4/3,nominalW:8}],['lr',r.labor.lr,{L:16,realW:2,nominalW:18}]])for(const[k,v]of Object.entries(w))cmp('Э9 14.54 труд '+tag+' '+k,l[k],v,1e-6);
 
-head('Ночь 29.10 · Э10 — глобальное предложение фирмы');
+head('Ночь 29.10, Э10 — глобальное предложение фирмы');
 for(const[tag,c,P,Q,profit,shutdown]of[
  ['7.1б',{expr:'Q^2+10*Q+100'},30,10,0,10],
  ['7.2б',{expr:'16*Q-Q^2'},9,8,8,8],
@@ -1619,7 +1619,7 @@ for(const[tag,c,P,Q,profit,shutdown]of[
 r=await run(`var m=firmSupplyBuild({expr:'16*Q'});return{zero:m.at(15).Q,interval:m.at(16).intervals.some(x=>x[0]===0&&x[1]===Infinity),unbounded:m.at(17).unbounded};`);
 cmp('Э10 7.2а ниже MC',r.zero,0,0);cmp('Э10 7.2а интервал',r.interval,true,0);cmp('Э10 7.2а без предела',r.unbounded,true,0);
 
-head('Ночь 29.10 · Э11 — рынок и фирма в СК');
+head('Ночь 29.10, Э11 — рынок и фирма в СК');
 for(const[tag,tc,D,n,period,want]of[
  ['Старт','Q^3-6*Q^2+15*Q+18','Q=100-4*P',10,'sr',{P:15,q:4,Q:40,n:10,profit:14}],
  ['7.5','2*Q^2','Q=140-P',10,'sr',{P:40,q:10,Q:100,profit:200}],
@@ -1632,7 +1632,7 @@ for(const[tag,tc,D,n,period,want]of[
  for(const[k,v]of Object.entries(want))cmp('Э11 '+tag+' '+k,r[k],v,1e-6);
 }
 
-head('Ночь 29.10 · Э12 — три канала торговли');
+head('Ночь 29.10, Э12 — три канала торговли');
 for(const[target,kind,rate,ban,want]of[
  ['producer','tax',20,'free',[80,60,40,60,0,20,1200]],
  ['producer','tax',40,'free',[80,40,40,20,20,0,800]],
@@ -1667,7 +1667,7 @@ for(const[target,kind,form,rate,want]of[
  ['Q','Qd','Pc','Ex','budget'].forEach((key,i)=>cmp('Э12 монополист '+[target,kind,form,key].join('/'),r[key],want[i],1e-6));
 }
 
-head('Ночь 29.10 · Э13 — две большие экономики');
+head('Ночь 29.10, Э13 — две большие экономики');
 for(const[tag,A,B,want]of[
  ['Свободная',{}, {},[45,30,45,45,0,0,0]],
  ['ТарифA10',{policy:{kind:'tax',rate:10}}, {},[40,20,50,40,200,0,50]],

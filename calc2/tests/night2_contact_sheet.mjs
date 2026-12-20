@@ -17,52 +17,52 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const OPEN = "setToolsOpen(true); setParamsOpen(true); var b1=document.getElementById('sb-btn'); if (b1 && b1.getAttribute('aria-expanded') !== 'true') b1.click(); ";
 
 const PLAN = [
-  { g: 'Новый сюжет · сложение спросов и предложений', f: '01-sum-main.png', scene: 'sdsum',
+  { g: 'Новый сюжет, сложение спросов и предложений', f: '01-sum-main.png', scene: 'sdsum',
     setup: OPEN + "redrawAll();",
     cap: 'Как открывается сюжет: две группы спроса, две группы предложения',
-    num: 'D₁ 100−Q, D₂ 60−Q, S₁ Q, S₂ Q+20 · равновесие (70; 45)' },
-  { g: 'Новый сюжет · сложение спросов и предложений', f: '02-sum-panel.png', scene: 'sdsum',
+    num: 'D₁ 100−Q, D₂ 60−Q, S₁ Q, S₂ Q+20, равновесие (70; 45)' },
+  { g: 'Новый сюжет, сложение спросов и предложений', f: '02-sum-panel.png', scene: 'sdsum',
     setup: OPEN + "var e=document.getElementById('scoreboard'); if(e) e.scrollIntoView(); redrawAll();",
     cap: 'Аналитика по группам и аналитическая запись суммарных кривых',
-    num: 'D₁ 55 и 1512,5 · D₂ 15 и 112,5 · вместе 70 и 1625' },
-  { g: 'Новый сюжет · сложение спросов и предложений', f: '03-sum-three.png', scene: 'sdsum',
+    num: 'D₁ 55 и 1512,5 · D₂ 15 и 112,5, вместе 70 и 1625' },
+  { g: 'Новый сюжет, сложение спросов и предложений', f: '03-sum-three.png', scene: 'sdsum',
     setup: OPEN + "sumSetCount('D', 3); redrawAll();",
     cap: 'Три группы спроса: у суммарной кривой два излома',
     num: 'участок с наклоном 1/3 записан дробью (200 − Q)/3, а не «0,333»' },
-  { g: 'Новый сюжет · сложение спросов и предложений', f: '04-sum-one.png', scene: 'sdsum',
+  { g: 'Новый сюжет, сложение спросов и предложений', f: '04-sum-one.png', scene: 'sdsum',
     setup: OPEN + "sumSetCount('D', 1); sumSetCount('S', 1); redrawAll();",
     cap: 'По одной группе с каждой стороны: изломов нет, обычный рынок',
     num: 'сумма из одной группы совпадает с самой группой' },
 
-  { g: 'Четыре дефекта приёмки · табло ключевых значений', f: '05-ceiling.png', scene: 'ceil',
+  { g: 'Четыре дефекта приёмки, табло ключевых значений', f: '05-ceiling.png', scene: 'ceil',
     setup: OPEN + "setType('ceiling'); setPReg(30); redrawAll();",
     cap: 'Потолок цены 30 — было «Q* 50, P* 50»',
-    num: 'Pc 30 · Qd 70 · Qs 30 · дефицит 40 · DWL 400 · «Рынок при потолке цены»' },
-  { g: 'Четыре дефекта приёмки · табло ключевых значений', f: '06-floor.png', scene: 'ceil',
+    num: 'Pc 30 · Qd 70 · Qs 30, дефицит 40 · DWL 400, «Рынок при потолке цены»' },
+  { g: 'Четыре дефекта приёмки, табло ключевых значений', f: '06-floor.png', scene: 'ceil',
     setup: OPEN + "setType('floor'); setPReg(70); redrawAll();",
     cap: 'Пол цены 70 — было «Q* 50, P* 50»',
-    num: 'Pf 70 · Qd 30 · Qs 70 · избыток 40 · DWL 400 · «Рынок при поле цены»' },
-  { g: 'Четыре дефекта приёмки · табло ключевых значений', f: '07-ceiling-free.png', scene: 'ceil',
+    num: 'Pf 70 · Qd 30 · Qs 70, избыток 40 · DWL 400, «Рынок при поле цены»' },
+  { g: 'Четыре дефекта приёмки, табло ключевых значений', f: '07-ceiling-free.png', scene: 'ceil',
     setup: OPEN + "setType('ceiling'); setPReg(70); redrawAll();",
     cap: 'Потолок 70 не связывает — равновесие настоящее, табло прежнее',
-    num: 'Q* 50 · P* 50 · заголовок снова «Равновесие D = S»' },
-  { g: 'Четыре дефекта приёмки · табло ключевых значений', f: '08-tax.png', scene: 'taxes',
+    num: 'Q* 50 · P* 50, заголовок снова «Равновесие D = S»' },
+  { g: 'Четыре дефекта приёмки, табло ключевых значений', f: '08-tax.png', scene: 'taxes',
     setup: OPEN + "setTaxForm('unit'); setTaxSide('seller'); setTax(20); redrawAll();",
     cap: 'Налог 20: одной цены на рынке больше нет',
-    num: 'Q 40 · Pb 60 · Ps 40 · «Рынок после налога»' },
-  { g: 'Четыре дефекта приёмки · табло ключевых значений', f: '09-quota.png', scene: 'quota',
+    num: 'Q 40 · Pb 60 · Ps 40, «Рынок после налога»' },
+  { g: 'Четыре дефекта приёмки, табло ключевых значений', f: '09-quota.png', scene: 'quota',
     setup: OPEN + "setQuota(40); setQuotaPos(0.5); redrawAll();",
     cap: 'Квота 40: цена не определена, она в коридоре',
-    num: 'Q 40 · P 50 · коридор 40…60 · «Рынок при квоте»' },
+    num: 'Q 40 · P 50, коридор 40…60, «Рынок при квоте»' },
 
-  { g: 'Четыре дефекта приёмки · запись формул', f: '10-piecewise.png', scene: 'sd',
+  { g: 'Четыре дефекта приёмки, запись формул', f: '10-piecewise.png', scene: 'sd',
     setup: OPEN + "var i=document.getElementById('curve-expr-1'); PW.rows=[]; PW.n=2;"
          + " openPiecewise(i,'Q'); document.getElementById('pw-apply').click();"
          + " setTimeout(function(){}, 0); redrawAll();"
          + " var cb=document.querySelector('#curve-list .curve-row input[type=checkbox]'); cb.click(); cb.click();",
     cap: 'Кусочная в поле после пересборки строки кривой',
     num: 'список из двух условий на одном уровне, без вложенности и без «иначе ∞»' },
-  { g: 'Четыре дефекта приёмки · запись формул', f: '11-2P.png', scene: 'sd',
+  { g: 'Четыре дефекта приёмки, запись формул', f: '11-2P.png', scene: 'sd',
     setup: OPEN + "var i=document.getElementById('curve-expr-1'); i.value='100-2P';"
          + " i.dispatchEvent(new Event('input',{bubbles:true})); redrawAll(); updatePult();",
     cap: '«100-2P» без звёздочки — было горизонталью на 98, молча',
@@ -76,7 +76,7 @@ const PLAN = [
          + " p.dispatchEvent(new Event('change',{bubbles:true}));"
          + " document.getElementById('btn-ppft-apply').click();",
     cap: 'КТВ по ВОГНУТОЙ кусочной КПВ: касание липнет к излому',
-    num: 'производство (40; 80) · Xмакс 120 · Yмакс 120 · было (0; 100)' },
+    num: 'производство (40; 80) · Xмакс 120 · Yмакс 120, было (0; 100)' },
   { g: 'Диагностика хвостов', f: '13-fonts.png', scene: 'costs',
     setup: OPEN + "redrawAll();",
     cap: 'Подписи графика набраны математикой: MC, ATC, AVC, AFC прямым, Q и P наклонным',
@@ -107,7 +107,7 @@ const cards = list => list.map(s => `
 
 const html = `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
-<title>calc2 · длинная ночная сессия 24.08</title>
+<title>calc2. длинная ночная сессия 24.08</title>
 <style>
   :root { color-scheme: light; }
   body { margin: 0; padding: 28px 32px 60px; background: #f6f7f9; color: #10141c;
@@ -126,7 +126,7 @@ const html = `<!doctype html>
   .note ul { margin: 8px 0 0; padding-left: 20px; }
   .warn { border-color: #e0b4b4; background: #fff8f8; }
 </style></head><body>
-<h1>calc2 · длинная ночная сессия 24 августа</h1>
+<h1>calc2, длинная ночная сессия 24 августа</h1>
 <p class="lead">Ветка <code>feat/calc2-interv-night</code>. Светлая тема, ширина окна 1440&nbsp;px.
 Под каждым снимком написано, что на нём и какие числа он обязан показывать. Числа проверены
 постоянными проверками в <code>calc2/tests/calc2_math.mjs</code>.</p>

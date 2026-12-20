@@ -143,7 +143,7 @@ def nodots(value):
 def o2_sep():
     """Разделитель частей строки: в новом разделе запятая, в старом «·»."""
     from olympiads.design import enabled
-    return ', ' if enabled() else ' · '
+    return ', ' if enabled() else ', '
 
 
 @register.filter

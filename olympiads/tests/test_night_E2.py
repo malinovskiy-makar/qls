@@ -48,7 +48,7 @@ class DetailTests(TestCase):
 
     def test_ten_seasons_and_more_button(self):
         html = self.get().content.decode()
-        self.assertIn('Ещё 21 сезон · с 1995/96', html)
+        self.assertIn('Ещё 21 сезон, с 1995/96', html)
         self.assertIn('data-more hidden', html)
 
     def test_open_without_js_renders_panel_under_its_row(self):

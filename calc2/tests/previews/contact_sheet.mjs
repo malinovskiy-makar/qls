@@ -24,7 +24,7 @@ for (const theme of ['light', 'dark']) {
     sheet.style.cssText = 'position:fixed;inset:0;z-index:9999;overflow:auto;background:var(--bg);padding:24px;font:13px/1.3 system-ui;color:var(--text);display:grid;grid-template-columns:repeat(7,1fr);gap:12px;align-content:start';
     const cap = document.createElement('div');
     cap.style.cssText = 'grid-column:1/-1;font-size:16px;font-weight:600';
-    cap.textContent = 'Превью моделей из записи при рисовании · тема: ' + (th === 'dark' ? 'тёмная' : 'светлая');
+    cap.textContent = 'Превью моделей из записи при рисовании, тема: ' + (th === 'dark' ? 'тёмная' : 'светлая');
     sheet.appendChild(cap);
     const cards = [...document.querySelectorAll('#scene-picker .scard:not(.soon):not([disabled])')];
     cards.forEach(c => {
@@ -36,7 +36,7 @@ for (const theme of ['light', 'dark']) {
       well.appendChild(svg);
       const nm = document.createElement('div');
       nm.style.cssText = 'margin-top:4px';
-      nm.textContent = c.dataset.scene + ' · ' + ((c.querySelector('.scard-name') || {}).textContent || '').trim();
+      nm.textContent = c.dataset.scene + ', ' + ((c.querySelector('.scard-name') || {}).textContent || '').trim();
       cell.append(well, nm);
       sheet.appendChild(cell);
     });

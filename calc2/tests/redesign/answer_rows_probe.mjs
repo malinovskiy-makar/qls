@@ -272,7 +272,7 @@ if (want('Р') || want('К') || want('П')) {
       ok(W + ': кегль подписей один', Math.max(...ls) - Math.min(...ls) <= 0.5, Math.min(...ls) + '…' + Math.max(...ls) + ' px');
     }
     if (want('П') && W === 1440) {
-      ok('паритет главных значений и «было · Δ» с эталоном (фаза −1) — 0 расхождений', !par.length, par.slice(0, 8).join(' | '));
+      ok('паритет главных значений и «было, Δ» с эталоном (фаза −1) — 0 расхождений', !par.length, par.slice(0, 8).join(' | '));
       ok('ни одна величина не показана дважды — 0', !dups.length, dups.slice(0, 6).join(' | '));
       await openKey(page, 'sd');
       const g = await page.evaluate(() => __ar.groups());
@@ -304,7 +304,7 @@ if (want('Г')) {
   ok('группа «Пересечения кривых»: одна строка «f и g» → (−2; 0); (3; 5)',
     !!cr && cr.rows.length === 1 && norm(cr.rows[0].lab) === 'fиg' && norm(cr.rows[0].val) === '(-2;0);(3;5)',
     cr ? JSON.stringify(cr.rows) : 'группы нет');
-  ok('значения кривой f: −2; 2 · −4 · нет · (0; −4)', fg[0] && fg[0].rows.map(r => norm(r.val)).join('|') === '-2;2|-4|нет|(0;-4)', fg[0] && fg[0].rows.map(r => r.val).join(' | '));
+  ok('значения кривой f: −2; 2, −4, нет, (0; −4)', fg[0] && fg[0].rows.map(r => norm(r.val)).join('|') === '-2;2|-4|нет|(0;-4)', fg[0] && fg[0].rows.map(r => r.val).join(' | '));
   const note = await page.evaluate(() => __ar.t(document.getElementById('ans-seg-note')));
   // Вторая фраза («Масштаб графика на ответ не влияет») — пояснение, она в «Разборе» (тихие панели 14.10, README 5).
   ok('строка об отрезке: «Ищем на отрезке x от −5 до 5.»', norm(note) === norm('Ищем на отрезке x от −5 до 5.'), note);

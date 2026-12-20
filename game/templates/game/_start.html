@@ -36,7 +36,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
       {% comment %} Вкладки рисует сервер: режим без единого вопроса не показывается
          вовсе. Иконку, выбранный режим и числа под фильтром дорисовывает скрипт. {% endcomment %}
       <div class="mtabs" id="mode-grid" role="radiogroup" aria-label="Режим" style="--tabs: {{ start_modes|length }}">
-        {% for m in start_modes %}<button type="button" class="mtab" role="radio" aria-checked="false" data-mode="{{ m.key }}"><span class="mtab-i" aria-hidden="true"></span><span class="mtab-txt"><span class="mtab-t">{{ m.title }}</span><span class="mtab-k"></span><span class="mtab-m">{{ m.duration }} · <span class="mtab-n">{{ m.pool }}</span> вопр.</span></span></button>
+        {% for m in start_modes %}<button type="button" class="mtab" role="radio" aria-checked="false" data-mode="{{ m.key }}"><span class="mtab-i" aria-hidden="true"></span><span class="mtab-txt"><span class="mtab-t">{{ m.title }}</span><span class="mtab-k"></span><span class="mtab-m">{{ m.duration }}, <span class="mtab-n">{{ m.pool }}</span> вопр.</span></span></button>
         {% endfor %}
       </div>
 
@@ -90,7 +90,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
       </div>
 
       <div class="pane" id="pane-board" role="tabpanel" aria-labelledby="tab-board">
-        <h2 class="bt">{% include "_icon.html" with name="trophy" %}<span>Лидеры · <span id="lb-title"></span></span></h2>
+        <h2 class="bt">{% include "_icon.html" with name="trophy" %}<span>Лидеры, <span id="lb-title"></span></span></h2>
         <div class="lb-segs">
           <span class="seg" id="lb-period" role="group" aria-label="Окно">
             <button type="button" data-period="week" aria-pressed="false">Неделя</button>
@@ -111,7 +111,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
 
       <div class="pane" id="pane-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
         {% if request.user.is_authenticated %}
-        <h2 class="bt"><span>Моя статистика · <span id="ms-title"></span></span></h2>
+        <h2 class="bt"><span>Моя статистика, <span id="ms-title"></span></span></h2>
         <div class="ms-rows" id="ms-rows"></div>
         <div class="side-acts">
           <button type="button" class="st-btn" id="records-open">Все рекорды: по режимам, темам и дуэлям {% include "_icon.html" with name="arrow_right" %}</button>
@@ -143,7 +143,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
 
       <div class="st-card cell" id="daily-cell">
         <h2 class="cell-t">{% include "_icon.html" with name="calendar" %}Вызов дня</h2>
-        <p class="cell-s" id="daily-line">{% if daily_cell.is_authenticated %}сегодня сыграно <b>{{ daily_cell.played }}</b> из {{ daily_cell.total }}{% if daily_cell.streak %} · серия <b>{{ daily_cell.streak }}</b> {{ daily_cell.streak|plural_ru:"день,дня,дней" }}{% endif %}{% else %}{{ daily_cell.total }} {{ daily_cell.total|plural_ru:"вызов,вызова,вызовов" }} на сегодня · одна попытка на каждый{% endif %}</p>
+        <p class="cell-s" id="daily-line">{% if daily_cell.is_authenticated %}сегодня сыграно <b>{{ daily_cell.played }}</b> из {{ daily_cell.total }}{% if daily_cell.streak %}, серия <b>{{ daily_cell.streak }}</b> {{ daily_cell.streak|plural_ru:"день,дня,дней" }}{% endif %}{% else %}{{ daily_cell.total }} {{ daily_cell.total|plural_ru:"вызов,вызова,вызовов" }} на сегодня, одна попытка на каждый{% endif %}</p>
         <div class="cell-a">
           <a class="st-btn" id="entry-daily" href="/game/daily/">Открыть</a>
           <span class="cell-cnt" id="daily-left" data-reset-at="{{ daily_cell.reset_at }}"></span>
@@ -198,8 +198,8 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
     <div class="duel-lobby" id="duel-lobby">
       <div class="dl-head">
         <span class="dl-lab">Дуэль</span>
-        <h2 class="dl-title">{{ auto_set.mode_title }} · {{ auto_set.duration_text }} · {{ auto_set.lives|count_ru:"жизнь,жизни,жизней" }}</h2>
-        <p class="dl-terms">{{ auto_set.filter_text }} · у обоих одни и те же вопросы · раунд без лимита вопросов</p>
+        <h2 class="dl-title">{{ auto_set.mode_title }}, {{ auto_set.duration_text }}, {{ auto_set.lives|count_ru:"жизнь,жизни,жизней" }}</h2>
+        <p class="dl-terms">{{ auto_set.filter_text }}, у обоих одни и те же вопросы, раунд без лимита вопросов</p>
       </div>
       <div class="dl-invite" id="duel-invite">
         <div class="duel-code-row">
@@ -214,7 +214,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
       <div class="dl-slots">
         <div class="dl-slot{% if auto_set.is_author %} is-on{% endif %}" id="duel-slot-author">
           <span class="dl-av" aria-hidden="true">{{ auto_set.author_initials }}</span>
-          <span class="dl-slot-t"><b class="dl-who">{% if auto_set.is_author %}Вы · {% endif %}{{ auto_set.author }}</b>
+          <span class="dl-slot-t"><b class="dl-who">{% if auto_set.is_author %}Вы, {% endif %}{{ auto_set.author }}</b>
             <span class="dl-st"><i class="dl-dot" id="duel-author-dot" hidden></i><span id="duel-author-state">автор</span></span></span>
         </div>
         <span class="dl-vs" aria-hidden="true">VS</span>
@@ -227,7 +227,7 @@ ADR 0108, макеты `claude/mockups/wecon_rush_20260917/Main|Student|Dark|Mob
         {% else %}
         <div class="dl-slot is-on" id="duel-slot-rival">
           <span class="dl-av" id="duel-rival-av" aria-hidden="true">{{ auto_set.me_initials|default:"?" }}</span>
-          <span class="dl-slot-t"><b class="dl-who" id="duel-rival-name">{% if auto_set.me %}Вы · {{ auto_set.me }}{% else %}Вы{% endif %}</b>
+          <span class="dl-slot-t"><b class="dl-who" id="duel-rival-name">{% if auto_set.me %}Вы, {{ auto_set.me }}{% else %}Вы{% endif %}</b>
             <span class="dl-st"><i class="dl-dot" id="duel-rival-dot" hidden></i><span id="duel-rival-state">{% if auto_set.allowed %}принимаете вызов{% else %}{{ auto_set.why }}{% endif %}</span></span></span>
         </div>
         {% endif %}

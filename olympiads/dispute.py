@@ -50,7 +50,7 @@ def quoted(check, code):
     """Текст строки спорного критерия — цитатой реплики («подсвечена»)."""
     for row in check.criteria or []:
         if row['code'] == code:
-            return '%s · %s · %s из %s' % (row['code'], row['text'][:200],
+            return '%s, %s, %s из %s' % (row['code'], row['text'][:200],
                                            _num(row['score']), _num(row['max']))
     return ''
 

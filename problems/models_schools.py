@@ -108,4 +108,4 @@ class SchoolSyncRun(models.Model):
         ordering = ['-started_at']
 
     def __str__(self):
-        return '%s · %s' % (self.started_at, self.get_status_display())
+        return '%s, %s' % (self.started_at, self.get_status_display())

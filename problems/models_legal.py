@@ -67,7 +67,7 @@ class ConsentRecord(models.Model):
             state = 'заменено'
         else:
             state = 'действует'
-        return '%s · %s · ред. %s · %s' % (self.user_id, self.kind, self.version, state)
+        return '%s, %s, ред. %s, %s' % (self.user_id, self.kind, self.version, state)
 
     @property
     def is_active(self):
@@ -96,6 +96,6 @@ class ErasureLog(models.Model):
         ordering = ['-created_at', '-pk']
 
     def __str__(self):
-        return '%s · №%s · строк %s · файлов %s' % (
+        return '%s, №%s, строк %s, файлов %s' % (
             self.created_at.date(), self.user_pk, self.rows_deleted, self.files_deleted)
 

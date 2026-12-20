@@ -5,7 +5,7 @@
 навигатора: итог попытки, сумма туров клетки, «Как решали другие» (только от
 20 настоящих учеников). Пока идёт очередь ИИ — «Проверено N из M» и опрос.
 {% endcomment %}
-{% block title %}{% o2_on as o2 %}{% if o2 %}Результат: {{ info.label }}, {{ olympiad.name_short }} {{ info.season }}{% else %}Результат · {{ info.label }} · {{ olympiad.name_short }} {{ info.season }}{% endif %}{% endblock %}
+{% block title %}{% o2_on as o2 %}{% if o2 %}Результат: {{ info.label }}, {{ olympiad.name_short }} {{ info.season }}{% else %}Результат. {{ info.label }}. {{ olympiad.name_short }} {{ info.season }}{% endif %}{% endblock %}
 {% block olymp_content %}{% o2_on as o2 %}
 <div class="om om-result{% if dispute %} om-with-chat{% endif %}">
   <div class="om-result__main">
@@ -43,12 +43,12 @@
   </section>
   {% endif %}
   {% else %}
-  <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → <a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }} · {{ info.grades }}</a> → {{ info.label }}</nav>
+  <nav class="ol-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> → <a href="{% url 'olympiads:detail' olympiad.slug %}">{{ olympiad.name_short }}</a> → <a href="{% url 'olympiads:training_intro' olympiad.slug variant.pk %}">{{ info.stage_short }} {{ info.season }}, {{ info.grades }}</a> → {{ info.label }}</nav>
   <div class="om-res-top{% if both %} om-res-top--two{% endif %}">
     <section class="k-card om-pad">
-      <div class="meta">{{ info.label }} сдан · {% if attempt.with_timer %}на время{% else %}без времени{% endif %}{% if attempt.is_auto_submitted %} · время вышло{% endif %}</div>
+      <div class="meta">{{ info.label }} сдан, {% if attempt.with_timer %}на время{% else %}без времени{% endif %}{% if attempt.is_auto_submitted %}, время вышло{% endif %}</div>
       <div class="om-big om-res-big">{{ scored|score }}{{ max_score|of_max }}</div>
-      <div class="meta">{% if attempt.with_timer and spent %}{{ spent }} из {{ info.minutes_label }}{% endif %}{% if any_ai %}{% if attempt.with_timer and spent %} · {% endif %}проверено ИИ по критериям жюри{% endif %}{% if pending and ai_on %} · ждут проверки: {{ pending }}{% elif pending %}{% if attempt.with_timer and spent %} · {% endif %}без балла: {{ pending }} — сверьте с разбором и критериями жюри{% endif %}</div>
+      <div class="meta">{% if attempt.with_timer and spent %}{{ spent }} из {{ info.minutes_label }}{% endif %}{% if any_ai %}{% if attempt.with_timer and spent %}, {% endif %}проверено ИИ по критериям жюри{% endif %}{% if pending and ai_on %}, ждут проверки: {{ pending }}{% elif pending %}{% if attempt.with_timer and spent %}, {% endif %}без балла: {{ pending }} — сверьте с разбором и критериями жюри{% endif %}</div>
       {% if info.editorial_note %}<p class="meta om-mt10">{{ info.editorial_note }}.</p>{% endif %}
     </section>
     {% if both %}

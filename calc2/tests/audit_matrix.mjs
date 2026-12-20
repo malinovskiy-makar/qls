@@ -303,7 +303,7 @@ const frac = (a, b) => b === 0 ? '—' : (a === b ? '+ ' + a : a + '/' + b);
 console.log('| Сцена | режим | LaTeX-ввод | клавиатура | «?» | параметры | ползунки: с границами / всего | прокатывание | ключевые точки | сетка: подробно/просто/нет | KaTeX в аналитике | абзацы-инструкции | свернуть точки |');
 console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
 for (const [key, name, r] of rows) {
-  console.log(`| ${key} · ${name} | ${r.mode} | ${frac(r.mf, r.fields)} | ${frac(r.kbd, r.fields)} | ${frac(r.help, r.fields)} | ${yn(r.params)} | ${r.bounds} / ${r.ranges} | ${yn(r.roller)} | ${r.drawnCrosses}/${r.crosses} | ${r.grid.dense}/${r.grid.plain}/${r.grid.off}${gridOk(r) ? ' +' : ' !'} | ${r.katex} (текст ${r.sbLen}) | ${r.hints} | ${yn(r.foldPoints)} |`);
+  console.log(`| ${key}, ${name} | ${r.mode} | ${frac(r.mf, r.fields)} | ${frac(r.kbd, r.fields)} | ${frac(r.help, r.fields)} | ${yn(r.params)} | ${r.bounds} / ${r.ranges} | ${yn(r.roller)} | ${r.drawnCrosses}/${r.crosses} | ${r.grid.dense}/${r.grid.plain}/${r.grid.off}${gridOk(r) ? ' +' : ' !'} | ${r.katex} (текст ${r.sbLen}) | ${r.hints} | ${yn(r.foldPoints)} |`);
 }
 const badGrid = rows.filter(([, , r]) => !gridOk(r));
 console.log('\nСцен со сломанной сеткой: ' + badGrid.length + (badGrid.length ? ' (' + badGrid.map(x => x[0]).join(', ') + ')' : ''));
@@ -324,7 +324,7 @@ for (const [key, name, r] of rows) {
   if (!u.wheelOk || !u.keyOk) broken.num.push(key);
   if (!u.snapAxes) broken.snap.push(key);
   if (!u.zoomOk || !u.panOk) broken.zoom.push(key);
-  console.log(`| ${key} · ${name} | ${yn(u.noK)} | ${u.bars === 0 ? '+ нет' : '! ' + u.bars} | ${u.picks}${u.rawColor ? ' (! ' + u.rawColor + ')' : ''} | ${yn(u.wheelOk && u.keyOk)} (${u.nums}) | ${yn(u.snapAxes)} | ${yn(u.zoomOk && u.panOk)} |`);
+  console.log(`| ${key}, ${name} | ${yn(u.noK)} | ${u.bars === 0 ? '+ нет' : '! ' + u.bars} | ${u.picks}${u.rawColor ? ' (! ' + u.rawColor + ')' : ''} | ${yn(u.wheelOk && u.keyOk)} (${u.nums}) | ${yn(u.snapAxes)} | ${yn(u.zoomOk && u.panOk)} |`);
 }
 const say = (t, arr) => console.log(`${t}: ${arr.length ? arr.length + ' (' + arr.slice(0, 8).join(', ') + ')' : 'нарушений нет'}`);
 console.log('');

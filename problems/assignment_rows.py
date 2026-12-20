@@ -141,7 +141,7 @@ def answer_gist(item):
         if answer:
             pairs.append('%s) %s' % ((part.label or '').rstrip(').'), answer))
     if pairs:
-        return ' · '.join(pairs)
+        return ', '.join(pairs)
     answer = (item.correct_answer or '').strip()
     if answer:
         return answer
@@ -230,7 +230,7 @@ def section_detail(kind, count, points):
         # «1,5 балл». Отбросить дробную часть и склонять по целому нельзя —
         # именно так и вышло бы «1,5 балл».
         parts.append(points_text(points))
-    return ' · '.join(parts)
+    return ', '.join(parts)
 
 
 def point_word(points):
@@ -267,7 +267,7 @@ def section_caption(kind, count, points):
     Нужна там, где заголовок печатается ОДНОЙ строкой и разложить его на
     подпись и состав нечем: `.tex` и печатный листок.
     """
-    return '%s · %s' % (SECTION_TITLES[kind],
+    return '%s, %s' % (SECTION_TITLES[kind],
                         section_detail(kind, count, points))
 
 

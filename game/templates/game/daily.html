@@ -151,7 +151,7 @@
     <div>
       <a class="dy-back" href="{% url 'game:page' %}">{% include "_icon.html" with name="arrow_left" %}Wecon Rush</a>
       <h1 class="dy-ttl">Вызов дня{% if user.is_authenticated and cards %} <span class="dy-prog" id="dy-played">сыграно {{ played_count }} из {{ cards|length }}</span>{% endif %}</h1>
-      <p class="dy-sub">{{ day|date:"j E" }} · вопросы одинаковы у всех · одна попытка на режим</p>
+      <p class="dy-sub">{{ day|date:"j E" }}, вопросы одинаковы у всех, одна попытка на режим</p>
     </div>
 
     <section class="gb-card dy-meter" aria-label="{% if streak %}Серия дней и отсчёт{% else %}Отсчёт до нового вызова{% endif %}">
@@ -199,16 +199,16 @@
       <div class="dy-cnt"><span class="dy-lab">Сегодня сыграли</span><b>{{ c.count }}</b></div>
       {% if c.top %}
       <ol class="dy-rows">
-        {% for r in c.top %}<li class="dy-row{% if r.is_me %} me{% endif %}"><span class="n">{% if r.place <= 3 %}{% include "game/_medal.html" with place=r.place %}{% else %}{{ r.place }}{% endif %}</span><span class="who">{% if r.is_me %}Вы · {% endif %}{{ r.name }}</span><span class="sc">{{ r.score }}</span>{% if forloop.first %}<span class="cm">· сыграли {{ c.count }}</span>{% endif %}</li>
+        {% for r in c.top %}<li class="dy-row{% if r.is_me %} me{% endif %}"><span class="n">{% if r.place <= 3 %}{% include "game/_medal.html" with place=r.place %}{% else %}{{ r.place }}{% endif %}</span><span class="who">{% if r.is_me %}Вы, {% endif %}{{ r.name }}</span><span class="sc">{{ r.score }}</span>{% if forloop.first %}<span class="cm">· сыграли {{ c.count }}</span>{% endif %}</li>
         {% endfor %}
       </ol>
       {% else %}
       <p class="dy-empty"><b>Ещё никто не сыграл</b><span>Первый результат сразу станет первым местом.</span></p>
       {% endif %}
-      <a class="dy-yday" href="{{ c.yesterday_url }}">{% if c.yesterday_winner %}Вчера: 1-е место – {{ c.yesterday_winner.name }} · {{ c.yesterday_winner.score }}{% else %}Вчера никто не играл{% endif %}{% include "_icon.html" with name="arrow_right" %}</a>
+      <a class="dy-yday" href="{{ c.yesterday_url }}">{% if c.yesterday_winner %}Вчера: 1-е место – {{ c.yesterday_winner.name }}, {{ c.yesterday_winner.score }}{% else %}Вчера никто не играл{% endif %}{% include "_icon.html" with name="arrow_right" %}</a>
 
       {% if c.played %}
-      {% if c.my_score is not None %}<p class="dy-mine"><b>{{ c.my_score }}</b><span>ваш счёт{% if c.my_place %} · {{ c.my_place }}-е место из {{ c.count }}{% endif %}</span></p>{% endif %}
+      {% if c.my_score is not None %}<p class="dy-mine"><b>{{ c.my_score }}</b><span>ваш счёт{% if c.my_place %}, {{ c.my_place }}-е место из {{ c.count }}{% endif %}</span></p>{% endif %}
       <a class="dy-btn" href="{{ c.board_url }}"{% if c.my_score is None %} style="margin-top: auto"{% endif %}>Доска и разбор вопросов</a>
       {% else %}
       <div class="dy-act">

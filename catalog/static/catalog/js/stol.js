@@ -150,7 +150,7 @@
   function paintChips(s) {
     var topics = Array.from(s.topics);
     var one = topics.length === 1 ? labelOf('.se-opt[data-topic="' + topics[0] + '"]') : '';
-    setChip('topic', one || (topics.length ? 'Темы · ' + topics.length : 'Тема'), topics.length > 0);
+    setChip('topic', one || (topics.length ? 'Темы, ' + topics.length : 'Тема'), topics.length > 0);
     var levels = Array.from(s.difficulties).map(Number).sort();
     setChip('difficulty', levels.length ? levels.map(function (d) { return d + '★'; }).join(' ') : 'Сложность',
             levels.length > 0);
@@ -540,7 +540,7 @@
         if (first && !load()) { state.panels = { rail: false, help: true }; }
         paint();
         if (opts.push !== false) history.pushState({ stol: 'problem', id: d.id }, '', d.url);
-        document.title = d.title + ' · Экономика';
+        document.title = d.title + '. Экономика';
         window.scrollTo(0, 0);
         if (typeof window.renderMathIn === 'function') { window.renderMathIn(center); window.renderMathIn(help); }
         if (weco.stolTask) weco.stolTask.init(desk);
@@ -573,7 +573,7 @@
     focusMode(false);
     show('entry');
     if (push !== false) history.pushState({ stol: 'entry' }, '', entryUrl + (F && F.buildQuery() ? '?' + F.buildQuery() : ''));
-    document.title = 'Умный каталог · Экономика';
+    document.title = 'Умный каталог. Экономика';
     window.scrollTo(0, state.scroll);
     if (weco.trackPage) weco.trackPage();
   }
@@ -652,7 +652,7 @@
     var n = document.getElementById('rail-filt-n'), sum = document.getElementById('rail-filt-sum');
     var count = s.topics.size + s.tags.size + s.difficulties.size + s.sources.size + s.features.size +
                 (s.kind ? 1 : 0) + (s.character ? 1 : 0) + (s.has_solution ? 1 : 0);
-    if (n) n.textContent = count ? ' · ' + count : '';
+    if (n) n.textContent = count ? ', ' + count : '';
     if (sum) sum.textContent = parts.join(', ');
     var q = document.getElementById('rail-q');
     if (q && document.activeElement !== q) q.value = s.q || '';

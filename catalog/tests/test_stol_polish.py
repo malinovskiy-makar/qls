@@ -125,10 +125,10 @@ class EntryAndSiteTextsTests(TestCase):
         self.assertNotIn('заключительного этапа', html)
 
     def test_site_version_is_beta_1_1(self):
-        self.assertEqual(settings.SITE_VERSION, 'Beta 1.1')
+        self.assertEqual(settings.SITE_VERSION, 'Beta 1.2')
         # Метка версии — в подвале, а подвал с 29.10.2026 есть на главной, не в каталоге.
         html = self.client.get('/').content.decode()
-        self.assertIn('<div class="site-version">Beta 1.1</div>', html)
+        self.assertIn('<div class="site-version">Beta 1.2</div>', html)
 
 
 @override_settings(CATALOG_CHAT_PROVIDER='fake', AI_PROVIDER='fake', AI_GENERATOR_DAILY_LIMIT=30)
@@ -271,7 +271,7 @@ class CardFeaturesTests(TestCase):
     def test_tags_are_a_button_and_a_hidden_list_below(self):
         html = _page(self.client, self.problem)
         self.assertIn('<button type="button" class="pp-tags-btn" aria-expanded="false" '
-                      'aria-controls="pp-tags-list">Теги · 2</button>', html)
+                      'aria-controls="pp-tags-list">Теги, 2</button>', html)
         self.assertNotIn('<details class="pp-tags"', html)
         start = html.index('<div class="pp-tag-list" id="pp-tags-list" hidden>')
         tag_list = html[start:html.index('</div>', start)]

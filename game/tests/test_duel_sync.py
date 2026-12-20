@@ -88,10 +88,10 @@ class DuelLobbyTests(TestCase):
     def test_lobby_says_terms_and_shows_two_slots(self):
         html = self.client.get(self.url).content.decode('utf-8')
         mode = config.MODES['blitz']
-        title = '%s · 2 мин · 3 жизни' % mode['title']
+        title = '%s, 2 мин, 3 жизни' % mode['title']
         self.assertTrue(title in html, 'нет условий дуэли: %s' % title)
-        self.assertTrue('без фильтров · у обоих одни и те же вопросы · раунд без лимита вопросов' in html)
-        self.assertTrue('Вы · avtor' in html)
+        self.assertTrue('без фильтров, у обоих одни и те же вопросы, раунд без лимита вопросов' in html)
+        self.assertTrue('Вы, avtor' in html)
         self.assertTrue('id="duel-slot-rival"' in html and 'Ждём соперника…' in html)
         self.assertFalse('150' in html.split('id="duel-lobby"', 1)[1].split('</section>', 1)[0])
 

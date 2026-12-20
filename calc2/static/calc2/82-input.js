@@ -351,7 +351,7 @@ function pwSyncHead() {
     if (el) el.innerHTML = (k ? 'До ' : 'От ') + '<i>' + v + '</i>';
   });
   const nm = document.getElementById('pw-name');
-  if (nm) nm.textContent = PW.name ? ' · ' + PW.name : '';
+  if (nm) nm.textContent = PW.name ? ', ' + PW.name : '';
   const minus = document.getElementById('pw-minus'), plus = document.getElementById('pw-plus');
   if (minus) minus.classList.toggle('is-edge', PW.n <= 1);
   if (plus) plus.classList.toggle('is-edge', PW.n >= 12);

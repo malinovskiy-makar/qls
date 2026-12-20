@@ -37,5 +37,5 @@ class EmailCode(models.Model):
                                 name='mail_code_email_purpose_ts')]
 
     def __str__(self):
-        return '%s · %s · %s' % (self.email, self.purpose,
+        return '%s, %s, %s' % (self.email, self.purpose,
                                  self.created_at.strftime('%d.%m %H:%M'))

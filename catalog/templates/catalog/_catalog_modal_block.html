@@ -27,7 +27,7 @@
         <span class="fl-acc-dot"></span>
         <span class="fl-acc-name">{{ grp.label }}</span>
         <span class="fl-acc-sel" data-acc-sel="{{ grp.key }}">{% if grp.selected %}{{ grp.selected }}{% endif %}</span>
-        <span class="fl-acc-n">{{ grp.topics }}&nbsp;{{ grp.topics|plural_ru:"тема,темы,тем" }} · <span data-count-sum="{{ grp.key }}">{{ grp.count|spaceint }}</span></span>
+        <span class="fl-acc-n">{{ grp.topics }}&nbsp;{{ grp.topics|plural_ru:"тема,темы,тем" }}, <span data-count-sum="{{ grp.key }}">{{ grp.count|spaceint }}</span></span>
         <svg class="fl-acc-caret" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
       </button>
       <div class="fl-acc-body"><div class="fl-acc-inner">

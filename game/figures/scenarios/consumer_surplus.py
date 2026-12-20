@@ -217,7 +217,7 @@ class ConsumerSurplus(Scenario):
         head = (
             u'Как надо. Приравниваем спрос и предложение: %s и %s дают '
             u'Q* = %s, P* = %s. Излишек потребителя это треугольник между '
-            u'линией спроса и ценой %s: ½ · (%s − %s) · %s = %s.' % (
+            u'линией спроса и ценой %s: ½ · (%s − %s), %s = %s.' % (
                 linear(params['a'], -params['b']),
                 linear(params['c'], params['d']),
                 fmt(qe), fmt(pe), fmt(pe),

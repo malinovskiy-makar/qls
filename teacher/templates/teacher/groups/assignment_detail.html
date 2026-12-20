@@ -352,7 +352,7 @@ Chromium на 200–400 МБ при 512 МБ на всё приложение (�
         его здесь значит заставлять глаз сверять две одинаковые строки.
         {% endcomment %}
         <span class="check-gist">
-          {% if row.answers_approved %}{{ row.item.answer_override.values|join:" · "|truncatechars:34 }}{% endif %}
+          {% if row.answers_approved %}{{ row.item.answer_override.values|join:", "|truncatechars:34 }}{% endif %}
         </span>
         <span class="check-open">развернуть</span>
       </summary>
@@ -745,7 +745,7 @@ Chromium на 200–400 МБ при 512 МБ на всё приложение (�
           var values = Object.keys(d.answers || {}).map(function (k) {
             return d.answers[k];
           });
-          paintState(itemId, d.approved, values.join(' · '));
+          paintState(itemId, d.approved, values.join(', '));
           // ⚠️ СОСТОЯНИЕ ПИШЕТСЯ ТОЛЬКО В ЗАГОЛОВКЕ БЛОКА. Здесь стояли
           // «готово» и «снято — задачу проверяете вы»: первое не несло
           // смысла вовсе, второе повторяло заголовок другими словами.

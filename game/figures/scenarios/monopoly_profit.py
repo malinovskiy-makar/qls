@@ -250,7 +250,7 @@ class MonopolyProfit(Scenario):
             u'MR = %s. Из MR = MC = %s получаем Q* = %s, а цену за этот объём '
             u'берём СО СПРОСА: P* = %s. Средние издержки при таком объёме '
             u'ATC = %s + %s / %s = %s. Прибыль это прямоугольник между ценой и '
-            u'ATC: (%s − %s) · %s = %s.' % (
+            u'ATC: (%s − %s), %s = %s.' % (
                 linear(params['a'], -params['b']),
                 linear(params['a'], -2 * params['b']),
                 fmt(params['mc']), fmt(q), fmt(p), fmt(params['mc']),

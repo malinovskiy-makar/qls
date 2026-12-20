@@ -113,7 +113,7 @@ for (const theme of THEMES) {
   await context.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch (e) { /* нет хранилища */ } }, theme);
   const page = await context.newPage();
   for (const target of PAGES) {
-    const key = target.name + ' · ' + theme;
+    const key = target.name + ', ' + theme;
     try {
       await page.goto(BASE + target.path, { waitUntil: 'networkidle' });
       // Переходы цвета мерились бы на середине: выключаем их до замера.

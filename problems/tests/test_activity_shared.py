@@ -116,7 +116,7 @@ class SameBlockTests(ActivityPanelBase):
     def test_cells_carry_numbers_and_hints(self):
         html = self.card()
         self.assertIn('class="act-day', html)
-        self.assertRegex(html, r'data-hint="\d+ \w+ · \d+ мин · решено \d+"')
+        self.assertRegex(html, r'data-hint="\d+ \w+, \d+ мин, решено \d+"')
 
     def test_four_facts_are_there(self):
         facts = self.client.get(

@@ -88,7 +88,7 @@
       bold.textContent = name;
       var tail = document.createElement('span');
       tail.className = 'pf-dd-desc';
-      tail.textContent = ' · ' + desc.textContent.trim();
+      tail.textContent = ', ' + desc.textContent.trim();
       value.appendChild(bold);
       value.appendChild(tail);
     } else {
