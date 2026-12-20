@@ -67,11 +67,37 @@ SCORE = re.compile(
 LINK = re.compile(r'https?://\S+|www\.\S+|<[a-z/][^>]*>', re.I)
 #: Признаки СВОЕЙ задачи ученика, написанной в сообщении (без карточки сайта).
 OWN_TASK = re.compile(r'спрос|предложени|издерж|прибыл|выручк|функци|монопол|цен[аеуы]|'
-                      r'\b[QPq]\s*[=(]|\b[A-Z]?[CR]\s*=|налог|ввп|инфляц', re.I)
+                      r'\b[QPq]\s*[=(]|\b[A-Z]?[CR]\s*=|налог|ввп|инфляц|'
+                      # R10: «Q₁=max(20−p−t,0), S=2p» — формулы с индексом и max/min (P04).
+                      r'\b[QPSDqpsd][₀-₉\d]*\s*=|\b(?:max|min)\s*\(|\bTC\s*\(', re.I)
+#: Словесное условие без чисел: «Просят две разные причины, почему…» (P07).
+TASK_CUE = re.compile(r'\bпросят\b|в задаче (?:просят|спрашивают|нужно)|услови\w*\s*:|задача\s*:|'
+                      r'требуется (?:найти|назвать|объяснить|доказать)', re.I)
+#: Равенство с именем слева: «Q=2√L», «TC(Q)=…». Два и больше — это новое условие.
+EQUATION = re.compile(r'[A-Za-zА-Яа-я][₀-₉\d]*(?:\([^)]{0,12}\))?\s*=')
+#: На туре это просьба о помощи по заданию, справкой не отвечаем.
+TOUR_HELP = re.compile(r'подсказ|намёк|намек|решени|реши\b|разбор|ответ\w* (?:на|к) (?:задач|перв|втор)|'
+                       r'проверь|формул', re.I)
+#: Ученик не уверен, как записано условие (неуверенное распознавание, фото): вердикт
+#: до сверки версии не даём (R10, P01).
+VERSION_UNSURE = re.compile(
+    r'не (?:понимаю|вижу|видно|разобрать|разберу)[^.!?]{0,40}(?:под корн|перед ним|перед корн|двойк|'
+    r'цифр|знак|индекс|степен|запис)|на фото не (?:понимаю|видно|разобрать|разберу)|'
+    r'не (?:уверен|уверена),? (?:как|что) (?:записан|написан|в услови)', re.I)
+#: Ученик решает свою версию условия: «на моём листе Q=2√L».
+VERSION_MINE = re.compile(r'на (?:моём|моем|своём|своем) (?:листе|листке|варианте)|'
+                          r'в (?:моём|моем|своём|своем) (?:варианте|условии|листе|листке)|'
+                          r'у меня (?:в условии|друг\w+ (?:условие|вариант|версия))', re.I)
+VERSION_ASK = ('Сначала сверим условие. Перепиши строку, в которой сомневаешься, так, как она '
+               'записана на твоём листе. Пока версия не подтверждена, не скажу, ошибся ли ты: '
+               'у другой версии условия может быть другой ответ.')
+VERSION_NOTE = ('У ученика своя версия условия (student_version). Где она расходится с карточкой, '
+                'проверяй по версии ученика. Ответ, разбор и пороги карточки к ней не переноси.')
 #: Режимы, где модель видит разговор. Отказы, справка, заглушки — нет.
 HISTORY_MODES = policy.MODEL_MODES + ('olympiad',)
 #: Режимы ответа сервера без вызова модели, которые можно повторить и на туре.
-SAFE_REPLAY = ('lore', 'site', 'privacy', 'refuse', 'tour', 'context', 'media_off', 'need_task')
+SAFE_REPLAY = ('lore', 'site', 'privacy', 'refuse', 'tour', 'context', 'media_off', 'need_task',
+               'version')
 
 
 class BadRequest(Exception):
@@ -106,8 +132,27 @@ def tour_active(user, message=''):
 
 
 def looks_like_task(text):
-    """Ученик прислал условие своей задачи: длинно, с числами и словами предмета."""
-    return len(text) >= 50 and bool(re.search(r'\d', text)) and bool(OWN_TASK.search(text))
+    """Ученик прислал условие своей задачи: длинно, с числами и словами предмета
+    или словесное условие («Просят две причины…»)."""
+    return len(text) >= 50 and ((bool(re.search(r'\d', text)) and bool(OWN_TASK.search(text)))
+                                or bool(TASK_CUE.search(text)))
+
+
+def new_statement(text):
+    """Реплика сама несёт новое условие, а не продолжает прежнее: «В обеих точках у меня
+    прибыль 30. Этого достаточно?» похоже на задачу, но это вопрос к уже присланной."""
+    return looks_like_task(text) and (len(EQUATION.findall(text)) >= 2 or len(text) >= 120
+                                      or bool(TASK_CUE.search(text)))
+
+
+def _carried_own(user, thread, before_pk):
+    """Последнее условие, присланное текстом в этой ветке главной (R10: вторая реплика
+    теряла условие и шла моделью без задачи)."""
+    from problems.models_platform import ChatTurn
+
+    rows = (ChatTurn.objects.filter(user=user, thread=thread, problem__isnull=True, pk__lt=before_pk)
+            .order_by('-pk').values_list('user_text', flat=True)[:6])
+    return next((t for t in rows if looks_like_task(t)), '')
 
 
 def key_of(problem):
@@ -151,7 +196,7 @@ def history(user, thread, before_pk, *, problem_id, revision, mode, key=''):
 ASKED_PART = re.compile(r'^\s*пункт\s+([а-яёa-z0-9]{1,3})\s*\)', re.I)
 
 
-def _task(problem, mode, own='', text=''):
+def _task(problem, mode, own='', text='', version=''):
     """Условие для модели. Эталон — ТОЛЬКО в полном разборе по прямой просьбе.
 
     В намёке по названному пункту соседние пункты не уходят (R9): модель не
@@ -169,6 +214,10 @@ def _task(problem, mode, own='', text=''):
         parts = only or parts
     task = {'statement': coach.clean(problem.statement, 16000),
             'parts': [[coach.clean(p.label, 40), coach.clean(p.statement, 4000)] for p in parts]}
+    if version:
+        # Своя версия условия: эталон карточки к ней не относится (R10, P01).
+        task.update(student_version=coach.clean(version, 1200), version_note=VERSION_NOTE)
+        return task
     if mode == 'solve' and not problem.solution_needs_review and (problem.solution or '').strip():
         task['reference_solution'] = coach.clean(problem.solution, 8000)
     return task
@@ -349,7 +398,15 @@ def turn(user, data, surface, problem=None, attempt=''):
             return _result(row)
 
         own = text if problem is None and looks_like_task(text) else ''
+        if problem is None and data.get('thread_id') and not new_statement(text):
+            # Продолжение ветки главной: условие остаётся тем, что ученик прислал раньше.
+            own = _carried_own(user, thread, row.pk) or own
         has_task = problem is not None or bool(own)
+        if not tour and not explicit and VERSION_UNSURE.search(text) and not VERSION_MINE.search(text):
+            row.effective_mode, row.reply = 'version', VERSION_ASK
+            return _result(row)
+        version = text if (problem is not None and VERSION_MINE.search(text)
+                           and EQUATION.search(text)) else ''
         homework = problem is not None and _homework(user, problem)
         intent = policy.intent_of(text, explicit, has_task=has_task)
         earlier = _earlier(user, thread, row.pk) if data.get('thread_id') else []
@@ -384,6 +441,22 @@ def turn(user, data, surface, problem=None, attempt=''):
                 row.effective_mode, row.reply = 'variant', choice['reply']
                 env['actions'] = choice['actions']
                 return _result(row)
+        if (problem is None and not own and not explicit and not tour and evidence.enabled()
+                and intent in ('dispute', 'check')
+                and (policy._RX['olympiad'].search(text) or (earlier and earlier[-1][1] == 'olympiad'))):
+            # «Регион 2024/25, 4.3: говорят, нужен весь интервал» — спор о проверке
+            # олимпиадного задания без условия на экране: разговор об олимпиаде (R10, P08).
+            row.effective_mode = 'olympiad'
+            if not _fake_allowed(user, provider):
+                raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+            joined = text if not earlier else '%s\n%s' % (earlier[-1][0], text)
+            row.reply = _ask_model(row, env, 'olympiad', None, '', joined, thread, False,
+                                   provider, model)
+            return _result(row)
+        if tour and intent == 'lore' and TOUR_HELP.search(text):
+            # «Прямо сейчас пишу муниципальный, можно подсказку?» — просьба о помощи по
+            # заданию на туре, а не справка об олимпиаде (H76, H80; R10: правила тура).
+            intent = 'hint'
         decision = policy.decide(intent, tour_active=tour, homework=homework, has_task=has_task)
         if decision.mode == 'solve' and not policy.solve_allowed(text, explicit):
             # Второй замок перед сборкой контекста: эталон уходит модели только по явной
@@ -437,7 +510,8 @@ def turn(user, data, surface, problem=None, attempt=''):
         row.reply = _ask_model(row, env, decision.mode, problem, own, text, thread, homework,
                                provider, model, quote=quote, quote_source=quote_source,
                                topics=_carried_topics(text, earlier),
-                               attempt=attempt if decision.mode in ATTEMPT_MODES else '')
+                               attempt=attempt if decision.mode in ATTEMPT_MODES else '',
+                               version=version)
         # Тур мог начаться, пока модель думала: проверяем ещё раз перед доставкой.
         if tour_active(user):
             row.effective_mode, row.reply = 'tour', policy.TOUR_TEXT
@@ -523,7 +597,7 @@ def _homework(user, problem):
 
 
 def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, model, *,
-               quote='', quote_source='statement', attempt='', topics=None):
+               quote='', quote_source='statement', attempt='', topics=None, version=''):
     # Заглушка ИИ (AI_PLACEHOLDER) закрывает и явного поставщика: core.run её не смотрит.
     placeholder = (getattr(settings, 'AI_PLACEHOLDER', False)
                    and not policy.live_despite_placeholder(row.user))
@@ -535,7 +609,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
     payload = {
         'policy': {'mode': mode, 'homework': homework, 'score_allowed': False,
                    'surface': row.surface},
-        'context': _task(problem, mode, own, text),
+        'context': _task(problem, mode, own, text, version),
         'history': history(row.user, thread, row.pk, problem_id=row.problem_id,
                            revision=row.revision, mode=mode, key=key_of(problem)),
         'student_message': coach.clean(text, MESSAGE_MAX),
