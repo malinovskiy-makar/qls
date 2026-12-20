@@ -26,7 +26,10 @@ class El {
 let focused = null;
 const els = { askf: new El('form'), ask: new El('textarea'), asklog: new El('div'), asknew: new El('button') };
 els.askf.dataset.endpoint = '/assistant/turn/';
-const store = {};
+els.askf.dataset.who = '2';
+// Разговор другого аккаунта в той же вкладке (выход и вход): не должен всплыть.
+const store = { 'weco.ask.v1': JSON.stringify({ who: '1', thread: 'T-FOREIGN', ctx: 'C1',
+  turns: [{ r: 'user', t: 'чужой вопрос' }] }) };
 const reqs = [];
 const g = {
   document: { getElementById: id => els[id], querySelectorAll: () => [],
@@ -51,6 +54,8 @@ function findBind(node) {
 }
 function reset() { els.asknew.fire('click'); reqs.length = 0; }
 const out = {};
+out.foreign_restored = els.asklog.children.length;
+out.foreign_kept = 'weco.ask.v1' in store;
 
 (async () => {
   // TAB03–04: старый ответ после «Новый разговор» не попадает в ленту и не даёт ветку.

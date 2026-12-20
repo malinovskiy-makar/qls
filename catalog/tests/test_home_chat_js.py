@@ -47,3 +47,7 @@ class HomeChatGenerationTests(SimpleTestCase):
         self.assertEqual(self.out['err_turns'], 0)
         self.assertEqual(self.out['err_field'], 'Мой ход: P = 40')
         self.assertIn('ещё раз', self.out['err_last'][1])
+
+    def test_other_account_talk_is_not_restored(self):
+        self.assertEqual(self.out['foreign_restored'], 0)
+        self.assertFalse(self.out['foreign_kept'])

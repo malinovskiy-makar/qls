@@ -49,15 +49,19 @@
   // Разговор живёт в sessionStorage вкладки: переход в карточку и «Назад» не стирают его. Только текст
   // реплик и ссылки, которые и так были на экране; «Новый разговор» и закрытие вкладки его убирают.
   var KEY='weco.ask.v1',st={turns:[]},restoring=false;
-  function save(){if(restoring)return;st.thread=thread;st.ctx=ctx;st.turns=st.turns.slice(-60);try{sessionStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+  // Чей разговор: после выхода и входа другим аккаунтом в той же вкладке чужая лента не всплывает.
+  var who=f.dataset.who||'';
+  function save(){if(restoring)return;st.who=who;st.thread=thread;st.ctx=ctx;st.turns=st.turns.slice(-60);try{sessionStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
   function say(role,text){var m=document.createElement('div');m.className='msg '+role;m.textContent=text;log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');log.scrollTop=log.scrollHeight;if(role.indexOf('wait')<0&&!restoring){st.turns.push({r:role,t:text});save()}return m}
   function extras(m,d){
-   if(!restoring&&st.turns.length){st.turns[st.turns.length-1].d={actions:d.actions,sources:d.sources,clarify:d.clarify};save()}
+   if(!restoring&&st.turns.length){st.turns[st.turns.length-1].d={actions:d.actions,sources:d.sources,clarify:d.clarify,diagnostic:d.diagnostic};save()}
    (d.actions||[]).forEach(function(x){
     if(x.href&&/^\/(?!\/)/.test(x.href)){var l=document.createElement('a');l.href=x.href;if(x.problem_id)l.addEventListener('click',function(){if(thread)l.href=x.href+(x.href.indexOf('?')<0?'?':'&')+'thread='+thread});l.textContent=x.label;l.className='ask-act';m.appendChild(document.createElement('br'));m.appendChild(l)}
     if(x.problem_id){var b=document.createElement('button');b.type='button';b.className='ask-act';b.textContent='Разобрать здесь';b.addEventListener('click',function(){bind(x.problem_id,x.label)});m.appendChild(document.createTextNode(' '));m.appendChild(b)}
    });
    if(d.clarify){var c=document.createElement('div');c.className='ask-clarify';c.textContent=d.clarify;m.appendChild(c)}
+   // Диагностика заглушки приходит отдельным полем и только сотруднику (сервер её ученику не шлёт).
+   if(d.diagnostic){var g=document.createElement('div');g.className='ask-clarify';g.textContent='Для сотрудника: '+d.diagnostic;m.appendChild(g)}
    (d.sources||[]).forEach(function(s){if(!/^https?:\/\//.test(s.url||''))return;var l=document.createElement('a');l.href=s.url;l.rel='noopener nofollow';l.target='_blank';l.textContent='Источник: '+s.title+(s.status?' ('+s.status+')':'');m.appendChild(document.createElement('br'));m.appendChild(l)});
   }
   // «Разобрать здесь»: пока сервер не подтвердил задачу, вопрос не уходит (иначе он ушёл бы со старой
@@ -89,7 +93,8 @@
    if(binding){queued=true;return}
    if(busy)return;send(q);
   });
-  try{var sv=JSON.parse(sessionStorage.getItem(KEY)||'null');if(sv&&sv.turns&&sv.turns.length){restoring=true;st=sv;thread=sv.thread||'';ctx=sv.ctx||'';
+  try{var sv=JSON.parse(sessionStorage.getItem(KEY)||'null');if(sv&&(sv.who||'')!==who){sessionStorage.removeItem(KEY);sv=null}
+   if(sv&&sv.turns&&sv.turns.length){restoring=true;st=sv;thread=sv.thread||'';ctx=sv.ctx||'';
    sv.turns.forEach(function(x){var m=say(x.r,x.t);if(x.d)extras(m,x.d)});restoring=false;if(location.hash==='#ask')f.scrollIntoView({block:'start'})}}catch(e){restoring=false}
   nw.addEventListener('click',function(){gen++;clearTimeout(retryT);busy=false;binding=false;queued=false;st={turns:[]};try{sessionStorage.removeItem(KEY)}catch(e){}thread='';ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
  })();
