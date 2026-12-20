@@ -147,3 +147,13 @@ failed_reread, p50, p95, руб. на точный ответ). `--dry-run` пи
 Ссылка на задачу получает `?thread=` в момент клика, карточка продолжает ту же ветку и
 показывает «Назад к разговору на главной». Списка бесед нет; на вопрос «как восстановить
 чат» сервер отвечает текстом `CHAT_RESTORE_TEXT` без модели.
+
+## Показ на площадке dev (заглушка)
+
+В `/srv/weconomics/dev/.env`: `WECO_ASSISTANT=staff`, `ASSISTANT_LIVE_FOR=staff`,
+`ASSISTANT_PROVIDER=fake` (без него помощник пошёл бы в платную модель), `ASSISTANT_FAKE_FOR=staff`,
+`ASSISTANT_DEMO_STUB=1` (ответ называет режим и id карточек, `config/assistant_stub.py`).
+Карточки: скопировать папку знаний в `/srv/weconomics/dev/assistant_knowledge/` и добавить
+`ASSISTANT_RETRIEVAL=1`, `ASSISTANT_KNOWLEDGE_DIR=/app/assistant_knowledge`. Применить:
+`docker compose -f deploy/docker-compose.dev-site.yml up -d web-dev` из `/srv/weconomics/dev/app`.
+Откат: убрать строки и повторить. Видит только `is_staff` (на площадке `dev-admin`).

@@ -422,6 +422,9 @@ if os.environ.get('AI_MODEL', '').strip():
     AI_MODEL = os.environ['AI_MODEL'].strip()
 AI_FAKE_REPLY = os.environ.get('QLS_FAKE_REPLY', '{"rows": [], "note": ""}')
 AI_FAKE_DELAY_SECONDS = float(os.environ.get('AI_FAKE_DELAY_SECONDS', '0').strip() or 0)
+# Показ помощника на площадке: подробная заглушка вместо фиксированной строки (R10-мост).
+if os.environ.get('ASSISTANT_DEMO_STUB', '0').strip() == '1':
+    from config.assistant_stub import reply as AI_FAKE_REPLY  # noqa: E402,N812
 
 # ─── Чат на странице задачи (catalog/chat.py) ────────────────────────────
 #

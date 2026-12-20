@@ -273,3 +273,20 @@ class CompareMetricsTests(TestCase):
         self.assertEqual(s['kb']['negative_empty'], [1, 2])
         self.assertEqual(s['kb']['coverage'], [2, 3])
         self.assertEqual(s['empty']['positive_top2'], [0, 1])
+
+
+class DemoStubTests(_Base):
+    """`ASSISTANT_DEMO_STUB=1` на площадке: режим и id карточек видны, модель не зовётся."""
+
+    def test_stub_names_mode_and_never_claims_ai(self):
+        from config.assistant_stub import reply
+
+        payload = {'policy': {'mode': 'hint'}, 'context': {'statement': 'x', 'parts': []},
+                   'history': [['q', 'Прежнее объяснение, перепроверь: y']],
+                   'permitted_evidence': [{'id': 'm:R10_M02'}]}
+        out = json.loads(reply([], json.dumps(payload)))
+        self.assertTrue(out['reply'].startswith('[Заглушка, не ответ ИИ]'))
+        self.assertIn('подсказка', out['reply'])
+        self.assertIn('m:R10_M02', out['reply'])
+        self.assertIn('фрагмент прежнего разбора', out['reply'])
+        self.assertEqual(json.loads(reply([], 'не json'))['evidence_ids'], [])
