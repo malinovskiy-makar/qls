@@ -85,6 +85,7 @@ _STOP = set('''найди найти подбери подобрать пока�
 муница уровня уровень олимпиады олимпиаде олимпиадные сегодня порешать потренить потренировать
 есть свободный свободных часа часов минут минуты полтора неделю день дня было тему теме тем
 темы связанные связанную вообще просто ответом ответами решением решениями
+что-то что-нибудь кое-что какие-то какие-нибудь
 разбором подсказкой решения решение ответа ответ ответы без одна один две два три четыре пять
 шесть семь восемь девять десять пару несколько штуки'''.split())
 #: Как ученик называет то, что в условиях пишут иначе: добавочные корни для поиска.
@@ -353,9 +354,12 @@ def action(problem):
             'href': reverse('catalog:problem_detail', args=[problem.pk])}
 
 
-def catalog_action(text):
+def catalog_action(text, topics=None):
+    """Ссылка в каталог по словам реплики; без слов — по теме разговора, если она есть."""
     from urllib.parse import urlencode
     terms = ' '.join(_content_words(text)[:4])
+    if not terms and topics and topics[0] in V2_TOPIC_NAMES:
+        terms = V2_TOPIC_NAMES[topics[0]]
     href = reverse('catalog:problem_list') + ('?' + urlencode({'q': terms}) if terms else '')
     return {'id': 'catalog', 'label': 'Искать в каталоге', 'href': href}
 

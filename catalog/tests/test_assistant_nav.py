@@ -68,6 +68,15 @@ class IntentFixTests(SimpleTestCase):
         self.assertEqual(policy.intent_of('у меня вышло P=30, это правильно?', has_task=True),
                          'check')
 
+    def test_own_step_told_in_first_person_is_a_check(self):
+        # R8, цепочка C43: ученик пересказал свой ход с числами, а ушло в объяснение темы.
+        self.assertEqual(policy.intent_of(
+            'я вычел инфляцию из роста номинального: 19,17% - 10% = 9,17%', has_task=True), 'check')
+        self.assertEqual(policy.intent_of('я взял точку 200, там предложение больше', has_task=True),
+                         'check')
+        # Без задачи и без своего хода — не проверка.
+        self.assertNotEqual(policy.intent_of('я не понимаю почему 80', has_task=True), 'check')
+
     def test_check_prompt_keeps_to_one_step(self):
         from catalog.assistant import prompts
 

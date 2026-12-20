@@ -155,6 +155,12 @@ SELF = re.compile(r'\bя\b|\bмне\b|\bсво(?:и|их|ими|ё|е|ю)\b|\bм
 ATTEMPT = re.compile(r'\d|=|получил\w*|получает\w*|выш(?:ло|ел|ла)|наш[её]л|нашла|посчитал\w*|'
                      r'построил\w*|решил\w*|у меня (?:ответ|так)|мой ответ', re.I)
 
+#: Ученик пересказывает свой ход: «я вычел инфляцию: 19,17% - 10% = 9,17%». У задачи
+#: это просьба проверить, а не объяснить тему (цепочка C43 живого A/B 20.12).
+SELF_WORK = re.compile(r'\bя\s+(?:\w+\s+){0,2}?(?:вычел|вычла|сложил\w*|умножил\w*|разделил\w*|'
+                       r'поделил\w*|подставил\w*|записал\w*|приравнял\w*|прибавил\w*|отнял\w*|'
+                       r'выразил\w*|взял\w*|считал\w*|посчитал\w*|нарисовал\w*|построил\w*)\b', re.I)
+
 
 #: Ученик возражает: без этого «спор» классификатора не принимаем.
 DISAGREE = re.compile(r'не\s+(?:прав|соглас|так|верно)|неправ|ошиб\w*|засчит\w*|сняли|снизил|'
@@ -255,6 +261,8 @@ def _intent_of(message, explicit_action='', has_task=False):
     strong = hit - {'olympiad'}
     if len(strong) == 1 and rule in strong:
         return rule
+    if has_task and not strong and SELF_WORK.search(text) and ATTEMPT.search(text):
+        return 'check'
     from catalog.assistant import classifier
     guess = classifier.opinion(text, 'card' if has_task else 'home')
     if not guess or guess == 'tour':

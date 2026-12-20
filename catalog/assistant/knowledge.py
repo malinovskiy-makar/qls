@@ -245,7 +245,7 @@ def find(message, current=None, limit=3, user=None, topics=None, shown=None):
     if not found and shown:
         return {'reply': ' '.join(notes) if notes else
                 'Других задач по этой теме в открытом каталоге нет, кроме уже показанных.',
-                'sources': [], 'actions': [finder.catalog_action(message),
+                'sources': [], 'actions': [finder.catalog_action(message, topics),
                                            {'id': 'map', 'label': 'Карта тем',
                                             'href': reverse('catalog:topic_map')}]}
     if not found:

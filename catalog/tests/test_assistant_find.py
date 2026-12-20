@@ -205,6 +205,10 @@ class FindReplyTests(_Base):
         easier = self.home('а что-то полегче есть?', thread_id=thread).json()
         self.assertFalse([a for a in easier['actions'] if a.get('problem_id')])
         self.assertIn('нет', easier['reply'])
+        # Ссылка в каталог ведёт по теме разговора, а не по слову «что-то».
+        link = [a['href'] for a in easier['actions'] if a['id'] == 'catalog'][0]
+        self.assertNotIn('%D1%87%D1%82%D0%BE', link)
+        self.assertIn('q=', link)
 
     def test_missing_number_offers_catalog_search(self):
         r = self.home('открой задачу 999999').json()
