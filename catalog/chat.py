@@ -35,6 +35,7 @@ from django.utils import timezone
 from problems.ai import core, prompts, providers
 
 from . import coach
+from .assistant import policy as assistant_policy
 
 logger = logging.getLogger(__name__)
 
@@ -324,6 +325,26 @@ def _spent(result):
 
 # ─── Реплика ───────────────────────────────────────────────────────────────
 
+#: Кнопка карточки → намерение единого помощника. «Свободный» вопрос — по словам.
+CARD_ACTION = {'method': 'hint', 'theory': 'explain', 'check': 'check', 'free': ''}
+
+
+def _assistant_answer(problem, message, user, last_attempt, mode, attachments, thread):
+    from catalog.assistant import service
+
+    data = {'text': message, 'thread_id': str(thread) if thread else '',
+            'explicit_action': CARD_ACTION.get(mode, ''),
+            'attachment_refs': [a.pk for a in attachments],
+            'attempt': getattr(last_attempt, 'text', '') or ''}
+    try:
+        out = service.turn(user, data, 'card', problem=problem)
+    except service.BadRequest as exc:
+        raise core.AiUnavailable(str(exc), kind='bad_request')
+    if out.get('error'):
+        raise core.AiUnavailable(out['reply'], kind=out['error'])
+    return out['reply']
+
+
 def answer(problem, message, history, user, last_attempt=None, mode='free',
            attachments=(), thread=None, quote='', quote_source='statement',
            extra_system=()):
@@ -340,6 +361,11 @@ def answer(problem, message, history, user, last_attempt=None, mode='free',
     from problems.models_platform import ChatTurn
 
     mode = mode if mode in MODES else 'free'
+    if assistant_policy.enabled(user) and not extra_system:
+        # Единый помощник (ADR 0182): тот же путь, что на главной. «Оспорить
+        # оценку» тура (`extra_system`) остаётся здесь со своими критериями.
+        return _assistant_answer(problem, message, user, last_attempt, mode, attachments,
+                                 thread)
     provider = chat_provider()
     model = getattr(settings, 'CATALOG_CHAT_MODEL', '') or None
     vision_model = getattr(settings, 'CATALOG_CHAT_VISION_MODEL', '')

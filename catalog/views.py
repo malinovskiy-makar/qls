@@ -20,6 +20,7 @@ from problems import email_codes, problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
+from .assistant import policy as assistant_policy
 from . import attachments, attempts, calc2_link, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
@@ -191,7 +192,10 @@ def home(request):
         'socials':         home_data.socials(),
         # Бегущая подсказка поля — общий партиал, фразы из одной константы.
         'home_phrases':    HOME_PHRASES,
-        'assistant_url':   settings.HOME_ASSISTANT_URL,
+        # Единый помощник пускает этого человека — окно говорит с ним (ADR 0182).
+        'assistant_url':   (reverse('catalog:assistant_turn')
+                            if assistant_policy.enabled(request.user)
+                            else settings.HOME_ASSISTANT_URL),
         'seo_title':       seo.HOME_TITLE,
         'seo_description': seo.HOME_DESCRIPTION,
     }

@@ -370,6 +370,10 @@ AI_DAILY_COST_CAPS = {
     # отвечает «до завтра», страница не ломается.
     'catalog_chat': float(
         os.environ.get('CATALOG_CHAT_DAILY_CAP_USD', '1.0').strip() or 1.0),
+    # Единый помощник (ADR 0182): свой суточный потолок рядом с месячным
+    # ASSISTANT_MONTH_CAP_RUB. 3$ в сутки ≈ 9 000 ₽ в месяц при курсе 100.
+    'assistant': float(
+        os.environ.get('ASSISTANT_DAILY_CAP_USD', '3.0').strip() or 3.0),
     # ⚠️ ПОТОЛОК У КАЖДОЙ ПЛАТНОЙ РАБОТЫ, ДО КОТОРОЙ ДОТЯГИВАЕТСЯ САЙТ
     # (24.09.2026). До этого потолок был только у двух верхних: проверка
     # решения по фото, распознавание вложений и ИИ-сборка домашки тратили
@@ -1057,3 +1061,23 @@ TEST_RUNNER = 'config.test_runner.EnvIsolatedRunner'
 
 # Предварительный тьютор. off | staff | on. Незнакомое значение выключает.
 WECO_COACH_V2 = os.environ.get('WECO_COACH_V2', 'off').strip().lower()
+
+# ── Единый олимпиадный помощник (catalog/assistant, ADR 0182, 20.12.2026) ──
+# off | staff | pilot. staff — только is_staff; pilot — staff и id из
+# ASSISTANT_PILOT_USER_IDS. Незнакомое значение выключает. Включения на
+# сервере этим изменением нет.
+WECO_ASSISTANT = os.environ.get('WECO_ASSISTANT', 'off').strip().lower()
+ASSISTANT_PILOT_USER_IDS = [int(x) for x in os.environ.get(
+    'ASSISTANT_PILOT_USER_IDS', '').replace(' ', '').split(',') if x.isdigit()]
+# Независимые переключатели слоёв. Все выключены: поиск по смыслу, фото и
+# листы, оценка по рубрике, оплата учеником.
+ASSISTANT_RETRIEVAL = os.environ.get('ASSISTANT_RETRIEVAL', '0').strip() == '1'
+ASSISTANT_MEDIA = os.environ.get('ASSISTANT_MEDIA', '0').strip() == '1'
+ASSISTANT_RUBRIC = os.environ.get('ASSISTANT_RUBRIC', '0').strip() == '1'
+ASSISTANT_BILLING = os.environ.get('ASSISTANT_BILLING', '0').strip() == '1'
+# Модель — та же, что у чата карточки (GLM-5.3), пока слепое сравнение не решит иначе.
+ASSISTANT_PROVIDER = os.environ.get('ASSISTANT_PROVIDER', '').strip() or CATALOG_CHAT_PROVIDER
+ASSISTANT_MODEL = os.environ.get('ASSISTANT_MODEL', '').strip() or CATALOG_CHAT_MODEL
+# Месячный потолок пилота в рублях и курс для пересчёта долларового журнала.
+ASSISTANT_MONTH_CAP_RUB = int(os.environ.get('ASSISTANT_MONTH_CAP_RUB', '10000') or 10000)
+ASSISTANT_RUB_PER_USD = float(os.environ.get('ASSISTANT_RUB_PER_USD', '100') or 100)

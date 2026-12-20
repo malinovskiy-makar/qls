@@ -2114,12 +2114,49 @@ class ChatTurn(models.Model):
     latency_ms = models.PositiveIntegerField('Время ответа, мс', default=0)
     error = models.CharField('Ошибка', max_length=500, blank=True)
     created_at = models.DateTimeField('Когда', auto_now_add=True, db_index=True)
+    # ── Единый помощник (catalog/assistant, флаг WECO_ASSISTANT, 20.12.2026) ──
+    # Ключ реплики от клиента: повтор после таймаута отдаёт ту же реплику,
+    # а не второй платный вызов (одна доставка).
+    client_uuid = models.UUIDField('Ключ реплики клиента', null=True, blank=True)
+    # Где задан вопрос: `home` — общий помощник, `card` — карточка задачи.
+    surface = models.CharField('Вход', max_length=8, blank=True, default='')
+    # Режим, который ВЫБРАЛ СЕРВЕР (hint, explain, solve, check, lore…), —
+    # не то, что прислал клиент. В `mode` для совместимости остаётся старое.
+    effective_mode = models.CharField('Режим сервера', max_length=12, blank=True,
+                                      default='')
 
     class Meta:
         verbose_name = 'Реплика чата'
         verbose_name_plural = 'Реплики чата'
         ordering = ['-created_at']
         indexes = [models.Index(fields=['thread', 'created_at'])]
+        constraints = [models.UniqueConstraint(
+            fields=['user', 'client_uuid'], condition=models.Q(client_uuid__isnull=False),
+            name='chatturn_user_client_uuid_uniq')]
 
     def __str__(self):
         return '%s · %s' % (self.get_mode_display(), self.user_text[:60])
+
+
+class AssistantReservation(models.Model):
+    """Резерв денег под один вызов единого помощника (ADR 0182, 20.12.2026).
+
+    Месячный потолок пилота (`ASSISTANT_MONTH_CAP_RUB`) сверяется ДО вызова:
+    потрачено по журналу расхода + открытые резервы + верхняя оценка этого
+    вызова. Резерв закрывается после вызова (удачного или нет) — тогда
+    фактический расход уже лежит в `AiUsageLog`. Две вкладки на остатке
+    денег не пробивают потолок: резерв ставится под блокировкой.
+    """
+
+    created_at = models.DateTimeField('Когда', auto_now_add=True, db_index=True)
+    reserved_usd = models.DecimalField('Резерв, $', max_digits=10, decimal_places=6)
+    closed = models.BooleanField('Закрыт', default=False, db_index=True)
+    turn = models.ForeignKey(ChatTurn, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='+')
+
+    class Meta:
+        verbose_name = 'Резерв помощника'
+        verbose_name_plural = 'Резервы помощника'
+
+    def __str__(self):
+        return '$%s%s' % (self.reserved_usd, ' (закрыт)' if self.closed else '')

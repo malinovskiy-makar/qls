@@ -27,26 +27,44 @@
   var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){w.classList.add('on');io.disconnect()}},{threshold:.25});io.observe(w)})();
 
  // ── окно помощника ──
- // Пока у формы нет data-endpoint (settings.HOME_ASSISTANT_URL пуст), она обычная: GET в поиск каталога.
- // ДОГОВОР С ЭНДПОИНТОМ: POST JSON {message, history:[{role:'user'|'assistant', text}]},
- // заголовок X-CSRFToken. Ответ 200 JSON {reply: "текст"}; при ошибке — любой код и, если есть,
- // JSON {error: "текст для человека"}. Ответ выводится ТЕКСТОМ (textContent), разметка не исполняется.
+ // Пока у формы нет data-endpoint (settings.HOME_ASSISTANT_URL пуст, единый помощник выключен), она
+ // обычная: GET в поиск каталога.
+ // ДОГОВОР С ЭНДПОИНТОМ (ADR 0182): POST JSON {text, message, turn_uuid, thread_id, context_token,
+ // explicit_action}, заголовок X-CSRFToken. Историю хранит сервер, браузер её не шлёт. Ответ 200 JSON
+ // {reply, actions:[{label, href, problem_id}], sources:[{title, url, status}], thread_id}; при ошибке —
+ // любой код и, если есть, JSON {error: "текст для человека"}. Всё выводится ТЕКСТОМ (textContent),
+ // разметка не исполняется; ссылки только свои (с «/») и источники только http(s).
  (function(){
   var f=document.getElementById('askf'),a=document.getElementById('ask'),log=document.getElementById('asklog'),nw=document.getElementById('asknew');
   document.querySelectorAll('#askchips button').forEach(function(b){b.addEventListener('click',function(){a.value=b.dataset.q;if(f.dataset.endpoint)f.requestSubmit();else a.focus()})});
   var url=f.dataset.endpoint;if(!url)return;
-  var hist=[],busy=false,tok=(f.querySelector('[name=csrfmiddlewaretoken]')||{}).value||'';
+  var ctxUrl=url.replace(/turn\/$/,'context/'),busy=false,thread='',ctx='',tok=(f.querySelector('[name=csrfmiddlewaretoken]')||{}).value||'';
+  function uid(){if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();return'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return(c=='x'?r:(r&3|8)).toString(16)})}
+  function post(u,body){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':tok},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return{}}).then(function(d){return{ok:r.ok,d:d}})})}
   function say(role,text){var m=document.createElement('div');m.className='msg '+role;m.textContent=text;log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');log.scrollTop=log.scrollHeight;return m}
-  f.addEventListener('submit',function(e){
-   e.preventDefault();var q=a.value.trim();if(!q||busy)return;
-   busy=true;a.value='';say('user',q);var wait=say('assistant wait','Думаю…');
-   fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':tok},body:JSON.stringify({message:q,history:hist})})
-    .then(function(r){return r.json().catch(function(){return{}}).then(function(d){return{ok:r.ok,d:d}})})
-    .then(function(x){wait.remove();if(x.ok&&x.d.reply){hist.push({role:'user',text:q},{role:'assistant',text:x.d.reply});say('assistant',x.d.reply)}else say('assistant err',x.d.error||'Помощник сейчас не ответил. Попробуй ещё раз.')})
+  function extras(m,d){
+   (d.actions||[]).forEach(function(x){
+    if(x.href&&/^\/(?!\/)/.test(x.href)){var l=document.createElement('a');l.href=x.href;l.textContent=x.label;l.className='ask-act';m.appendChild(document.createElement('br'));m.appendChild(l)}
+    if(x.problem_id){var b=document.createElement('button');b.type='button';b.className='ask-act';b.textContent='Разобрать здесь';b.addEventListener('click',function(){bind(x.problem_id,x.label)});m.appendChild(document.createTextNode(' '));m.appendChild(b)}
+   });
+   (d.sources||[]).forEach(function(s){if(!/^https?:\/\//.test(s.url||''))return;var l=document.createElement('a');l.href=s.url;l.rel='noopener nofollow';l.target='_blank';l.textContent='Источник: '+s.title+(s.status?' ('+s.status+')':'');m.appendChild(document.createElement('br'));m.appendChild(l)});
+  }
+  function bind(pk,label){post(ctxUrl,{problem_id:pk}).then(function(x){if(x.ok&&x.d.context_token){ctx=x.d.context_token;say('assistant','Работаем с задачей: '+label+'. Покажи свой ход или спроси, с чего начать.')}else say('assistant err',x.d.error||'Не удалось открыть задачу.')}).catch(function(){say('assistant err','Нет связи с помощником.')})}
+  function ask(q,action,key){
+   busy=true;var wait=say('assistant wait','Думаю…');
+   post(url,{text:q,message:q,turn_uuid:key,thread_id:thread,context_token:ctx,explicit_action:action||''})
+    .then(function(x){wait.remove();
+     if(x.ok&&x.d.delivery_status==='in_progress'){busy=false;setTimeout(function(){ask(q,action,key)},(x.d.retry_after||3)*1000);return}
+     if(x.ok&&x.d.reply){if(x.d.thread_id)thread=x.d.thread_id;extras(say('assistant'+(x.d.error_kind?' err':''),x.d.reply),x.d)}
+     else say('assistant err',x.d.error||'Помощник сейчас не ответил. Попробуй ещё раз.')})
     .catch(function(){wait.remove();say('assistant err','Нет связи с помощником. Проверь интернет и попробуй ещё раз.')})
     .then(function(){busy=false;a.focus()});
+  }
+  f.addEventListener('submit',function(e){
+   e.preventDefault();var q=a.value.trim();if(!q||busy)return;
+   a.value='';say('user',q);ask(q,'',uid());
   });
-  nw.addEventListener('click',function(){hist=[];log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
+  nw.addEventListener('click',function(){thread='';ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
  })();
 
  // ── рынок с налогом — рисунок повторяет calc2 (модель «Налоги и субсидии»): цвета, шрифты, ручка t ──
