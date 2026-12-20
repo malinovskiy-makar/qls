@@ -1,0 +1,414 @@
+"""Безопасный калькулятор помощника: без eval, точные дроби (fractions.Fraction).
+
+Что умеет: числа (целые, десятичные через точку или запятую), дроби, + - * / ^,
+скобки, проценты (`20%` = 1/5), неявное умножение (`2P`, `3(x+1)`); проверка
+равенства `a = b`; линейное и квадратное уравнение от одной переменной.
+
+Границы: выражение до 200 знаков, степень по модулю до 10, числа и промежуточные
+результаты по модулю до 1e12, вложенность скобок до 20. Всё остальное: CalcError.
+
+Зачем: в проверке, споре и намёке сервер сам считает арифметику ИЗ ЗАПИСИ УЧЕНИКА и
+кладёт модели готовые факты (`facts`), а модель их не пересчитывает. Факты не считают
+ничего, чего ученик не написал: итоговый ответ задачи отсюда не утекает.
+"""
+import math
+import re
+from fractions import Fraction
+
+MAX_LEN = 200
+MAX_POWER = 10
+MAX_ABS = 10 ** 12
+MAX_DEPTH = 20
+MAX_FACTS = 6
+FUNCS = {'max', 'min', 'sqrt', 'ln', 'log', 'exp', 'abs', 'sin', 'cos'}
+
+_NORM = str.maketrans({'−': '-', '–': '-', '—': '-', '×': '*', '·': '*', '⋅': '*', '∙': '*',
+                       '÷': '/', ':': '/', '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+                       '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9', '²': '^2', '³': '^3'})
+_TOKEN = re.compile(r'\s*(?:(?P<num>\d+(?:[.,]\d+)?)|(?P<id>[A-Za-z](?:_?[A-Za-z0-9]){0,3})|'
+                    r'(?P<op>[-+*/^()%]))')
+
+
+class CalcError(ValueError):
+    """Не выражение, вне границ или не поддержано."""
+
+
+def _norm(text):
+    return str(text or '').translate(_NORM).strip()
+
+
+def _check(value):
+    if abs(value.numerator) > MAX_ABS * value.denominator or value.denominator > MAX_ABS:
+        raise CalcError('Число вне границ.')
+    return value
+
+
+def _tokens(text):
+    if len(text) > MAX_LEN:
+        raise CalcError('Слишком длинное выражение.')
+    out, pos = [], 0
+    text = text.rstrip()
+    while pos < len(text):
+        m = _TOKEN.match(text, pos)
+        if not m or m.end() == pos:
+            raise CalcError('Непонятный знак.')
+        pos = m.end()
+        if m.group('num'):
+            out.append(('num', _check(Fraction(m.group('num').replace(',', '.')))))
+        elif m.group('id'):
+            name = m.group('id')
+            if name.lower() in FUNCS or len(name.replace('_', '')) > 3:
+                raise CalcError('Функции и слова не считаю.')
+            out.append(('id', name))
+        else:
+            out.append(('op', m.group('op')))
+    if not out:
+        raise CalcError('Пусто.')
+    return out
+
+
+class _Parser:
+    """Рекурсивный спуск в дерево из кортежей. Никакого eval."""
+
+    def __init__(self, tokens):
+        self.t, self.i, self.depth = tokens, 0, 0
+
+    def peek(self):
+        return self.t[self.i] if self.i < len(self.t) else (None, None)
+
+    def take(self, op=None):
+        tok = self.peek()
+        if tok[0] is None or (op and tok != ('op', op)):
+            raise CalcError('Выражение оборвано.')
+        self.i += 1
+        return tok
+
+    def parse(self):
+        node = self.expr()
+        if self.i != len(self.t):
+            raise CalcError('Лишнее в конце.')
+        return node
+
+    def expr(self):
+        node = self.term()
+        while self.peek() in (('op', '+'), ('op', '-')):
+            op = self.take()[1]
+            node = ('add' if op == '+' else 'sub', node, self.term())
+        return node
+
+    def term(self):
+        node = self.unary()
+        while True:
+            tok = self.peek()
+            if tok in (('op', '*'), ('op', '/')):
+                self.take()
+                node = ('mul' if tok[1] == '*' else 'div', node, self.unary())
+            elif tok[0] in ('id', 'num') or tok == ('op', '('):
+                node = ('mul', node, self.power())  # неявное умножение: 2P, 3(x+1)
+            else:
+                return node
+
+    def unary(self):
+        if self.peek() in (('op', '-'), ('op', '+')):
+            sign = self.take()[1]
+            node = self.unary()
+            return ('neg', node) if sign == '-' else node
+        return self.power()
+
+    def power(self):
+        base = self.postfix()
+        if self.peek() == ('op', '^'):
+            self.take()
+            return ('pow', base, self.unary())
+        return base
+
+    def postfix(self):
+        node = self.atom()
+        while self.peek() == ('op', '%'):
+            self.take()
+            node = ('div', node, ('num', Fraction(100)))
+        return node
+
+    def atom(self):
+        kind, val = self.take()
+        if kind in ('num', 'id'):
+            return (kind, val)
+        if val == '(':
+            self.depth += 1
+            if self.depth > MAX_DEPTH:
+                raise CalcError('Слишком глубокие скобки.')
+            node = self.expr()
+            self.take(')')
+            self.depth -= 1
+            return node
+        raise CalcError('Ожидалось число.')
+
+
+def parse(text):
+    return _Parser(_tokens(_norm(text))).parse()
+
+
+# Многочлен от одной переменной: (имя или None, {степень: коэффициент}).
+
+def _poly(c, var=None):
+    return var, {k: v for k, v in c.items() if v != 0}
+
+
+def _join(a, b):
+    if a[0] and b[0] and a[0] != b[0]:
+        raise CalcError('Больше одной неизвестной.')
+    return a[0] or b[0]
+
+
+def _bounded(p):
+    for v in p[1].values():
+        _check(v)
+    if p[1] and max(p[1]) > MAX_POWER:
+        raise CalcError('Степень больше 10.')
+    return p
+
+
+def _const(p):
+    if any(k for k in p[1]):
+        return None
+    return p[1].get(0, Fraction(0))
+
+
+def evaluate_poly(node, env=None):
+    """Дерево → многочлен от одной переменной; env подставляет известные значения."""
+    env = env or {}
+    kind = node[0]
+    if kind == 'num':
+        return _poly({0: node[1]})
+    if kind == 'id':
+        if node[1] in env:
+            return _poly({0: env[node[1]]})
+        return _poly({1: Fraction(1)}, node[1])
+    if kind == 'neg':
+        p = evaluate_poly(node[1], env)
+        return _poly({k: -v for k, v in p[1].items()}, p[0])
+    a = evaluate_poly(node[1], env)
+    b = evaluate_poly(node[2], env)
+    var = _join(a, b)
+    if kind in ('add', 'sub'):
+        sign = 1 if kind == 'add' else -1
+        c = dict(a[1])
+        for k, v in b[1].items():
+            c[k] = c.get(k, 0) + sign * v
+        return _bounded(_poly(c, var))
+    if kind == 'mul':
+        c = {}
+        for ka, va in a[1].items():
+            for kb, vb in b[1].items():
+                if ka + kb > MAX_POWER:
+                    raise CalcError('Степень больше 10.')
+                c[ka + kb] = c.get(ka + kb, 0) + va * vb
+        return _bounded(_poly(c, var))
+    if kind == 'div':
+        d = _const(b)
+        if d is None:
+            raise CalcError('Деление на неизвестную не поддерживаю.')
+        if d == 0:
+            raise CalcError('Деление на ноль.')
+        return _bounded(_poly({k: v / d for k, v in a[1].items()}, a[0]))
+    if kind == 'pow':
+        n = _const(b)
+        if n is None or n.denominator != 1 or abs(n) > MAX_POWER:
+            raise CalcError('Степень только целая, по модулю до 10.')
+        n = int(n)
+        base = _const(a)
+        if base is not None:
+            if base == 0 and n < 0:
+                raise CalcError('Деление на ноль.')
+            if abs(base.numerator) > MAX_ABS or base.denominator > MAX_ABS:
+                raise CalcError('Число вне границ.')
+            return _bounded(_poly({0: base ** n}))
+        if n < 0:
+            raise CalcError('Отрицательная степень неизвестной не поддерживается.')
+        out = (None, {0: Fraction(1)})
+        for _ in range(n):
+            c = {}
+            for ka, va in out[1].items():
+                for kb, vb in a[1].items():
+                    if ka + kb > MAX_POWER:
+                        raise CalcError('Степень больше 10.')
+                    c[ka + kb] = c.get(ka + kb, 0) + va * vb
+            out = _bounded(_poly(c, a[0]))
+        return out
+    raise CalcError('Неизвестная операция.')
+
+
+def evaluate(text, env=None):
+    """Значение выражения без неизвестных, Fraction. Иначе CalcError."""
+    value = _const(evaluate_poly(parse(text), env))
+    if value is None:
+        raise CalcError('В выражении есть неизвестная.')
+    return value
+
+
+def check_equality(text):
+    """«a = b» без неизвестных → {'left', 'right', 'left_value', 'right_value', 'ok'}."""
+    parts = _norm(text).split('=')
+    if len(parts) != 2:
+        raise CalcError('Нужно ровно одно «=».')
+    left, right = evaluate(parts[0]), evaluate(parts[1])
+    return {'left': parts[0].strip(), 'right': parts[1].strip(), 'left_value': left,
+            'right_value': right, 'ok': left == right}
+
+
+def _sqrt(q):
+    """Точный корень дроби или None."""
+    n, d = math.isqrt(q.numerator), math.isqrt(q.denominator)
+    return Fraction(n, d) if n * n == q.numerator and d * d == q.denominator else None
+
+
+def solve(text):
+    """Линейное или квадратное уравнение от одной переменной.
+
+    → {'var', 'roots': [Fraction | float], 'exact': bool, 'kind'}; kind: 'linear',
+    'quadratic', 'none' (корней нет), 'any' (верно при любом значении).
+    """
+    parts = _norm(text).split('=')
+    if len(parts) != 2:
+        raise CalcError('Нужно ровно одно «=».')
+    a, b = evaluate_poly(parse(parts[0])), evaluate_poly(parse(parts[1]))
+    var = _join(a, b)
+    c = dict(a[1])
+    for k, v in b[1].items():
+        c[k] = c.get(k, 0) - v
+    c = {k: v for k, v in c.items() if v != 0}
+    deg = max(c) if c else 0
+    if deg > 2:
+        raise CalcError('Степень выше второй не решаю.')
+    if deg == 0:
+        return {'var': var, 'roots': [], 'exact': True, 'kind': 'none' if c else 'any'}
+    if deg == 1:
+        return {'var': var, 'roots': [-c.get(0, 0) / c[1]], 'exact': True, 'kind': 'linear'}
+    qa, qb, qc = c[2], c.get(1, Fraction(0)), c.get(0, Fraction(0))
+    disc = qb * qb - 4 * qa * qc
+    if disc < 0:
+        return {'var': var, 'roots': [], 'exact': True, 'kind': 'none'}
+    root = _sqrt(disc)
+    if root is not None:
+        roots = sorted({(-qb - root) / (2 * qa), (-qb + root) / (2 * qa)})
+        return {'var': var, 'roots': roots, 'exact': True, 'kind': 'quadratic'}
+    r = math.sqrt(disc)
+    roots = sorted({float((-qb - Fraction(r)) / (2 * qa)), float((-qb + Fraction(r)) / (2 * qa))})
+    return {'var': var, 'roots': roots, 'exact': False, 'kind': 'quadratic'}
+
+
+def fmt(value):
+    """Fraction → строка: целое, конечная десятичная через запятую или a/b."""
+    if isinstance(value, float):
+        return ('≈%.4f' % value).rstrip('0').rstrip('.').replace('.', ',')
+    if value.denominator == 1:
+        return str(value.numerator)
+    d = value.denominator
+    while d % 2 == 0:
+        d //= 2
+    while d % 5 == 0:
+        d //= 5
+    if d == 1:
+        text = '%.12f' % (value.numerator / value.denominator)
+        return text.rstrip('0').rstrip('.').replace('.', ',')
+    return '%d/%d' % (value.numerator, value.denominator)
+
+
+# ─── Факты для модели из записи ученика ──────────────────────────────────
+
+#: Куски, между которыми равенства не связаны: строки, «;», «, », следствия.
+_SPLIT = re.compile(r'[;\n]|,\s|=>|⇒|→|->|\bзначит\b|\bтогда\b|\bследовательно\b|\bоткуда\b',
+                    re.I)
+#: Кусок, похожий на математическую запись (латинские буквы, цифры, знаки).
+_MATHY = re.compile(r'[0-9A-Za-z_()+\-−–*/×·⋅:÷^%.,=\s₀-₉²³]+')
+_PLAIN = re.compile(r'\s*-?\d+(?:[.,]\d+)?\s*$')
+_NAME = re.compile(r'\s*[A-Za-z](?:_?[A-Za-z0-9]){0,3}\s*$')
+
+
+def _chains(text):
+    """Цепочки «a = b = c» из текста ученика, каждая списком частей."""
+    out = []
+    # «Проверь: 120/4 = 40», «Ответ:42» — двоеточие после слова или перед пробелом
+    # разделяет, а «120:4» между числами остаётся делением.
+    text = re.sub(r':(?=\s)|(?<=[^\W\d_]):', ';', str(text or ''))
+    for seg in _SPLIT.split(_norm(text)):
+        for piece in _MATHY.findall(seg):
+            piece = piece.strip(' ,.').lstrip('*/^%').strip()
+            if '=' in piece and len(piece) <= MAX_LEN and re.search(r'\d|[A-Za-z]', piece):
+                parts = [p.strip() for p in piece.split('=')]
+                if all(parts):
+                    out.append(parts)
+    return out
+
+
+def _try(text, env=None):
+    try:
+        return evaluate_poly(parse(text), env)
+    except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
+        return None
+
+
+def facts(text):
+    """Проверенные сервером равенства из записи ученика, строки для модели.
+
+    Считаем только то, что ученик написал: числовые равенства и равенства с его
+    же значениями неизвестных («P = 30»). Уравнение сами не решаем: корень был бы
+    ответом, которого ученик не писал.
+    """
+    chains = _chains(text)
+    known, clash = {}, set()
+    for parts in chains:
+        for i, part in enumerate(parts):
+            if not _NAME.match(part):
+                continue
+            for other in parts[:i] + parts[i + 1:]:
+                val = _try(other)
+                value = _const(val) if val else None
+                if value is None:
+                    continue
+                name = part.strip()
+                if name in known and known[name] != value:
+                    clash.add(name)
+                known.setdefault(name, value)
+    env = {k: v for k, v in known.items() if k not in clash}
+    out, seen = [], set()
+    for parts in chains:
+        for left, right in zip(parts, parts[1:]):
+            if _PLAIN.match(left) and _PLAIN.match(right):
+                continue  # «30 = 30»: проверять нечего
+            a, b = _try(left), _try(right)
+            used = ''
+            if a is None or b is None:
+                continue
+            if (_NAME.match(left) and _const(b) is not None) or (
+                    _NAME.match(right) and _const(a) is not None):
+                continue  # «P = 30», «Q = 100 - 60»: определение значения, а не вычисление
+            if _const(a) is None or _const(b) is None:
+                names = {n for n in (a[0], b[0]) if n}
+                if not names or any(n not in env for n in names):
+                    continue
+                a, b = _try(left, env), _try(right, env)
+                if a is None or b is None or _const(a) is None or _const(b) is None:
+                    continue
+                used = 'при ' + ', '.join('%s = %s' % (n, fmt(env[n])) for n in sorted(names)) + ' '
+            lv, rv = _const(a), _const(b)
+            key = (left, right, used)
+            if key in seen:
+                continue
+            seen.add(key)
+            shown = '%s = %s' % (left, right)
+            if lv == rv:
+                out.append('сервер проверил: %s%s%s верно'
+                           % (used, 'равенство ' if used else '', shown))
+            elif used:
+                out.append('сервер проверил: %sравенство %s неверно: слева %s, справа %s'
+                           % (used, shown, fmt(lv), fmt(rv)))
+            elif _PLAIN.match(right) or _PLAIN.match(left):
+                expr, claimed, real = (left, right, lv) if _PLAIN.match(right) else (right, left, rv)
+                out.append('сервер проверил: неверно: %s = %s, а не %s' % (expr, fmt(real), claimed))
+            else:
+                out.append('сервер проверил: неверно: %s = %s, а %s = %s'
+                           % (left, fmt(lv), right, fmt(rv)))
+            if len(out) >= MAX_FACTS:
+                return out
+    return out

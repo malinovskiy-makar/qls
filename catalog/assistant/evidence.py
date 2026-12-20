@@ -82,6 +82,11 @@ def status(folder=None):
             'ready': enabled() and counts['methods.jsonl'] > 0}
 
 
+def _span(signals, text):
+    """Самое длинное совпадение сигнала в тексте: мера специфичности карточки."""
+    return max((len(m.group(0)) for m in re.finditer(signals, text, re.I)), default=0)
+
+
 def methods_for(text, mode, limit=2, message='', tag_ids=()):
     """Карточки приёмов, чьи сигналы встретились в реплике или условии.
 
@@ -97,16 +102,21 @@ def methods_for(text, mode, limit=2, message='', tag_ids=()):
         try:
             if not signals:
                 continue
-            if message and re.search(signals, message, re.I):
-                by_message.append(card)
+            hit = re.search(signals, message, re.I) if message else None
+            if hit:
+                by_message.append((card, _span(signals, message)))
             elif re.search(signals, text or '', re.I):
-                by_text.append(card)
+                by_text.append((card, _span(signals, text or '')))
         except re.error:
             continue
     tags = {int(t) for t in tag_ids or ()}
 
-    def tagged_first(cards):
-        return sorted(cards, key=lambda c: c.get('tag_id') not in tags) if tags else cards
+    def tagged_first(found):
+        # Сначала тег задачи, потом специфичность сигнала: длинное совпадение («сдвиг
+        # кривой спроса второй группы») важнее короткого общего слова («почему», «ВВП»).
+        # Последний ключ — id: порядок строк в файле выдачу не решает (R10-мост).
+        return [c for c, _ in sorted(found, key=lambda cs: (
+            bool(tags) and cs[0].get('tag_id') not in tags, -cs[1], str(cs[0].get('id'))))]
 
     out = []
     for card in (tagged_first(by_message) + tagged_first(by_text))[:limit]:
@@ -138,6 +148,15 @@ def _same(word, tag):
     return word[:k] == tag[:k]
 
 
+#: Время года школы или смены: «весенняя школа» не равна летней.
+_SEASON_WORDS = (('весна', r'весенн|весн[аеуы]\b'), ('лето', r'летн|\bлэш\b|летом|\bлето\b'),
+                 ('осень', r'осенн|осенью'), ('зима', r'зимн|зимой'))
+
+
+def _seasons(text):
+    return {name for name, rx in _SEASON_WORDS if re.search(rx, text or '', re.I)}
+
+
 def lore_cards(text, limit=2):
     """Карточки справочника: где проверять факт. Даты из них не утверждаем.
 
@@ -152,14 +171,20 @@ def lore_cards(text, limit=2):
         for tag in set((card.get('tags') or '').lower().split()):
             freq[tag] = freq.get(tag, 0) + 1
     named = {OLYMPIAD_TAGS[w] for w in words if w in OLYMPIAD_TAGS}
-    if not named and re.search(r'\bрег\w*|муниц', text or '', re.I):
+    # «Регистрация» — не региональный этап (ревью 20.12.2026): «рег» без «истр».
+    if not named and re.search(r'\bрег(?!истр)\w*|муниц', text or '', re.I):
         named = {'vseros'}
+    asked_season = _seasons(text)
     scored = []
     for n, card in enumerate(cards):
         tags = set((card.get('tags') or '').lower().split()) - _GENERIC_TAGS
         own = {OLYMPIAD_TAGS[t] for t in tags if t in OLYMPIAD_TAGS}
         # Спросили про ВсОШ — карточки МОШ и ВП не подмешиваем.
         if named and own and not own & named:
+            continue
+        # Спросили про весеннюю школу — летние (ЛЭШ, летняя школа Олмат) не подмешиваем.
+        card_season = _seasons(' '.join([card.get('title') or '', card.get('tags') or '']))
+        if asked_season and card_season and not asked_season & card_season:
             continue
         hit = {t for t in tags if any(_same(w, t) for w in words)}
         if not hit:
@@ -202,6 +227,9 @@ def glossary(text):
     for row in path_rows:
         aliases = [a.strip().lower() for a in (row.get('aliases') or '').split(',') if a.strip()]
         hit = next((a for a in aliases if a in words), None)
+        if hit and re.search(r'(?<![а-яёa-z])%s\s+[a-zа-яё]?\d' % re.escape(hit), text or '', re.I):
+            # «Вариант B1 у меня в МОШ» — номер бланка, а не слово из словаря (ревью 20.12.2026).
+            continue
         if hit:
             out.append({'id': 'g:%s' % aliases[0], 'kind': 'glossary', 'term': hit,
                         'meaning': row.get('meaning', ''), 'note': row.get('response', '')})

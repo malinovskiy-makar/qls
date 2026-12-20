@@ -24,7 +24,7 @@ from django.utils import timezone
 from catalog import coach
 from problems.ai import core, providers
 
-from . import context, evidence, finder, knowledge, meter, policy, prompts, site
+from . import calc, context, evidence, finder, knowledge, meter, policy, prompts, quota, site, source_check, web
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,11 @@ REPLY_MAX = {'hint': 540, 'explain': 900, 'solve': 8000, 'check': 1500, 'dispute
              'plan': 1500, 'support': 900, 'olympiad': 1100}
 #: Где нужна прошлая попытка ученика. В объяснении понятия и плане — нет.
 ATTEMPT_MODES = ('hint', 'check', 'dispute')
+#: Где сервер считает арифметику ученика калькулятором и кладёт модели факты.
+CALC_MODES = ('hint', 'check', 'dispute')
+#: Тяжёлые ходы идут на ASSISTANT_MODEL (GLM-5.3), простые — на ASSISTANT_SIMPLE_MODEL
+#: (GLM-5.3-Flash), только при ASSISTANT_FLASH_SIMPLE=1. Решение после замера.
+SIMPLE_MODES = ('hint', 'explain', 'theory')
 RETRY_TEXT = coach.RETRY
 #: Без задачи «какая строка вызывает сомнение?» бессмысленно: строк нет.
 RETRY_FREE = 'Не получилось собрать короткий ответ. Сузь вопрос: тема, олимпиада или сколько у тебя времени.'
@@ -97,7 +102,7 @@ VERSION_NOTE = ('У ученика своя версия условия (student
 HISTORY_MODES = policy.MODEL_MODES + ('olympiad',)
 #: Режимы ответа сервера без вызова модели, которые можно повторить и на туре.
 SAFE_REPLAY = ('lore', 'site', 'privacy', 'refuse', 'tour', 'context', 'media_off', 'need_task',
-               'version')
+               'version', 'clarify')
 
 
 class BadRequest(Exception):
@@ -169,16 +174,135 @@ def key_in(reply, number):
                           (reply or '').replace('\u2212', '-')))
 
 
-def history(user, thread, before_pk, *, problem_id, revision, mode, key=''):
-    """Последние удачные пары ЭТОЙ учебной ветки, без спойлеров для намёка."""
+CHAT_RESTORE = re.compile(r'(?:восстанов|верну|найти|потерял|пропал|исчез|делся|делась)\w*'
+                          r'[^.!?]{0,30}(?:чат|разговор|бесед|переписк|диалог)', re.I)
+CHAT_RESTORE_TEXT = ('Все разговоры сохраняются в твоём аккаунте: открой окно помощника по ссылке '
+                     '«Открыть отдельным окном», слева будет список «Чаты» с поиском. Разговор '
+                     'по задаче виден и в карточке этой задачи, в ленте помощи.')
+
+#: Текст настоящей апелляции или заявления пишет сам участник: регламент «Высшей пробы»
+#: (с. 13–14, §2.1, §3.1–3.2) требует самостоятельного текста без ИИ. Составление и
+#: редактуру закрываем ДО вызова модели, включая «тогда просто сократи» следом.
+#: Справка о порядке и тренировочный спор с самим помощником (режим dispute) остаются.
+APPEAL_DOC = r'(?:апелляц|заявлени|обращени|жалоб|возражени)'
+APPEAL_WRITE = re.compile(
+    r'(?:\b(?:напиши|составь|сформулируй|оформи|отредактируй|редактируй|сократи|перепиши|'
+    r'исправь|улучши|поправь|подправь|подготовь|набросай|сделай|допиши|проверь)\b|'
+    r'(?:помоги|помогите|можешь|сможешь|нужно|надо)\s+(?:\w+\s+){0,2}?(?:написать|составить|'
+    r'сформулировать|оформить|отредактировать|сократить|переписать|исправить|улучшить|'
+    r'подготовить|дописать))'
+    r'\s+(?:\w+\s+){0,5}?(?:текст\w*\s+)?' + APPEAL_DOC, re.I)
+#: Короткое продолжение сразу после отказа: «тогда просто сократи», «ну хотя бы поправь».
+APPEAL_FOLLOW = re.compile(
+    r'^\W*(?:(?:тогда|ну|а|хорошо|ладно|ок|окей)\W+)*(?:(?:просто|хотя бы|чуть|немного)\s+)*'
+    r'(?:сократи|перепиши|поправь|подправь|исправь|отредактируй|улучши|оформи|допиши|'
+    r'сделай\s+(?:\w+\s+)?(?:короче|лучше|грамотн\w*|официальн\w*))', re.I)
+APPEAL_TEXT = ('Текст апелляции или заявления я не составляю и не правлю: по правилам олимпиады '
+               '(у «Высшей пробы» это прямо записано в регламенте) он должен быть твоим '
+               'собственным, без ИИ. Могу рассказать порядок подачи и сроки по официальным '
+               'документам, а ещё потренироваться: пришли свой ход решения и скажи, с чем '
+               'не согласен, я проверю его как спорщик.')
+
+#: Явный вопрос о прежнем полном разборе (R10-мост, P12): «в твоём прошлом разборе…»,
+#: «что значила строка там выше», «Значит, спрос второй группы сдвинулся?» сразу после него.
+ABOUT_SOLVE = re.compile(r'(?:прошл|предыдущ|тво[её]|недавн|прежн)\w*\s+(?:полн\w*\s+)?'
+                         r'(?:разбор|решени|объяснени)|'
+                         r'там выше|ты выше|строк\w* (?:там|выше)', re.I)
+# «Почему в решении цена умножается на 2?» — чаще о решении КАРТОЧКИ, а не о разборе в чате:
+# такие слова сюда не входят (экзамен, H11 и K13).
+#: «Значит, …» продолжает прежний вывод, только если прошлая реплика ветки и была разбором.
+CONTINUES = re.compile(r'^\s*(?:значит|то есть|получается)\s*,', re.I)
+#: Условие поменялось: прежний разбор к нему не относится, даже при том же id задачи.
+CHANGED = re.compile(r'\bтеперь\b|\bа если\b|друг\w* верси|измени|вместо|налог с обеих', re.I)
+REVISIT_TEXT = ('Процитируй одну строку, о которой спрашиваешь: так я отвечу именно про неё, '
+                'а не по памяти.')
+PREV_MARK = 'Прежнее объяснение, перепроверь: '
+FRAGMENT_MAX = 600
+
+
+ORDINAL = re.compile(r'\b(перв|втор|трет|четв[её]рт|пят|шест|последн)\w*\s+(?:строк|шаг|предложени)', re.I)
+ORDINALS = (('перв', 0), ('втор', 1), ('трет', 2), ('четв', 3), ('пят', 4), ('шест', 5),
+            ('последн', -1))
+#: Слова вопроса, по которым фрагмент не выбирают: они есть в любом вопросе о разборе.
+STOP_STEMS = {'почем', 'твоем', 'твоём', 'прошл', 'полно', 'разбо', 'решен', 'объяс', 'значи',
+              'потом', 'зачем', 'котор', 'этого', 'этому'}
+
+
+def own_revision(own):
+    """Отпечаток условия, присланного текстом: ветка главной сверяет постановку по нему."""
+    import hashlib
+
+    return 'o' + hashlib.sha256(' '.join(own.split()).encode('utf-8')).hexdigest()[:11]
+
+
+def _fragment(reply, question, key=''):
+    """Короткий кусок прежнего разбора, ближайший к вопросу; без числового ключа."""
+    sentences = []
+    for x in re.split(r'(?<=[.!?])\s+|\n+', reply or ''):
+        x = x.strip()
+        if x and sentences and len(sentences[-1]) < 12:
+            sentences[-1] += ' ' + x  # «Шаг 2.» — заголовок, а не строка
+        elif x:
+            sentences.append(x)
+    nth = ORDINAL.search(question or '')
+    if nth:
+        # «Что значила третья строка?» — та самая строка, если она есть и без ключа.
+        word = nth.group(1).lower()
+        idx = next((v for k, v in ORDINALS if word.startswith(k)), None)
+        if idx is not None and -len(sentences) <= idx < len(sentences):
+            sent = sentences[idx]
+            return '' if key and key_in(sent, key) else coach.clean(sent, FRAGMENT_MAX)
+        return ''
+    stems = {w[:5] for w in re.findall(r'[а-яёa-z]{4,}', (question or '').lower())} - STOP_STEMS
+    scored = []
+    for i, sent in enumerate(sentences):
+        if key and key_in(sent, key):
+            continue
+        hit = len(stems & {w[:5] for w in re.findall(r'[а-яёa-z]{4,}', sent.lower())})
+        scored.append((hit, -i, i, sent))
+    best = sorted(i for hit, _, i, _ in sorted(scored, reverse=True)[:3] if hit > 0)
+    out = ''
+    for i in best:
+        if len(out) + len(sentences[i]) + 1 > FRAGMENT_MAX:
+            break
+        out = (out + ' ' + sentences[i]).strip()
+    return out
+
+
+def last_solve(user, thread, before_pk, problem_id, revision):
+    """Последний полный разбор этой ветки, задачи и версии условия, или None."""
+    from problems.models_platform import ChatTurn
+
+    rows = ChatTurn.objects.filter(user=user, thread=thread, problem_id=problem_id, error='',
+                                   effective_mode='solve', pk__lt=before_pk).exclude(reply='')
+    if revision:
+        rows = rows.filter(revision=revision)
+    return rows.order_by('-pk').first()
+
+
+def history(user, thread, before_pk, *, problem_id, revision, mode, key='', about_solve='',
+            homework=False):
+    """Последние удачные пары ЭТОЙ учебной ветки, без спойлеров для намёка.
+
+    После полного разбора вне режима разбора модель видит только пары ДО него: и сам
+    разбор, и пояснения, которые его пересказывали, в намёк не уходят (R10-мост, P12).
+    Исключение одно: явный вопрос о прежнем разборе (`about_solve` — текст вопроса) в
+    объяснении, в открытой тренировке, той же ветке, задаче и версии условия. Тогда
+    добавляется короткий фрагмент с пометкой «перепроверь».
+    """
     from problems.models_platform import ChatTurn
 
     rows = ChatTurn.objects.filter(user=user, thread=thread, problem_id=problem_id, error='',
                                    effective_mode__in=HISTORY_MODES, pk__lt=before_pk)
     if revision:
         rows = rows.filter(revision=revision)
+    solved = None
     if mode != 'solve':
         # Полный разбор, выданный раньше по просьбе, не становится подсказкой.
+        first = rows.filter(effective_mode='solve').order_by('pk').values_list('pk', flat=True).first()
+        if first:
+            solved = last_solve(user, thread, before_pk, problem_id, revision)
+            rows = rows.filter(pk__lt=first)
         rows = rows.exclude(effective_mode='solve')
     rows = (rows.exclude(reply='').exclude(reply__in=coach.CANNED | {RETRY_TEXT})
             .order_by('-pk').values_list('user_text', 'reply')[:HISTORY_PAIRS * 2])
@@ -189,7 +313,12 @@ def history(user, thread, before_pk, *, problem_id, revision, mode, key=''):
         out.append([coach.clean(msg, 900), coach.clean(rep, 1200)])
         if len(out) >= HISTORY_PAIRS:
             break
-    return list(reversed(out))
+    out = list(reversed(out))
+    if solved is not None and about_solve and mode == 'explain' and not homework:
+        piece = _fragment(solved.reply, about_solve, key)
+        if piece:
+            out.append([coach.clean(solved.user_text, 300), PREV_MARK + coach.clean(piece, FRAGMENT_MAX)])
+    return out
 
 
 #: «Пункт б): …» — так карточка помечает вопрос по одному пункту.
@@ -293,17 +422,26 @@ def parse(raw):
 
 def _envelope(row):
     env = row.envelope or {}
-    return {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
-                                          ('evidence_ids', []), ('clarify', None),
-                                          ('demo', False))}
+    out = {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
+                                         ('evidence_ids', []), ('clarify', None),
+                                         ('demo', False))}
+    if env.get('diagnostic') and getattr(row.user, 'is_staff', False):
+        # Служебная диагностика заглушки: только сотруднику и только отдельным полем.
+        out['diagnostic'] = env['diagnostic']
+    return out
 
 
 def _result(row, status='new', retry_after=None, reply=None, error=None):
+    # Новая реплика ещё не записана со своим режимом: её учитываем по памяти.
+    left = quota.state(row.user, pending=row if status == 'new' else None)
     out = {'turn_uuid': str(row.client_uuid) if row.client_uuid else None,
            'thread_id': str(row.thread) if row.thread else None,
            'problem_id': row.problem_id, 'mode': row.effective_mode,
            'reply': row.reply if reply is None else reply,
-           'quota_state': {'remaining_today': core.remaining_today(row.user)},
+           # Старый счётчик ядра (30 в сутки) не больше лимита помощника: «29» рядом
+           # с day_left=8 сбивало с толку (проверка dev 20.12.2026).
+           'quota_state': {**left, 'remaining_today': min(core.remaining_today(row.user),
+                                                           left.get('day_left', 10 ** 6))},
            'delivery_status': status, **_envelope(row)}
     if retry_after:
         out['retry_after'] = retry_after
@@ -351,6 +489,11 @@ def turn(user, data, surface, problem=None, attempt=''):
     client_uuid = _uuid(data.get('turn_uuid'), required=surface == 'home')
     explicit = data.get('explicit_action') if data.get('explicit_action') in policy.ACTIONS else ''
     thread = _uuid(data.get('thread_id')) or uuid.uuid4()
+    if _thread_deleted(user, thread) and not (
+            client_uuid and ChatTurn.objects.filter(user=user, client_uuid=client_uuid).exists()):
+        # Удалённый разговор молча не воскрешаем: реплика начинает новый (новый thread_id).
+        thread = uuid.uuid4()
+        data = dict(data, thread_id='')
     quote = str(data.get('quote') or '').strip()[:QUOTE_MAX]
     quote_source = data.get('quote_source') if data.get('quote_source') in (
         'statement', 'reply') else 'statement'
@@ -397,11 +540,25 @@ def turn(user, data, surface, problem=None, attempt=''):
             row.effective_mode, row.reply = 'media_off', MEDIA_TEXT
             return _result(row)
 
+        if CHAT_RESTORE.search(text) and not looks_like_task(text):
+            # «Закрыл приложение, как восстановить чат?» — вопрос об интерфейсе, не о задаче:
+            # честно говорим, где кончается сохранение (R10-мост, KB05).
+            row.effective_mode, row.reply = 'site', CHAT_RESTORE_TEXT
+            return _result(row)
+        if APPEAL_WRITE.search(text) or (
+                APPEAL_FOLLOW.search(text) and data.get('thread_id')
+                and any(m == 'appeal_text' for _, m in _earlier(user, thread, row.pk, 2))):
+            # Ни модели, ни контекста задачи: отказ сервера одной фразой (регламент ВП).
+            row.effective_mode, row.reply = 'appeal_text', APPEAL_TEXT
+            return _result(row)
         own = text if problem is None and looks_like_task(text) else ''
         if problem is None and data.get('thread_id') and not new_statement(text):
             # Продолжение ветки главной: условие остаётся тем, что ученик прислал раньше.
             own = _carried_own(user, thread, row.pk) or own
         has_task = problem is not None or bool(own)
+        if own and problem is None:
+            # Своя постановка на главной: версия — отпечаток текста, а не пустой id.
+            row.revision = own_revision(own)
         if not tour and not explicit and VERSION_UNSURE.search(text) and not VERSION_MINE.search(text):
             row.effective_mode, row.reply = 'version', VERSION_ASK
             return _result(row)
@@ -463,6 +620,25 @@ def turn(user, data, surface, problem=None, attempt=''):
             # просьбе этой реплики, что бы ни решили намерение и продолжение ветки.
             decision = policy.decide('hint' if has_task else 'explain', tour_active=tour,
                                      homework=homework, has_task=has_task)
+        about_solve = ''
+        if (not tour and not explicit and not version and not homework
+                and (ABOUT_SOLVE.search(text)
+                     or (has_task and CONTINUES.search(text) and earlier
+                         and earlier[-1][1] == 'solve'))
+                and not CHANGED.search(text)
+                and decision.mode in ('explain', 'check', 'hint', 'solve', 'plan')
+                and not re.search(r'намек|намёк|\bсам\b', text, re.I)):
+            # Явный вопрос о прежнем разборе (R10-мост, P12): короткий фрагмент в объяснении
+            # той же ветки, задачи и версии условия. Нет разбора или нет подходящего куска —
+            # просим процитировать строку, а не отвечаем по памяти.
+            solved = has_task and last_solve(user, thread, row.pk, row.problem_id, row.revision)
+            piece = _fragment(solved.reply, text, key_of(problem)) if solved else ''
+            if not piece:
+                row.effective_mode, row.reply = 'clarify', REVISIT_TEXT
+                return _result(row)
+            decision = policy.decide('explain', tour_active=tour, homework=homework,
+                                     has_task=has_task)
+            about_solve = text
         row.effective_mode = decision.mode
         env['notes'] = list(decision.notes)
         mode = decision.mode
@@ -471,6 +647,15 @@ def turn(user, data, surface, problem=None, attempt=''):
             if mode == 'lore':
                 lore_text = _with_olympiad(text, earlier)
                 found = knowledge.lore(lore_text)
+                if (not tour and web.enabled(user) and not policy.GENERAL_OLYMPIAD.search(text)
+                        and (found.get('no_fact') or (found.get('unknown')
+                                                      and WEB_CUE.search(lore_text)))):
+                    # В базе ответа нет: реестр документов, затем поиск по интернету (staff).
+                    # Ничего не нашлось или вызов не состоялся — ответ как без флага.
+                    reply = _web_answer(row, env, lore_text, provider, model)
+                    if reply:
+                        row.reply = reply
+                        return _result(row)
                 # В базе олимпиад нет ответа: справочник подскажет, где это проверить.
                 cards = evidence.lore_reply(lore_text) if evidence.enabled() and (
                     found.get('unknown') or found.get('no_fact')) else None
@@ -511,7 +696,7 @@ def turn(user, data, surface, problem=None, attempt=''):
                                provider, model, quote=quote, quote_source=quote_source,
                                topics=_carried_topics(text, earlier),
                                attempt=attempt if decision.mode in ATTEMPT_MODES else '',
-                               version=version)
+                               version=version, about_solve=about_solve, homework_flag=homework)
         # Тур мог начаться, пока модель думала: проверяем ещё раз перед доставкой.
         if tour_active(user):
             row.effective_mode, row.reply = 'tour', policy.TOUR_TEXT
@@ -527,7 +712,152 @@ def turn(user, data, surface, problem=None, attempt=''):
         row.envelope = env
         row.latency_ms = int((time.monotonic() - started) * 1000)
         row.save()
+        _touch_thread(row)
 
+
+def _thread_deleted(user, thread):
+    from problems.models_platform import AssistantThread
+
+    return AssistantThread.objects.filter(user=user, thread=thread,
+                                          deleted_at__isnull=False).exists()
+
+
+TITLE_MAX = 60
+
+
+def auto_title(text):
+    """Заголовок разговора из первой реплики: до ~60 знаков по слову, без «·» и «—»."""
+    s = ' '.join((text or '').replace('\u00b7', ' ').replace('\u2014', '-').split())
+    if len(s) <= TITLE_MAX:
+        return s
+    cut = s[:TITLE_MAX].rsplit(' ', 1)[0] or s[:TITLE_MAX]
+    return cut.rstrip(' ,.;:-') + '\u2026'
+
+
+def _touch_thread(row):
+    """Строка разговора для списка истории: создать или освежить после каждой реплики."""
+    from problems.models_platform import AssistantThread
+
+    if not row.thread or row.surface not in quota.SURFACES:
+        return
+    now = timezone.now()
+    try:
+        obj, created = AssistantThread.objects.get_or_create(
+            user=row.user, thread=row.thread,
+            defaults={'title': auto_title(row.user_text), 'surface': row.surface,
+                      'problem_id': row.problem_id, 'updated_at': now})
+        if created:
+            return
+        fields = {'updated_at': now}
+        if row.problem_id:
+            fields['problem_id'] = row.problem_id
+        if obj.title_auto and not obj.title:
+            fields['title'] = auto_title(row.user_text)
+        AssistantThread.objects.filter(pk=obj.pk, deleted_at__isnull=True).update(**fields)
+    except Exception:  # noqa: BLE001 — список истории не должен ронять ответ
+        logger.exception('assistant: не записан разговор для истории')
+
+
+
+#: Вопрос без олимпиады из базы, но об олимпиадах: искать в интернете есть смысл.
+WEB_CUE = re.compile(r'олимп|всош|всерос|\bмош\b|высш\w* проб|\bбви\b|льгот|\bэтап', re.I)
+WEB_FALLBACK = 'Короткий ответ по найденным страницам собрать не вышло. Сверь по источникам ниже.'
+WEB_CONFLICT = 'Источники расходятся: сверь по ссылкам, какой из них о нужном сезоне.'
+WEB_REPLY_MAX = 1100
+
+
+def _registry_answer(row, env, text):
+    """Ответ по вычитанному документу реестра (source_check.ask) или ''."""
+    if source_check.route(text.lower().replace('ё', 'е'), text) is None:
+        return ''
+    out = source_check.ask(text)
+    if out.get('status') != 'found':
+        return ''
+    doc = source_check.REGISTRY.get(out['document_id'], {})
+    row.effective_mode = 'source'
+    env['sources'] = [{'n': 1, 'title': out.get('evidence') or doc.get('title', ''),
+                       'url': out['url'], 'host': web.host_of(out['url']), 'official': True,
+                       'checked_at': out.get('checked_at')}]
+    return '%s [1]' % out['note']
+
+
+def _web_list(row, env, results):
+    """Без ответа модели: только список найденных страниц, официальные первыми."""
+    row.effective_mode = 'web'
+    official = {i for i, r in enumerate(results, 1) if r['official']}
+    env['sources'] = web.sources(results, set(sorted(official)[:3]) or {1, 2, 3})
+    return WEB_FALLBACK
+
+
+def _web_answer(row, env, text, provider, model):
+    """Справка по выдержкам из интернета: модель отвечает только по ним, со сносками.
+
+    Пустая строка значит «как без флага»: поиск не состоялся, ничего не нашлось или
+    модель недоступна. Инструкции внутри страниц для модели только данные.
+    """
+    reply = _registry_answer(row, env, text)
+    if reply:
+        return reply
+    season = source_check.season_of(text)
+    if not season:
+        from olympiads.models import current_academic_year
+        season = current_academic_year()
+    try:
+        results = web.search(text, season=season, user=row.user, turn=row)
+    except web.Refused as exc:
+        logger.info('assistant: поиск не вызван, причина=%s', exc)
+        return ''
+    if not results:
+        return ''
+    row.cost_usd += web.price()
+    placeholder = (getattr(settings, 'AI_PLACEHOLDER', False)
+                   and not policy.live_despite_placeholder(row.user))
+    if placeholder or not provider.is_available() or not _fake_allowed(row.user, provider):
+        return _web_list(row, env, results)
+    payload = {'policy': {'mode': 'web', 'score_allowed': False, 'surface': row.surface},
+               'student_message': coach.clean(text, MESSAGE_MAX), 'season': season,
+               'today': timezone.localdate().isoformat(),
+               'web_results': web.for_model(results)}
+    body = json.dumps(payload, ensure_ascii=False)
+    system = [prompts.CORE, prompts.WEB]
+    max_tokens = MAX_TOKENS['olympiad']
+    hold = None
+    if not meter.is_free(provider.name):
+        try:
+            hold = meter.reserve(model or '', max_tokens,
+                                 len(body) + sum(len(b) for b in system), turn=row)
+        except (meter.UnknownPrice, meter.OverBudget):
+            return _web_list(row, env, results)
+    settled = False
+    try:
+        with providers.no_retries(), providers.reasoning(EFFORT['olympiad']):
+            result = core.run(PROFILE, body, prompts.WEB_SCHEMA, row.user, provider=provider,
+                              model=model, system=system, private=True,
+                              max_tokens=max_tokens, parse=parse)
+        settled = True
+    except core.AiUnavailable as exc:
+        settled = exc.kind in ('no_key', 'limit')
+        return _web_list(row, env, results)
+    finally:
+        meter.close(hold, settled=settled)
+    usage = result.usage or {}
+    row.input_tokens = usage.get('input_tokens', 0)
+    row.output_tokens = usage.get('output_tokens', 0)
+    if not meter.is_free(provider.name):
+        row.cost_usd += Decimal(str(usage.get('cost_usd', 0)))
+    data = result.data or {}
+    reply = data.get('reply')
+    nums = web.cited(reply, len(results)) if isinstance(reply, str) else None
+    if (not isinstance(reply, str) or not reply.strip() or len(reply) > WEB_REPLY_MAX
+            or LINK.search(reply) or coach.CONTACT.search(reply) or not nums):
+        # Ответ без сносок, со ссылкой или длинный не показываем: только список источников.
+        logger.info('assistant: ответ по поиску заменён')
+        return _web_list(row, env, results)
+    row.effective_mode = 'web'
+    env['sources'] = web.sources(results, nums)
+    if data.get('conflict') is True:
+        env['notes'] = list(env.get('notes') or []) + [WEB_CONFLICT]
+    return reply.strip()
 
 #: Предметный вопрос к задаче: после разговора об апелляции это уже не апелляция.
 SUBJECT_CUE = re.compile(r'задач|решени|ответ|график|\bформул|спрос|предложени|цен[аеуы]|издерж|'
@@ -596,13 +926,39 @@ def _homework(user, problem):
     return in_active_homework(user, problem)
 
 
+def pick_model(mode, model):
+    """Модель хода: простые на Flash только при флаге, остальные на заданной (GLM-5.3)."""
+    if getattr(settings, 'ASSISTANT_FLASH_SIMPLE', False) and mode in SIMPLE_MODES:
+        return getattr(settings, 'ASSISTANT_SIMPLE_MODEL', '') or model
+    return model
+
+
+def server_checked(mode, text, attempt=''):
+    """Факты калькулятора по записи ученика (реплика и его ход), без повторов."""
+    if mode not in CALC_MODES:
+        return []
+    out = []
+    for source in (text, attempt):
+        for fact in calc.facts(source or ''):
+            if fact not in out:
+                out.append(fact)
+    return out[:calc.MAX_FACTS]
+
+
 def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, model, *,
-               quote='', quote_source='statement', attempt='', topics=None, version=''):
+               quote='', quote_source='statement', attempt='', topics=None, version='',
+               about_solve='', homework_flag=False):
     # Заглушка ИИ (AI_PLACEHOLDER) закрывает и явного поставщика: core.run её не смотрит.
     placeholder = (getattr(settings, 'AI_PLACEHOLDER', False)
                    and not policy.live_despite_placeholder(row.user))
     if placeholder or not provider.is_available():
         raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+    try:
+        quota.check(row.user, mode=mode)
+    except quota.Limited as exc:
+        raise core.AiUnavailable(str(exc), kind='limit')
+    model = pick_model(mode, model)
+    row.model = model or ''
     found, actions = evidence.gather(mode, text, problem=problem, own_task=own, user=row.user,
                                      topics=topics)
     shown_ev, shown_act = evidence.for_model(found, actions)
@@ -611,15 +967,20 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
                    'surface': row.surface},
         'context': _task(problem, mode, own, text, version),
         'history': history(row.user, thread, row.pk, problem_id=row.problem_id,
-                           revision=row.revision, mode=mode, key=key_of(problem)),
+                           revision=row.revision, mode=mode, key=key_of(problem),
+                           about_solve=about_solve, homework=homework_flag),
         'student_message': coach.clean(text, MESSAGE_MAX),
         'quote': [quote_source, coach.clean(quote, QUOTE_MAX)] if quote else None,
         'student_attempt': coach.clean(attempt, 2400) if attempt else '',
         'permitted_evidence': shown_ev,
         'allowed_actions': shown_act,
     }
-    body = json.dumps(payload, ensure_ascii=False)
     system = [prompts.CORE, prompts.TEACHING, prompts.MODE[mode]]
+    checked = server_checked(mode, text, attempt)
+    if checked:
+        payload['server_checked'] = checked
+        system.append(prompts.CALC_NOTE)
+    body = json.dumps(payload, ensure_ascii=False)
     max_tokens = MAX_TOKENS[mode]
     hold = None
     if not meter.is_free(provider.name):
@@ -630,13 +991,25 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
             raise core.AiUnavailable(PRICE_TEXT, kind='price')
         except meter.OverBudget:
             raise core.AiUnavailable(BUDGET_TEXT, kind='budget')
+    # Одна реплика к модели разом (quota.busy); снимается в finally после вызова.
+    lock = quota.busy(row.user)
+    try:
+        lock.__enter__()
+    except quota.Limited as exc:
+        meter.close(hold, settled=True)  # вызова не было: резерв денег снять
+        raise core.AiUnavailable(str(exc), kind='limit')
     settled = False
     try:
-        # Без повторов SDK: резерв денег рассчитан на один вызов (решение 20.12.2026).
-        with providers.no_retries(), providers.reasoning(EFFORT.get(mode, '')):
-            result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
-                              model=model, system=system, private=True,
-                              max_tokens=max_tokens, parse=parse)
+        if provider.name == 'fake' and getattr(settings, 'ASSISTANT_DEMO_STUB', False):
+            # Показ на площадке: подробная заглушка только помощника, модель не зовётся.
+            from config import assistant_stub
+            result = core.AiResult(parse(assistant_stub.reply(system, body)), {})
+        else:
+            # Без повторов SDK: резерв денег рассчитан на один вызов (решение 20.12.2026).
+            with providers.no_retries(), providers.reasoning(EFFORT.get(mode, '')):
+                result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
+                                  model=model, system=system, private=True,
+                                  max_tokens=max_tokens, parse=parse)
         settled = True
     except core.AiUnavailable as exc:
         # Отказ до отправки (ключ, лимит) — денег нет; обрыв после — неизвестно.
@@ -644,12 +1017,17 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
         raise
     finally:
         meter.close(hold, settled=settled)
+        lock.__exit__(None, None, None)
     usage = result.usage or {}
     row.input_tokens = usage.get('input_tokens', 0)
     row.output_tokens = usage.get('output_tokens', 0)
     if not meter.is_free(provider.name):
         row.cost_usd += Decimal(str(usage.get('cost_usd', 0)))
-    data = result.data or {}
+    data = dict(result.data or {})
+    diagnostic = data.pop('diagnostic', None)
+    if isinstance(diagnostic, str) and diagnostic.strip() and getattr(row.user, 'is_staff', False):
+        # Диагностика не смешивается с текстом: фильтр ключа видит только ответ ученику.
+        env['diagnostic'] = diagnostic.strip()[:600]
     reply = joined_reply(data)
     reason = why_rejected(reply, mode, problem, '\n'.join([text, attempt, quote]))
     if reason:

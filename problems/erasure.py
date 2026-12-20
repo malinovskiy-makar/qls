@@ -221,12 +221,14 @@ def erase_chat(user):
     `erase_user`. Строки удаляются в транзакции, файлы – после неё.
     Возвращает {'rows': число строк, 'files': число файлов}.
     """
-    from problems.models_platform import ChatAttachment, ChatTurn
+    from problems.models_platform import AssistantThread, ChatAttachment, ChatTurn
 
     paths = chat_file_paths(user)
     with transaction.atomic():
         rows = ChatTurn.objects.filter(user=user).delete()[0]
         rows += ChatAttachment.objects.filter(user=user).delete()[0]
+        # Заголовок разговора сделан из реплики ученика: уходит вместе с ней.
+        rows += AssistantThread.objects.filter(user=user).delete()[0]
     deleted, _missing, _failed = delete_files(paths)
     return {'rows': rows, 'files': deleted}
 

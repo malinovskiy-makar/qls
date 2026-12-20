@@ -186,13 +186,104 @@
     });
   }
 
+  /* ── Карточка помощника (MVP 20.12.2026): вкладки и ширина панели ────────
+     Только при `policy.enabled` (сервер рисует разметку лишь тогда). */
+  /* Вкладки «Подсказки | Спросить ИИ»: лента одна, вкладка только прячет чужие
+     карточки через `data-tab` у панели (stol.css). Поле ввода не пересоздаётся. */
+  function bindSeg(t) {
+    var panel = t.root.querySelector('.help-panel[data-tab]');
+    var tabs = panel ? Array.prototype.slice.call(panel.querySelectorAll('[role="tab"][data-tab-to]')) : [];
+    if (!panel || !tabs.length) return;
+    t.tab = function (name) {
+      if (name !== 'hints' && name !== 'ai') return;
+      panel.setAttribute('data-tab', name);
+      /* Вкладка подсказок без единой подсказки показывает лестницу: иначе она пустая. */
+      var ladder = t.$('help-ladder'), feed = t.$('help-feed');
+      if (name === 'hints' && ladder && feed && !feed.querySelector('.feed-hint')) ladder.hidden = false;
+      var body = t.$('help-body');
+      if (body && body.getAttribute('role') === 'tabpanel') body.setAttribute('aria-labelledby', 'seg-' + name);
+      tabs.forEach(function (b) {
+        var on = b.getAttribute('data-tab-to') === name;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+      });
+    };
+    t.tab(panel.getAttribute('data-tab'));
+    tabs.forEach(function (b, i) {
+      if (!once(b)) return;
+      b.addEventListener('click', function () { t.tab(b.getAttribute('data-tab-to')); });
+      b.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        var next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+        t.tab(next.getAttribute('data-tab-to'));
+        next.focus();
+      });
+    });
+  }
+
+  /* Ручка ширины панели помощи: 340–560 px, по умолчанию 392; двойной щелчок
+     возвращает 392, стрелки двигают по 24 px. Ширина — переменная `--help-w`
+     у корня документа (переживает подмену задачи) и запоминается в браузере. */
+  var HELP_W_KEY = 'weco_help_w', HELP_W = 392, HELP_MIN = 340, HELP_MAX = 560;
+  function clampW(w) { return Math.max(HELP_MIN, Math.min(HELP_MAX, Math.round(w))); }
+  function bindGrip(t) {
+    var grip = t.$('help-grip');
+    if (!grip || !once(grip)) return;
+    function apply(w, keep) {
+      w = clampW(w);
+      /* На корне документа: её читают и `.desk`, и кнопки угла (Telegram), что вне стола. */
+      document.documentElement.style.setProperty('--help-w', w + 'px');
+      grip.setAttribute('aria-valuenow', String(w));
+      if (keep) { try { localStorage.setItem(HELP_W_KEY, String(w)); } catch (e) { /* приватное окно */ } }
+      return w;
+    }
+    var saved = HELP_W;
+    try { saved = Number(localStorage.getItem(HELP_W_KEY)) || HELP_W; } catch (e) { /* приватное окно */ }
+    var width = apply(saved, false);
+    var drag = null;
+    grip.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      drag = { right: grip.closest('.help-panel').getBoundingClientRect().right };
+      grip.setPointerCapture(e.pointerId);
+      grip.classList.add('on');
+      document.body.classList.add('stol-resizing');
+    });
+    grip.addEventListener('pointermove', function (e) {
+      if (drag) width = apply(drag.right - e.clientX, false);
+    });
+    function stop() {
+      if (!drag) return;
+      drag = null;
+      grip.classList.remove('on');
+      document.body.classList.remove('stol-resizing');
+      width = apply(width, true);
+    }
+    grip.addEventListener('pointerup', stop);
+    grip.addEventListener('pointercancel', stop);
+    grip.addEventListener('dblclick', function () { width = apply(HELP_W, true); });
+    grip.addEventListener('keydown', function (e) {
+      var d = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
+      if (e.key === 'Home') d = HELP_MAX - width;
+      if (e.key === 'End') d = HELP_MIN - width;
+      if (!d) return;
+      e.preventDefault();
+      width = apply(width + d, true);
+    });
+  }
+
   /* ── Помощь: лестница, лента, «что уже использовано» ─────────────────── */
   function bindHelp(t) {
     var feed = t.$('help-feed'), ladder = t.$('help-ladder'), used = t.$('help-used');
     var hintBtn = t.$('hint-btn');
     if (!feed || !once(feed)) return;
     t.hintsOpened = feed.querySelectorAll('.feed-hint').length;
-    t.solutionShown = !!feed.querySelector('.feed-sol');
+    /* Карточка помощника (MVP 20.12.2026): решение живёт под условием, в `#sol-feed`. */
+    var solFeed = t.$('sol-feed'), solBtn = t.$('solbtn');
+    t.solZone = !!solFeed;
+    t.solutionShown = !!(solFeed || feed).querySelector('.feed-sol');
     /* Прокрутка — только внутри ленты: `scrollIntoView` двигал бы и страницу. */
     var body = t.$('help-body');
     t.reveal = function (card) {
@@ -211,6 +302,8 @@
       var total = Number(used.getAttribute('data-total')) || 0, parts = [];
       if (t.hintsOpened) parts.push('подсказок ' + t.hintsOpened + ' из ' + total);
       if (t.solutionShown) parts.push('решение');
+      var segN = t.$('seg-hints-n');
+      if (segN) segN.textContent = t.hintsOpened + '/' + total;
       /* С заглавной (24.09.2026): «Подсказок 4 из 4 · решение», «Решение». */
       var line = parts.length ? parts.join(', ') : 'пока ничем не пользовались';
       used.textContent = line.charAt(0).toUpperCase() + line.slice(1);
@@ -260,6 +353,7 @@
        Решения в разметке нет: оно приходит запросом после «Открыть». */
     t.askSolution = function () {
       if (t.cfg.guest) { t.invite(); return; }
+      if (solFeed) { askSolutionHere(); return; }
       if (t.solutionShown) { var s = feed.querySelector('.feed-sol'); t.reveal(s); return; }
       if (feed.querySelector('.feed-confirm')) return;
       var box = tpl(t.root, 'help-confirm-tpl');
@@ -275,8 +369,35 @@
       });
       box.querySelector('[data-confirm="no"]').addEventListener('click', function () { box.remove(); });
     };
+    /* Карточка помощника: подтверждение и решение — под условием, на месте
+       кнопки. Запрос и учёт просмотра те же, что у ступени в панели. */
+    function askSolutionHere() {
+      var shown = solFeed.querySelector('.feed-sol');
+      if (shown) { shown.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+      if (solFeed.querySelector('.feed-confirm')) return;
+      var box = tpl(t.root, 'help-confirm-tpl');
+      if (!box) return;
+      solFeed.appendChild(box);
+      if (solBtn) solBtn.hidden = true;
+      box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      var yes = box.querySelector('[data-confirm="yes"]');
+      yes.focus({ preventScroll: true });
+      yes.addEventListener('click', function () {
+        box.remove();
+        post(t.cfg.solutionUrl, {}).then(function (d) {
+          var sol = d && d.html ? fromHtml(d.html) : null;
+          if (!sol) { if (solBtn) solBtn.hidden = false; t.say('Не удалось открыть решение, попробуйте ещё раз.'); return; }
+          shownSolution(sol);
+        }).catch(function () { if (solBtn) solBtn.hidden = false; t.say('Не удалось открыть решение, попробуйте ещё раз.'); });
+      });
+      box.querySelector('[data-confirm="no"]').addEventListener('click', function () {
+        box.remove();
+        if (solBtn) { solBtn.hidden = false; solBtn.focus({ preventScroll: true }); }
+      });
+    }
     function shownSolution(sol) {
-      math(t.feed(sol));
+      if (solFeed) { solFeed.appendChild(sol); math(sol); if (solBtn) solBtn.hidden = true; }
+      else math(t.feed(sol));
       t.solutionShown = true;
       t.solutionViewedBefore = !t.submitted;
       var solBtn = t.$('sol-btn'); if (solBtn) solBtn.hidden = true;
@@ -332,7 +453,10 @@
     });
   }
   function step(t, what) {
+    /* Решение в карточке помощника — под условием: панель помощи не открываем. */
+    if (what === 'sol' && t.solZone) { if (t.askSolution) t.askSolution(); return; }
     if (window.weco.stol && weco.stol.openPanel) weco.stol.openPanel('help');
+    if (t.tab) t.tab(what === 'ai' ? 'ai' : (what === 'hint' || what === 'part') ? 'hints' : null);
     if (what === 'hint' && t.askHint) t.askHint();
     else if (what === 'sol' && t.askSolution) t.askSolution();
     else if (what === 'part' && t.askPart) t.askPart();
@@ -433,6 +557,26 @@
        этой задачи из журнала (ниже), иначе новая (ADR 0182). */
     var urlThread = (location.search.match(/[?&]thread=([0-9a-f-]{36})/i) || [])[1];
     var thread = urlThread || uid();
+    /* «Открыть в окне помощника» (карточка помощника): тот же разговор в окне.
+       Номер беседы — только настоящий: из адреса, журнала или ответа сервера. */
+    var threadReal = !!urlThread;
+    function paintWin() {
+      var win = t.$('win-link');
+      if (!win) return;
+      var base = t.cfg.assistantWindowUrl || '/assistant/';
+      win.href = base + '?problem=' + encodeURIComponent(t.cfg.problemId)
+        + (threadReal ? '&thread=' + encodeURIComponent(thread) : '');
+    }
+    paintWin();
+    if (urlThread && t.tab) t.tab('ai');
+    /* Пришли из разговора на главной: ссылка обратно, разговор там восстановит sessionStorage. */
+    var usedEl = document.getElementById('help-used');
+    if (urlThread && usedEl && !document.getElementById('help-back')) {
+      var back = document.createElement('a');
+      back.id = 'help-back'; back.className = 'help-back'; back.href = '/#ask';
+      back.textContent = '← Назад к разговору на главной';
+      usedEl.parentNode.appendChild(back);
+    }
     /* Ссылки действий помощника: только свои адреса, текстом. */
     function actionLinks(box, actions) {
       (actions || []).forEach(function (a) {
@@ -566,6 +710,8 @@
           rich(wait, reply);
           actionLinks(wait, d.actions);
           if (d.thread_id) thread = d.thread_id;
+          threadReal = true;
+          paintWin();
           t.reveal(wait);
           if (d.note) {
             var line = document.createElement('div');
@@ -623,8 +769,11 @@
     }
     /* Без согласия на помощника любой вход в него (плитка «Спросить ИИ», «про
        этот пункт», «почему так», «Обсудить с ИИ») только показывает блок
-       согласия: поле ввода не открывается и запрос не уходит. */
+       согласия: поле ввода не открывается и запрос не уходит.
+       Каждый вход сначала открывает вкладку ИИ (карточка помощника): и поле,
+       и блок согласия живут в ней. */
     function blocked() {
+      if (t.tab) t.tab('ai');
       if (t.consent && t.consent.needed()) { t.consent.show(); return true; }
       return false;
     }
@@ -652,10 +801,11 @@
             bubble(true, turn.message, { files: turn.attachments, quote: turn.quote });
             var old = bubble(false, turn.reply);
             if (old) actionLinks(old, turn.actions);
-            if (turn.thread && !urlThread) thread = turn.thread;
+            if (turn.thread && !urlThread) { thread = turn.thread; threadReal = true; }
             history.push({ role: 'me', text: turn.message }, { role: 'ai', text: turn.reply });
           });
           history = history.slice(-HISTORY_LIMIT);
+          paintWin();
         })
         .catch(function () { /* без истории поле работает как раньше */ });
     }
@@ -899,12 +1049,14 @@
       var line = t.$('sv-limit'), num = t.$('sv-remaining');
       if (!line || !num || n === undefined || n === null) return;
       num.textContent = n;
-      line.hidden = n > t.cfg.limitWarnAt;
+      line.hidden = n > t.cfg.limitWarnAt && !t.cfg.assistantCard;
     };
     cur = t;
     bindBar(t);
     bindTags(t);
     bindHow(t);
+    bindSeg(t);
+    bindGrip(t);
     bindHelp(t);
     bindTip(t);
     bindConsent(t);

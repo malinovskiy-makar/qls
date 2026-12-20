@@ -23,9 +23,10 @@
   <button type="button" class="stol-strip-btn" data-stol="help" aria-label="Открыть помощь" title="Помощь (])">{% include '_icon.html' with name='chevron_left' %}</button>
   {% if hint_total %}<button type="button" class="stol-strip-btn" data-help-open="hint" aria-label="Подсказка" title="Подсказка"{% if not hints_left %} hidden{% endif %}>{% include '_icon.html' with name='bulb' %}<span class="stol-strip-badge" id="strip-hints">{{ hints_left }}</span></button>{% endif %}
   {% if chat_available %}<button type="button" class="stol-strip-btn" data-help-open="ai" aria-label="Спросить ИИ" title="Спросить ИИ">{% include '_icon.html' with name='sparkle' %}</button>{% endif %}
-  {% if sol.has_any and not test %}<button type="button" class="stol-strip-btn" data-help-open="sol" aria-label="Решение" title="Решение">{% include '_icon.html' with name='book' %}</button>{% endif %}
+  {% if sol.has_any and not test and not assistant_card %}<button type="button" class="stol-strip-btn" data-help-open="sol" aria-label="Решение" title="Решение">{% include '_icon.html' with name='book' %}</button>{% endif %}
 </nav>
-<aside class="help-panel" aria-label="Помощь по задаче">
+<aside class="help-panel" aria-label="Помощь по задаче"{% if help_seg %} data-tab="{{ help_tab }}"{% endif %}>
+  {% if assistant_card %}{% comment %}Ручка ширины панели (340–560 px, по умолчанию 392): мышь, двойной щелчок, стрелки — `stol_task.js::bindGrip`.{% endcomment %}<div class="grip" id="help-grip" role="separator" aria-orientation="vertical" aria-label="Ширина панели помощи" aria-valuemin="340" aria-valuemax="560" aria-valuenow="392" tabindex="0" title="Потяните, чтобы изменить ширину. Двойной щелчок вернёт 392"><i></i></div>{% endif %}
   <div class="help-head">
     {% comment %}«Свернуть» — у левого (внутреннего) края, зеркально ленте и панелям calc2 (24.09.2026).{% endcomment %}
     <button type="button" class="stol-strip-btn" data-stol="help" aria-label="Свернуть помощь" title="Свернуть (])">{% include '_icon.html' with name='chevron_right' %}</button>
@@ -35,7 +36,28 @@
     {% if user.is_authenticated %}<button type="button" class="stol-strip-btn help-reset" id="help-reset" aria-label="Решить заново" title="Решить заново">{% include '_icon.html' with name='refresh' %}</button>{% endif %}
   </div>
 
-  <div class="help-body" id="help-body">
+  {% if help_seg or assistant_card and chat_available and user.is_authenticated %}
+  {% comment %}
+  Вкладки карточки помощника вместо шапки лестницы: «Подсказки N/M | Спросить ИИ».
+  Лента одна; вкладка только прячет чужие карточки (`.help-panel[data-tab]` в stol.css),
+  поле ввода живёт всё время, текст в нём не теряется. «Задача» — только на телефоне:
+  закрывает шторку помощи и возвращает к условию.
+  {% endcomment %}
+  <div class="help-seg">
+    {% if help_seg %}
+    <div class="seg" id="help-seg">
+      <button type="button" class="seg-task" data-stol="help">Задача</button>
+      <div class="seg-tabs" role="tablist" aria-label="Помощь">
+        <button type="button" role="tab" id="seg-hints" data-tab-to="hints" aria-controls="help-body"{% if help_tab == 'hints' %} class="on" aria-selected="true"{% else %} aria-selected="false" tabindex="-1"{% endif %}>{% include '_icon.html' with name='bulb' %}Подсказки <span class="n" id="seg-hints-n">{{ opened_hints|length }}/{{ hint_total }}</span></button>
+        <button type="button" role="tab" id="seg-ai" data-tab-to="ai" aria-controls="help-body"{% if help_tab == 'ai' %} class="on" aria-selected="true"{% else %} aria-selected="false" tabindex="-1"{% endif %}>{% include '_icon.html' with name='sparkle' %}<span><span class="seg-long">Спросить </span>ИИ</span></button>
+      </div>
+    </div>
+    {% endif %}
+    {% comment %}«Открыть в окне помощника»: тот же разговор в окне; номер беседы дописывает `stol_task.js::paintWin`. Видна во вкладке ИИ.{% endcomment %}
+    {% if assistant_card and chat_available and user.is_authenticated %}<a class="win-link" id="win-link" href="/assistant/?problem={{ problem.pk }}">{% include '_icon.html' with name='external' %}<span>Открыть в окне помощника</span>{% include '_icon.html' with name='chevron_right' %}</a>{% endif %}
+  </div>
+  {% endif %}
+  <div class="help-body" id="help-body"{% if help_seg %} role="tabpanel" aria-labelledby="seg-{{ help_tab }}"{% endif %}>
     {% comment %}Лестница — только если в ней есть хоть одна ступень (правило нуля): без подсказок, решения и ИИ пустой рамки нет.{% endcomment %}
     {% if hint_total or chat_available or ai_placeholder or test or part_answers or sol.has_any %}
     <div class="help-ladder" id="help-ladder"{% if help_used %} hidden{% endif %}>
@@ -47,7 +69,7 @@
       <button type="button" class="step" data-step="reveal">{% include '_icon.html' with name='check' %}<span><b>Показать ответ</b><small>верный вариант и разбор «почему так»</small></span></button>
       {% else %}
       {% if part_answers %}<button type="button" class="step" data-step="part">{% include '_icon.html' with name='target' %}<span><b>Ответ по одному пункту</b><small>ответ к пункту, который выберете</small></span></button>{% endif %}
-      {% if sol.has_any %}<button type="button" class="step" data-step="sol">{% include '_icon.html' with name='book' %}<span><b>Эталонное решение</b><small>Свериться с «ключом»</small></span></button>{% endif %}
+      {% if sol.has_any and not assistant_card %}<button type="button" class="step" data-step="sol">{% include '_icon.html' with name='book' %}<span><b>Эталонное решение</b><small>Свериться с «ключом»</small></span></button>{% endif %}
       {% endif %}
     </div>
     {% endif %}
@@ -55,7 +77,7 @@
     <div class="help-feed" id="help-feed" aria-live="polite">
       {% for h in opened_hints %}{% include "catalog/stol/_help_hint.html" %}{% endfor %}
       {% if last_attempt %}<div class="feed-card feed-chk" id="chk-holder">{% include "catalog/_attempt_result.html" with attempt=last_attempt chk=last_chk %}</div>{% endif %}
-      {% if solution_viewed %}{% include "catalog/stol/_help_solution.html" %}{% endif %}
+      {% if solution_viewed and not assistant_card %}{% include "catalog/stol/_help_solution.html" %}{% endif %}
     </div>
   </div>
 
@@ -63,7 +85,7 @@
   <div class="help-foot">
     <div class="help-quick">
       {% if hint_total %}<button type="button" class="quick-btn" id="hint-btn"{% if not hints_left %} hidden{% endif %}>{% include '_icon.html' with name='bulb' %}Подсказка <span class="n" id="hint-n">{{ next_hint }} из {{ hint_total }}</span></button>{% endif %}
-      {% if test %}<button type="button" class="quick-link" data-step="reveal">Ответ</button>{% elif sol.has_any %}<button type="button" class="quick-link" id="sol-btn" data-step="sol"{% if solution_viewed %} hidden{% endif %}>Решение</button>{% endif %}
+      {% if test %}<button type="button" class="quick-link" data-step="reveal">Ответ</button>{% elif sol.has_any and not assistant_card %}<button type="button" class="quick-link" id="sol-btn" data-step="sol"{% if solution_viewed %} hidden{% endif %}>Решение</button>{% endif %}
     </div>
     {% if user.is_authenticated %}
     {% comment %}
@@ -107,7 +129,12 @@
       <button class="ai-send" type="button" id="ai-send" aria-label="Отправить">{% include '_icon.html' with name='arrow_up' %}</button>
     </div>
     {% comment %}Строка лимита (решение владельца 24.09.2026): счётчик общий на проверку и чат, видна при остатке ≤ limit_warn_at (`ai.core.LIMIT_WARN_AT`); после ответа число и видимость обновляет `stol_task.js`.{% endcomment %}
+    {% if assistant_card %}
+    {% comment %}Карточка помощника: предупреждение всегда, остаток запросов всегда (`t.limit` его не прячет при `cfg.assistantCard`).{% endcomment %}
+    <p class="ai-note"><span>ИИ может ошибаться. Проверяй важное.</span><span class="sv-limit" id="sv-limit">Запросов сегодня: осталось <b id="sv-remaining">{{ remaining }}</b></span></p>
+    {% else %}
     <p class="sv-limit" id="sv-limit"{% if remaining > limit_warn_at %} hidden{% endif %}>Запросов к ИИ на сегодня: осталось <b id="sv-remaining">{{ remaining }}</b></p>
+    {% endif %}
     </div>
     {% else %}
     <a class="btn btn--quiet btn--sm" href="/login/?next={{ request.path|urlencode }}">Войти, чтобы спросить</a>
@@ -118,7 +145,7 @@
   <div class="help-foot help-foot--plain">
     <div class="help-quick">
       {% if hint_total %}<button type="button" class="quick-btn" id="hint-btn"{% if not hints_left %} hidden{% endif %}>{% include '_icon.html' with name='bulb' %}Подсказка <span class="n" id="hint-n">{{ next_hint }} из {{ hint_total }}</span></button>{% endif %}
-      {% if test %}<button type="button" class="quick-link" data-step="reveal">Ответ</button>{% elif sol.has_any %}<button type="button" class="quick-link" id="sol-btn" data-step="sol"{% if solution_viewed %} hidden{% endif %}>Решение</button>{% endif %}
+      {% if test %}<button type="button" class="quick-link" data-step="reveal">Ответ</button>{% elif sol.has_any and not assistant_card %}<button type="button" class="quick-link" id="sol-btn" data-step="sol"{% if solution_viewed %} hidden{% endif %}>Решение</button>{% endif %}
     </div>
   </div>
   {% endif %}
@@ -137,7 +164,7 @@
 {% if user.is_authenticated %}
 <template id="help-reset-tpl"><div class="feed-card feed-confirm feed-reset"><p>Начать задачу заново? История чата и открытые подсказки скроются у вас. У репетитора в статистике всё останется как было.</p><div class="feed-row"><button type="button" class="btn btn--main btn--sm" data-confirm="yes">Начать заново</button><button type="button" class="btn btn--quiet btn--sm" data-confirm="no">Отмена</button></div></div></template>
 {% if sol.has_any and not test %}
-<template id="help-confirm-tpl"><div class="feed-card feed-confirm"><p>Открыть эталонное решение? В статистике задача будет отмечена как «посмотрел решение».</p><div class="feed-row"><button type="button" class="btn btn--main btn--sm" data-confirm="yes">Открыть</button><button type="button" class="btn btn--quiet btn--sm" data-confirm="no">Ещё подумаю</button></div></div></template>
+<template id="help-confirm-tpl"><div class="feed-card feed-confirm"><p>Открыть {% if assistant_card %}авторское{% else %}эталонное{% endif %} решение? В статистике задача будет отмечена как «посмотрел решение».</p><div class="feed-row"><button type="button" class="btn btn--main btn--sm" data-confirm="yes">Открыть</button><button type="button" class="btn btn--quiet btn--sm" data-confirm="no">Ещё подумаю</button></div></div></template>
 {% endif %}
 {% if part_answers %}
 <template id="help-parts-tpl"><div class="feed-card feed-parts"><p class="feed-k-l">Ответ к какому пункту показать?</p><div class="feed-row">{% for p in part_answers %}<button type="button" class="btn btn--quiet btn--sm" data-part="{{ forloop.counter0 }}">{{ p.label|partlabel }}</button>{% endfor %}</div></div></template>

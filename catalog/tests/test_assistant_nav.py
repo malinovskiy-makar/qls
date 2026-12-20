@@ -456,7 +456,9 @@ class PromptRulesTests(SimpleTestCase):
         from catalog.assistant import prompts
 
         self.assertIn('последний обоснованный переход', prompts.TEACHING)
-        self.assertIn('Без них дай шаблон с пробелами', prompts.TEACHING)
+        # 20.12.2026: шаблон апелляции убран, текст пишет сам участник (регламент ВП, с. 13–14).
+        self.assertNotIn('шаблон с пробелами', prompts.TEACHING)
+        self.assertIn('Текст апелляции или заявления не составляй и не правь', prompts.TEACHING)
         self.assertNotIn('—', prompts.TEACHING)
 
 

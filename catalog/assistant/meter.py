@@ -20,6 +20,8 @@ from django.db import connection, models, transaction
 from django.utils import timezone
 
 PROFILE = 'assistant'
+#: Работы, которые входят в долю помощника: ответы модели и поиск по интернету (web.py).
+SHARE_KINDS = (PROFILE, 'assistant_web')
 LOCK_KEY = 820_2026_12  # любой постоянный номер блокировки
 #: Сколько токенов даёт один знак в худшем случае (кириллица, формулы).
 TOKENS_PER_CHAR = Decimal('0.6')
@@ -76,7 +78,7 @@ def spent_month(kind=None):
 
     logged = AiUsageLog.objects.filter(created_at__gte=_month_start()).exclude(provider='fake')
     if kind:
-        logged = logged.filter(kind=kind)
+        logged = logged.filter(kind__in=SHARE_KINDS if kind == PROFILE else (kind,))
     logged = logged.aggregate(s=models.Sum('cost_usd'))['s'] or 0
     held = AssistantReservation.objects.filter(closed=False).aggregate(
         s=models.Sum('reserved_usd'))['s'] or 0
@@ -85,9 +87,14 @@ def spent_month(kind=None):
 
 def reserve(model, max_tokens, input_chars, turn=None):
     """Резерв под один вызов или OverBudget/UnknownPrice. Потом — close()."""
+    return hold(upper_cost(model, max_tokens, input_chars), turn=turn)
+
+
+def hold(amount, turn=None):
+    """Резерв известной суммы (поиск по интернету: цена за вызов, а не за токены)."""
     from problems.models import AssistantReservation
 
-    amount = upper_cost(model, max_tokens, input_chars)
+    amount = Decimal(str(amount))
     with transaction.atomic():
         if connection.vendor == 'postgresql':
             with connection.cursor() as cur:

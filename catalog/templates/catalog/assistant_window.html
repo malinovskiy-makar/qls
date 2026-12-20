@@ -1,0 +1,87 @@
+{% extends "catalog/base.html" %}
+{% load static %}
+{% comment %}
+ОКНО ПОМОЩНИКА /assistant/ (макет А «Рабочий стол», холст 20.12.2026, версия 1797792663-af96).
+
+Слева история разговоров (сервер: api/assistant/threads/), в центре переписка шириной
+книжной страницы, справа полка с задачей, только когда разговор к ней привязан. Реплики,
+лимиты, тур и согласие на ИИ проверяет тот же сервис, что и на главной. Ответы помощника
+выводятся ТЕКСТОМ (textContent), формулы рисует общий конвейер renderMathIn; ссылки только
+свои (с «/»), источники только http(s). Сценарий: static/assistant/window.js.
+{% endcomment %}
+{% block title %}Помощник{% endblock %}
+{% block main_class %}aw-main{% endblock %}
+{% block body_attrs %} data-bg-pattern="off"{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'assistant/window.css' %}">{% endblock %}
+
+{% block content %}
+{{ cfg|json_script:"aw-cfg" }}
+{% csrf_token %}
+<div class="aw" id="aw" data-side="closed">
+  <aside class="aw-side" id="aw-side" aria-label="Разговоры">
+    <button type="button" class="aw-new" id="aw-new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Новый разговор</button>
+    <label class="aw-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" id="aw-q" placeholder="Поиск по разговорам" aria-label="Поиск по разговорам" autocomplete="off"></label>
+    <div class="aw-list-head">
+      <span>Чаты</span>
+      <button type="button" class="aw-sort" id="aw-sort" aria-label="Сортировка: по последней активности" data-sort="recent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M4 17l3 3 3-3M17 20V4M14 7l3-3 3 3"/></svg><span id="aw-sort-l">Недавние</span></button>
+    </div>
+    <ul class="aw-list" id="aw-list" aria-live="polite"></ul>
+    <p class="aw-list-empty" id="aw-list-empty" hidden>Разговоров пока нет.</p>
+  </aside>
+  <div class="aw-scrim" id="aw-scrim" hidden></div>
+
+  <section class="aw-center" aria-label="Переписка">
+    <div class="aw-top">
+      <button type="button" class="aw-burger" id="aw-burger" aria-controls="aw-side" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Чаты</button>
+      <h1 class="aw-title" id="aw-title">Помощник</h1>
+      <button type="button" class="aw-top-new" id="aw-top-new" aria-label="Новый разговор"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+    <div class="aw-taskbar" id="aw-taskbar" hidden><span class="aw-taskbar-k">Задача</span><span class="aw-taskbar-t" id="aw-taskbar-t"></span><a class="aw-chip" id="aw-taskbar-go" href="#">К&nbsp;задаче</a></div>
+    <div class="aw-scroll" id="aw-scroll">
+      <div class="aw-col">
+        <div class="aw-empty" id="aw-empty">
+          <p class="aw-hello">{{ greeting }}</p>
+          <p class="aw-sub">Помогу найти задачи, разобраться в&nbsp;решении и&nbsp;подготовиться к&nbsp;олимпиадам. Решение целиком покажу только по&nbsp;твоей просьбе.</p>
+          <div class="aw-ex">
+            {% for group, qs in examples %}
+            <div class="aw-ex-g">
+              <div class="aw-ex-h">{{ group }}</div>
+              {% for q in qs %}<button type="button" class="aw-q" data-q="{{ q }}">{{ q }}</button>{% endfor %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="aw-log" id="aw-log" aria-live="polite"></div>
+      </div>
+    </div>
+    <form class="aw-compose" id="aw-form" autocomplete="off">
+      <div class="aw-col">
+        <div class="aw-attach" id="aw-attach" hidden>
+          <img id="aw-attach-img" alt="Прикреплённый фрагмент решения">
+          <span class="aw-attach-l">Фрагмент решения</span>
+          <button type="button" class="aw-x" id="aw-attach-x" aria-label="Убрать картинку">×</button>
+        </div>
+        <div class="aw-box">
+          <label class="aw-clip" title="Прикрепить фото строки решения"><input type="file" id="aw-file" accept="image/png,image/jpeg,image/webp" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.4 19a5 5 0 0 1-7-7l7.8-7.8a3.3 3.3 0 0 1 4.7 4.7l-7.8 7.7a1.7 1.7 0 0 1-2.4-2.3l7-7"/></svg><span class="sr">Прикрепить фото</span></label>
+          <textarea id="aw-in" rows="1" maxlength="2000" placeholder="Спроси о&nbsp;задаче, теории или олимпиаде" aria-label="Вопрос помощнику"></textarea>
+          <button type="submit" class="aw-send" id="aw-send" aria-label="Отправить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          <button type="button" class="aw-stop" id="aw-stop" hidden aria-label="Остановить ответ"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+        </div>
+        <div class="aw-foot"><span>ИИ может ошибаться. Проверяй важное.</span><span id="aw-quota"></span></div>
+      </div>
+    </form>
+  </section>
+
+  <aside class="aw-shelf" id="aw-shelf" aria-label="Задача разговора" hidden>
+    <div class="aw-shelf-h">Задача</div>
+    <div class="aw-shelf-card">
+      <div class="aw-shelf-t" id="aw-shelf-t"></div>
+      <a class="aw-btn" id="aw-shelf-go" href="#">Вернуться к&nbsp;задаче</a>
+      <button type="button" class="aw-link" id="aw-shelf-x">Отвязать задачу</button>
+    </div>
+    <p class="aw-shelf-n">Помощник видит условие этой задачи и&nbsp;твои реплики. Авторское решение он не&nbsp;раскрывает, пока ты сам не&nbsp;попросишь.</p>
+  </aside>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'assistant/window.js' %}" defer></script>{% endblock %}

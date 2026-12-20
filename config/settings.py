@@ -347,6 +347,11 @@ AI_PRICES = {
     # множителем от цены входа.
     'glm-5.3-flash': (0.15, 0.50),
     'glm-5.3': (1.40, 4.40),
+    # Чтение фрагмента решения (catalog/assistant/fragment.py). Тариф Z.ai:
+    # docs.z.ai/guides/overview/pricing, сверено 20.12.2026 (копия страницы от
+    # 27.10.2026). GLM-4.6V-Flash бесплатна целиком; GLM-4.6V — запас.
+    'glm-4.6v-flash': (0.0, 0.0, 0.0),
+    'glm-4.6v': (0.30, 0.05, 0.90),
 }
 
 # ─── Суточный денежный потолок на функцию, $ в сутки ─────────────────────
@@ -427,6 +432,10 @@ if os.environ.get('AI_MODEL', '').strip():
     AI_MODEL = os.environ['AI_MODEL'].strip()
 AI_FAKE_REPLY = os.environ.get('QLS_FAKE_REPLY', '{"rows": [], "note": ""}')
 AI_FAKE_DELAY_SECONDS = float(os.environ.get('AI_FAKE_DELAY_SECONDS', '0').strip() or 0)
+# Показ помощника на площадке: подробная заглушка вместо фиксированной строки (R10-мост).
+# Действует только у помощника и только при ASSISTANT_PROVIDER=fake: поставщика флаг
+# не выбирает и общий AI_FAKE_REPLY не подменяет (ревью 20.12.2026).
+ASSISTANT_DEMO_STUB = os.environ.get('ASSISTANT_DEMO_STUB', '0').strip() == '1'
 
 # ─── Чат на странице задачи (catalog/chat.py) ────────────────────────────
 #
@@ -1097,6 +1106,15 @@ ASSISTANT_KNOWLEDGE_DIR = os.environ.get('ASSISTANT_KNOWLEDGE_DIR', '').strip()
 # Кому отвечает ПОДМЕННЫЙ поставщик (fake): `staff` — только сотрудникам (показ
 # на стенде), `all` — всем (тесты). Пилотный ученик заглушку не получает.
 ASSISTANT_FAKE_FOR = os.environ.get('ASSISTANT_FAKE_FOR', 'staff').strip().lower()
+# Лимиты на аккаунт (catalog/assistant/quota.py, 20.12.2026). Считаются только ответы
+# модели; справка, поиск, отказы и сбои квоту не тратят. Сутки и месяц по Москве.
+# Тяжёлые = полный разбор, проверка, спор и распознавание фото.
+ASSISTANT_DAY_LIMIT = int(os.environ.get('ASSISTANT_DAY_LIMIT', '10') or 10)
+ASSISTANT_MONTH_LIMIT = int(os.environ.get('ASSISTANT_MONTH_LIMIT', '100') or 100)
+ASSISTANT_HEAVY_DAY_LIMIT = int(os.environ.get('ASSISTANT_HEAVY_DAY_LIMIT', '3') or 3)
+ASSISTANT_VISION_DAY_LIMIT = int(os.environ.get('ASSISTANT_VISION_DAY_LIMIT', '1') or 1)
+ASSISTANT_VISION_MONTH_LIMIT = int(os.environ.get('ASSISTANT_VISION_MONTH_LIMIT', '10') or 10)
+ASSISTANT_PER_MINUTE = int(os.environ.get('ASSISTANT_PER_MINUTE', '5') or 5)
 # Показ на dev под заглушкой ИИ: `staff` — модель помощника отвечает сотрудникам
 # (is_staff), хотя AI_PLACEHOLDER=1 и остальные функции ИИ выключены. По умолчанию off.
 ASSISTANT_LIVE_FOR = os.environ.get('ASSISTANT_LIVE_FOR', 'off').strip().lower()
@@ -1107,9 +1125,25 @@ ASSISTANT_LIVE_FOR = os.environ.get('ASSISTANT_LIVE_FOR', 'off').strip().lower()
 # Визуальный поставщик: mock | glm | yandex; живые вызовы — только при
 # ASSISTANT_FRAGMENT_LIVE=1, в этом выпуске не включаются.
 ASSISTANT_SOURCE_CHECK = os.environ.get('ASSISTANT_SOURCE_CHECK', '0').strip() == '1'
+# Живой поиск по интернету для справки об олимпиадах (catalog/assistant/web.py), только
+# сотрудникам и только когда база и реестр документов ответа не дали. Выключен.
+# Цена одного вызова Z.ai Web Search: 0,01 $ по docs.z.ai/guides/overview/pricing
+# (сверено 20.12.2026). Пусто или 0 — цена неизвестна, поиск не вызывается.
+ASSISTANT_WEB = os.environ.get('ASSISTANT_WEB', '0').strip() == '1'
+ASSISTANT_WEB_PRICE_USD = os.environ.get('ASSISTANT_WEB_PRICE_USD', '0.01').strip()
 ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
 ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
 ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()
+# Модель зрения поставщика glm; цена обязана быть в AI_PRICES, иначе отказ.
+ASSISTANT_VISION_MODEL = os.environ.get('ASSISTANT_VISION_MODEL', 'glm-4.6v-flash').strip()
+# Запасная модель зрения: один вызов, только если основная ответила 429 (бесплатная Flash
+# перегружена: 5 из 6 вызовов пробы 20.12.2026). Пусто — без запасной.
+ASSISTANT_VISION_FALLBACK_MODEL = os.environ.get(
+    'ASSISTANT_VISION_FALLBACK_MODEL', 'glm-4.6v').strip()
+# Простые ходы помощника (hint, explain) на GLM-5.3-Flash вместо GLM-5.3. По умолчанию
+# выключено: решение после замера качества (20.12.2026).
+ASSISTANT_FLASH_SIMPLE = os.environ.get('ASSISTANT_FLASH_SIMPLE', '0').strip() == '1'
+ASSISTANT_SIMPLE_MODEL = os.environ.get('ASSISTANT_SIMPLE_MODEL', 'glm-5.3-flash').strip()
 # Задачи, у которых шаг фрагмента проверяет код (JSON {"id задачи": "схема"}), схемы —
 # fragment.STEPS. Пусто — шаг проверяет обычный помощник.
 try:

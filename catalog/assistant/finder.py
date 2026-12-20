@@ -17,7 +17,7 @@
 """
 import re
 
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.urls import reverse
 
 from problems.sections import V2_TOPIC_NAMES
@@ -63,12 +63,20 @@ LADDER = re.compile(r'по (?:порядку|возрастанию|мере) (?
 EASIER = re.compile(r'полегче|попроще|л[её]гк\w+|прост\w+ задач|для начала|с нуля|разминк', re.I)
 HARDER = re.compile(r'посложнее|потруднее|сложн\w+ (?:задач|уровн)|трудн\w+ задач|олимпиадн\w+ уровн|'
                     r'хардкор|жёстч|жестч|сложнее', re.I)
+ORDER_WORDS = re.compile(r'\b(?:с\s+)?\w*(?:сложност|трудност)\w*', re.I)
 SIMILAR = re.compile(r'похож|такую же|такие же|такую|аналогичн|подобн', re.I)
 #: «чтобы там ещё были налоги», «но с субсидией», «только с графиком».
 MUST = re.compile(r'(?:\bно\s+|\bтолько\s+|\bплюс\s+|ещё\s+|еще\s+)?'
                   r'(?:\bсо?\s+|чтобы\s+(?:там\s+)?(?:ещё\s+|еще\s+|тоже\s+|обязательно\s+)?'
                   r'(?:был\w*|бы\w*|есть|встречал\w*)\s+)([а-яёa-z-]{3,})', re.I)
 INSTEAD = re.compile(r'вместо\s+([а-яёa-z-]{3,})', re.I)
+#: Запрет (ревью 20.12.2026): «без налогов», «но не с налогом», «строго без квоты», «вместо квоты».
+#: Запрет сильнее «с»: слово уходит в avoid и не становится ни темой, ни обязательным.
+NEGATED = re.compile(r'(?:\bбез|\bне\s+со?|\bвместо|\bисключая)\s+([а-яёa-z-]{3,})', re.I)
+#: «Не только с налогом» — не запрет и не обязательное: слово остаётся мягким признаком.
+NOT_ONLY = re.compile(r'\bне\s+только\s+со?\s+([а-яёa-z-]{3,})', re.I)
+#: «Без решения», «без ответа», «без регистрации» — про формат помощи или доступ, не про сюжет.
+FORMAT_WORD = re.compile(r'решени|ответ|подсказ|разбор|регистрац|пояснени|объяснени', re.I)
 GRADE = re.compile(r'(?:для\s+)?\b(7|8|9|10|11)\s*(?:-?(?:го|й)\s*)?класс', re.I)
 STAGE = (('заключ', r'\bзакл\w*|финал\w*'), ('регион', r'\bрег\b|\bрега\b|регион\w*'),
          ('муницип', r'муниц\w*'), ('школьн', r'школьн\w* этап|школк\w*'))
@@ -86,7 +94,7 @@ _STOP = set('''найди найти подбери подобрать пока�
 есть свободный свободных часа часов минут минуты полтора неделю день дня было тему теме тем
 темы связанные связанную вообще просто ответом ответами решением решениями
 что-то что-нибудь кое-что какие-то какие-нибудь
-разбором подсказкой решения решение ответа ответ ответы без одна один две два три четыре пять
+разбором подсказкой решения решение ответа ответ ответы без строго совсем одну одна один две два три четыре пять
 шесть семь восемь девять десять пару несколько штуки'''.split())
 #: Как ученик называет то, что в условиях пишут иначе: добавочные корни для поиска.
 PHRASES = (
@@ -139,9 +147,13 @@ def _content_words(text):
 def parse(text):
     """Разобранная просьба: что ищем и с какими условиями."""
     text = text or ''
+    # Сначала запреты: их слова вырезаются из текста до темы, обязательного и слов поиска.
+    avoid = [_stem(w) for w in NEGATED.findall(text)
+             if w.lower() not in _STOP and not FORMAT_WORD.match(w)]
+    avoid = list(dict.fromkeys(avoid))
+    text = NOT_ONLY.sub(lambda m: ' ' + m.group(1) + ' ', NEGATED.sub(' ', text))
     must = [_stem(w) for w in MUST.findall(text)
-            if w.lower() not in _STOP and not GRADE.search(w)]
-    avoid = [_stem(w) for w in INSTEAD.findall(text)]
+            if w.lower() not in _STOP and not GRADE.search(w) and not FORMAT_WORD.match(w)]
     must = [m for m in must if m not in avoid]
     topics = [n for n, rx in _TOPIC_RX.items() if rx.search(text)]
     order = 'ladder' if LADDER.search(text) else 'easy' if EASIER.search(text) else \
@@ -149,7 +161,10 @@ def parse(text):
     grade = GRADE.search(text)
     stage = next((key for key, rx in STAGE if re.search(rx, text, re.I)), '')
     olympiad = next((key for key, rx in OLYMPIAD if re.search(rx, text, re.I)), '')
-    terms = list(dict.fromkeys(_stem(w) for w in _content_words(text)))
+    # Слова порядка («с возрастающей сложностью») — не тема: иначе они тянут в выдачу
+    # любые задачи со словом «сложность» (проверка dev 20.12.2026).
+    plain = ORDER_WORDS.sub(' ', LADDER.sub(' ', text))
+    terms = list(dict.fromkeys(_stem(w) for w in _content_words(plain)))
     for rx, extra in PHRASES:
         if re.search(rx, text, re.I):
             terms += [e for e in extra if e not in terms]
@@ -219,9 +234,25 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
             cond |= Q(title__icontains=variant) | Q(statement__icontains=variant)
     if not (similar_ids or topic_names or current_topics or terms):
         return [], req, notes
-    rows = list(qs.filter(cond).distinct().prefetch_related('topics')
-                .only('pk', 'title', 'statement', 'difficulty').order_by('pk')[:400])
+    # Точные условия — в запросе ДО среза (ревью 20.12.2026): иначе order_by(pk)[:400]
+    # терял №401 с нужным признаком. Допуск и видимость по-прежнему из base_queryset.
+    exact = qs.filter(cond)
+    for stem in req['must']:
+        exact = exact.filter(_text_q(stem))
+    for stem in req['avoid']:
+        exact = exact.exclude(_text_q(stem))
+    # Срез — по числу совпавших слов просьбы, а не по номеру (проверка dev 20.12.2026):
+    # «сложение спроса» на настоящем банке давало первые 400 задач темы по номеру, и
+    # задачи про суммарный спрос с большими номерами в выборку не попадали.
+    hits = Value(0, output_field=IntegerField())
+    for stem in terms:
+        hits = hits + Case(When(_text_q(stem), then=Value(1)), default=Value(0),
+                           output_field=IntegerField())
+    rows = list(exact.distinct().annotate(hits=hits).prefetch_related('topics')
+                .only('pk', 'title', 'statement', 'difficulty').order_by('-hits', 'pk')[:400])
     if not rows:
+        if req['must'] or req['avoid']:
+            notes.append(relax_note(req))
         return [], req, notes
     solved = set()
     if user is not None and getattr(user, 'is_authenticated', False):
@@ -250,8 +281,9 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
         score += 2 if p.pk in similar_ids else 0
         score += sum(1 for t in req['terms'] if t in body)
         score += 2 if p.pk in source_hit else 0
-        score -= sum(1 for a in req['avoid'] if a in body)
-        has_must = all(m in body for m in req['must'])
+        # Перепроверка после выборки: регистр и формы слова, которые запрос мог не поймать.
+        has_must = (all(m in body for m in req['must'])
+                    and not any(a in body for a in req['avoid']))
         level = p.difficulty
         if req['order'] == 'easy' and level is not None and level > 3:
             score -= 2
@@ -269,16 +301,25 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
             notes.append('%s, чем уже показанные, по этой теме в открытом каталоге нет.'
                          % ('Задач легче' if req['order'] == 'easy' else 'Задач сложнее'))
             return [], req, notes
-    musts = [s for s in scored if s['must']]
-    if req['must'] and not musts:
-        notes.append('С «%s» в открытом каталоге ничего не нашлось, показываю ближайшие.'
-                     % ', '.join(req['must']))
-        musts = scored
-    elif req['must']:
-        scored = musts
+    if req['must'] or req['avoid']:
+        # Ближайшее под видом точного не выдаём: нет совпадений — так и говорим.
+        scored = [s for s in scored if s['must']]
+        if not scored:
+            notes.append(relax_note(req))
+            return [], req, notes
     pool = sorted(scored, key=lambda s: (s['solved'], -s['score'], s['p'].pk))
     if (req['grade'] or req['stage'] or req['olympiad']) and not source_hit:
         notes.append('Отметки класса или этапа у этих задач нет, подобрал по теме.')
+    if req['order'] == 'ladder' and pool:
+        # Лесенка раскладывает кандидатов по сложности, поэтому в неё идут только самые
+        # близкие к просьбе: порог снижается, пока их меньше, чем просили. Иначе
+        # слабые совпадения темы вытесняли точные (проверка dev 20.12.2026).
+        floor, top = min(s['score'] for s in pool), pool[0]['score']
+        cut = top
+        while cut > floor and sum(1 for s in pool if s['score'] >= cut) < want:
+            cut -= 1
+        # Решённые по-прежнему в конце: порог считается по всем, порядок пула не меняется.
+        pool = [s for s in pool if s['score'] >= cut]
     chosen = pool[:max(want * 3, want)]
     if req['order']:
         chosen = sorted(chosen, key=_difficulty_key(req['order'], None))
@@ -291,7 +332,33 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
         chosen = sorted(chosen, key=_difficulty_key('ladder', None))
     if len(chosen) < want and not minutes:
         notes.append('Нашлось только %d.' % len(chosen))
+    if req['order'] == 'ladder' and chosen:
+        # Проверка dev 20.12.2026: у четырёх задач из пяти сложность не оценена, а ответ
+        # обещал «от простой к сложной». Порядок обещаем, только если его есть по чему строить.
+        unknown = sum(1 for c in chosen if c['p'].difficulty is None)
+        if unknown:
+            notes.append('У %d из %d сложность не оценена, они в конце.' % (unknown, len(chosen)))
+        if len(chosen) - unknown < 2:
+            req = dict(req, order='')
     return [c['p'] for c in chosen], req, notes
+
+
+def _text_q(stem):
+    """Признак в названии или условии; варианты регистра — для SQLite, где icontains
+    не сворачивает кириллицу."""
+    q = Q()
+    for variant in {stem, stem.capitalize(), stem.upper()}:
+        q |= Q(title__icontains=variant) | Q(statement__icontains=variant)
+    return q
+
+
+def relax_note(req):
+    """Честный пустой ответ: что именно не нашлось и какое ОДНО условие можно ослабить."""
+    bits = ['с «%s»' % m for m in req['must']] + ['без «%s»' % a for a in req['avoid']]
+    first = bits[0]
+    return ('Задач %s в открытом каталоге не нашлось, ближайшие под видом точных не показываю. '
+            'Могу ослабить одно условие, например убрать «%s». Написать, если так подойдёт?'
+            % (' и '.join(bits), first))
 
 
 def _spread(items, want):
@@ -340,12 +407,25 @@ def _fit(items, minutes):
 
 def label(problem):
     title = (problem.title or '').strip()
+    if re.fullmatch(r'\(.*\)', title):
+        # «(Рэм Бахарев)» в поле названия — автор, а не название: берём начало условия.
+        title = ''
+    if len(title) > 72:
+        # Длинное название в банке бывает обрезано посреди слова («…школьников: младш»):
+        # режем сами по границе слова и с многоточием, как начало условия ниже.
+        title = title[:72].rsplit(' ', 1)[0].rstrip(',.:;') + '…'
     if not title:
         # Обрезок условия — по границе слова, с многоточием, а не посреди слова.
         text = ' '.join((problem.statement or '').split())
         title = text if len(text) <= 64 else text[:64].rsplit(' ', 1)[0].rstrip(',.:;') + '…'
     if problem.difficulty:
-        title += ', ' + '★' * problem.difficulty
+        # Перед звёздами без точки: «изломами., ★★★» читалось как опечатка.
+        if title.endswith('...'):
+            title = title[:-3].rstrip() + '…'
+        elif title.endswith('.'):
+            title = title[:-1]
+        # После «?», «!» и многоточия запятая лишняя: «Страховая асимметрия? ★★★★★».
+        title += (' ' if title.endswith(('?', '!', '…')) else ', ') + '★' * problem.difficulty
     return title
 
 
@@ -371,6 +451,8 @@ def describe(req):
         bits.append('тема «%s»' % V2_TOPIC_NAMES[req['topics'][0]])
     if req['must']:
         bits.append('обязательно: %s' % ', '.join(req['must']))
+    if req['avoid']:
+        bits.append('без: %s' % ', '.join(req['avoid']))
     if req['order'] == 'ladder':
         bits.append('от простой к сложной')
     elif req['order'] == 'easy':

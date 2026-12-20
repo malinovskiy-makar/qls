@@ -139,9 +139,11 @@ class FinderTests(_Bank):
         self.assertEqual(req['must'], ['налог'])
 
     def test_missing_requirement_is_said_out_loud(self):
+        # Ревью 20.12.2026: ближайшие под видом точных не выдаём, предлагаем ослабить условие.
         found, _, notes = finder.pick('хочу похожую но с облигациями', current=self.mono)
-        self.assertTrue(found)
-        self.assertIn('ничего не нашлось', ' '.join(notes))
+        self.assertEqual(found, [])
+        self.assertIn('не нашлось', ' '.join(notes))
+        self.assertIn('ослабить', ' '.join(notes))
 
     def test_solved_go_last(self):
         user = make_user('finder_u')
@@ -186,6 +188,18 @@ class FindReplyTests(_Base):
         self.assertTrue(r['actions'])
         self.assertIn('★', r['actions'][0]['label'])
         self.assertEqual(self.seen, [])
+
+    def test_label_has_no_period_before_stars(self):
+        # Показ 20.12.2026: «изломами., ★★★» и «и..., ★★★★» в окне помощника.
+        from types import SimpleNamespace
+
+        from catalog.assistant.finder import label
+        dot = SimpleNamespace(title='Сложение спроса с изломами.', statement='', difficulty=3)
+        dots = SimpleNamespace(title='Восстановите спрос по рынку и...', statement='', difficulty=4)
+        self.assertEqual(label(dot), 'Сложение спроса с изломами, ★★★')
+        self.assertEqual(label(dots), 'Восстановите спрос по рынку и… ★★★★')
+        ask = SimpleNamespace(title='Страховая асимметрия?', statement='', difficulty=5)
+        self.assertEqual(label(ask), 'Страховая асимметрия? ★★★★★')
 
     def test_more_does_not_repeat_shown_and_says_when_none(self):
         # R8, C24 и C37: «ещё посложнее» и «полегче» возвращали те же задачи.

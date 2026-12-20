@@ -70,13 +70,24 @@ class Command(BaseCommand):
             own_card += bool(set(got_word) & set(by_tag.get(t['tag_id'], [])))
             rows.append({'dir': name, 'case': 'tag', 'id': t['id'], 'tag_id': t['tag_id'],
                          'as_statement': got_text, 'as_student': got_word})
-        hits = 0
+        # Положительные фразы (тег есть) и контроль (tag = null) считаются раздельно: на
+        # контроле «попадание» — пустая выдача. Иначе пустая база выигрывала бы контроль, а
+        # пересечение с пустым множеством ожидаемых карточек всегда давало промах (R10-мост).
+        hits = pos = pos_hits = neg = neg_empty = covered = 0
         for p in phrases:
             got = [e['id'] for e in evidence.methods_for('', 'hint', message=p['text'])]
-            want = set(by_tag.get(tag_of.get(p['tag'], -1), []))
-            hit = bool(want & set(got))
+            covered += bool(got)
+            if p.get('tag') is None:
+                neg += 1
+                hit = not got
+                neg_empty += hit
+            else:
+                pos += 1
+                want = set(by_tag.get(tag_of.get(p['tag'], -1), []))
+                hit = bool(want & set(got))
+                pos_hits += hit
             hits += hit
-            rows.append({'dir': name, 'case': 'phrase', 'tag': p['tag'], 'text': p['text'],
+            rows.append({'dir': name, 'case': 'phrase', 'tag': p.get('tag'), 'text': p['text'],
                          'got': got, 'hit': hit})
         # Порядок карточек в файле не должен решать выдачу по словам ученика.
         unstable = 0
@@ -91,7 +102,7 @@ class Command(BaseCommand):
                 evidence._CACHE[key] = (original[0], shuffled) if original else None
                 b = [e['id'] for e in evidence.methods_for('', 'hint', message=p['text'])]
                 evidence._CACHE[key] = original
-                unstable += set(a) != set(b)
+                unstable += a != b
         # Намёк: только ориентир и граница применимости, без приёма и закрытых ключей.
         leaks, whole = [], 0
         for k in keys:
@@ -104,5 +115,7 @@ class Command(BaseCommand):
         return {'status': state, 'tags': len(tags), 'tags_with_card_as_statement': as_text,
                 'tags_with_card_as_student': as_word, 'tags_with_own_card': own_card,
                 'phrases': len(phrases), 'phrase_hits': hits,
+                'positive_top2': [pos_hits, pos], 'negative_empty': [neg_empty, neg],
+                'coverage': [covered, len(phrases)],
                 'order_sensitive_selections': unstable,
                 'hint_with_full_method': whole, 'key_leaks': leaks}

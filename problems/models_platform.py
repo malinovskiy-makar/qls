@@ -2172,3 +2172,41 @@ class AssistantReservation(models.Model):
 
     def __str__(self):
         return '$%s%s' % (self.reserved_usd, ' (закрыт)' if self.closed else '')
+
+
+class AssistantThread(models.Model):
+    """Разговор единого помощника в списке истории ученика (20.12.2026).
+
+    Реплики живут в `ChatTurn` с тем же `thread`; здесь только то, что нужно
+    списку: заголовок, закрепление, привязанная задача и время. Удаление мягкое
+    (`deleted_at`): тред пропадает из списка и чтения, а текст реплик пока
+    остаётся в журнале беты (`ChatTurn`), как и раньше.
+    """
+
+    class Surface(models.TextChoices):
+        HOME = 'home', 'Главная'
+        CARD = 'card', 'Карточка задачи'
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name='assistant_threads', verbose_name='Кто')
+    thread = models.UUIDField('Разговор')
+    title = models.CharField('Заголовок', max_length=120, blank=True, default='')
+    title_auto = models.BooleanField('Заголовок по первой реплике', default=True)
+    pinned = models.BooleanField('Закреплён', default=False)
+    deleted_at = models.DateTimeField('Удалён', null=True, blank=True)
+    problem = models.ForeignKey('problems.Problem', on_delete=models.SET_NULL, null=True,
+                                blank=True, related_name='+', verbose_name='Задача')
+    surface = models.CharField('Вход', max_length=8, choices=Surface.choices,
+                               default=Surface.HOME)
+    created_at = models.DateTimeField('Создан', auto_now_add=True)
+    updated_at = models.DateTimeField('Обновлён', default=timezone.now)
+
+    class Meta:
+        verbose_name = 'Разговор помощника'
+        verbose_name_plural = 'Разговоры помощника'
+        indexes = [models.Index(fields=['user', 'updated_at'])]
+        constraints = [models.UniqueConstraint(fields=['user', 'thread'],
+                                               name='assistantthread_user_thread_uniq')]
+
+    def __str__(self):
+        return self.title or str(self.thread)
