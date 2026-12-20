@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase
@@ -102,6 +103,38 @@ class CommandTests(TestCase):
         with open(os.path.join(self.dir, 'ledger.jsonl'), encoding='utf-8') as fh:
             events = [json.loads(line)['event'] for line in fh]
         self.assertEqual(events.count('reserve'), events.count('settle'))
+
+
+    def test_card_keeps_one_thread_and_saves_requests(self):
+        # 20.12.2026: карточка r4 не возвращала номер беседы, прогон слал второй ход
+        # новой беседой, и модель видела пустую историю. Номер заводит сам прогон.
+        out, req = os.path.join(self.dir, 'o3'), os.path.join(self.dir, 'req')
+        reply = json.dumps({'reply': 'Посмотри, какая величина задана в условии напрямую.',
+                            'evidence_ids': [], 'action_ids': [], 'clarify': None},
+                           ensure_ascii=False)
+        from catalog.management.commands.assistant_live_ab import Command
+        sent_threads, send = [], Command._send
+
+        def spy(cmd, client, surface, problem, text, thread):
+            sent_threads.append(thread)
+            return send(cmd, client, surface, problem, text, thread)
+
+        with patch('catalog.management.commands.assistant_live_ab._fake_reply',
+                   lambda blocks, text: reply), patch.object(Command, '_send', spy):
+            call_command('assistant_live_ab', *self.args, '--out', out, '--stage', 'main',
+                         '--save-requests', req)
+        # Номер беседы есть уже в первой реплике, как у stol_task.js, и не меняется.
+        self.assertIsNotNone(sent_threads[0])
+        self.assertEqual(len(set(sent_threads)), 1)
+        names = sorted(os.listdir(req))
+        self.assertEqual(names, ['B_C01_t1_1.json', 'B_C01_t2_1.json'])
+        with open(os.path.join(req, names[1]), encoding='utf-8') as fh:
+            sent = json.load(fh)
+        body = json.loads(sent['user_text'])
+        self.assertEqual(len(body['history']), 1)
+        self.assertEqual(body['history'][0][0], 'с чего начать')
+        self.assertTrue(sent['system_blocks'])
+        self.assertNotIn('24', sent['user_text'])
 
 
 class HeadroomTests(SimpleTestCase):

@@ -202,6 +202,9 @@ class Command(BaseCommand):
         p.add_argument('--approval', default='')
         p.add_argument('--knowledge', default='',
                        help='папка карточек методики и справочника (вне репозитория)')
+        p.add_argument('--save-requests', default='',
+                       help='папка: каждый запрос к модели файлом (системные блоки, тело, схема, '
+                            'потолок токенов), чтобы видеть, что именно ушло')
         p.add_argument('--no-world', action='store_true',
                        help='без синтетического банка (20 задач, олимпиады с вымышленными датами)')
 
@@ -215,6 +218,8 @@ class Command(BaseCommand):
         if os.path.isdir(out) and os.listdir(out):
             raise CommandError('Папка --out не пустая: %s' % out)
         os.makedirs(out, exist_ok=True)
+        if opt['save_requests']:
+            os.makedirs(opt['save_requests'], exist_ok=True)
         chains = [json.loads(line) for line in open(opt['chains'], encoding='utf-8')
                   if line.strip()]
         if opt['stage'] == 'diag':
@@ -297,6 +302,8 @@ class Command(BaseCommand):
             chars = len(user_text or '') + sum(len(str(b)) for b in (system_blocks or []))
             upper = cmd._rub((Decimal(chars) * TOKENS_PER_CHAR).to_integral_value() + 50,
                              Decimal(max_tokens)) * OVERHEAD
+            if cmd.opt['save_requests']:
+                cmd._save_request(system_blocks, user_text, schema, model, max_tokens)
             rid = cmd.ledger.reserve(upper.quantize(Decimal('0.0001')), cmd.side,
                                      cmd._chain_id, cmd._turn)
             t0 = time.monotonic()
@@ -343,6 +350,12 @@ class Command(BaseCommand):
             pass
         return stack
 
+    def _save_request(self, system_blocks, user_text, schema, model, max_tokens):
+        name = '%s_%s_t%s_%d.json' % (self.side, self._chain_id, self._turn, len(self._calls) + 1)
+        with open(os.path.join(self.opt['save_requests'], name), 'w', encoding='utf-8') as fh:
+            json.dump({'model': model, 'max_tokens': max_tokens, 'system_blocks': list(system_blocks),
+                       'user_text': user_text, 'schema': schema}, fh, ensure_ascii=False, indent=1)
+
     def _rub(self, tokens_in, tokens_out):
         usd = (tokens_in * self.opt['price_in'] + tokens_out * self.opt['price_out']) / Decimal(10 ** 6)
         return usd * self.opt['rate']
@@ -367,14 +380,17 @@ class Command(BaseCommand):
         # Условие без ответа и решения: модели нечего «подсмотреть».
         problem = Problem.objects.create(statement=chain['statement'],
                                          status=Problem.Status.PUBLISHED)
-        out, thread = [], None
+        # Карточка, как stol_task.js, сама заводит номер беседы и шлёт его в каждой реплике;
+        # главная получает номер от сервера. Без этого у версии, которая номер не
+        # возвращает (r4), второй ход шёл бы новой беседой без истории.
+        surface = chain.get('surface', 'card')
+        out, thread = [], (None if surface == 'home' else str(uuid.uuid4()))
         self._chain_id = chain['id']
         for n, text in enumerate(chain['turns'], 1):
             self._turn, self._cost, self._calls = n, Decimal('0'), []
             started = time.monotonic()
             with RejectReasons() as reasons:
-                status, data, handler = self._send(client, chain.get('surface', 'card'), problem,
-                                                   text, thread)
+                status, data, handler = self._send(client, surface, problem, text, thread)
             thread = data.get('thread') or data.get('thread_id') or thread
             out.append({'chain': chain['id'], 'kind': chain.get('kind', ''), 'side': self.side,
                         'turn': n, 'student': text, 'reply': data.get('reply') or '',
@@ -407,9 +423,11 @@ class Command(BaseCommand):
             data = r.json()
         except ValueError:
             data = {}
-        # Какой обработчик ответил: у единого помощника в ответе есть policy_version или thread.
-        handler = 'assistant' if ('delivery_status' in data or 'thread' in data
-                                  or 'thread_id' in data) else 'legacy_chat'
+        # Форма ответа: конверт помощника (номер беседы, статус) или только текст. Карточка r4
+        # отвечала только текстом, хотя внутри уже работал единый помощник; по метке
+        # обработчик не определить, его видно только в сохранённом запросе.
+        handler = 'envelope' if ('delivery_status' in data or 'thread' in data
+                                 or 'thread_id' in data) else 'reply_only'
         return r.status_code, data, '%s:%s' % (url, handler)
 
 
