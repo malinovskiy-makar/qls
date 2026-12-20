@@ -522,7 +522,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
         'allowed_actions': shown_act,
     }
     body = json.dumps(payload, ensure_ascii=False)
-    system = [prompts.CORE, prompts.MODE[mode]]
+    system = [prompts.CORE, prompts.TEACHING, prompts.MODE[mode]]
     max_tokens = MAX_TOKENS[mode]
     hold = None
     if not meter.is_free(provider.name):

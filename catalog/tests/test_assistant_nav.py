@@ -439,6 +439,14 @@ class PromptRulesTests(SimpleTestCase):
         self.assertIn('1200 знаков', prompts.MODE['plan'])
         self.assertNotIn('1200 знаков', prompts.MODE['support'])
 
+    def test_r8_teaching_block_follows_role_core(self):
+        # R8, 05-DEV: блок о последнем обоснованном переходе идёт сразу после ядра роли.
+        from catalog.assistant import prompts
+
+        self.assertIn('последний обоснованный переход', prompts.TEACHING)
+        self.assertIn('Без них дай шаблон с пробелами', prompts.TEACHING)
+        self.assertNotIn('—', prompts.TEACHING)
+
 
 class RejectReasonsTests(SimpleTestCase):
     def test_codes_are_caught_only_inside_the_block(self):

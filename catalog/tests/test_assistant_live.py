@@ -134,6 +134,7 @@ class CommandTests(TestCase):
         self.assertEqual(len(body['history']), 1)
         self.assertEqual(body['history'][0][0], 'с чего начать')
         self.assertTrue(sent['system_blocks'])
+        self.assertIn('последний обоснованный переход', sent['system_blocks'][1])
         self.assertNotIn('24', sent['user_text'])
 
 
