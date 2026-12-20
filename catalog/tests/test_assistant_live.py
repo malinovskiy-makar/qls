@@ -201,3 +201,46 @@ class NoRetriesTests(SimpleTestCase):
 
         self.assertIn('providers.no_retries()', inspect.getsource(service._ask_model))
         self.assertIn('providers.no_retries()', inspect.getsource(coach.respond))
+
+
+class ReasoningEffortTests(SimpleTestCase):
+    """Глубина рассуждения по режиму помощника (решение 20.12.2026), остальное как было."""
+
+    def _sent(self, block=None):
+        from unittest.mock import MagicMock, patch
+
+        import openai
+
+        from problems.ai import providers
+
+        calls = []
+
+        class Spy:
+            def __init__(self, **kw):
+                self.chat = MagicMock()
+                self.chat.completions.create.side_effect = (
+                    lambda **k: calls.append(k) or MagicMock(usage=None, choices=[]))
+
+        prov = providers.GLMProvider()
+        with patch.object(openai, 'OpenAI', Spy), patch.object(prov, 'api_key', return_value='k'):
+            if block:
+                with providers.reasoning(block):
+                    prov.complete(['s'], 'u', None, 'glm-5.3', 10)
+            else:
+                prov.complete(['s'], 'u', None, 'glm-5.3', 10)
+        return calls[0]['extra_body']['reasoning_effort']
+
+    def test_block_overrides_setting_only_inside(self):
+        from django.test import override_settings
+
+        with override_settings(AI_REASONING_EFFORT='none'):
+            self.assertEqual(self._sent(), 'low')
+            self.assertEqual(self._sent('high'), 'high')
+            self.assertEqual(self._sent(), 'low')
+
+    def test_assistant_modes(self):
+        from catalog.assistant import service
+
+        self.assertEqual({m: service.EFFORT.get(m, '') for m in service.MAX_TOKENS},
+                         {'hint': '', 'explain': '', 'solve': '', 'check': 'high',
+                          'dispute': 'high', 'plan': '', 'support': '', 'olympiad': 'high'})

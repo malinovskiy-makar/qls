@@ -352,8 +352,14 @@ class Command(BaseCommand):
 
     def _save_request(self, system_blocks, user_text, schema, model, max_tokens):
         name = '%s_%s_t%s_%d.json' % (self.side, self._chain_id, self._turn, len(self._calls) + 1)
+        from django.conf import settings
+
+        from problems.ai import providers
+        effort = (providers.reasoning_effort(settings) if hasattr(providers, 'reasoning_effort')
+                  else getattr(settings, 'AI_REASONING_EFFORT', 'none'))
         with open(os.path.join(self.opt['save_requests'], name), 'w', encoding='utf-8') as fh:
-            json.dump({'model': model, 'max_tokens': max_tokens, 'system_blocks': list(system_blocks),
+            json.dump({'model': model, 'max_tokens': max_tokens, 'reasoning_effort_setting': effort,
+                       'system_blocks': list(system_blocks),
                        'user_text': user_text, 'schema': schema}, fh, ensure_ascii=False, indent=1)
 
     def _rub(self, tokens_in, tokens_out):

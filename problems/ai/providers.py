@@ -29,6 +29,10 @@ import time
 # эксперимент включают `no_retries()`; остальные функции ИИ пока как были
 # (решение Макара 20.12.2026: «остальные функции сайта пока не меняй»).
 _NO_RETRIES = contextvars.ContextVar('ai_no_retries', default=False)
+# Уровень рассуждения на один блок вызовов вместо общего AI_REASONING_EFFORT:
+# помощник поднимает его для проверки, спора и олимпиад (решение Макара
+# 20.12.2026). Вне блока всё как было.
+_EFFORT = contextvars.ContextVar('ai_reasoning_effort', default='')
 
 
 @contextlib.contextmanager
@@ -39,6 +43,21 @@ def no_retries():
         yield
     finally:
         _NO_RETRIES.reset(token)
+
+
+@contextlib.contextmanager
+def reasoning(effort):
+    """Внутри блока поставщики берут уровень рассуждения `effort`, а не AI_REASONING_EFFORT."""
+    token = _EFFORT.set(effort or '')
+    try:
+        yield
+    finally:
+        _EFFORT.reset(token)
+
+
+def reasoning_effort(settings):
+    """Уровень рассуждения вызова: из `reasoning()`, иначе из настройки."""
+    return _EFFORT.get() or getattr(settings, 'AI_REASONING_EFFORT', 'none')
 
 
 def client_kwargs():
@@ -378,7 +397,7 @@ class OpenAIProvider(BaseProvider):
 
         self._warn_if_cache_too_short(system_blocks)
 
-        effort = getattr(settings, 'AI_REASONING_EFFORT', 'none')
+        effort = reasoning_effort(settings)
 
         client = openai.OpenAI(api_key=self.api_key(), **client_kwargs())
         try:
@@ -582,7 +601,7 @@ class GLMProvider(BaseProvider):
 
         from django.conf import settings
 
-        effort = getattr(settings, 'AI_REASONING_EFFORT', 'none')
+        effort = reasoning_effort(settings)
         instructions = '\n\n'.join(system_blocks) + self._schema_instruction(schema)
 
         # ⚠️ GLM-5.3-Flash ВСЕГДА рассуждает — `thinking.type: disabled`
@@ -744,7 +763,7 @@ class DeepSeekProvider(BaseProvider):
 
         from django.conf import settings
 
-        effort = getattr(settings, 'AI_REASONING_EFFORT', 'none')
+        effort = reasoning_effort(settings)
         instructions = '\n\n'.join(system_blocks) + self._schema_instruction(schema)
         client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL,
                                **client_kwargs())

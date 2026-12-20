@@ -34,8 +34,14 @@ QUOTE_MAX = 300
 HISTORY_PAIRS = 3
 #: Через сколько секунд незавершённая реплика считается оборванной.
 STALE_SECONDS = 120
-MAX_TOKENS = {'hint': 1500, 'explain': 2000, 'solve': 6000, 'check': 3000, 'dispute': 3000,
-              'plan': 2500, 'support': 1200, 'olympiad': 1800}
+# Глубина рассуждения по режиму (решение Макара 20.12.2026): в проверке, споре и
+# олимпиадных вопросах модель ошибалась в счёте на low (C26, C31, C42 живого A/B).
+# Режима нет в словаре — общий AI_REASONING_EFFORT, как раньше.
+EFFORT = {'check': 'high', 'dispute': 'high', 'olympiad': 'high'}
+# Потолок выхода включает рассуждение: на low оно доходило до 357 токенов в проверке,
+# на high запас больше. Цена и время high ещё не измерены.
+MAX_TOKENS = {'hint': 1500, 'explain': 2000, 'solve': 6000, 'check': 6000, 'dispute': 6000,
+              'plan': 2500, 'support': 1200, 'olympiad': 4000}
 REPLY_MAX = {'hint': 540, 'explain': 900, 'solve': 8000, 'check': 1500, 'dispute': 1500,
              'plan': 1500, 'support': 900, 'olympiad': 1100}
 #: Где нужна прошлая попытка ученика. В объяснении понятия и плане — нет.
@@ -515,7 +521,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
     settled = False
     try:
         # Без повторов SDK: резерв денег рассчитан на один вызов (решение 20.12.2026).
-        with providers.no_retries():
+        with providers.no_retries(), providers.reasoning(EFFORT.get(mode, '')):
             result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
                               model=model, system=system, private=True,
                               max_tokens=max_tokens, parse=parse)

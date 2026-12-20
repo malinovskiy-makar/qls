@@ -275,6 +275,27 @@ class KnowledgeTests(_Knowledge, _Base):
         self.assertEqual(out['mode'], 'check')
         self.assertEqual(out['actions'], [])
 
+    def test_check_runs_with_high_reasoning_hint_with_default(self):
+        # Решение 20.12.2026: в проверке модель ошибалась в счёте на low.
+        from django.conf import settings
+
+        from problems.ai import providers
+
+        efforts = []
+        plain = self.fake
+
+        def fake(blocks, text):
+            efforts.append(providers.reasoning_effort(settings))
+            return plain(blocks, text)
+
+        self.fake = fake
+        with override_settings(AI_REASONING_EFFORT='none'):
+            self.reply = 'Сложение верное.'
+            self.assertEqual(self.card('я сложил спрос: Q = 70 - 3P, проверь')['mode'], 'check')
+            self.reply = 'Сложи по горизонтали.'
+            self.assertEqual(self.card('с чего начать?')['mode'], 'hint')
+        self.assertEqual(efforts, ['high', 'none'])
+
     def test_model_cannot_invent_ids(self):
         self.reply = 'Смотри.'
 
