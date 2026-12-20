@@ -123,7 +123,7 @@ for(const engine of [chromium,webkit]) {
       assert.equal(await page.locator('#vp-number-keypad').isVisible(),false);
       assert.equal(await page.locator('[data-pm-drill]').count(),0);
       if(js){await field.press('Enter');await page.waitForFunction(()=>document.querySelector('#vp-drill-out-12').textContent==='Засчитают.');report.desktop++;}
-      else{await page.getByRole('button',{name:'Проверить все',exact:true}).click();assert.equal(await page.locator('#vp-drill-out-12').textContent(),'Засчитают.');report.nojs++;}
+      else{await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'Проверить все',exact:true}).click()]);await page.locator('#vp-drill-out-12',{hasText:'Засчитают.'}).waitFor();assert.equal(await page.locator('#vp-drill-out-12').textContent(),'Засчитают.');report.nojs++;}
       await ctx.close();
     }
   }finally{await browser.close();}
