@@ -1616,6 +1616,12 @@ def _problem_context(request, problem):
     if request.user.is_authenticated:
         # Согласие на помощника даётся в самой панели (Правовой контур, ч. А).
         cfg['aiConsentUrl'] = reverse('legal:ai_grant')
+    # Карточка помощника (MVP 20.12.2026): только тем, кому помощник включён
+    # (`policy.enabled`, флаг WECO_ASSISTANT); у всех остальных карточка прежняя.
+    assistant_card = assistant_policy.enabled(request.user)
+    if assistant_card:
+        cfg['assistantCard'] = True
+        cfg['assistantWindowUrl'] = '/assistant/'
 
     # Лента «Похожие» рисуется сервером — прямая ссылка работает без скрипта.
     similar_rows = list(_visible(problem.similar_problems.all())
@@ -1642,6 +1648,8 @@ def _problem_context(request, problem):
     # Ступень «Ответ по одному пункту» — только при ответах в данных (решение 17.09).
     part_answers = ([{'label': part.label, 'answer': part.answer} for part in parts
                      if (part.answer or '').strip()] if not game else [])
+    # Только для карточки помощника: остальным лишнего запроса нет.
+    has_chat = assistant_card and _has_chat(request.user, problem, since)
 
     return {
         'problem':      problem,
@@ -1691,6 +1699,12 @@ def _problem_context(request, problem):
         # мелькает до прихода истории.
         'help_used':    bool(opened or (my_progress and my_progress.solution_viewed) or last_attempt
                              or _has_chat(request.user, problem, since)),
+        # Вкладки помощи «Подсказки | Спросить ИИ» — только в карточке помощника
+        # и только когда есть обе стороны (правило нуля). Открыта по умолчанию
+        # вкладка ИИ, если разговор уже идёт, а подсказок не открывали.
+        'assistant_card': assistant_card,
+        'help_seg':     assistant_card and bool(hint_total) and chat_available and not game,
+        'help_tab':     'ai' if (has_chat and not opened) else 'hints',
         'teacher_assignments': _teacher_assignments(request), 'is_tutor': _is_tutor(request.user),
         # Как эту задачу решают в игре (строка под условием и в тесте).
         'game_stat':    _game_stat(problem.pk),

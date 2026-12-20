@@ -95,6 +95,19 @@
 {% include "catalog/stol/_calc_link.html" %}
 {% if staff_source or staff_fragment %}{% include "catalog/stol/_staff_tools.html" %}{% endif %}
 
+{% if assistant_card and sol.has_any %}
+{% comment %}
+Авторское решение в карточке помощника (MVP 20.12.2026, только при `policy.enabled`):
+ступень ушла из лестницы панели сюда, под условие. Кнопка зовёт ту же ступень
+`sol` (`stol_task.js::askSolution`): подтверждение и само решение рисуются в
+`#sol-feed`, учёт просмотра прежний (`progress` с `solution_viewed`).
+{% endcomment %}
+<section class="sol-zone" id="sol-zone" aria-label="Авторское решение">
+  <button type="button" class="solbtn" id="solbtn" data-step="sol"{% if solution_viewed %} hidden{% endif %}>{% include '_icon.html' with name='book' %}<span>Открыть авторское решение</span>{% include '_icon.html' with name='chevron_down' %}</button>
+  <div class="sol-feed" id="sol-feed" aria-live="polite">{% if solution_viewed %}{% include "catalog/stol/_help_solution.html" %}{% endif %}</div>
+</section>
+{% endif %}
+
 {% if show_how %}
 {% comment %}«Как прошло?» — один клик, повторный снимает; «Решил сам» недоступно после открытого решения (ADR 0119); после отметки справа «Дальше ›».{% endcomment %}
 <section class="how" id="how" aria-label="Как прошло" data-status="{{ my_progress.status|default:'opened' }}"{% if my_progress.solution_viewed %} data-solution-viewed{% endif %}>
