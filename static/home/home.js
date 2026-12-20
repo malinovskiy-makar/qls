@@ -40,6 +40,10 @@
   document.querySelectorAll('#askchips button').forEach(function(b){b.addEventListener('click',function(){a.value=b.dataset.q;if(f.dataset.endpoint)f.requestSubmit();else a.focus()})});
   var url=f.dataset.endpoint;if(!url)return;
   var ctxUrl=url.replace(/turn\/$/,'context/'),busy=false,thread='',ctx='',tok=(f.querySelector('[name=csrfmiddlewaretoken]')||{}).value||'';
+  // Поколение беседы (ревью 20.12.2026): «Новый разговор» его меняет, и всё, что начато раньше (ответ,
+  // повтор in_progress, таймер, привязка задачи), уже не трогает ленту, фокус, ветку и задачу.
+  // binding — ждём подтверждения «Разобрать здесь»; queued — ученик отправил текст, пока ждали.
+  var gen=0,bindN=0,binding=false,queued=false,retryT=0;
   function uid(){if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();return'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return(c=='x'?r:(r&3|8)).toString(16)})}
   function post(u,body){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':tok},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return{}}).then(function(d){return{ok:r.ok,d:d}})})}
   // Разговор живёт в sessionStorage вкладки: переход в карточку и «Назад» не стирают его. Только текст
@@ -56,24 +60,38 @@
    if(d.clarify){var c=document.createElement('div');c.className='ask-clarify';c.textContent=d.clarify;m.appendChild(c)}
    (d.sources||[]).forEach(function(s){if(!/^https?:\/\//.test(s.url||''))return;var l=document.createElement('a');l.href=s.url;l.rel='noopener nofollow';l.target='_blank';l.textContent='Источник: '+s.title+(s.status?' ('+s.status+')':'');m.appendChild(document.createElement('br'));m.appendChild(l)});
   }
-  function bind(pk,label){post(ctxUrl,{problem_id:pk}).then(function(x){if(x.ok&&x.d.context_token){ctx=x.d.context_token;thread=uid();say('assistant','Работаем с задачей: '+label+'. Покажи свой ход или спроси, с чего начать.')}else say('assistant err',x.d.error||'Не удалось открыть задачу.')}).catch(function(){say('assistant err','Нет связи с помощником.')})}
+  // «Разобрать здесь»: пока сервер не подтвердил задачу, вопрос не уходит (иначе он ушёл бы со старой
+  // задачей или без неё). Из двух быстрых выборов действует последний. Текст в поле не стираем.
+  function bind(pk,label){
+   var g=gen,n=++bindN;binding=true;
+   function fail(msg){if(g!==gen||n!==bindN)return;binding=false;queued=false;say('assistant err',msg+' Нажми «Разобрать здесь» ещё раз: набранный текст остался в поле.')}
+   post(ctxUrl,{problem_id:pk}).then(function(x){if(g!==gen||n!==bindN)return;
+     if(x.ok&&x.d.context_token){binding=false;ctx=x.d.context_token;thread=uid();say('assistant','Работаем с задачей: '+label+'. Покажи свой ход или спроси, с чего начать.');flush()}
+     else fail(x.d.error||'Не удалось открыть задачу.')})
+    .catch(function(){fail('Нет связи с помощником.')});
+  }
+  // Отложенный вопрос уходит ровно один раз и с подтверждённой задачей.
+  function flush(){if(!queued||binding||busy)return;queued=false;var q=a.value.trim();if(q)send(q)}
+  function send(q){a.value='';say('user',q);ask(q,'',uid())}
   function ask(q,action,key){
-   busy=true;var wait=say('assistant wait','Думаю…');
+   var g=gen,t0=thread;busy=true;var wait=say('assistant wait','Думаю…');
    post(url,{text:q,message:q,turn_uuid:key,thread_id:thread,context_token:ctx,explicit_action:action||''})
-    .then(function(x){wait.remove();
-     if(x.ok&&x.d.delivery_status==='in_progress'){busy=false;setTimeout(function(){ask(q,action,key)},(x.d.retry_after||3)*1000);return}
-     if(x.ok&&x.d.reply){if(x.d.thread_id)thread=x.d.thread_id;extras(say('assistant'+(x.d.error_kind?' err':''),x.d.reply),x.d)}
+    .then(function(x){wait.remove();if(g!==gen)return;
+     if(x.ok&&x.d.delivery_status==='in_progress'){retryT=setTimeout(function(){if(g===gen)ask(q,action,key)},(x.d.retry_after||3)*1000);return 'wait'}
+     // Ветку меняет только ответ той же ветки: пока ждали, могли выбрать другую задачу.
+     if(x.ok&&x.d.reply){if(x.d.thread_id&&thread===t0)thread=x.d.thread_id;extras(say('assistant'+(x.d.error_kind?' err':''),x.d.reply),x.d)}
      else say('assistant err',x.d.error||'Помощник сейчас не ответил. Попробуй ещё раз.')})
-    .catch(function(){wait.remove();say('assistant err','Нет связи с помощником. Проверь интернет и попробуй ещё раз.')})
-    .then(function(){busy=false;a.focus()});
+    .catch(function(){wait.remove();if(g!==gen)return;say('assistant err','Нет связи с помощником. Проверь интернет и попробуй ещё раз.')})
+    .then(function(r){if(g!==gen||r==='wait')return;busy=false;a.focus();flush()});
   }
   f.addEventListener('submit',function(e){
-   e.preventDefault();var q=a.value.trim();if(!q||busy)return;
-   a.value='';say('user',q);ask(q,'',uid());
+   e.preventDefault();var q=a.value.trim();if(!q)return;
+   if(binding){queued=true;return}
+   if(busy)return;send(q);
   });
   try{var sv=JSON.parse(sessionStorage.getItem(KEY)||'null');if(sv&&sv.turns&&sv.turns.length){restoring=true;st=sv;thread=sv.thread||'';ctx=sv.ctx||'';
    sv.turns.forEach(function(x){var m=say(x.r,x.t);if(x.d)extras(m,x.d)});restoring=false;if(location.hash==='#ask')f.scrollIntoView({block:'start'})}}catch(e){restoring=false}
-  nw.addEventListener('click',function(){st={turns:[]};try{sessionStorage.removeItem(KEY)}catch(e){}thread='';ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
+  nw.addEventListener('click',function(){gen++;clearTimeout(retryT);busy=false;binding=false;queued=false;st={turns:[]};try{sessionStorage.removeItem(KEY)}catch(e){}thread='';ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
  })();
 
  // ── рынок с налогом — рисунок повторяет calc2 (модель «Налоги и субсидии»): цвета, шрифты, ручка t ──
