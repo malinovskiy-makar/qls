@@ -5,7 +5,8 @@
 (по умолчанию 12), отсчёт от создания записи.
 
 Что удаляется целиком (строка и её файлы):
-  реплики и вложения чата, загруженные файлы (`FileAsset`), события аналитики
+  реплики и вложения чата, разговоры помощника (`AssistantThread`, по последней
+  реплике), загруженные файлы (`FileAsset`), события аналитики
   (`Event`), журнал поиска (`SearchLog`), обращения (`Feedback`, вместе со снимком
   экрана) и жалобы на задачи (`ProblemReport`).
 Что теряет только файл (строка остаётся): файл сдачи `Submission.solution_file`.
@@ -55,10 +56,13 @@ def _querysets(edge):
     """{метка: queryset} строк, которые удаляются целиком."""
     from problems.models import FileAsset
     from problems.models_platform import (
-        ChatAttachment, ChatTurn, Event, Feedback, ProblemReport, SearchLog,
+        AssistantThread, ChatAttachment, ChatTurn, Event, Feedback, ProblemReport, SearchLog,
     )
     return {
         'problems.ChatTurn': ChatTurn.objects.filter(created_at__lt=edge),
+        # Разговор помощника, где последняя реплика старше срока: реплики уже ушли,
+        # заголовок сделан из реплики ученика.
+        'problems.AssistantThread': AssistantThread.objects.filter(updated_at__lt=edge),
         'problems.ChatAttachment': ChatAttachment.objects.filter(created_at__lt=edge),
         # Файлы задач банка – не файлы людей (см. докстринг модуля).
         'problems.FileAsset': FileAsset.objects.filter(

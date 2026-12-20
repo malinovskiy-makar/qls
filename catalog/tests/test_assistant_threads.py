@@ -290,3 +290,16 @@ class QuotaTests(_Api):
                           state['heavy_left'], state['day_left']), (0, 9, 2, 10))
         # Строка фото не попадает в историю разговоров.
         self.assertEqual(self.threads()['threads'], [])
+
+
+class ErasureTests(_Api):
+    def test_revoke_and_retention_remove_threads(self):
+        from problems.erasure import erase_chat
+        from problems.retention import _querysets
+
+        old = self.make_thread(title='Старый', updated=datetime(2025, 1, 1, tzinfo=dt_tz.utc))
+        fresh = self.make_thread(title='Свежий')
+        edge = datetime(2025, 6, 1, tzinfo=dt_tz.utc)
+        self.assertEqual(list(_querysets(edge)['problems.AssistantThread']), [old])
+        erase_chat(self.user)
+        self.assertFalse(AssistantThread.objects.filter(pk__in=[old.pk, fresh.pk]).exists())
