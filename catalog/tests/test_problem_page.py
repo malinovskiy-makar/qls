@@ -148,7 +148,10 @@ class ProblemPageTests(TestCase):
     def test_test_options_are_playable_tiles(self):
         """Этап 7: варианты теста — кнопки игры, а не статичные плитки."""
         html = self.client.get(_url(self.p_test)).content.decode()
-        self.assertEqual(html.count('aria-pressed="false"'), 3)
+        # Считаются только варианты: с PR 19 в шапке есть ещё кнопка снегопада.
+        self.assertEqual(html.count('data-l="а" aria-pressed="false"')
+                         + html.count('data-l="б" aria-pressed="false"')
+                         + html.count('data-l="в" aria-pressed="false"'), 3)
         self.assertIn('<span class="opt-l">а</span>', html)
         centre = html.split('id="stol-help"')[0]
         self.assertEqual(centre.count('Показать ответ'), 1)

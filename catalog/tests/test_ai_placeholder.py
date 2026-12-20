@@ -2,7 +2,7 @@
 
 С флагом модель не вызывается вовсе, даже при настроенном поставщике: чат и
 проверка недоступны, а на месте ступени «Спросить ИИ» — неактивная плашка
-«ИИ-помощник · скоро». Без флага всё как раньше.
+«ИИ-помощник выключен» (слова-обещания в каталоге запрещены, test_no_slop). Без флага всё как раньше.
 """
 import json
 
@@ -14,7 +14,7 @@ from catalog import chat
 from problems.ai import core as ai
 from problems.tests.factories import make_problem, make_topic, make_user
 
-SOON = 'ИИ-помощник · скоро'
+SOON = 'ИИ-помощник выключен'
 
 
 @override_settings(AI_PROVIDER='fake', CATALOG_CHAT_PROVIDER='fake', CATALOG_CHAT_MODEL='m')
@@ -38,7 +38,7 @@ class AiPlaceholderTests(TestCase):
     def test_flag_turns_model_off_and_shows_soon(self):
         self.assertFalse(chat.is_available())
         self.assertFalse(ai.is_available())
-        self.assertIn('скоро', ai.unavailable_reason())
+        self.assertIn('выключен', ai.unavailable_reason())
         self.client.force_login(self.user)
         html = self.client.get(self.page).content.decode()
         self.assertIn(SOON, html)
