@@ -189,6 +189,16 @@ class FindReplyTests(_Base):
         self.assertIn('★', r['actions'][0]['label'])
         self.assertEqual(self.seen, [])
 
+    def test_label_has_no_period_before_stars(self):
+        # Показ 20.12.2026: «изломами., ★★★» и «и..., ★★★★» в окне помощника.
+        from types import SimpleNamespace
+
+        from catalog.assistant.finder import label
+        dot = SimpleNamespace(title='Сложение спроса с изломами.', statement='', difficulty=3)
+        dots = SimpleNamespace(title='Восстановите спрос по рынку и...', statement='', difficulty=4)
+        self.assertEqual(label(dot), 'Сложение спроса с изломами, ★★★')
+        self.assertEqual(label(dots), 'Восстановите спрос по рынку и…, ★★★★')
+
     def test_more_does_not_repeat_shown_and_says_when_none(self):
         # R8, C24 и C37: «ещё посложнее» и «полегче» возвращали те же задачи.
         topic = make_topic(V2_TOPIC_NAMES[3], is_canonical=True, slug='v2-3y')

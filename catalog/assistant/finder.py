@@ -383,6 +383,11 @@ def label(problem):
         text = ' '.join((problem.statement or '').split())
         title = text if len(text) <= 64 else text[:64].rsplit(' ', 1)[0].rstrip(',.:;') + '…'
     if problem.difficulty:
+        # Перед звёздами без точки: «изломами., ★★★» читалось как опечатка.
+        if title.endswith('...'):
+            title = title[:-3].rstrip() + '…'
+        elif title.endswith('.'):
+            title = title[:-1]
         title += ', ' + '★' * problem.difficulty
     return title
 
