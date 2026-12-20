@@ -200,6 +200,8 @@
       /* Вкладка подсказок без единой подсказки показывает лестницу: иначе она пустая. */
       var ladder = t.$('help-ladder'), feed = t.$('help-feed');
       if (name === 'hints' && ladder && feed && !feed.querySelector('.feed-hint')) ladder.hidden = false;
+      var body = t.$('help-body');
+      if (body && body.getAttribute('role') === 'tabpanel') body.setAttribute('aria-labelledby', 'seg-' + name);
       tabs.forEach(function (b) {
         var on = b.getAttribute('data-tab-to') === name;
         b.classList.toggle('on', on);

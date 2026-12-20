@@ -57,7 +57,7 @@
     {% if assistant_card and chat_available and user.is_authenticated %}<a class="win-link" id="win-link" href="/assistant/?problem={{ problem.pk }}">{% include '_icon.html' with name='external' %}<span>Открыть в окне помощника</span>{% include '_icon.html' with name='chevron_right' %}</a>{% endif %}
   </div>
   {% endif %}
-  <div class="help-body" id="help-body">
+  <div class="help-body" id="help-body"{% if help_seg %} role="tabpanel" aria-labelledby="seg-{{ help_tab }}"{% endif %}>
     {% comment %}Лестница — только если в ней есть хоть одна ступень (правило нуля): без подсказок, решения и ИИ пустой рамки нет.{% endcomment %}
     {% if hint_total or chat_available or ai_placeholder or test or part_answers or sol.has_any %}
     <div class="help-ladder" id="help-ladder"{% if help_used %} hidden{% endif %}>

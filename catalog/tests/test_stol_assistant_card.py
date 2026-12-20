@@ -71,6 +71,7 @@ class AssistantCardTests(TestCase):
         self.assertIn('role="tablist"', panel)
         self.assertIn('Подсказки <span class="n" id="seg-hints-n">0/3</span>', panel)
         self.assertIn('data-tab-to="ai"', panel)
+        self.assertIn('id="help-body" role="tabpanel" aria-labelledby="seg-hints"', panel)
         self.assertIn('<button type="button" class="seg-task" data-stol="help">Задача</button>', panel)
         self.assertIn('class="win-link" id="win-link" href="/assistant/?problem=%d"' % self.problem.pk, panel)
         self.assertIn('Открыть в окне помощника', panel)
