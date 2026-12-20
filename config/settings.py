@@ -1110,6 +1110,12 @@ ASSISTANT_LIVE_FOR = os.environ.get('ASSISTANT_LIVE_FOR', 'off').strip().lower()
 # Визуальный поставщик: mock | glm | yandex; живые вызовы — только при
 # ASSISTANT_FRAGMENT_LIVE=1, в этом выпуске не включаются.
 ASSISTANT_SOURCE_CHECK = os.environ.get('ASSISTANT_SOURCE_CHECK', '0').strip() == '1'
+# Живой поиск по интернету для справки об олимпиадах (catalog/assistant/web.py), только
+# сотрудникам и только когда база и реестр документов ответа не дали. Выключен.
+# Цена одного вызова Z.ai Web Search: 0,01 $ по docs.z.ai/guides/overview/pricing
+# (сверено 20.12.2026). Пусто или 0 — цена неизвестна, поиск не вызывается.
+ASSISTANT_WEB = os.environ.get('ASSISTANT_WEB', '0').strip() == '1'
+ASSISTANT_WEB_PRICE_USD = os.environ.get('ASSISTANT_WEB_PRICE_USD', '0.01').strip()
 ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
 ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
 ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()
