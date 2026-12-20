@@ -175,12 +175,13 @@
 
   function setProblem(p) {
     state.problem = p;
-    shelf.hidden = !p;
+    shelf.hidden = !p; $('aw-taskbar').hidden = !p;
     if (!p) return;
+    var href = (p.url || ('/catalog/problem/' + p.id + '/')) + (state.thread ? '?thread=' + state.thread : '');
     $('aw-shelf-t').textContent = p.title || 'Задача';
-    var go = $('aw-shelf-go');
-    go.href = (p.url || ('/catalog/problem/' + p.id + '/')) + (state.thread ? '?thread=' + state.thread : '');
-    math($('aw-shelf-t'));
+    $('aw-taskbar-t').textContent = p.title || 'Задача';
+    $('aw-shelf-go').href = href; $('aw-taskbar-go').href = href;
+    math($('aw-shelf-t')); math($('aw-taskbar-t'));
   }
 
   function setTitle(t) { titleEl.textContent = t || 'Помощник'; }

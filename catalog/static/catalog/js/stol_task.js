@@ -769,18 +769,18 @@
     }
     /* Без согласия на помощника любой вход в него (плитка «Спросить ИИ», «про
        этот пункт», «почему так», «Обсудить с ИИ») только показывает блок
-       согласия: поле ввода не открывается и запрос не уходит. */
+       согласия: поле ввода не открывается и запрос не уходит.
+       Каждый вход сначала открывает вкладку ИИ (карточка помощника): и поле,
+       и блок согласия живут в ней. */
     function blocked() {
+      if (t.tab) t.tab('ai');
       if (t.consent && t.consent.needed()) { t.consent.show(); return true; }
       return false;
     }
-    /* Любой вход в разговор открывает вкладку ИИ (карточка помощника). */
-    function toAi() { if (t.tab) t.tab('ai'); }
     t.chat = {
-      send: function (text) { toAi(); if (blocked()) return; aiText.value = text; send('free'); },
-      focus: function () { toAi(); if (blocked()) return; aiText.focus({ preventScroll: true }); },
+      send: function (text) { if (blocked()) return; aiText.value = text; send('free'); },
+      focus: function () { if (blocked()) return; aiText.focus({ preventScroll: true }); },
       prefill: function (prefix, q, source) {
-        toAi();
         if (blocked()) return;
         if (q !== undefined) setQuote(q, source);
         if (prefix && aiText.value.indexOf(prefix) !== 0) aiText.value = prefix + aiText.value;
