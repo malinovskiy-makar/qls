@@ -1283,3 +1283,101 @@ body:has(.stol-app[data-view="map"]) .basket { display: none; }
 .staff-out a { color: var(--accent-ink); }
 .staff-out small { display: block; color: var(--text3); margin-top: 4px; }
 .staff-out.is-error { color: var(--error); }
+
+/* ── Карточка помощника (MVP 20.12.2026): только при `policy.enabled` ─────
+   Макет `assistant_design_export/card_stol.css`; значения — токены `_tokens.html`.
+   Разметку рисует сервер лишь сотрудникам за флагом WECO_ASSISTANT, поэтому
+   у всех остальных эти правила ни к чему не прикладываются. */
+
+/* Авторское решение под условием: кнопка, подтверждение, само решение. */
+.sol-zone { margin: 10px 0 18px; display: flex; flex-direction: column; gap: 12px; }
+.solbtn { width: 100%; min-height: 56px; border-radius: var(--r-card); border: 1px solid var(--border-soft);
+          background: var(--surface); color: var(--text); display: flex; align-items: center; gap: 12px;
+          padding: 0 18px; font: 600 15.5px/1.3 var(--font-ui); text-align: left; cursor: pointer;
+          transition: border-color var(--t), box-shadow var(--t); }
+.solbtn .qi { width: 20px; height: 20px; flex: none; }
+.solbtn .qi:last-child { margin-left: auto; width: 18px; height: 18px; color: var(--text3); }
+.solbtn:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+.solbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.solbtn[hidden] { display: none; }
+.sol-feed { display: flex; flex-direction: column; gap: 12px; }
+.sol-feed:empty { display: none; }
+.sol-feed .feed-confirm { border: 1px solid var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); padding: 14px 16px; }
+.sol-feed .feed-confirm p { color: var(--text); font-size: 15px; }
+.sol-feed .feed-sol { margin: 0; border-radius: var(--r-card); }
+.sol-feed .sol-head h3 { font-size: 16px; }
+.sol-feed .sol-body { font-size: 16px; padding: 16px 18px 8px; }
+
+/* Ручка ширины панели на её левом крае (340–560 px, `stol_task.js::bindGrip`). */
+.help-panel:has(> .grip) { position: relative; }
+.grip { position: absolute; left: -6px; top: 0; bottom: 0; width: 11px; z-index: 3; cursor: col-resize;
+        display: flex; align-items: center; justify-content: center; touch-action: none; }
+.grip i { width: 4px; height: 44px; border-radius: 4px; background: var(--accent); opacity: 0; transition: opacity var(--t); }
+.grip:hover i, .grip:focus-visible i, .grip.on i { opacity: 1; }
+.grip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
+body.stol-resizing { cursor: col-resize; user-select: none; }
+@media (min-width: 1100px) {
+  body:not(.stol-is-focus) .desk[data-help="open"]:has(.grip) { --help-col: var(--help-w, 392px); }
+  body:has(.stol-app[data-view="stol"] .desk[data-help="open"] .grip) .tg-fab,
+  body:has(.stol-app[data-view="stol"] .desk[data-help="open"] .grip) #corner-stack { right: calc(var(--help-w, 392px) + 16px); }
+}
+@media (min-width: 760px) and (max-width: 1099px) {
+  .desk[data-help="open"] .help-panel:has(> .grip) { width: var(--help-w, 392px); }
+  /* Кнопка Telegram не закрывает «Отправить» у открытой шторки помощи. */
+  body:has(.stol-app[data-view="stol"] .desk[data-help="open"] .grip) .tg-fab,
+  body:has(.stol-app[data-view="stol"] .desk[data-help="open"] .grip) #corner-stack { right: calc(var(--help-w, 392px) + 16px); }
+}
+@media (max-width: 759px) { .grip { display: none; } }
+
+/* Вкладки «Подсказки N/M | Спросить ИИ» вместо шапки лестницы. */
+.help-seg { padding: 12px 14px 0; flex: none; display: flex; flex-direction: column; gap: 10px; }
+.seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--surface-2);
+       border-radius: var(--r-pill); padding: 3px; }
+.seg-tabs { display: contents; }
+.seg button { height: 34px; min-width: 0; border: 0; border-radius: var(--r-pill); background: transparent; cursor: pointer;
+              font: 600 14px/1 var(--font-ui); color: var(--text2); display: inline-flex; align-items: center;
+              justify-content: center; gap: 6px; padding: 0 8px; white-space: nowrap; }
+.seg button .qi { width: 15px; height: 15px; flex: none; }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 .5px var(--border), 0 1px 3px var(--border-soft); }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.seg .n { font-weight: 500; color: var(--text3); font-variant-numeric: tabular-nums; }
+.seg .seg-task { display: none; }
+
+/* Лента одна на обе вкладки: вкладка прячет чужие карточки, поле ввода живёт всегда. */
+.help-panel[data-tab="hints"] .help-feed .ai-msg,
+.help-panel[data-tab="hints"] .help-feed .feed-chk,
+.help-panel[data-tab="hints"] .win-link,
+.help-panel[data-tab="hints"] .help-foot .ai-consent,
+.help-panel[data-tab="hints"] .help-foot .ai-live,
+.help-panel[data-tab="hints"] .help-foot > .btn,
+.help-panel[data-tab="ai"] .help-ladder,
+.help-panel[data-tab="ai"] .help-feed .feed-hint,
+.help-panel[data-tab="ai"] .help-feed .feed-parts,
+.help-panel[data-tab="ai"] .help-quick { display: none !important; }
+/* Во вкладке подсказок лестница видна, пока ни одной подсказки не открыто (`t.tab`). */
+.help-panel[data-tab="hints"] .help-ladder [data-step="ai"] { display: none; }
+
+/* «Открыть в окне помощника» — первой строкой вкладки ИИ. */
+.win-link { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; border-radius: 10px;
+            border: 1px solid var(--border-soft); background: var(--surface); padding: 0 12px; white-space: nowrap;
+            font: 600 13.5px/1 var(--font-ui); color: var(--text); text-decoration: none; transition: border-color var(--t); }
+.win-link .qi { width: 16px; height: 16px; flex: none; }
+.win-link .qi:last-child { margin-left: auto; color: var(--text3); }
+.win-link:hover { border-color: var(--accent); }
+.win-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Под полем: предупреждение слева, остаток запросов справа. */
+.ai-note { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin: 0;
+           font-size: 12px; line-height: 1.4; color: var(--text3); }
+.ai-note .sv-limit { font-size: 12px; }
+.ai-note .sv-limit[hidden] { display: none; }
+
+/* Телефон: «Задача | Подсказки | ИИ» в шторке помощи; «Задача» закрывает шторку,
+   текст в поле остаётся (панель только скрыта). */
+@media (max-width: 759px) {
+  .seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .seg .seg-task { display: inline-flex; }
+  .seg .seg-long, .seg button .qi { display: none; }
+  .seg button { height: 38px; font-size: 13.5px; padding: 0 4px; }
+}
