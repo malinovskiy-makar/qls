@@ -91,11 +91,11 @@
     <div class="sp-main">
       <div class="sp-kick">{{ kind_label }}</div>
       <h1 class="sp-ttl" id="sp-title">{{ title }}</h1>
-      <p class="sp-by">{% if author %}автор {{ author }} · {% endif %}код <span class="sp-code">{{ gset.code }}</span></p>
+      <p class="sp-by">{% if author %}автор {{ author }}, {% endif %}код <span class="sp-code">{{ gset.code }}</span></p>
       <ul class="sp-chips">
-        <li class="sp-chip t">{{ mode_title }} · {{ type_text }}</li>
+        <li class="sp-chip t">{{ mode_title }}, {{ type_text }}</li>
         <li class="sp-chip"><b>{{ gset.size }}</b> {{ gset.size|plural_ru:"вопрос,вопроса,вопросов" }}</li>
-        <li class="sp-chip"><b>{{ minutes }}</b> {{ minutes|plural_ru:"минута,минуты,минут" }} · {{ lives|count_ru:"жизнь,жизни,жизней" }}</li>
+        <li class="sp-chip"><b>{{ minutes }}</b> {{ minutes|plural_ru:"минута,минуты,минут" }}, {{ lives|count_ru:"жизнь,жизни,жизней" }}</li>
         <li class="sp-chip">попыток: <b>{{ gset.attempts_allowed }}</b></li>
         {% if closes_text %}<li class="sp-chip">открыт до <b>{{ closes_text }}</b></li>{% endif %}
       </ul>
@@ -104,7 +104,7 @@
 
     <div class="sp-acts">
       {% if mine %}
-        <div class="sp-mine"><span class="sp-lab">Ваш результат</span><b>{{ mine.score }}</b><span>{% if my_place %}{{ my_place }}-е место из {{ total }} · {% endif %}точность {{ mine.accuracy }}&nbsp;%</span></div>
+        <div class="sp-mine"><span class="sp-lab">Ваш результат</span><b>{{ mine.score }}</b><span>{% if my_place %}{{ my_place }}-е место из {{ total }}, {% endif %}точность {{ mine.accuracy }}&nbsp;%</span></div>
         <a class="sp-btn" href="{{ result_url }}">Страница результата</a>
       {% endif %}
       {% if allowed %}
@@ -115,7 +115,7 @@
         {% endif %}
       {% else %}
         {% if not mine %}<p class="sp-why" id="sp-why">{{ why_text }}</p>{% endif %}
-        {% if mine %}<p class="sp-hint">{{ why_text|lower }}{% if played_text %} · набор сыгран {{ played_text }}{% endif %}</p>{% endif %}
+        {% if mine %}<p class="sp-hint">{{ why_text|lower }}{% if played_text %}, набор сыгран {{ played_text }}{% endif %}</p>{% endif %}
       {% endif %}
       <a class="sp-btn" href="{% url 'game:page' %}">В обычную игру</a>
     </div>

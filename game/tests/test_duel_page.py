@@ -52,9 +52,9 @@ class DuelPageStatesTests(TestCase):
             self.assertEqual(r.context['compare']['verdict'], verdict)
             self.assertTrue(r.context['compare']['cards'][0]['is_me'])
         line = r.context['compare']['line']
-        self.assertEqual(line, '185 : 52 · разрыв 133 очка · оба выбыли по жизням')
+        self.assertEqual(line, '185 : 52, разрыв 133 очка, оба выбыли по жизням')
         # Дата вызова в шапке сравнения — не пустое место перед «·».
-        self.assertIn('<span>%s · без фильтров · код DUEL0001</span>'
+        self.assertIn('<span>%s, без фильтров, код DUEL0001</span>'
                       % date_format(localtime(self.gset.created), 'j E'), html)
 
     def test_one_result_says_the_rival_has_not_come_and_has_no_table(self):
@@ -130,7 +130,7 @@ class DuelVerdictTests(TestCase):
         a, b = self.pair(400, 150, ['correct', 'correct', 'wrong'], ['correct', 'wrong'])
         cmp_ = views._duel_compare(self.gset, a, b, mine=a)
         self.assertEqual(cmp_['verdict'], 'Вы победили')
-        self.assertEqual(cmp_['line'], '400 : 150 · разрыв 250 очков · оба выбыли по жизням')
+        self.assertEqual(cmp_['line'], '400 : 150, разрыв 250 очков, оба выбыли по жизням')
         self.assertEqual(cmp_['story'], 'Первый взяли оба. Второй – только вы. '
                                         'Дальше boris уже не было.')
 
@@ -140,7 +140,7 @@ class DuelVerdictTests(TestCase):
         cmp_ = views._duel_compare(self.gset, a, b, mine=b)
         self.assertEqual(cmp_['verdict'], 'Победа за anna')
         self.assertEqual([c['name'] for c in cmp_['cards']], ['boris', 'anna'])
-        self.assertEqual(cmp_['line'], '400 : 150 · разрыв 250 очков · у вас: время вышло, '
+        self.assertEqual(cmp_['line'], '400 : 150, разрыв 250 очков, у вас: время вышло, '
                                        'anna: жизни кончились')
         self.assertEqual(cmp_['story'], 'Первый взяли оба. Второй – только anna. '
                                         'Дальше вас уже не было.')
@@ -149,6 +149,6 @@ class DuelVerdictTests(TestCase):
         a, b = self.pair(222, 222, ['wrong', 'correct'], ['correct', 'wrong'], ra='time', rb='time')
         cmp_ = views._duel_compare(self.gset, a, b, mine=None)
         self.assertEqual(cmp_['verdict'], 'Ничья')
-        self.assertEqual(cmp_['line'], '222 : 222 · у обоих вышло время')
+        self.assertEqual(cmp_['line'], '222 : 222, у обоих вышло время')
         self.assertEqual(cmp_['story'], 'Второй – только anna; первый – только boris.')
         self.assertFalse(any(c['win'] for c in cmp_['cards']))

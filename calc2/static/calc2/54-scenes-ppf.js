@@ -2576,7 +2576,7 @@ function drawPpfSumSchema() {
     else g.append('text').attr('x', px + 9).attr('y', py - 9).attr('font-size', FS.base).attr('font-weight', 600).attr('fill', COL.ink)
       .attr('paint-order', 'stroke').attr('stroke', COL.halo).attr('stroke-width', 2.5).text(`(${fmtRu(pt.x)}; ${fmtRu(pt.y)})`);
   });
-  schemaNote('Схема · не в масштабе');
+  schemaNote('Схема, не в масштабе');
 }
 
 // Полная перерисовка под-режима «Сумма двух КПВ» (тяжёлый расчёт — только если вход изменился).

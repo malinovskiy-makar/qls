@@ -212,7 +212,7 @@
       if (t.hintsOpened) parts.push('подсказок ' + t.hintsOpened + ' из ' + total);
       if (t.solutionShown) parts.push('решение');
       /* С заглавной (24.09.2026): «Подсказок 4 из 4 · решение», «Решение». */
-      var line = parts.length ? parts.join(' · ') : 'пока ничем не пользовались';
+      var line = parts.length ? parts.join(', ') : 'пока ничем не пользовались';
       used.textContent = line.charAt(0).toUpperCase() + line.slice(1);
     }
     t.paintUsed = paintUsed;
@@ -228,7 +228,7 @@
         .then(function (d) {
           t.hintsOpened = d.n;
           var card = tpl(t.root, 'help-hint-tpl');
-          card.querySelector('.feed-k-l').textContent = 'Подсказка ' + d.n + ' из ' + d.total + (d.part ? ' · пункт ' + d.part + ')' : '');
+          card.querySelector('.feed-k-l').textContent = 'Подсказка ' + d.n + ' из ' + d.total + (d.part ? ', пункт ' + d.part + ')' : '');
           card.querySelector('.feed-t').textContent = d.text;
           card.querySelector('.feed-note').hidden = !(d.ai && !d.reviewed);
           math(t.feed(card));

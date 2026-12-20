@@ -1397,7 +1397,7 @@
   function variantCountTooltipText(count) {
     const n = Number(count) || selectedCount;
     const word = n === 1 ? 'variant' : 'variants';
-    return 'Click to change \u00b7 ' + n + ' ' + word;
+    return 'Click to change, ' + n + ' ' + word;
   }
 
   function removeConfigureSelection() {

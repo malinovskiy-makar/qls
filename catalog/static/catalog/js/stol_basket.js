@@ -178,7 +178,7 @@
         var sub = row.querySelector('.basket-hw-sub');
         var n = Number(sub.getAttribute('data-hw-n')) + d.added, to = sub.getAttribute('data-hw-to');
         sub.setAttribute('data-hw-n', String(n));
-        sub.textContent = n + ' ' + plural(n, ['задача', 'задачи', 'задач']) + (to ? ' · ' + to : '');
+        sub.textContent = n + ' ' + plural(n, ['задача', 'задачи', 'задач']) + (to ? ', ' + to : '');
         (d.added_ids || []).forEach(markAdded);
         clear();
       })

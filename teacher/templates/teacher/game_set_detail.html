@@ -116,7 +116,7 @@
       <div class="sd-lab">{{ gset.get_kind_display }}</div>
       <h1 class="sd-ttl" id="sd-title">{{ gset.title }}</h1>
       <div class="sd-chips">
-        <span class="sd-chip t">{{ mode_title }}{% if type_text %} · {{ type_text }}{% endif %}</span>
+        <span class="sd-chip t">{{ mode_title }}{% if type_text %}, {{ type_text }}{% endif %}</span>
         <span class="sd-chip"><b>{{ gset.size }}</b>&nbsp;{{ gset.size|plural_ru:"вопрос,вопроса,вопросов" }}</span>
         <span class="sd-chip">попыток: <b>{{ gset.attempts_allowed }}</b></span>
         <span class="sd-chip" id="sd-deadline-chip">{% if closes_long %}открыт до <b>{{ closes_long }}</b>{% else %}бессрочно{% endif %}</span>
@@ -134,7 +134,7 @@
         <div class="sd-kpi"><span class="sd-lab">Прошли</span><b id="sd-played">{{ played }}</b>{% if anonymous %}<span>из них {{ anonymous }} без входа</span>{% endif %}</div>
         <div class="sd-kpi"><span class="sd-lab">Средняя точность</span><b>{% if avg_accuracy is not None %}{{ avg_accuracy }}&nbsp;%{% else %}–{% endif %}</b></div>
         <div class="sd-kpi"><span class="sd-lab">Средний счёт</span><b>{% if avg_score is not None %}{{ avg_score }}{% else %}–{% endif %}</b></div>
-        <div class="sd-kpi"><span class="sd-lab">Самый трудный</span>{% if hardest %}<b class="hard">№&nbsp;{{ hardest.number }} · {{ hardest.percent }}&nbsp;%</b>{% else %}<b>–</b>{% endif %}</div>
+        <div class="sd-kpi"><span class="sd-lab">Самый трудный</span>{% if hardest %}<b class="hard">№&nbsp;{{ hardest.number }}, {{ hardest.percent }}&nbsp;%</b>{% else %}<b>–</b>{% endif %}</div>
       </div>
     </section>
 
@@ -152,7 +152,7 @@
 
   <div class="sd-cols">
     <section class="sd-card sd-pane" aria-labelledby="sd-board-h">
-      <div class="sd-ph"><h2 id="sd-board-h">Кто прошёл · {{ played }}</h2><span>учитель видит всех и время сдачи</span></div>
+      <div class="sd-ph"><h2 id="sd-board-h">Кто прошёл, {{ played }}</h2><span>учитель видит всех и время сдачи</span></div>
       {% if board %}
       <div class="sd-scroll">
         <table class="sd-table">

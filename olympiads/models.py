@@ -392,7 +392,7 @@ class OlympiadLevelYear(models.Model):
 
     def __str__(self):
         level = self.level if self.level else 'без уровня'
-        return '{} · {} · {}'.format(self.olympiad, self.academic_year, level)
+        return '{}, {}, {}'.format(self.olympiad, self.academic_year, level)
 
 
 class OlympiadStage(models.Model):
@@ -451,7 +451,7 @@ class OlympiadStage(models.Model):
         ordering = ['olympiad', 'order']
 
     def __str__(self):
-        return '{} · {}'.format(self.olympiad, self.name)
+        return '{}, {}'.format(self.olympiad, self.name)
 
     @property
     def cities_label(self):
@@ -524,7 +524,7 @@ class OlympiadEvent(models.Model):
         ordering = ['date_start', 'olympiad']
 
     def __str__(self):
-        return '{} · {} · {}'.format(
+        return '{}, {}, {}'.format(
             self.olympiad, self.get_kind_display(), self.display_date)
 
     def clean(self):
@@ -697,7 +697,7 @@ class OlympiadBenefit(models.Model):
         ordering = ['program__order', 'olympiad']
 
     def __str__(self):
-        return '{} · {} · {}'.format(
+        return '{}, {}, {}'.format(
             self.olympiad, self.program, self.get_benefit_type_display())
 
     @property
@@ -784,7 +784,7 @@ class OlympiadScore(models.Model):
         ordering = ['olympiad', 'grade', 'year']
 
     def __str__(self):
-        return '{} · {} · {} класс · {}'.format(
+        return '{}, {}, {} класс, {}'.format(
             self.olympiad, self.year, self.grade, self.value)
 
     @property
@@ -932,7 +932,7 @@ class OlympiadVariant(models.Model):
         ordering = ['-year', 'olympiad', 'grade']
 
     def __str__(self):
-        return '{} · {} · {}'.format(self.olympiad, self.year, self.stage or '')
+        return '{}, {}, {}'.format(self.olympiad, self.year, self.stage or '')
 
     @property
     def has_original(self):
@@ -999,7 +999,7 @@ class OlympiadVariantGrade(models.Model):
         ]
 
     def __str__(self):
-        return '{} · {} класс'.format(self.variant, self.grade)
+        return '{}, {} класс'.format(self.variant, self.grade)
 
 
 class OlympiadVariantFile(models.Model):
@@ -1043,7 +1043,7 @@ class OlympiadVariantFile(models.Model):
         ]
 
     def __str__(self):
-        return '{} · {}'.format(self.variant, self.original_name or self.kind)
+        return '{}, {}'.format(self.variant, self.original_name or self.kind)
 
 
 class OlympiadVariantItem(models.Model):
@@ -1234,7 +1234,7 @@ class FactUpdateProposal(models.Model):
         ordering = ['status', '-created_at']
 
     def __str__(self):
-        return '{}.{} #{} · {}'.format(
+        return '{}.{} #{}, {}'.format(
             self.target_app, self.target_model, self.target_pk, self.field_name)
 
 

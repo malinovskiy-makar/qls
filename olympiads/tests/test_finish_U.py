@@ -128,7 +128,7 @@ class SmallScreenFixesTests(TestCase):
 
     def test_home_nearest_is_short(self):
         html = self.client.get(reverse('olympiads:list')).content.decode()
-        self.assertIn('om-near">заключительный · обычно в марте–апреле<', html)
+        self.assertIn('om-near">заключительный, обычно в марте–апреле<', html)
         self.assertNotIn('om-near">Сроки объявят', html)
 
     def test_calendar_has_phone_list(self):

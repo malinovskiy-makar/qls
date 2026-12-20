@@ -582,7 +582,7 @@ await t('(ж) обозначений обычным шрифтом на экра
       });
     }, k);
     await page.waitForTimeout(340);
-    (await page.evaluate(SWEEP)).forEach(h => all.push(k + ' · ' + h));
+    (await page.evaluate(SWEEP)).forEach(h => all.push(k + ', ' + h));
   }
   if (scenes.length !== 44) return `сцен ${scenes.length}, а не 44 — проба обошла не всё`;
   /* ХРАПОВИК, а не голый ноль. Числа замера 24.08 (см. отчёт сессии):

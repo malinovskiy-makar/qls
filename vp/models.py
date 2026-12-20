@@ -206,7 +206,7 @@ class VPAttempt(models.Model):
         verbose_name_plural = 'Попытки ВП'
 
     def __str__(self):
-        return f'{self.variant.slug} · {self.public_code}'
+        return f'{self.variant.slug}, {self.public_code}'
 
 
 class VPAnswer(models.Model):

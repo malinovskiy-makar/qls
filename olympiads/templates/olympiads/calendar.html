@@ -27,7 +27,7 @@
         {% if query %}
         <div class="om-pop om-cal-pop" role="listbox" aria-label="Найдено">
           {% for f in found %}
-          <div class="om-row om-cal-hit"><span class="om-grow om-min0"><span class="om-block om-cal-hit__t om-ell">{{ f.olympiad.name_short }}</span>{% if f.level or f.grades %}<span class="meta">{{ f.level }}{% if f.level and f.grades %} · {% endif %}{{ f.grades }}</span>{% endif %}</span>
+          <div class="om-row om-cal-hit"><span class="om-grow om-min0"><span class="om-block om-cal-hit__t om-ell">{{ f.olympiad.name_short }}</span>{% if f.level or f.grades %}<span class="meta">{{ f.level }}{% if f.level and f.grades %}, {% endif %}{{ f.grades }}</span>{% endif %}</span>
             {% if f.followed %}<span class="meta">уже в календаре</span>{% else %}
             <form method="post" action="{% url 'olympiads:follow' f.olympiad.slug %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'olympiads:calendar' %}?season={{ season.year }}"><button type="submit" class="k-btn k-btn--{% if forloop.first %}main{% else %}plain{% endif %} k-btn--sm">Добавить</button></form>{% endif %}
           </div>
@@ -50,7 +50,7 @@
         <div class="om-cal__name"><a href="{% url 'olympiads:detail' lane.olympiad.slug %}">{{ lane.olympiad.name_short }}</a>{% if lane.sub %}<span>{{ lane.sub }}</span>{% endif %}{% if lane.undated %}<span class="om-cal__undated">без даты: {% for u in lane.undated %}{{ u.word|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}</div>
         <div class="om-lane" data-lane>
           {% for bar in lane.bars %}
-          <span class="om-bar om-bar--{{ bar.kind }}{% if bar.past %} om-bar--past{% endif %}" style="left: {{ bar.left|stringformat:'s' }}%; {% if bar.point %}width: 12px;{% else %}width: {{ bar.width|stringformat:'s' }}%;{% endif %}" data-bar></span><span class="om-bl{% if bar.past %} om-bl--past{% endif %}{% if bar.label_right %} om-bl--right{% endif %}" style="{% if bar.label_right %}right: {{ bar.right_room|stringformat:'s' }}%; max-width: {{ bar.right_max|stringformat:'s' }}%;{% else %}left: {{ bar.left|stringformat:'s' }}%; max-width: calc({{ bar.label_room|stringformat:'s' }}% - 6px);{% endif %}">{% if bar.inline %}<span class="om-bl__one">{{ bar.word }} · {{ bar.sub }}</span>{% else %}{{ bar.word }}<span>{{ bar.sub }}</span>{% endif %}</span>
+          <span class="om-bar om-bar--{{ bar.kind }}{% if bar.past %} om-bar--past{% endif %}" style="left: {{ bar.left|stringformat:'s' }}%; {% if bar.point %}width: 12px;{% else %}width: {{ bar.width|stringformat:'s' }}%;{% endif %}" data-bar></span><span class="om-bl{% if bar.past %} om-bl--past{% endif %}{% if bar.label_right %} om-bl--right{% endif %}" style="{% if bar.label_right %}right: {{ bar.right_room|stringformat:'s' }}%; max-width: {{ bar.right_max|stringformat:'s' }}%;{% else %}left: {{ bar.left|stringformat:'s' }}%; max-width: calc({{ bar.label_room|stringformat:'s' }}% - 6px);{% endif %}">{% if bar.inline %}<span class="om-bl__one">{{ bar.word }}, {{ bar.sub }}</span>{% else %}{{ bar.word }}<span>{{ bar.sub }}</span>{% endif %}</span>
           {% endfor %}
           {% if season.today_pct is not None %}<i class="om-today" style="left: {{ season.today_pct|stringformat:'s' }}%;" data-today></i>{% endif %}
           {% if not lane.bars and not lane.undated %}<span class="om-undated meta">пока без дат</span>{% endif %}
@@ -66,7 +66,7 @@
         <section class="om-cal-li">
           <div class="om-cal-li__hd"><a href="{% url 'olympiads:detail' lane.olympiad.slug %}">{{ lane.olympiad.name_short }}</a>{% if lane.sub %}<span class="meta">{{ lane.sub }}</span>{% endif %}</div>
           {% for m in lane.months %}
-          <div class="om-cal-li__m"><span class="om-cal-li__mn meta">{{ m.month }}</span><div class="om-grow">{% for bar in m.bars %}<div class="om-cal-li__e{% if bar.past %} om-bl--past{% endif %}"><i class="om-cal-li__dot om-cal-li__dot--{{ bar.kind }}"></i><span><b>{{ bar.word }}</b> · {{ bar.sub }}</span></div>{% endfor %}</div></div>
+          <div class="om-cal-li__m"><span class="om-cal-li__mn meta">{{ m.month }}</span><div class="om-grow">{% for bar in m.bars %}<div class="om-cal-li__e{% if bar.past %} om-bl--past{% endif %}"><i class="om-cal-li__dot om-cal-li__dot--{{ bar.kind }}"></i><span><b>{{ bar.word }}</b>, {{ bar.sub }}</span></div>{% endfor %}</div></div>
           {% endfor %}
           {% if lane.undated %}<div class="meta om-cal-li__u">без даты: {% for u in lane.undated %}{{ u.word|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
           {% if not lane.bars and not lane.undated %}<div class="meta om-cal-li__u">пока без дат</div>{% endif %}

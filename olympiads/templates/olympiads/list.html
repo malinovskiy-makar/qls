@@ -33,8 +33,8 @@
       {% if continue %}
       <section class="k-card om-pad">
         <h2 class="om-h2">Продолжить</h2>
-        <div class="om-cont__t">{{ continue.olympiad.name_short }} · {{ continue.stage_season }}</div>
-        <div class="meta">{{ continue.grades }} · {{ continue.sub }}</div>
+        <div class="om-cont__t">{{ continue.olympiad.name_short }}, {{ continue.stage_season }}</div>
+        <div class="meta">{{ continue.grades }}, {{ continue.sub }}</div>
         <div class="om-bar5 om-mt10"><i style="width: {{ continue.progress }}%;"></i></div>
         <div class="om-mt14"><a class="k-btn k-btn--main" href="{% if continue.resume %}{% url 'olympiads:training_take' continue.olympiad.slug continue.tour.pk %}{% else %}{% url 'olympiads:training_intro' continue.olympiad.slug continue.tour.pk %}{% endif %}">Решать {{ continue.tour.label }}</a></div>
       </section>

@@ -88,7 +88,7 @@ cov.forEach(ln => {
   const m = /^\| ([ОКР]\d+) \| (.+?) \|/.exec(ln);
   if (m) covRows.push({ id: m[1], what: m[2].slice(0, 110) });
   const mm = /^\| ([a-z][a-z0-9-]+) \| (.+?) \| (.+?) \|/.exec(ln);
-  if (mm) covRows.push({ id: 'модель ' + mm[1], what: ('органы: ' + mm[2] + ' · числа: ' + mm[3]).slice(0, 110) });
+  if (mm) covRows.push({ id: 'модель ' + mm[1], what: ('органы: ' + mm[2] + ', числа: ' + mm[3]).slice(0, 110) });
 });
 
 const L = [];

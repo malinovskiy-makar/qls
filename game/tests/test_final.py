@@ -140,7 +140,7 @@ class SetVariantsTests(TestCase):
 
     def test_duel_knows_whether_the_rival_has_played_and_how_to_rematch(self):
         gset = make_set(list(GameQuestion.objects.filter(question_type='single')[:5]),
-                        kind='duel', title='Дуэль · Блиц', author=self.user)
+                        kind='duel', title='Дуэль, Блиц', author=self.user)
         s = play_set(self.client, gset.code)['summary']
         self.assertEqual(s['duel']['url'], reverse('game:duel', args=[gset.code]))
         self.assertFalse(s['duel']['rival_done'])

@@ -119,7 +119,7 @@
 <div class="du-page">
   <div class="du-head">
     <span class="du-chip">Дуэль</span><span class="du-chip">{{ mode_title }}</span>
-    <span>{{ gset.created|date:"j E" }} · {{ filter_text }} · код {{ gset.code }}</span>
+    <span>{{ gset.created|date:"j E" }}, {{ filter_text }}, код {{ gset.code }}</span>
   </div>
   <div class="du-verdict">
     <h1>{{ compare.verdict }}</h1>
@@ -128,13 +128,13 @@
   <div class="du-duo">
     {% with p=compare.cards.0 %}
     <div class="du-card du-pl{% if p.win %} win{% endif %}"><div class="du-av" aria-hidden="true">{{ p.initials }}</div>
-      <div><div class="nm">{% if p.is_me %}Вы · {% endif %}{{ p.name }}{% if p.win %} <span class="tag">победа</span>{% endif %}</div>
+      <div><div class="nm">{% if p.is_me %}Вы, {% endif %}{{ p.name }}{% if p.win %} <span class="tag">победа</span>{% endif %}</div>
         <div class="sub">{{ p.sub }}</div></div><div class="sc">{{ p.score }}</div></div>
     {% endwith %}
     <div class="du-mid"><b>VS</b><span>одни вопросы, один порядок</span></div>
     {% with p=compare.cards.1 %}
     <div class="du-card du-pl{% if p.win %} win{% endif %}"><div class="du-av" aria-hidden="true">{{ p.initials }}</div>
-      <div><div class="nm">{% if p.is_me %}Вы · {% endif %}{{ p.name }}{% if p.win %} <span class="tag">победа</span>{% endif %}</div>
+      <div><div class="nm">{% if p.is_me %}Вы, {% endif %}{{ p.name }}{% if p.win %} <span class="tag">победа</span>{% endif %}</div>
         <div class="sub">{{ p.sub }}</div></div><div class="sc">{{ p.score }}</div></div>
     {% endwith %}
   </div>
@@ -178,9 +178,9 @@
 {% elif mine %}
 <div class="du-page du-center">
   <div class="du-card du-inv">
-    <div><span class="du-lab">Дуэль · {{ mode_title }}</span><h1>Ваш результат</h1></div>
+    <div><span class="du-lab">Дуэль, {{ mode_title }}</span><h1>Ваш результат</h1></div>
     <div class="du-score">{{ mine.score }}</div>
-    <p class="du-note">верных {{ mine.correct_count }} · точность {{ mine.accuracy }} % · комбо ×{{ mine.max_combo }}</p>
+    <p class="du-note">верных {{ mine.correct_count }}, точность {{ mine.accuracy }} %, комбо ×{{ mine.max_combo }}</p>
     <p class="du-wait" id="du-waiting"><i aria-hidden="true"></i>{{ waiting }}</p>
     <p class="du-note">Сравнение появится здесь, когда отыграют оба. Страница откроется по этой же ссылке.</p>
     <div class="du-share">
@@ -205,7 +205,7 @@
     {% endif %}
     <div class="du-pills">
       <span class="du-pill">{% include "_icon.html" with name=mode_icon %}<b>{{ mode_title }}</b></span>
-      <span class="du-pill"><b>{{ duration_text }}</b> · верный +{{ time_correct }} с</span>
+      <span class="du-pill"><b>{{ duration_text }}</b>, верный +{{ time_correct }} с</span>
       <span class="du-pill"><b>{{ lives|count_ru:"жизнь,жизни,жизней" }}</b></span>
       <span class="du-pill">{{ filter_text }}</span>
       <span class="du-pill">вопросы одни на двоих</span>

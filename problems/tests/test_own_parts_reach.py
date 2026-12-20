@@ -220,7 +220,7 @@ class AnswerGistTests(OwnPartsBase):
     """Плашка «проверяется само» обязана говорить правду про эталон."""
 
     def test_gist_lists_part_answers(self):
-        self.assertEqual(answer_gist(self.item), 'а) 12000 · б) 60')
+        self.assertEqual(answer_gist(self.item), 'а) 12000, б) 60')
 
     def test_gist_empty_when_no_reference_answer(self):
         """Ни одного эталона — плашка не имеет права обещать автопроверку."""

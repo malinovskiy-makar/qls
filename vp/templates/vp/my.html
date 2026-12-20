@@ -19,7 +19,7 @@
 
   <div class="vp-my-tabs" role="group" aria-label="Фильтр">
     {% for f in filters %}
-    <a href="?f={{ f.code }}"{% if f.code == chosen %} aria-current="true"{% endif %}>{{ f.label }} · {{ f.count }}</a>
+    <a href="?f={{ f.code }}"{% if f.code == chosen %} aria-current="true"{% endif %}>{{ f.label }}, {{ f.count }}</a>
     {% endfor %}
   </div>
 
@@ -46,9 +46,9 @@
       архив
       {% elif r.kind == 'ranked' %}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
-      <span>в лидерборде{% if r.place %} · <span class="vp-nowrap">{{ r.place }}-е</span>{% endif %}</span>
+      <span>в лидерборде{% if r.place %}, <span class="vp-nowrap">{{ r.place }}-е</span>{% endif %}</span>
       {% elif r.kind == 'training' %}
-      тренировка{% if r.repeat %} · повтор{% endif %}
+      тренировка{% if r.repeat %}, повтор{% endif %}
       {% else %}
       <span class="vp-land-live"><i aria-hidden="true"></i></span>не сдана, идёт
       {% endif %}

@@ -290,8 +290,8 @@ if (need('Г') || need('G')) {
   console.log('     пунктирных элементов пересечения: ' + g.dashed);
   console.log('     хвост «Объяснения модели»: ' + JSON.stringify(g.explainTail.slice(-320)));
   flag('равновесия нет (STATE.eq === null)', g.eq === null, JSON.stringify(g.eq));
-  show('найденное пересечение · Q', g.offEq && g.offEq.Q, -100, 0.2);
-  show('найденное пересечение · P', g.offEq && g.offEq.P, 200, 0.2);
+  show('найденное пересечение, Q', g.offEq && g.offEq.Q, -100, 0.2);
+  show('найденное пересечение, P', g.offEq && g.offEq.P, 200, 0.2);
   flag('в «Объяснении модели» есть числа 200 и 100', g.explainHas200);
   flag('обозначений Q* и P* рядом с этими числами НЕТ', g.noStarNotation);
   flag('блок «Излишки» пуст', g.areasText === '', JSON.stringify(g.areasText.slice(0, 80)));

@@ -38,7 +38,7 @@ class IntroTests(TestCase):
 
     def test_meta_rule_plaque_drill_link_and_modes(self):
         html = self.client.get(self.url).content.decode()
-        self.assertIn('Демоверсия ВШЭ · 2026/27 · 18 заданий · 100 баллов', html)
+        self.assertIn('Демоверсия ВШЭ, 2026/27, 18 заданий, 100 баллов', html)
         self.assertNotIn('Ответ-число в неверной записи – 0 баллов, как на туре', html)
         self.assertNotIn('Потренировать запись', html)
         self.assertNotIn('Потренировать запись – 2 минуты', html)

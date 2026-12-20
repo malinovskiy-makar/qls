@@ -511,7 +511,7 @@ const strategyHint = seed.strategy ? `\n  - one example strategy: ${seed.strateg
 // Fat tool-exit response — what the model sees on stdout.
 // ---------------------------------------------------------------
 
-process.stdout.write(`BRAND SEED · ${seed.id}
+process.stdout.write(`BRAND SEED, ${seed.id}
 
 Seed color (anchor for your primary brand color):
   ${fmtOklch(seed.oklch)} — ${hueWord(H)}${moodHint}

@@ -2176,7 +2176,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
               <span class="fl-acc-dot"></span>
               <span class="fl-acc-name">{{ g.title }}</span>
               <span class="fl-acc-sel" data-acc-sel></span>
-              <span class="fl-acc-n">{{ g.topics|length }}&nbsp;{{ g.topics|length|plural_ru:"тема,темы,тем" }} · <span data-acc-sum></span></span>
+              <span class="fl-acc-n">{{ g.topics|length }}&nbsp;{{ g.topics|length|plural_ru:"тема,темы,тем" }}, <span data-acc-sum></span></span>
               {% include "_icon.html" with name="chevron_down" %}
             </button>
             <div class="fl-acc-body"><div class="fl-acc-inner">
@@ -2738,7 +2738,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
         + (server ? '' : '<i>· на этом устройстве</i>');
     }
 
-    $('play-label').textContent = 'Играть · ' + m.title;
+    $('play-label').textContent = 'Играть, ' + m.title;
     $('play-btn').disabled = !isPlayable(mode);
     $('lb-title').textContent = m.title;
     var msTitle = document.getElementById('ms-title');
@@ -2943,7 +2943,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
               var n = poolCounts[k] || 0;
               var cls = n < (CFG.min_playable || 10) ? ' class="low"' : '';
               return CFG.modes[k].title + ' <b' + cls + '>' + n + '</b>';
-            }).join(' · ');
+            }).join(', ');
         }
         renderModeTabs();
         paintShowButton();
@@ -3519,7 +3519,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     var mult = comboMult(streak);
     var combo = $('hud-combo');
     combo.hidden = !(mult > 1);
-    if (mult > 1) $('hud-combo-text').textContent = '×' + multText(mult) + ' · серия ' + streak;
+    if (mult > 1) $('hud-combo-text').textContent = '×' + multText(mult) + ', серия ' + streak;
     var fill = $('time-fill');
     var frac = Math.max(0, Math.min(1, timeLeft / MODE.duration));
     fill.style.transform = 'scaleX(' + frac + ')';
@@ -3624,7 +3624,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     rec.hidden = false;
     rec.classList.toggle('is-new', beaten);
     rec.innerHTML = (ICONS.trophy || '') + (beaten ? 'новый рекорд'
-      : 'рекорд <b>' + vsBest.score.toLocaleString('ru-RU') + '</b><span class="rec-left"> · ещё <b>'
+      : 'рекорд <b>' + vsBest.score.toLocaleString('ru-RU') + '</b><span class="rec-left">, ещё <b>'
         + (vsBest.score - score).toLocaleString('ru-RU') + '</b></span>');
   }
 
@@ -3775,7 +3775,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     who.className = 'who';
     var nm = document.createElement('span');
     nm.className = 'nm';
-    nm.textContent = (pinned ? 'Вы · ' : '') + r.username;   // имя пришло от человека
+    nm.textContent = (pinned ? 'Вы, ' : '') + r.username;   // имя пришло от человека
     var dt = document.createElement('span');
     dt.className = 'dt';
     dt.textContent = lbDate(r.achieved_at);
@@ -3921,9 +3921,9 @@ body.on-final .rush-wrap { max-width: 1160px; }
         box.appendChild(msRow('Раундов', st.runs.toLocaleString('ru-RU')));
         // Рекорд — по зачётным раундам (ADR 0111): их может ещё не быть.
         box.appendChild(msRow('Лучший счёт', st.best_score == null
-          ? '– · зачётных раундов ещё нет'
+          ? '–, зачётных раундов ещё нет'
           : st.best_score.toLocaleString('ru-RU')
-            + (st.best_score_at ? ' · ' + lbDate(st.best_score_at) : '')));
+            + (st.best_score_at ? ', ' + lbDate(st.best_score_at) : '')));
         box.appendChild(msRow('Больше всего верных за раунд',
                               st.best_correct.toLocaleString('ru-RU')));
         box.appendChild(msRow('Средняя точность', st.accuracy + ' %'));
@@ -4259,7 +4259,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     var left = CFG.round_countdown_s || 3;
     countdownOn = true;
     countdownThen = then;
-    $('cd-m').textContent = MODE.title + ' · ' + durationText(MODE.duration) + ' · '
+    $('cd-m').textContent = MODE.title + ', ' + durationText(MODE.duration) + ', '
       + MODE.lives + ' ' + plural(MODE.lives, ['жизнь', 'жизни', 'жизней']);
     $('cd-s').textContent = countdownNote();
     $('countdown').hidden = false;
@@ -4874,7 +4874,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
         : src.length + ' ' + plural(src.length, ['источник', 'источника', 'источников']));
     }
     if (filter.stars.length) parts.push(filter.stars.join(', ') + '★');
-    return parts.length ? parts.join(' · ') : 'все вопросы';
+    return parts.length ? parts.join(', ') : 'все вопросы';
   }
 
   function startPractice(d) {
@@ -4937,8 +4937,8 @@ body.on-final .rush-wrap { max-width: 1160px; }
     var st = $('pr-state');
     st.hidden = !(entry.status === 'skip' || (done && !last));
     st.classList.toggle('is-skip', entry.status === 'skip');
-    st.textContent = entry.status === 'skip' ? 'пропущен · можно ответить сейчас'
-      : 'уже отвечен · только просмотр';
+    st.textContent = entry.status === 'skip' ? 'пропущен, можно ответить сейчас'
+      : 'уже отвечен, только просмотр';
     $('pr-back').disabled = practiceAt === 0;
     // Кнопка справа называется по ситуации (решение 17.09.2026).
     $('pr-next-text').textContent = !last ? 'Вперёд' : done ? 'Дальше' : 'Пропустить';
@@ -5616,7 +5616,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     /* метрики */
     $('st-correct').textContent = s.correct + ' из ' + (s.correct + s.wrong);
     $('st-acc').textContent = s.accuracy + ' %' + (s.skipped
-      ? ' · ' + s.skipped + ' ' + plural(s.skipped, ['пропуск', 'пропуска', 'пропусков']) : '');
+      ? ', ' + s.skipped + ' ' + plural(s.skipped, ['пропуск', 'пропуска', 'пропусков']) : '');
     $('st-streak').textContent = '×' + multText(s.max_multiplier);
     $('st-streak-sub').textContent = s.best_streak
       ? 'серия из ' + s.best_streak + ' ' + plural(s.best_streak, ['верного', 'верных', 'верных'])
@@ -5652,7 +5652,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     // `record` только у зачётного раунда, рядом с «Не в таблице» плашки нет.
     badge.hidden = !(rec && rec.is_record);
     if (!badge.hidden) {
-      $('record-text').textContent = 'личный рекорд · было ' + rec.prev_best.toLocaleString('ru-RU');
+      $('record-text').textContent = 'личный рекорд, было ' + rec.prev_best.toLocaleString('ru-RU');
       if (!REDUCED) confetti();
     }
 
@@ -5663,7 +5663,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
         rn.appendChild(finEl('b', null, ordinal(s.daily.place) + ' место из ' + s.daily.total));
         rn.appendChild(document.createTextNode(' на доске дня'));
         if (s.daily.streak) {
-          rn.appendChild(document.createTextNode(' · серия '));
+          rn.appendChild(document.createTextNode(', серия '));
           rn.appendChild(finEl('b', null, String(s.daily.streak)));
           rn.appendChild(document.createTextNode(' '
             + plural(s.daily.streak, ['день', 'дня', 'дней'])));
@@ -5762,7 +5762,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     var mt = s.mistake_topics || [];
     $('btn-mistakes').hidden = !mt.length;
     $('btn-mistakes-n').textContent = MISTAKES_RUN_SIZE + ' '
-      + plural(MISTAKES_RUN_SIZE, ['вопрос', 'вопроса', 'вопросов']) + ' · ' + mt.length + ' '
+      + plural(MISTAKES_RUN_SIZE, ['вопрос', 'вопроса', 'вопросов']) + ', ' + mt.length + ' '
       + plural(mt.length, ['тема', 'темы', 'тем']);
     $('btn-review').hidden = !misses.length;
     $('btn-review-n').textContent = misses.length;
@@ -5861,7 +5861,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     groups.forEach(function (g) {
       var c = acc[g.key];
       if (!c || !c.total) { absent.push(g.title.toLowerCase()); return; }
-      box.appendChild(barRow(g.title, c.correct + ' из ' + c.total + ' · '
+      box.appendChild(barRow(g.title, c.correct + ' из ' + c.total + ', '
         + Math.round(100 * c.correct / c.total) + ' %', outcomeParts(c), c.total));
     });
     var shown = box.children.length > 0;
@@ -5999,7 +5999,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
       var q = finEl('span', 'mi-q');
       q.appendChild(finEl('span', 'mi-text', m.q.question));
       var meta = finEl('small', null, ((m.q.topics && m.q.topics[0]) || 'Без темы')
-        + (m.q.difficulty ? ' · ' : ''));
+        + (m.q.difficulty ? ', ' : ''));
       if (m.q.difficulty) {
         var star = finEl('span');
         star.innerHTML = ICONS.star || '';
@@ -6067,8 +6067,8 @@ body.on-final .rush-wrap { max-width: 1160px; }
      считает сервер — относительный в мессенджере не откроется. */
   function shareText() {
     var s = summary;
-    return 'Wecon Rush · ' + s.mode_title + ' · ' + s.score.toLocaleString('ru-RU')
-      + ' очков · ' + s.correct + '/' + s.total + ' · комбо ×' + s.max_multiplier
+    return 'Wecon Rush, ' + s.mode_title + ', ' + s.score.toLocaleString('ru-RU')
+      + ' очков, ' + s.correct + '/' + s.total + ', комбо ×' + s.max_multiplier
       + ' – обгонишь?';
   }
 
@@ -6166,7 +6166,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
     // ⚠️ Кривая — СЫРЫЕ очки по ходу раунда, а крупное число итога — после
     // поправки на точность. Разные числа без пояснения читались бы ошибкой.
     label.textContent = end.toLocaleString('ru-RU') + (s.score !== end
-      ? ' · ×' + multText(s.accuracy_mult) + ' → ' + s.score.toLocaleString('ru-RU') : '');
+      ? ', ×' + multText(s.accuracy_mult) + ' → ' + s.score.toLocaleString('ru-RU') : '');
     svg.appendChild(label);
   }
 
@@ -6322,7 +6322,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
         var txt = finEl('span');
         txt.appendChild(finEl('span', 't', m.title));
         txt.appendChild(finEl('span', 'm' + (avail < (CFG.min_playable || 10) ? ' low' : ''),
-                              durationText(m.duration) + ' · ' + avail.toLocaleString('ru-RU')));
+                              durationText(m.duration) + ', ' + avail.toLocaleString('ru-RU')));
         b.appendChild(txt);
         b.addEventListener('click', function () {
           mode = key;
@@ -6342,7 +6342,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
       el.appendChild(finEl('b', null, avail.toLocaleString('ru-RU')));
       el.appendChild(document.createTextNode(' '
         + plural(avail, ['вопрос', 'вопроса', 'вопросов'])
-        + ' под фильтром · раунд без лимита вопросов'));
+        + ' под фильтром, раунд без лимита вопросов'));
     }
 
     function fail(text) {
@@ -6536,7 +6536,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
       metric('Лучший счёт', '–', 'зачётных раундов ещё нет');
     } else {
       metric('Лучший счёт', p.best_score.toLocaleString('ru-RU'),
-             formatDate(p.best_score_at) + ' · ' + p.best_score_mode);
+             formatDate(p.best_score_at) + ', ' + p.best_score_mode);
     }
     metric('Средняя точность', p.accuracy + '%');
     metric('Верный ответ', recMs(p.avg_correct_ms), 'в среднем');
@@ -6545,12 +6545,12 @@ body.on-final .rush-wrap { max-width: 1160px; }
     // ── Место в таблице и разрыв до соседа сверху ──
     if (p.place) {
       var note = p.place.place + ' место из ' + p.place.total_players
-        + ' · ' + p.place.value.toLocaleString('ru-RU') + ' очков';
+        + ', ' + p.place.value.toLocaleString('ru-RU') + ' очков';
       // ⚠️ Разрыва нет у первого места: догонять некого, и ноль здесь
       // прочитался бы как «догнал».
       note += p.place.gap == null
-        ? ' · выше никого'
-        : ' · до соседа сверху ' + p.place.gap.toLocaleString('ru-RU');
+        ? ', выше никого'
+        : ', до соседа сверху ' + p.place.gap.toLocaleString('ru-RU');
       box.appendChild(recEl('p', 'rec-note', note));
     }
 
@@ -6651,12 +6651,12 @@ body.on-final .rush-wrap { max-width: 1160px; }
   function recDuels(box, duels) {
     if (!duels || !duels.played) return;
     var wrap = recBlock(box, 'Дуэли');
-    var text = 'побед ' + duels.wins + ' · поражений ' + duels.losses
-      + ' · ничьих ' + duels.draws;
+    var text = 'побед ' + duels.wins + ', поражений ' + duels.losses
+      + ', ничьих ' + duels.draws;
     // ⚠️ Процент может быть null: дуэли, где соперник не пришёл, в
     // знаменатель не идут, и делить бывает не на что. Ноль тут соврал бы.
-    if (duels.win_percent != null) text += ' · ' + duels.win_percent + '%';
-    if (duels.top_rival) text += ' · чаще всего с ' + duels.top_rival;
+    if (duels.win_percent != null) text += ', ' + duels.win_percent + '%';
+    if (duels.top_rival) text += ', чаще всего с ' + duels.top_rival;
     wrap.appendChild(recEl('p', 'rec-note', text));
   }
 
@@ -6747,8 +6747,8 @@ body.on-final .rush-wrap { max-width: 1160px; }
     $('set-intro').hidden = false;
     $('set-kind').textContent = AUTO_SET.kind === 'daily' ? 'Вызов дня' : 'Набор';
     $('set-title').textContent = AUTO_SET.title;
-    $('set-meta').textContent = 'Режим «' + AUTO_SET.mode_title + '» · '
-      + AUTO_SET.size + ' вопр. · код ' + AUTO_SET.code;
+    $('set-meta').textContent = 'Режим «' + AUTO_SET.mode_title + '», '
+      + AUTO_SET.size + ' вопр., код ' + AUTO_SET.code;
     $('set-board-link').href = AUTO_SET.board_url;
     if (!AUTO_SET.allowed) {
       var btn = $('set-play');
@@ -7038,8 +7038,8 @@ body.on-final .rush-wrap { max-width: 1160px; }
     function paintOwnLink(on) {
       paintSlot(ownSlot, {
         dot: on,
-        state: on ? (AUTO_SET.is_author ? 'автор · готов' : 'принимаете вызов')
-                  : (AUTO_SET.is_author ? 'автор · нет связи' : 'нет связи')
+        state: on ? (AUTO_SET.is_author ? 'автор, готов' : 'принимаете вызов')
+                  : (AUTO_SET.is_author ? 'автор, нет связи' : 'нет связи')
       });
     }
 
@@ -7051,7 +7051,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
       $('duel-cancel').hidden = true;
       $('duel-lobby-state').hidden = true;
       $('duel-countdown-sub').hidden = false;
-      paintSlot('author', { on: true, state: 'автор · готов' });
+      paintSlot('author', { on: true, state: 'автор, готов' });
       paintSlot('rival', { on: true, state: 'принял вызов' });
       if (AUTO_SET.is_author && $('duel-rival-name').textContent === 'Ждём соперника…') {
         paintSlot('rival', { name: 'Соперник', initials: '?' });
@@ -7156,7 +7156,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
                 paintSlot('rival', { on: true, name: m.username, initials: initialsOf(m.username),
                                      state: 'принял вызов', dot: true });
               } else {
-                paintSlot('author', { on: true, state: 'автор · готов', dot: true });
+                paintSlot('author', { on: true, state: 'автор, готов', dot: true });
               }
             }
           } else if (m.action === 'leave') {
@@ -7166,7 +7166,7 @@ body.on-final .rush-wrap { max-width: 1160px; }
                 paintSlot('rival', { on: false, name: 'Ждём соперника…', initials: '?',
                                      state: 'откроет ссылку или введёт код', dot: null });
               } else {
-                paintSlot('author', { on: false, state: 'автор · вышел из лобби', dot: null });
+                paintSlot('author', { on: false, state: 'автор, вышел из лобби', dot: null });
               }
             }
             // Ушёл — карточка гаснет вместе с отсчётом: показывать живое

@@ -85,8 +85,8 @@ class StartScreenMarkupTests(TestCase):
     def test_tab_caption_is_duration_and_pool(self):
         html = start_section(self.page())
         n = config.MIN_PLAYABLE + 1
-        self.assertIn('1 мин · <span class="mtab-n">%d</span> вопр.' % n, html)
-        self.assertIn('10 мин · <span class="mtab-n">%d</span> вопр.' % n, html)
+        self.assertIn('1 мин, <span class="mtab-n">%d</span> вопр.' % n, html)
+        self.assertIn('10 мин, <span class="mtab-n">%d</span> вопр.' % n, html)
 
     def test_guest_sees_login_line_under_the_board_and_no_quota(self):
         html = start_section(self.page())

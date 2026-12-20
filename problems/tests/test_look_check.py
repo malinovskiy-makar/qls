@@ -132,7 +132,7 @@ class SubmissionListTests(CheckBase):
     def test_the_line_is_glued_with_dots(self):
         cards = {card['student'].username: card
                  for card in views_groups.student_cards(self.work, self.group)}
-        self.assertGreaterEqual(cards['lc-did']['status_line'].count(' · '), 2)
+        self.assertGreaterEqual(cards['lc-did']['status_line'].count(', '), 2)
 
     def test_the_card_prints_only_that_one_line(self):
         html = self.list_page()

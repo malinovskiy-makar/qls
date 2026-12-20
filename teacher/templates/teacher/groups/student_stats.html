@@ -1,6 +1,6 @@
 {% extends "teacher/base.html" %}
 
-{% block title %}{{ student.get_full_name|default:student.username }} · статистика{% endblock %}
+{% block title %}{{ student.get_full_name|default:student.username }}. статистика{% endblock %}
 
 {% block extra_style %}
 {% include "platform/_stats_style.html" %}
@@ -15,7 +15,7 @@
       <a href="{% url 'teacher:group_stats' group.pk %}"
          style="color:var(--accent);text-decoration:none;">{{ group.name }}</a>{% if not forloop.last %}, {% endif %}
       {% endfor %}
-      · диагностика без геймификации
+     , диагностика без геймификации
     </div>
   </div>
   <div class="period-bar">
@@ -95,7 +95,7 @@
     {% for row in hardest %}
     <li>
       <a href="{% url 'catalog:problem_detail' row.problem_id %}">{{ row.title }}</a>
-      <span class="muted">мимо: {{ row.fails }}{% if row.solved %} · затем решена{% endif %}</span>
+      <span class="muted">мимо: {{ row.fails }}{% if row.solved %}, затем решена{% endif %}</span>
     </li>
     {% endfor %}
   </ul>

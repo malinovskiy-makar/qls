@@ -164,7 +164,7 @@
     {% if group_label %}bits.push('{{ group_label|escapejs }}');{% endif %}
     var when = deadlineText();
     if (when) { bits.push(when); }
-    document.getElementById('wk-paper-sub').textContent = bits.join(' · ');
+    document.getElementById('wk-paper-sub').textContent = bits.join(', ');
 
     // ⚠️ РИСУЕТ ОБЩИЙ ЛИСТ (`work/_sheet_js.html`, ревью 17.08, п. 6.1).
     // Разметка одна с окном на шаге состава и с печатным листком; надпись
@@ -187,7 +187,7 @@
         || (native && native.value ? native.value.replace('T', ', ') : '');
       if (shown) { out.push((item.dataset.what || 'срок') + ': ' + shown); }
     });
-    return out.join(' · ');
+    return out.join(', ');
   }
 
   function chosenStudents() {

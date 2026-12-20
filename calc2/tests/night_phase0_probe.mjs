@@ -20,7 +20,7 @@ await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle' }), page.cl
 await page.goto(`${BASE}/calc2/`, { waitUntil: 'networkidle' });
 await page.waitForTimeout(1200);
 
-console.log('══ ДЕФЕКТ А · параметр «a» между моделями ═════════════════════');
+console.log('══ ДЕФЕКТ А, параметр «a» между моделями ═════════════════════');
 const A = await page.evaluate(async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   resetSceneMemory();
@@ -54,7 +54,7 @@ console.log('  ключи в «Пол и потолок» (не были):      
 console.log('  ВЕРДИКТ А: ' + (((A.inAdas || []).length || (A.inCeil || []).length)
   ? 'ДЕФЕКТ ВОСПРОИЗВЁЛСЯ — буква утекла' : 'не воспроизвёлся — параметров ноль'));
 
-console.log('\n══ ДЕФЕКТ Б · КТВ и ползунок ══════════════════════════════════');
+console.log('\n══ ДЕФЕКТ Б, КТВ и ползунок ══════════════════════════════════');
 const B = await page.evaluate(async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const geom = () => {
@@ -97,7 +97,7 @@ console.log('  ВЕРДИКТ Б: ' + (B.error ? ('ошибка пробы: ' + 
   : (B.changed ? 'геометрия ИЗМЕНИЛАСЬ — дефект НЕ воспроизвёлся'
                : 'геометрия НЕ изменилась — ДЕФЕКТ ВОСПРОИЗВЁЛСЯ')));
 
-console.log('\n══ А-сплошной · обход всех 41 сцены ═══════════════════════════');
+console.log('\n══ А-сплошной, обход всех 41 сцены ═══════════════════════════');
 const A3 = await page.evaluate(async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const keys = Object.keys(SCENE_ROUTE);
@@ -131,7 +131,7 @@ console.log('  найдено переходов с непустыми params: '
   + ' (из них сцена объявляет букву САМА: ' + (A3.leaks.length - realLeaks.length) + ')');
 console.log('  НАСТОЯЩИХ утечек: ' + realLeaks.length + '  ' + JSON.stringify(realLeaks));
 
-console.log('\n══ Б-варианты · какие ползунки перестраивают КТВ ══════════════');
+console.log('\n══ Б-варианты, какие ползунки перестраивают КТВ ══════════════');
 const B2 = await page.evaluate(async () => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const geom = () => [...document.querySelectorAll('#chart path')].map(p => p.getAttribute('d') || '');

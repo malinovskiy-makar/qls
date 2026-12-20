@@ -324,7 +324,7 @@
       node.querySelector('.wk-sub-t').textContent =
         (row.facts || []).filter(function (fact) { return fact.kind !== 'type'; })
           .map(function (fact) { return fact.hint || fact.text; })
-          .concat([origin(row.key)]).join(' · ');
+          .concat([origin(row.key)]).join(', ');
       var field = node.querySelector('.wk-pts input');
       // ⚠️ ЗДЕСЬ НЕЛЬЗЯ ПИСАТЬ В `points`. Раньше строка отрисовки клала
       // туда КАЖДУЮ позицию — и все они становились «правлеными руками»,

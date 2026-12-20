@@ -16,52 +16,52 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const PLAN = [
   { g: 'Четыре вида вмешательства', f: '01-tax.png', scene: 'taxes',
     setup: "setTaxForm('unit'); setTaxSide('seller'); setTax(20); redrawAll();",
-    cap: 'Налог · потоварный, ставка t = 20',
+    cap: 'Налог, потоварный, ставка t = 20',
     num: 'Q₁ = 40, Pb = 60, Ps = 40, сбор = 800, DWL = 100' },
   { g: 'Четыре вида вмешательства', f: '02-vat.png', scene: 'taxes',
     setup: "setTaxForm('vat'); setTax(20); redrawAll();",
-    cap: 'Налог · НДС, ставка τ = 20 %',
+    cap: 'Налог, НДС, ставка τ = 20 %',
     num: 'Q₁ = 45,45, Pb = 54,55, Ps = 45,45, сбор = 413,22, DWL = 20,66' },
   { g: 'Четыре вида вмешательства', f: '03-subsidy.png', scene: 'taxes',
     setup: "setType('subsidy'); setTaxKind('unit'); setTax(20); redrawAll();",
-    cap: 'Субсидия · потоварная, ставка s = 20',
+    cap: 'Субсидия, потоварная, ставка s = 20',
     num: 'Q₁ = 60, расход бюджета 1200, DWL = 100' },
   { g: 'Четыре вида вмешательства', f: '04-ceiling.png', scene: 'ceil',
     setup: "setType('ceiling'); setPReg(30); document.getElementById('chk-ghost').click();",
-    cap: 'Потолок цены 30 · включено «было → стало»',
+    cap: 'Потолок цены 30, включено «было → стало»',
     num: 'Qd = 70, Qs = 30, дефицит 40, торговля 30, DWL = 400' },
   { g: 'Четыре вида вмешательства', f: '05-floor.png', scene: 'ceil',
     setup: "setType('floor'); setPReg(70); document.getElementById('chk-ghost').click();",
-    cap: 'Пол цены 70 · включено «было → стало»',
+    cap: 'Пол цены 70, включено «было → стало»',
     num: 'Qs = 70, Qd = 30, избыток 40, торговля 30, DWL = 400' },
   { g: 'Четыре вида вмешательства', f: '06-quota.png', scene: 'quota',
     setup: "setQuota(40); setQuotaPos(0.5); redrawAll();",
-    cap: 'Квота 40 · цена по центру коридора',
+    cap: 'Квота 40, цена по центру коридора',
     num: 'коридор [40; 60], цена 50, CS = PS = 1200, CS+PS = 2400, DWL = 100' },
 
-  { g: 'Квота · три положения ползунка внутри коридора', f: '07-quota-lo.png', scene: 'quota',
+  { g: 'Квота, три положения ползунка внутри коридора', f: '07-quota-lo.png', scene: 'quota',
     setup: "setQuota(40); setQuotaPos(0); redrawAll();",
     cap: 'Цена у нижней границы коридора',
     num: 'P = 40, CS = 1600, PS = 800, CS+PS = 2400, DWL = 100' },
-  { g: 'Квота · три положения ползунка внутри коридора', f: '08-quota-mid.png', scene: 'quota',
+  { g: 'Квота, три положения ползунка внутри коридора', f: '08-quota-mid.png', scene: 'quota',
     setup: "setQuota(40); setQuotaPos(0.5); redrawAll();",
     cap: 'Цена посередине коридора',
     num: 'P = 50, CS = 1200, PS = 1200, CS+PS = 2400, DWL = 100' },
-  { g: 'Квота · три положения ползунка внутри коридора', f: '09-quota-hi.png', scene: 'quota',
+  { g: 'Квота, три положения ползунка внутри коридора', f: '09-quota-hi.png', scene: 'quota',
     setup: "setQuota(40); setQuotaPos(1); redrawAll();",
     cap: 'Цена у верхней границы коридора',
     num: 'P = 60, CS = 800, PS = 1600, CS+PS = 2400, DWL = 100' },
 
-  { g: 'Внешние эффекты · три состояния', f: '10-ext-off.png', scene: 'ext',
+  { g: 'Внешние эффекты, три состояния', f: '10-ext-off.png', scene: 'ext',
     setup: "redrawAll();",
     cap: 'Как открывается сцена: MSB и MSC выключены',
     num: 'общественных кривых на графике нет, оптимум = рынку (Q = 50), DWL = 0' },
-  { g: 'Внешние эффекты · три состояния', f: '11-ext-neg.png', scene: 'ext',
+  { g: 'Внешние эффекты, три состояния', f: '11-ext-neg.png', scene: 'ext',
     setup: "document.getElementById('chk-msc').click(); var i = document.getElementById('inp-msc');"
          + " i.value = 'Q + 20'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change'));",
     cap: 'Отрицательный эффект: включена MSC = Q + 20',
     num: 'рынок Q = 50, оптимум Q = 40, P = 60, DWL = 100, налог Пигу 20' },
-  { g: 'Внешние эффекты · три состояния', f: '12-ext-pos.png', scene: 'ext',
+  { g: 'Внешние эффекты, три состояния', f: '12-ext-pos.png', scene: 'ext',
     setup: "document.getElementById('chk-msb').click(); var i = document.getElementById('inp-msb');"
          + " i.value = '120 - Q'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change'));",
     cap: 'Положительный эффект: включена MSB = 120 − Q',
@@ -92,7 +92,7 @@ const cards = list => list.map(s => `
 
 const html = `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
-<title>calc2 · вмешательство государства и внешние эффекты</title>
+<title>calc2. вмешательство государства и внешние эффекты</title>
 <style>
   :root { color-scheme: light; }
   body { margin: 0; padding: 28px 32px 60px; background: #f6f7f9; color: #10141c;
@@ -110,7 +110,7 @@ const html = `<!doctype html>
           margin: 14px 0 0; max-width: 92ch; }
   .note ul { margin: 8px 0 0; padding-left: 20px; }
 </style></head><body>
-<h1>calc2 · вмешательство государства и внешние эффекты</h1>
+<h1>calc2, вмешательство государства и внешние эффекты</h1>
 <p class="lead">Ночная сессия 24.08, ветка <code>feat/calc2-interv-night</code>.
 Светлая тема, ширина окна 1440&nbsp;px. Под каждым снимком написано, что на нём и какие числа
 он обязан показывать.</p>

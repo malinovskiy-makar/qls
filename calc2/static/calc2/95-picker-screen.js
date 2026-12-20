@@ -364,7 +364,7 @@ function renderPickerContinue() {
     card.type = 'button'; card.className = 'pk-ccard pk-continue'; card.id = 'picker-continue';
     const txt = document.createElement('span'); txt.className = 'pk-ctext';
     const when = document.createElement('span'); when.className = 'pk-when';
-    when.textContent = 'Продолжить · ' + whenText(first.t || Date.now());
+    when.textContent = 'Продолжить, ' + whenText(first.t || Date.now());
     const nm = document.createElement('span'); nm.className = 'pk-cname'; nm.textContent = nameOf(first.k);
     txt.append(when, nm);
     const go = document.createElement('span'); go.className = 'pk-go'; go.textContent = 'Продолжить →';
@@ -450,7 +450,7 @@ function renderSwitcher(q) {
     if (soon.length) {
       const line = document.createElement('div'); line.className = 'pk-soon';
       line.innerHTML = '<span class="pk-pill">скоро</span> ';
-      const n = document.createElement('span'); n.className = 'pk-soon-names'; n.textContent = soon.map(m => m.name).join(' · ');
+      const n = document.createElement('span'); n.className = 'pk-soon-names'; n.textContent = soon.map(m => m.name).join(', ');
       line.appendChild(n); g.appendChild(line);
     }
     body.appendChild(g);

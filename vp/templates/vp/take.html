@@ -13,7 +13,7 @@
 остаток не растёт.
 ⚠️ Ответов, эталонов и букв связки на странице НЕТ (тест `test_take_hides_answers`).
 {% endcomment %}
-{% block title %}Решаю · {{ variant|variant_title }}{% endblock %}
+{% block title %}Решаю. {{ variant|variant_title }}{% endblock %}
 {% block body_attrs %} class="vp-focus"{% endblock %}
 {% block content %}
 <noscript><div class="vp-banner is-danger">Для прохождения нужен включённый JavaScript: без него не работают таймер и автосохранение.</div></noscript>
@@ -22,7 +22,7 @@
   <div class="vp-bar-row">
     <div class="vp-bar-title">
       <div class="vp-bar-name">{{ variant|with_band }}</div>
-      <div class="vp-bar-sub">{% if attempt.with_timer %}с таймером{% else %}без таймера{% endif %} · ответы сохраняются сами</div>
+      <div class="vp-bar-sub">{% if attempt.with_timer %}с таймером{% else %}без таймера{% endif %}, ответы сохраняются сами</div>
     </div>
     <div class="vp-clock" id="vp-clock">
       {% if attempt.with_timer %}
@@ -53,7 +53,7 @@
       <nav class="vp-grid-nav" id="vp-grid" aria-label="Задания">
         {% for s in sections %}
         <div class="vp-grid-group">
-          <div class="vp-rail-cap">{{ s.titles.nav }} · {{ s.range }}</div>
+          <div class="vp-rail-cap">{{ s.titles.nav }}, {{ s.range }}</div>
           <div class="vp-grid">{% for row in s.rows %}<a class="vp-cell{% if row.answered %} is-answered{% endif %}" href="#vp-item-{{ row.number }}" data-n="{{ row.number }}">{{ row.number }}</a>{% endfor %}</div>
         </div>
         {% endfor %}
@@ -73,8 +73,8 @@
     {% for s in sections %}
     <section class="vp-section" aria-labelledby="vp-sec-{{ s.first }}">
       <div class="vp-section-head">
-        <h2 class="vp-h2" id="vp-sec-{{ s.first }}">{% if s.first == s.last %}Задание{% else %}Задания{% endif %} {{ s.range }} · {{ s.titles.heading }}</h2>
-        <span class="vp-mute">{% if s.first == s.last %}{{ s.total|points_word }}{% elif s.uniform %}{{ s.uniform|points_each }}{% else %}от {{ s.points_min|num }} до {{ s.points_max|points_word }}{% endif %}{% if s.block == 'number' %}: полный балл или ноль{% elif s.how %} · {{ s.how }}{% endif %}{% if s.penalty %} · за лишние варианты балл уменьшается{% endif %}</span>
+        <h2 class="vp-h2" id="vp-sec-{{ s.first }}">{% if s.first == s.last %}Задание{% else %}Задания{% endif %} {{ s.range }}, {{ s.titles.heading }}</h2>
+        <span class="vp-mute">{% if s.first == s.last %}{{ s.total|points_word }}{% elif s.uniform %}{{ s.uniform|points_each }}{% else %}от {{ s.points_min|num }} до {{ s.points_max|points_word }}{% endif %}{% if s.block == 'number' %}: полный балл или ноль{% elif s.how %}, {{ s.how }}{% endif %}{% if s.penalty %}, за лишние варианты балл уменьшается{% endif %}</span>
       </div>
       {% if s.block == 'number' %}<div class="vp-note vp-note--rule"><b>Правило ввода ВШЭ.</b> {{ number_rule }} Если ответ отрицательный, поставьте перед числом обычный минус с клавиатуры, например «-318».</div>{% endif %}
       {% if s.intro %}<div class="vp-note">{{ s.intro|linebreaksbr }}</div>{% endif %}

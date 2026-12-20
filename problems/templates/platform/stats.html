@@ -181,7 +181,7 @@
         темы с одинаковыми данными получали разные слова.
         {% endcomment %}
         <span class="mastery mastery-{{ topic.label_kind }}">{{ topic.label }}</span>
-        <span>{{ topic.accuracy }}% · {{ topic.solved }}/{{ topic.attempted }}</span>
+        <span>{{ topic.accuracy }}%, {{ topic.solved }}/{{ topic.attempted }}</span>
       </div>
       {% comment %}
       ⚠️ ПОДЧЁРКИВАНИЕ КРАСИТСЯ ПО МЕТКЕ (ревью 17.08, п. 4.5). Малиновым
@@ -301,7 +301,7 @@
       неразрывный пробел `&nbsp;` — он держит строку той же высоты, что и текст.
       {% endcomment %}
       <div class="meta">
-        {% if row.rarity is None or row.earned and row.rarity == 0 %}{% if row.earned %}получено {{ row.earned_at|date:"d.m.Y" }}{% else %}&nbsp;{% endif %}{% else %}{% if row.earned %}получено {{ row.earned_at|date:"d.m.Y" }} · {% endif %}этого добились {{ row.rarity }}%{% endif %}
+        {% if row.rarity is None or row.earned and row.rarity == 0 %}{% if row.earned %}получено {{ row.earned_at|date:"d.m.Y" }}{% else %}&nbsp;{% endif %}{% else %}{% if row.earned %}получено {{ row.earned_at|date:"d.m.Y" }}, {% endif %}этого добились {{ row.rarity }}%{% endif %}
       </div>
     </div>
     {% endfor %}
@@ -343,7 +343,7 @@
     <li>
       <a href="{% url 'catalog:problem_detail' row.problem_id %}">{{ row.title }}</a>
       <span class="muted">
-        попыток мимо: {{ row.fails }}{% if row.solved %} · потом решена{% endif %}
+        попыток мимо: {{ row.fails }}{% if row.solved %}, потом решена{% endif %}
       </span>
     </li>
     {% endfor %}

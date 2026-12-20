@@ -241,7 +241,7 @@ export function layoutProblem(it, measure) {
   const ops = [];
   let y = pad;
   const font = (k, weight = 400) => `${weight} ${Math.round(fs * k * 100) / 100}px ${FONT_FAMILY}`;
-  const meta = `Задача №${it.pid}${it.diff ? `  ·  ${'★'.repeat(it.diff)}${'☆'.repeat(5 - it.diff)}` : ''}${it.test ? '  ·  тест' : ''}`;
+  const meta = `Задача №${it.pid}${it.diff ? ` ,  ${'★'.repeat(it.diff)}${'☆'.repeat(5 - it.diff)}` : ''}${it.test ? ' ,  тест' : ''}`;
   ops.push({ t: 'text', text: meta, x: pad, y, font: font(0.8), color: '#6b7280' });
   y += fs * 0.8 * 1.5;
   for (const line of wrapText(it.title, font(1.1, 600), width, measure)) {

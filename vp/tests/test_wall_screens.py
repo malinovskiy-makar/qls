@@ -175,7 +175,7 @@ class ScreenTableTests(ScreenCase):
         self.assertIn('Вход в варианты временно закрыт. Попробуйте через час.', self.page('closed'))
 
     def test_eyebrow(self):
-        self.assertIn('<div class="vp-wall-eyebrow">Официальная демоверсия · 10 класс · 70 минут</div>',
+        self.assertIn('<div class="vp-wall-eyebrow">Официальная демоверсия, 10 класс, 70 минут</div>',
                       self.page())
 
     def test_window_is_rendered_open_only_with_parameter(self):

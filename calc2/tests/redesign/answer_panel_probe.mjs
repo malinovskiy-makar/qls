@@ -296,7 +296,7 @@ async function sectionB() {
   head('Б. «Разбор» внутри «Ответа», свёрнут');
   const { ctx, page, errors } = await openPage(1440, 900, 'taxes', '0');
   const e0 = await exInfo(page);
-  ok('taxes: полоса «Разбор · 4 вопроса», свёрнут', e0.bar && /^Разбор\s*4 вопроса$/.test(e0.barText) && !e0.shown && !e0.fold && e0.expanded === 'false', JSON.stringify(e0));
+  ok('taxes: полоса «Разбор, 4 вопроса», свёрнут', e0.bar && /^Разбор\s*4 вопроса$/.test(e0.barText) && !e0.shown && !e0.fold && e0.expanded === 'false', JSON.stringify(e0));
   const h0 = await histState(page);
   await clickSel(page, '#ex-bar');
   const e1 = await exInfo(page);
@@ -335,7 +335,7 @@ async function sectionB() {
     await page.evaluate((x) => { pickScene(x); closePicker(); redrawAll(); }, k);
     await settle(page, 600);
     const e = await exInfo(page);
-    if (word) ok(k + ': «Разбор · ' + word + '»', e.barText === 'Разбор ' + word, e.barText);
+    if (word) ok(k + ': «Разбор, ' + word + '»', e.barText === 'Разбор ' + word, e.barText);
     else ok(k + ': число вопросов совпадает с числом вопросов', e.q === 0 ? e.barText === 'Разбор' : e.barText.endsWith(String(e.q) + (e.q === 1 ? ' вопрос' : e.q < 5 ? ' вопроса' : ' вопросов')), e.barText + ' / ' + e.q);
   }
   ok('ошибок страницы нет', !errors.length, errors.slice(0, 3).join(' | '));
@@ -812,7 +812,7 @@ async function sectionI() {
   let r = await read();
   ok('cons-slutsky: «Ответ» открыт', r.col);
   const pts = r.stats.filter(x => /^[ABC]:/.test(x.lab));
-  ok('cons-slutsky: точки A, B, C — «(x; y)» (' + pts.map(x => x.val).join(' · ') + ')', pts.length === 3 && pts.every(x => /^\(\s?[−-]?[\d\s,]+;\s?[−-]?[\d\s,]+\s?\)$/.test(x.val)), JSON.stringify(pts));
+  ok('cons-slutsky: точки A, B, C — «(x; y)» (' + pts.map(x => x.val).join(', ') + ')', pts.length === 3 && pts.every(x => /^\(\s?[−-]?[\d\s,]+;\s?[−-]?[\d\s,]+\s?\)$/.test(x.val)), JSON.stringify(pts));
   ok('cons-slutsky: ни одна строка колонки не кончается «(»', !r.breaks.length, r.breaks.join(' | '));
   // 2. Филлипс.
   await pick(page, 'phillips'); await open();

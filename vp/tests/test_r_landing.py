@@ -81,7 +81,7 @@ class LandingTests(TestCase):
         self.assertIn('На записи потеряно 25 баллов', html)
         self.assertIn('в прошлой попытке', html)
         self.assertIn('Тренировка записи ответа', html)
-        self.assertIn('Лучшая попытка · 10 класс', html)
+        self.assertIn('Лучшая попытка, 10 класс', html)
         self.assertNotIn('Моя лучшая попытка', html)
         self.assertIn(reverse('vp:drill'), html)
 

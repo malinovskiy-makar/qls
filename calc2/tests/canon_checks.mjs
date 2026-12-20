@@ -97,7 +97,7 @@ const R = {};
 const put = (key, where, what) => {
   const b = (R[key] = R[key] || { n: 0, ex: [] });
   b.n += 1;
-  if (b.ex.length < 6) b.ex.push(where + ' · ' + what);
+  if (b.ex.length < 6) b.ex.push(where + ', ' + what);
 };
 const seen = (key) => { R[key] = R[key] || { n: 0, ex: [] }; };
 

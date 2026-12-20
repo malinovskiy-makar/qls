@@ -11,7 +11,7 @@
 
   ⚠️ Прошедший день без набора — пустая доска, а не 404 (`views.daily_board`).
 {% endcomment %}
-{% block title %}Доска дня · {{ mode_title }} – Wecon Rush{% endblock %}
+{% block title %}Доска дня. {{ mode_title }} – Wecon Rush{% endblock %}
 {% block main_class %}dy-main{% endblock %}
 
 {% block extra_style %}
@@ -89,18 +89,18 @@
     </nav>
     <div class="db-step">
       {% if prev_url %}<a class="db-arr" href="{{ prev_url }}" aria-label="Предыдущий день">{% include "_icon.html" with name="chevron_left" %}</a>{% else %}<span class="db-arr off" aria-hidden="true">{% include "_icon.html" with name="chevron_left" %}</span>{% endif %}
-      <div class="db-when">{% if is_today %}Сегодня · {% elif is_yesterday %}Вчера · {% endif %}{{ day|date:"j E" }}{% if show_year %} {{ day|date:"Y" }}{% endif %}<span>{{ day|date:"l"|lower }}</span></div>
+      <div class="db-when">{% if is_today %}Сегодня, {% elif is_yesterday %}Вчера, {% endif %}{{ day|date:"j E" }}{% if show_year %} {{ day|date:"Y" }}{% endif %}<span>{{ day|date:"l"|lower }}</span></div>
       {% if next_url %}<a class="db-arr" href="{{ next_url }}" aria-label="Следующий день">{% include "_icon.html" with name="chevron_right" %}</a>{% else %}<span class="db-arr off" aria-hidden="true">{% include "_icon.html" with name="chevron_right" %}</span>{% endif %}
     </div>
   </div>
 
   <section class="gb-card db-sum" aria-label="Сводка">
-    <div><div class="dy-lab">Набор</div><div class="v">{{ mode_title }} · {{ set_line }}</div></div>
+    <div><div class="dy-lab">Набор</div><div class="v">{{ mode_title }}, {{ set_line }}</div></div>
     <div><div class="dy-lab">Сыграли</div><div class="v">{{ total }}</div></div>
     {% if is_today %}<div><div class="dy-lab">До конца вызова</div><div class="v" id="countdown" data-reset-at="{{ reset_at }}">–</div></div>{% endif %}
     <div class="sp"></div>
     {% if mine %}
-      <div class="db-mine"><div class="dy-lab">Ваш результат</div><div class="v">{{ mine.score }}{% if my_place %} · {{ my_place }}-е место из {{ total }}{% endif %}</div>{% if not my_place %}<div class="db-not">на доске только вошедшие</div>{% endif %}</div>
+      <div class="db-mine"><div class="dy-lab">Ваш результат</div><div class="v">{{ mine.score }}{% if my_place %}, {{ my_place }}-е место из {{ total }}{% endif %}</div>{% if not my_place %}<div class="db-not">на доске только вошедшие</div>{% endif %}</div>
       <a class="db-lnk" href="{{ result_url }}">Страница результата</a>
     {% elif is_today and gset %}
       <span class="db-not">Вы ещё не играли этот вызов</span>

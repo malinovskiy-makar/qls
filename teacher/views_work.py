@@ -304,7 +304,7 @@ def tally(rows, students=0):
         'tests': tests,
         'tasks': len(rows) - tests,
         'points': float(points),
-        'text': 'В работе: ' + ' · '.join(parts),
+        'text': 'В работе: ' + ', '.join(parts),
     }
 
 

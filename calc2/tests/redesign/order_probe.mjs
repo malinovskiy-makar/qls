@@ -147,7 +147,7 @@ for (const key of order) {
     diff.push('ответ ' + blk.join(', ') + ': ' + rd.concat(nd).join('; ').slice(0, 400));
   }
   if (!ok) bad++;
-  mem.push([key, (ok ? 'ok' : 'ПОТЕРЯ') + ' · ' + c.key + ' (' + act + ')' + (sameCtl ? '' : ' орган ' + JSON.stringify(ca && ca.props) + ' → ' + JSON.stringify(cb && cb.props)) + (diff.length ? ' STATE: ' + diff.slice(0, 6).join(', ') : '')]);
+  mem.push([key, (ok ? 'ok' : 'ПОТЕРЯ') + ', ' + c.key + ' (' + act + ')' + (sameCtl ? '' : ' орган ' + JSON.stringify(ca && ca.props) + ' → ' + JSON.stringify(cb && cb.props)) + (diff.length ? ' STATE: ' + diff.slice(0, 6).join(', ') : '')]);
   await p.ctx.close();
 }
 await browser.close();

@@ -255,7 +255,7 @@ try {
       const el = document.getElementById('hud-rec');
       return { shown: !el.hidden, text: el.textContent.trim() };
     });
-    check('student_record_chip', rec.shown && /рекорд\s*1\s?260\s*·\s*ещё\s*1\s?260/.test(rec.text), rec);
+    check('student_record_chip', rec.shown && /рекорд\s*1\s?260,\s*ещё\s*1\s?260/.test(rec.text), rec);
     await context.close();
   }
 } catch (e) {

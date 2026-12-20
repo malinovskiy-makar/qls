@@ -67,7 +67,7 @@
     if (nt) parts.push(nt + ' ' + plural(nt, ['тема', 'темы', 'тем']));
     if (ng) parts.push(ng + ' ' + plural(ng, ['тег', 'тега', 'тегов']));
     $('stol-map-count').textContent = parts.length ? 'Выбрано: ' + parts.join(', ') : 'Темы и теги не выбраны';
-    $('stol-map-names').textContent = names.join(' · ');
+    $('stol-map-names').textContent = names.join(', ');
     $('tmap-reset').hidden = !list.length;
     $('stol-map-show-l').textContent = list.length ? 'Показать задачи' : 'Показать все задачи';
     qa('[data-map-exit]', $('stol-map')).forEach(function (a) { a.href = withQuery(entryUrl); });
@@ -191,7 +191,7 @@
       catalogOut();
       panelsIn();
       if (opts.push !== false) history.pushState({ stol: 'map' }, '', withQuery(mapUrl));
-      document.title = 'Карта тем · Экономика';
+      document.title = 'Карта тем. Экономика';
       if (weco.trackPage) weco.trackPage();
       TMAP.enter(from, function () {
         app.classList.remove('is-map-moving');
@@ -223,7 +223,7 @@
     catalogIn();
     panelsOut();
     if (opts.push !== false) history.pushState({ stol: 'entry' }, '', withQuery(entryUrl));
-    document.title = 'Умный каталог · Экономика';
+    document.title = 'Умный каталог. Экономика';
     if (weco.trackPage) weco.trackPage();
     TMAP.leave(to, function () {
       if (b) b.setYaw(TMAP.view().yaw);

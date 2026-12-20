@@ -58,7 +58,7 @@ class TeacherMarksTests(TestCase):
         self.assertIn('catalog/js/stol_basket.js', html)
         self.assertIn('<div class="basket" id="basket" role="region" aria-label="Корзина задач" hidden>', html)
         self.assertIn('data-hw-name="ДЗ 6. Монополия"', html)
-        self.assertIn('>2&nbsp;задачи · 9Б</small>', html)
+        self.assertIn('>2&nbsp;задачи, 9Б</small>', html)
         self.assertIn('data-hw-name="ДЗ 7. Ценовая"', html)
         self.assertNotIn('Чужая', html)
         self.assertNotIn('data-hw-name="Прошлая"', html)

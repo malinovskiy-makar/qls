@@ -2151,7 +2151,7 @@ function updateSumPanel() {
     });
     h += `<div class="stat"><span>вместе $Q$</span><b>${fmt(qSum)}</b></div>`;
     list.forEach(r => {
-      h += `<div class="stat"><span>${tag} · ${r.name}</span><b>${fmt(r.surplus)}</b></div>`;
+      h += `<div class="stat"><span>${tag}, ${r.name}</span><b>${fmt(r.surplus)}</b></div>`;
     });
     h += `<div class="stat"><span>вместе $${tag}$</span><b>${fmt(sSum)}</b></div>`;
     return h;
@@ -3123,7 +3123,7 @@ function updateTaxPanel() {
   const adv = !!pf;
   // Название формы стоит рядом с числом: «τ = 50 %» без слова «акциз» не
   // отличить от «τ = 50 %» у НДС, а точки у них разные.
-  let html = `<div class="stat"><span>${adv ? ('Ставка τ · ' + pf.label) : (isSub ? 'Субсидия s' : 'Налог t')}</span>` +
+  let html = `<div class="stat"><span>${adv ? ('Ставка τ, ' + pf.label) : (isSub ? 'Субсидия s' : 'Налог t')}</span>` +
              `<b>${CalcNumber.format(STATE.tax,{percent:adv})}</b></div>`;
   if (noBase) {
     html += '<table class="tx-table"><tr><th></th><th>После вмешательства</th></tr>';

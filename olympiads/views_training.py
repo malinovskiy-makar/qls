@@ -1011,7 +1011,7 @@ def item_status(result, check, has_work, points=None, waiting_word='ждёт п�
     if result is None:
         return None
     if not has_work:
-        return {'code': 'no_work', 'label': 'решения нет · 0'}
+        return {'code': 'no_work', 'label': 'решения нет, 0'}
     if check is not None and check.status in ai_check.FAILED:
         return {'code': 'failed', 'label': 'не проверено'}
     if check is not None and check.status in ('queued', 'running'):

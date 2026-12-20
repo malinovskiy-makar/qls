@@ -137,7 +137,7 @@ try {
       label: document.getElementById('pr-next-text').textContent,
       fb: !document.getElementById('pr-fb').hidden,
     }));
-    check('history_is_read_only', history.chip === 'уже отвечен · только просмотр' && history.disabled
+    check('history_is_read_only', history.chip === 'уже отвечен, только просмотр' && history.disabled
           && history.fb && history.label === 'Вперёд', history);
     check('next_label_by_situation', firstLabel === 'Пропустить' && fb.afterLabel === 'Дальше'
           && liveLabel === 'Пропустить' && history.label === 'Вперёд', { firstLabel, fb, liveLabel, history });
@@ -159,7 +159,7 @@ try {
       skipped: document.getElementById('pr-skipped').textContent,
       answered: document.getElementById('pr-answered').textContent,
     }));
-    check('skip_is_reversible', skipView.chip === 'пропущен · можно ответить сейчас' && skipView.enabled
+    check('skip_is_reversible', skipView.chip === 'пропущен, можно ответить сейчас' && skipView.enabled
           && skipView.label === 'Вперёд' && skipView.skipped === '1' && /\bok\b/.test(afterAnswer.dot)
           && afterAnswer.skipped === '0' && afterAnswer.answered === '2', { skipView, afterAnswer });
 
@@ -209,7 +209,7 @@ try {
     }));
     check('many_questions_fold_and_jump', tape.many && tape.dots >= 20 && tape.dots < 31 && tape.foldN >= 1
           && tape.back === 'visible' && Number(folded) < Number(tape.first) && tape.toSkip
-          && jumped.chip === 'пропущен · можно ответить сейчас' && /skip/.test(jumped.cur),
+          && jumped.chip === 'пропущен, можно ответить сейчас' && /skip/.test(jumped.cur),
           { tape, folded, jumped });
   });
 

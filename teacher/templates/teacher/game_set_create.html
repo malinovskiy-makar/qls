@@ -189,11 +189,11 @@
             <div class="sb-step" role="group" aria-labelledby="sb-att-lab">
               <button type="button" id="sb-att-down" aria-label="Меньше попыток">−</button><b id="sb-att" aria-live="polite">1</b><button type="button" id="sb-att-up" aria-label="Больше попыток">+</button>
             </div></div>
-          <div class="sb-fld"><label for="sb-closes">Открыт до · необязательно</label>
+          <div class="sb-fld"><label for="sb-closes">Открыт до, необязательно</label>
             <input class="sb-inp" type="datetime-local" id="sb-closes" name="closes_at">
             <small id="sb-closes-note">не задан – бессрочно, время московское</small></div>
         </div>
-        <div class="sb-sh"><b>В наборе · <span id="picked-count">0</span> из {{ max_size }}</b><span>порядок у всех одинаков – перетащите или двигайте стрелками</span></div>
+        <div class="sb-sh"><b>В наборе, <span id="picked-count">0</span> из {{ max_size }}</b><span>порядок у всех одинаков – перетащите или двигайте стрелками</span></div>
         <ol class="sb-picked" id="sb-picked"></ol>
         <p class="sb-none" id="sb-none">Пока пусто. Добавляйте вопросы слева или доберите случайные под текущие фильтры.</p>
         <div class="sb-bot">
@@ -321,8 +321,8 @@
       var body = el('div');
       body.appendChild(el('div', 't math', q.text));
       body.appendChild(el('div', 'a', 'ответ: ' + q.answer));
-      body.appendChild(el('div', 'm', [q.topics, 'сложность ' + q.difficulty, q.source].filter(Boolean).join(' · ')
-        + (q.percent != null ? ' · верно ' + q.percent + ' %' : '')));
+      body.appendChild(el('div', 'm', [q.topics, 'сложность ' + q.difficulty, q.source].filter(Boolean).join(', ')
+        + (q.percent != null ? ', верно ' + q.percent + ' %' : '')));
       li.appendChild(body);
       var btn = el('button', 'sb-btn sm' + (inn ? ' added' : ''));
       btn.type = 'button';
@@ -333,8 +333,8 @@
       li.appendChild(btn);
       list.appendChild(li);
     });
-    $('sb-found').textContent = 'Найдено ' + num(total) + ' · показано ' + num(pool.length)
-      + ' · набор справа при смене фильтра и подгрузке не меняется';
+    $('sb-found').textContent = 'Найдено ' + num(total) + ', показано ' + num(pool.length)
+      + ', набор справа при смене фильтра и подгрузке не меняется';
     $('sb-more').hidden = nextOffset == null;
     if (window.initKaTeX && typeof renderMathInElement === 'function') window.initKaTeX();
   }

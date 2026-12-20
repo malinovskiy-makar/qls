@@ -68,7 +68,7 @@ async function typeCurve(scene, idx, text) {
 /* Что читает человек слева от записи: видимая приставка либо своя левая часть поля. */
 const readsAs = (r) => r.preShown ? r.pre.replace(/\\,/g, '').replace(/\s/g, '') : (r.inp.split('=')[0].trim() + '=');
 
-head('Л · левая часть записи в списке кривых («Спрос и предложение», S: P = Q)');
+head('Л, левая часть записи в списке кривых («Спрос и предложение», S: P = Q)');
 const third = 100 / 3;
 for (const t of ['Q=100-2P', 'Qd=100-2P', '100-2P']) {
   const r = await typeCurve('sd', 0, t);
@@ -97,7 +97,7 @@ for (const [t, want] of [['P=100-2P', /Справа от .P =. не должно
   ok('S «3P − 60»: в расчётах P = \\frac{1}{3}Q + 20', !!r2.qp && r2.qp.replace(/\s/g, '').indexOf('\\frac{1}{3}Q+20') >= 0, r2.qp);
 }
 
-head('М · запись Q(P) в моделях со своими полями');
+head('М, запись Q(P) в моделях со своими полями');
 const SET = `var put = function (id, v) { var e = document.getElementById(id); setFieldValue(e, v); e.dispatchEvent(new Event('change')); };`;
 {
   const q = await run(`resetSceneMemory(); pickScene('laffer'); STATE.macro.laffer.d = '120 - P'; STATE.macro.laffer.s = 'P'; redrawAll();
@@ -160,7 +160,7 @@ const SET = `var put = function (id, v) { var e = document.getElementById(id); s
   void r;
 }
 
-head('Е · ошибки Math.js по-русски');
+head('Е, ошибки Math.js по-русски');
 {
   const r = await run(`return {
     a: mathErrorRu('Undefined symbol X'), b: mathErrorRu('Unexpected end of expression (char 5)'),
@@ -184,7 +184,7 @@ head('Е · ошибки Math.js по-русски');
 }
 
 /* ── А2 24.10 (ADR 0158): промежуточная запись не остаётся кривой; правка спрятанной кривой показывает её ── */
-head('Н · «P=100-2P» по символу: кривая идёт за записью, после ошибки — запись до правки');
+head('Н, «P=100-2P» по символу: кривая идёт за записью, после ошибки — запись до правки');
 {
   await run(`resetSceneMemory(); pickScene('sd'); redrawAll();`);
   await page.waitForTimeout(500);
@@ -207,7 +207,7 @@ head('Н · «P=100-2P» по символу: кривая идёт за зап�
   ok('…в сообщении — «запись до правки»', /запись до правки/.test(r.why), r.why);
 }
 
-head('Н · правка формулы спрятанной кривой показывает её (один шаг истории)');
+head('Н, правка формулы спрятанной кривой показывает её (один шаг истории)');
 {
   await run(`resetSceneMemory(); pickScene('sd'); redrawAll();`);
   await page.waitForTimeout(500);
@@ -249,7 +249,7 @@ head('Н · правка формулы спрятанной кривой пок
   ok('старт сам MSB не включает (умолчание MSB = D — не правка)', e3.on === false, e3);
 }
 
-head('Н · «Квоты»: точное значение цены за коридором прижимается к краю');
+head('Н, «Квоты»: точное значение цены за коридором прижимается к краю');
 {
   // Сначала цена 45 (иначе 60 стояло бы и без прижима: это цена по умолчанию).
   await run(`resetSceneMemory(); pickScene('quota'); closePicker(); redrawAll(); setQuotaPrice(45);`);

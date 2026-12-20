@@ -80,7 +80,7 @@ async function snapKey(browser, key) {
     const desc = (k) => (bl.controls || []).find(c => c.key === k) || (bl.inventory && bl.inventory[k] ? { key: k, ...bl.inventory[k] } : null);
     for (const st of bl.steps || []) {
       const pathCtl = st.path.map(desc);
-      if (pathCtl.some(x => !x)) { rec.failures.push(key + ' · ' + st.path.join(' → ') + ': нет описания органа в снимке'); continue; }
+      if (pathCtl.some(x => !x)) { rec.failures.push(key + ', ' + st.path.join(' → ') + ': нет описания органа в снимке'); continue; }
       await runStep(browser, key, start, pathCtl, rec, 9, null, st);
     }
   } else if (!flag('no-steps')) {
@@ -111,7 +111,7 @@ async function runStep(browser, key, start, pathCtl, rec, depth = 1, parent = nu
     const pre = await f.page.evaluate(() => window.__RD.stateDump());
     if (J(pre) !== J(start.state)) {
       step.startDrift = Object.keys(stateDiff(start.state, pre));
-      rec.failures.push(key + ' · ' + step.path.join(' → ') + ': старт перед шагом не равен стартовому (' + step.startDrift.join(', ') + ')');
+      rec.failures.push(key + ', ' + step.path.join(' → ') + ': старт перед шагом не равен стартовому (' + step.startDrift.join(', ') + ')');
     }
     const acts = [];
     for (let i = 0; i < pathCtl.length; i++) {
@@ -161,7 +161,7 @@ async function runStep(browser, key, start, pathCtl, rec, depth = 1, parent = nu
           ? 'как в базовом снимке: цвет строки без кривой модель не меняет' : null);
       const why = noEffectReason(pathCtl[pathCtl.length - 1], start) || acts.find(a => L.OVERRIDDEN.has(a)) || asBase;
       if (why) step.noEffect = why;
-      else rec.failures.push(key + ' · ' + step.path.join(' → ') + ': шаг без наблюдаемого эффекта (' + step.action + ')');
+      else rec.failures.push(key + ', ' + step.path.join(' → ') + ': шаг без наблюдаемого эффекта (' + step.action + ')');
     }
     if (f.errors.length) { step.errors = f.errors.slice(); rec.errors.push(...f.errors.map(e => step.path.join(' → ') + ': ' + e)); }
     rec.steps.push(step);
@@ -177,7 +177,7 @@ async function runStep(browser, key, start, pathCtl, rec, depth = 1, parent = nu
     }
   } catch (e) {
     step.error = String(e.message || e).slice(0, 300);
-    rec.failures.push(key + ' · ' + step.path.join(' → ') + ': ' + step.error);
+    rec.failures.push(key + ', ' + step.path.join(' → ') + ': ' + step.error);
     rec.steps.push(step);
     await f.ctx.close();
   }
@@ -292,7 +292,7 @@ async function worker() {
     if (rec.errors) rec.errors = [...new Set(rec.errors.map(e => e.replace(/(Expected number, ").*$/, '$1…')))];
     fs.writeFileSync(path.join(OUT, key + '.json'), dump(rec));
     failures.push(...(rec.failures || []));
-    if (rec.errors && rec.errors.length) failures.push(...rec.errors.map(e => key + ' · ошибка страницы: ' + e));
+    if (rec.errors && rec.errors.length) failures.push(...rec.errors.map(e => key + ', ошибка страницы: ' + e));
     console.log(`${key}: органов ${rec.controls ? rec.controls.length : '?'}, шагов ${rec.steps ? rec.steps.length : '?'}, `
       + `жестов ${rec.gestures ? rec.gestures.length : '?'}, провалов ${(rec.failures || []).length}, ${((Date.now() - t) / 1000).toFixed(0)} с`);
   }

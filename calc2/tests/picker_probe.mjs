@@ -32,7 +32,7 @@ const OUT = path.join(ROOT, 'reports', 'calc2_picker');
 const BLOCKS = ['Математика', 'КПВ и КТВ', 'Совершенная конкуренция', 'Теория фирмы', 'Несовершенная конкуренция',
   'Рынок труда', 'Международная торговля', 'Выбор потребителя', 'Макроэкономика', 'Избранные сюжеты'];
 const COUNTS = [6, 4, 7, 4, 5, 4, 2, 2, 6, 2];
-const WHEN = /^Продолжить · (только что|\d+ мин назад|\d+ ч назад|вчера|\d+ (день|дня|дней) назад)$/;
+const WHEN = /^Продолжить, (только что|\d+ мин назад|\d+ ч назад|вчера|\d+ (день|дня|дней) назад)$/;
 
 const checks = [];
 const ok = (name, cond, why) => { checks.push([cond ? 'OK' : 'FAIL', name, cond ? '' : String(why == null ? '' : why)]); };
@@ -174,7 +174,7 @@ ok('карточка «скоро» не открывается', soonState.open
 /* ── 2. С историей ────────────────────────────────────────────────────── */
 await seedHistory(p, 'm-graph');
 s = await stateOf(p);
-ok('подпись большой карточки — «Продолжить · только что»', s.when === 'Продолжить · только что' && WHEN.test(s.when), s.when);
+ok('подпись большой карточки — «Продолжить, только что»', s.when === 'Продолжить, только что' && WHEN.test(s.when), s.when);
 ok('в «Продолжить» модель, из которой пришли', s.contName === 'Построение графиков', s.contName);
 ok('недавние: до трёх, без модели из «Продолжить», с временем', s.recents.join() === 'taxes,trade,mono' && s.recentWhen.join('|') === '3 ч назад|вчера|2 дня назад', s.recents.join() + ' / ' + s.recentWhen.join('|'));
 ok('ряд «Продолжить» — 4 карточки, у каждой превью', s.contCards === 4 && s.pv === s.visibleWorking + 4, 'карточек ' + s.contCards + ', превью ' + s.pv);
@@ -184,8 +184,8 @@ await shot(p, 'picker_1440_dark_history');
 await seedHistory(p, 'labor-mono');
 s = await stateOf(p);
 ok('из «Монопсонии» экран открывается на «Рынке труда»', s.block === 'Рынок труда' && s.contName === 'Монопсония', s.block + ' / ' + s.contName);
-const whenSamples = await p.evaluate(() => [0, 120e3, 5 * 3600e3, 26 * 3600e3, 3 * 86400e3].map(d => 'Продолжить · ' + whenText(Date.now() - d)));
-ok('формат времени: только что, мин, ч, вчера, дни', whenSamples.every(x => /^Продолжить · (только что|\d+ мин назад|\d+ ч назад|вчера|\d+ (день|дня|дней) назад)$/.test(x)), whenSamples.join(' | '));
+const whenSamples = await p.evaluate(() => [0, 120e3, 5 * 3600e3, 26 * 3600e3, 3 * 86400e3].map(d => 'Продолжить, ' + whenText(Date.now() - d)));
+ok('формат времени: только что, мин, ч, вчера, дни', whenSamples.every(x => /^Продолжить, (только что|\d+ мин назад|\d+ ч назад|вчера|\d+ (день|дня|дней) назад)$/.test(x)), whenSamples.join(' | '));
 // Щелчок по недавней открывает её с состоянием.
 await seedHistory(p, 'm-graph');
 await p.click('#picker-cont .pk-recent >> nth=0');

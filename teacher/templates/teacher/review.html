@@ -18,7 +18,7 @@
 стратегию». Карточка на связывание списка с темой заведена в Notion.
 {% endcomment %}
 
-{% block title %}Проверка · {{ submission.student.get_full_name|default:submission.student.username }}{% endblock %}
+{% block title %}Проверка. {{ submission.student.get_full_name|default:submission.student.username }}{% endblock %}
 
 {% block extra_style %}{% include 'teacher/groups/_style.html' %}
 .rv-head { display: flex; align-items: flex-start; justify-content: space-between;
@@ -154,7 +154,7 @@
       {% endcomment %}
       {% if submission.assignment.is_exam %}Контрольная{% else %}Домашка{% endif %}:
       {{ submission.assignment.name }}
-      {% if submission.submitted_at %} · сдана {{ submission.submitted_at|date:"d.m.Y H:i" }}{% endif %}
+      {% if submission.submitted_at %}, сдана {{ submission.submitted_at|date:"d.m.Y H:i" }}{% endif %}
     </div>
   </div>
   <div class="rv-nav">

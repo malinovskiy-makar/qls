@@ -361,8 +361,8 @@ class DailyPageP4Tests(TestCase):
             self.assertNotIn(gset.code, visible_text(html))
             self.assertIn('/game/s/%s/?auto=1' % gset.code, html)
         self.assertEqual(html.count('?auto=1'), 2)
-        self.assertIn('15 данеток · 1 мин', html)
-        self.assertIn('12 вопросов · 2 мин', html)
+        self.assertIn('15 данеток, 1 мин', html)
+        self.assertIn('12 вопросов, 2 мин', html)
 
     def test_played_card_has_no_play_link_and_shows_score_and_place(self):
         blitz = daily_mod.get_daily_set('blitz')
@@ -375,8 +375,8 @@ class DailyPageP4Tests(TestCase):
         self.assertEqual(html.count('?auto=1'), 1)
         self.assertIn('сыграно 1 из 2', html)
         self.assertIn('Доска и разбор вопросов', html)
-        self.assertRegex(html, r'<b>186</b><span>ваш счёт · 2-е место из 2</span>')
-        self.assertIn('Вы · marina', html)
+        self.assertRegex(html, r'<b>186</b><span>ваш счёт, 2-е место из 2</span>')
+        self.assertIn('Вы, marina', html)
 
     def test_top_five_with_medals_and_count(self):
         blitz = daily_mod.get_daily_set('blitz')
@@ -397,7 +397,7 @@ class DailyPageP4Tests(TestCase):
         html = self.page()
         blitz = html.split('data-mode="blitz"')[1].split('</section>')[0]
         bullet = html.split('data-mode="bullet"')[1].split('</section>')[0]
-        self.assertIn('Вчера: 1-е место – sonya · 230', blitz)
+        self.assertIn('Вчера: 1-е место – sonya, 230', blitz)
         self.assertIn('Вчера никто не играл', bullet)
         yday = (self.today - datetime.timedelta(days=1)).isoformat()
         self.assertIn(reverse('game:daily_board_day', args=['bullet', yday]), bullet)
@@ -485,7 +485,7 @@ class DayBoardP4Tests(TestCase):
         html = self.board()
         gset = daily_mod.get_daily_set('blitz', create=False)
         self.assertIn('Сегодня этот вызов ещё никто не прошёл', html)
-        self.assertIn('Сегодня · ', html)
+        self.assertIn('Сегодня, ', html)
         self.assertIn('/game/s/%s/?auto=1' % gset.code, html)
         self.assertIn('Где ошиблись', html)
         self.assertNotIn('посыпались', html)
@@ -534,7 +534,7 @@ class DayBoardP4Tests(TestCase):
         played(me, gset, score=5)
         self.client.force_login(me)
         html = self.board()
-        self.assertIn('Вы · eleventh', html)
+        self.assertIn('Вы, eleventh', html)
         self.assertIn('<td>11</td>', html)
         self.assertIn('и ещё 1 – показаны первые 10', html)
         self.assertIn('11-е место из 11', html)
@@ -554,7 +554,7 @@ class DayBoardP4Tests(TestCase):
     def test_day_stepper_stops_at_the_first_set_and_at_today(self):
         daily_set('blitz', self.yday, self.qs)
         html = self.board(day=self.yday)
-        self.assertIn('Вчера · ', html)
+        self.assertIn('Вчера, ', html)
         self.assertNotIn('aria-label="Предыдущий день"', html)
         self.assertIn('href="%s" aria-label="Следующий день"'
                       % reverse('game:daily_board', args=['blitz']), html)

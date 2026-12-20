@@ -35,7 +35,7 @@ class AccessTests(TestCase):
         client.force_login(User.objects.create_user('my_empty', password='p12345'))
         html = client.get(reverse('vp:my')).content.decode()
         self.assertIn('Здесь пока пусто', html)
-        self.assertIn('Все · 0', html)
+        self.assertIn('Все, 0', html)
 
 
 @tour1_screens
@@ -77,10 +77,10 @@ class MyAttemptsTests(TestCase):
     def test_01_chip_numbers_match_the_number_of_rows(self):
         """Инвариант: 6 = 2 + 3 + 1, и каждый фильтр отдаёт ровно своё число."""
         html = self.page()
-        self.assertIn('Все · 6', html)
-        self.assertIn('В лидерборде · 2', html)
-        self.assertIn('Тренировка · 3', html)
-        self.assertIn('Не сдана · 1', html)
+        self.assertIn('Все, 6', html)
+        self.assertIn('В лидерборде, 2', html)
+        self.assertIn('Тренировка, 3', html)
+        self.assertIn('Не сдана, 1', html)
 
         self.assertEqual(len(rows(html)), 6)
         for code, count in (('all', 6), ('ranked', 2), ('training', 3), ('open', 1)):
@@ -101,7 +101,7 @@ class MyAttemptsTests(TestCase):
 
     def test_04_a_repeat_is_marked_as_one(self):
         training = self.page(f='training')
-        self.assertIn('тренировка · повтор', training)
+        self.assertIn('тренировка, повтор', training)
 
     def test_05_an_expired_attempt_is_submitted_when_the_page_opens(self):
         """Просроченную закрывает сам экран: иначе список врал бы про «не сдана»."""
@@ -113,11 +113,11 @@ class MyAttemptsTests(TestCase):
         self.live.refresh_from_db()
         self.assertIsNotNone(self.live.submitted_at)
         self.assertTrue(self.live.is_auto_submitted)
-        self.assertIn('Не сдана · 0', html)
+        self.assertIn('Не сдана, 0', html)
         # Попытка была ПЕРВОЙ с таймером по своему варианту, то есть зачётной:
         # автосдача этого не меняет, и строка уходит в «В лидерборде», а не в «Не сдана».
-        self.assertIn('В лидерборде · 3', html)
-        self.assertIn('Тренировка · 3', html)
+        self.assertIn('В лидерборде, 3', html)
+        self.assertIn('Тренировка, 3', html)
         self.assertEqual(len(rows(self.page(f='open'))), 0)
 
     def test_06_only_the_best_ranked_attempt_carries_a_place(self):
