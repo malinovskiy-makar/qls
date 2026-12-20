@@ -81,6 +81,22 @@ class ExactPickTests(TestCase):
         pks, notes = _pks('Подбери одну задачу на сложение спроса')
         self.assertEqual(pks, [target.pk], notes)
 
+    def test_ladder_keeps_only_close_matches(self):
+        # Проверка dev 20.12.2026: «по возрастающей» раскладывала по сложности и
+        # слабые совпадения темы («провалы рынка», «реклама монополиста»).
+        on = [make_problem('Суммарный спрос двух групп покупателей, вариант %d.' % i,
+                           difficulty=i) for i in (1, 2, 3)]
+        make_problem('Провалы рынка: спрос на страховку.', difficulty=5)
+        make_problem('Монополист и спрос на рекламу.', difficulty=4)
+        pks, notes = _pks('Подбери три задачи на сложение спроса с возрастающей сложностью')
+        self.assertEqual(pks, [p.pk for p in on], notes)
+
+    def test_author_in_title_is_not_a_title(self):
+        p = make_problem('Две группы покупателей: Q1 = 24 - P, Q2 = 20 - 2P.')
+        Problem.objects.filter(pk=p.pk).update(title='(Рэм Бахарев)')
+        p.refresh_from_db()
+        self.assertTrue(finder.label(p).startswith('Две группы покупателей'))
+
     def test_hidden_match_stays_hidden(self):
         make_problem('Спрос при налоге на продажу.', status=Problem.Status.HIDDEN)
         make_problem('Рыночный спрос при росте доходов.')

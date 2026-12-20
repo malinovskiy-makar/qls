@@ -63,6 +63,7 @@ LADDER = re.compile(r'по (?:порядку|возрастанию|мере) (?
 EASIER = re.compile(r'полегче|попроще|л[её]гк\w+|прост\w+ задач|для начала|с нуля|разминк', re.I)
 HARDER = re.compile(r'посложнее|потруднее|сложн\w+ (?:задач|уровн)|трудн\w+ задач|олимпиадн\w+ уровн|'
                     r'хардкор|жёстч|жестч|сложнее', re.I)
+ORDER_WORDS = re.compile(r'\b(?:с\s+)?\w*(?:сложност|трудност)\w*', re.I)
 SIMILAR = re.compile(r'похож|такую же|такие же|такую|аналогичн|подобн', re.I)
 #: «чтобы там ещё были налоги», «но с субсидией», «только с графиком».
 MUST = re.compile(r'(?:\bно\s+|\bтолько\s+|\bплюс\s+|ещё\s+|еще\s+)?'
@@ -160,7 +161,10 @@ def parse(text):
     grade = GRADE.search(text)
     stage = next((key for key, rx in STAGE if re.search(rx, text, re.I)), '')
     olympiad = next((key for key, rx in OLYMPIAD if re.search(rx, text, re.I)), '')
-    terms = list(dict.fromkeys(_stem(w) for w in _content_words(text)))
+    # Слова порядка («с возрастающей сложностью») — не тема: иначе они тянут в выдачу
+    # любые задачи со словом «сложность» (проверка dev 20.12.2026).
+    plain = ORDER_WORDS.sub(' ', LADDER.sub(' ', text))
+    terms = list(dict.fromkeys(_stem(w) for w in _content_words(plain)))
     for rx, extra in PHRASES:
         if re.search(rx, text, re.I):
             terms += [e for e in extra if e not in terms]
@@ -306,6 +310,16 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
     pool = sorted(scored, key=lambda s: (s['solved'], -s['score'], s['p'].pk))
     if (req['grade'] or req['stage'] or req['olympiad']) and not source_hit:
         notes.append('Отметки класса или этапа у этих задач нет, подобрал по теме.')
+    if req['order'] == 'ladder' and pool:
+        # Лесенка раскладывает кандидатов по сложности, поэтому в неё идут только самые
+        # близкие к просьбе: порог снижается, пока их меньше, чем просили. Иначе
+        # слабые совпадения темы вытесняли точные (проверка dev 20.12.2026).
+        floor, top = min(s['score'] for s in pool), pool[0]['score']
+        cut = top
+        while cut > floor and sum(1 for s in pool if s['score'] >= cut) < want:
+            cut -= 1
+        # Решённые по-прежнему в конце: порог считается по всем, порядок пула не меняется.
+        pool = [s for s in pool if s['score'] >= cut]
     chosen = pool[:max(want * 3, want)]
     if req['order']:
         chosen = sorted(chosen, key=_difficulty_key(req['order'], None))
@@ -385,6 +399,9 @@ def _fit(items, minutes):
 
 def label(problem):
     title = (problem.title or '').strip()
+    if re.fullmatch(r'\(.*\)', title):
+        # «(Рэм Бахарев)» в поле названия — автор, а не название: берём начало условия.
+        title = ''
     if not title:
         # Обрезок условия — по границе слова, с многоточием, а не посреди слова.
         text = ' '.join((problem.statement or '').split())
