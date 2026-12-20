@@ -332,6 +332,14 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
         chosen = sorted(chosen, key=_difficulty_key('ladder', None))
     if len(chosen) < want and not minutes:
         notes.append('Нашлось только %d.' % len(chosen))
+    if req['order'] == 'ladder' and chosen:
+        # Проверка dev 20.12.2026: у четырёх задач из пяти сложность не оценена, а ответ
+        # обещал «от простой к сложной». Порядок обещаем, только если его есть по чему строить.
+        unknown = sum(1 for c in chosen if c['p'].difficulty is None)
+        if unknown:
+            notes.append('У %d из %d сложность не оценена, они в конце.' % (unknown, len(chosen)))
+        if len(chosen) - unknown < 2:
+            req = dict(req, order='')
     return [c['p'] for c in chosen], req, notes
 
 
@@ -402,6 +410,10 @@ def label(problem):
     if re.fullmatch(r'\(.*\)', title):
         # «(Рэм Бахарев)» в поле названия — автор, а не название: берём начало условия.
         title = ''
+    if len(title) > 72:
+        # Длинное название в банке бывает обрезано посреди слова («…школьников: младш»):
+        # режем сами по границе слова и с многоточием, как начало условия ниже.
+        title = title[:72].rsplit(' ', 1)[0].rstrip(',.:;') + '…'
     if not title:
         # Обрезок условия — по границе слова, с многоточием, а не посреди слова.
         text = ' '.join((problem.statement or '').split())

@@ -91,6 +91,22 @@ class ExactPickTests(TestCase):
         pks, notes = _pks('Подбери три задачи на сложение спроса с возрастающей сложностью')
         self.assertEqual(pks, [p.pk for p in on], notes)
 
+    def test_ladder_without_known_difficulty_promises_no_order(self):
+        make_problem('Суммарный спрос двух групп покупателей.', difficulty=5)
+        make_problem('Суммарный спрос трёх групп покупателей.')
+        found, req, notes = finder.pick('Подбери две задачи на сложение спроса с возрастающей сложностью')
+        self.assertEqual(len(found), 2)
+        self.assertNotIn('от простой к сложной', finder.describe(req))
+        self.assertTrue(any('не оценена' in n for n in notes), notes)
+
+    def test_long_title_is_cut_on_a_word(self):
+        p = make_problem('Условие.')
+        Problem.objects.filter(pk=p.pk).update(
+            title='Пусть спрос на готовые домашние задания предъявляют две группы школьников: младш')
+        p.refresh_from_db()
+        self.assertTrue(finder.label(p).endswith('группы…'), finder.label(p))
+        self.assertNotIn('младш', finder.label(p))
+
     def test_author_in_title_is_not_a_title(self):
         p = make_problem('Две группы покупателей: Q1 = 24 - P, Q2 = 20 - 2P.')
         Problem.objects.filter(pk=p.pk).update(title='(Рэм Бахарев)')
