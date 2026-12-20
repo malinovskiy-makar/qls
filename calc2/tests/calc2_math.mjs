@@ -2133,7 +2133,7 @@ const CASES = [
           pickScene('tax');
           var tex = buildTex('', '');
           /* ⚠️ ПЕРЕНАЦЕЛЕНО 08.10: число точки на месте деления уходит подписью
-             деления ($60_{b}$ в yticklabels), а не отдельным узлом; число узлов
+             деления ($60_{d}$ в yticklabels), а не отдельным узлом; число узлов
              поэтому меньше прежних 11. Смысл «подписи не пропали» — подписей в
              файле (узлы, подписи делений, имена осей) столько же, сколько видимых
              на холсте. */
@@ -2144,7 +2144,7 @@ const CASES = [
           }).length;
           var st = buildTex._stats;
           return { glued: glued, withSub: withSub,
-                   texPb: tex.indexOf('$60_{b}$') >= 0 ? 1 : 0,
+                   texPb: tex.indexOf('$60_{d}$') >= 0 ? 1 : 0,
                    texNodes: st.texts + st.tickLabels + st.zeroLabels + st.axisNames - vis };`,
     /* ⚠️ ОЖИДАНИЕ ПЕРЕСЧИТАНО 19.08. Значения координат уехали за оси и потеряли
        имя оси: вместо «P_b = 60» на оси стоит «60» с индексом «b». Требование
@@ -2370,12 +2370,12 @@ const CASES = [
             mathAll: (nodes.length && math === nodes.length) ? 1 : 0,
             // Координата уехала за ось и стоит одним числом с индексом (19.08).
             /* ⚠️ ПЕРЕНАЦЕЛЕНО 08.10 (ADR 0139): индекс набирается в фигурных
-               скобках ($60_{b}$), а число точки на месте деления — подписью
+               скобках ($60_{d}$), а число точки на месте деления — подписью
                деления, не узлом; поэтому узлов меньше прежних 10. Легенда —
                строки легенды pgfplots, как на экране: их столько же, сколько
                строк нарисованной легенды, а свою вторую легенду pgfplots гасит
                forget plot. */
-            hasPb: tex.indexOf('$60_{b}$') >= 0 ? 1 : 0,
+            hasPb: tex.indexOf('$60_{d}$') >= 0 ? 1 : 0,
             hasPs: tex.indexOf('$40_{s}$') >= 0 ? 1 : 0,
             legend: (tex.match(/addlegendentry/g) || []).length - document.querySelectorAll('#chart .legend text').length,
             forget: ((tex.match(/\\\\addplot\\[[^\\n]*/g) || []).every(function (l) { return l.indexOf('forget plot') >= 0; })) ? 1 : 0,
