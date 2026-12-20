@@ -203,3 +203,44 @@ class DateQuestionKeepsSlang(TestCase):
             text = 'что такое ПВГ? и когда рег'
             self.assertIn('20.02.2027', knowledge.lore(text)['reply'])
             self.assertTrue(any('Покори' in x for x in evidence.define_lines(text)))
+
+
+class PlaceholderStaffDemoTests(_Base):
+    """Показ на dev: заглушка ИИ включена для всех функций, модель помощника — только
+    сотруднику и только при ASSISTANT_LIVE_FOR=staff (ревью R5, «Цельная беседа»)."""
+
+    def _staff(self):
+        from problems.tests.factories import make_user
+
+        boss = make_user('demo_boss', is_staff=True)
+        self.client.force_login(boss)
+
+    def test_placeholder_blocks_model_by_default(self):
+        self._staff()
+        with override_settings(AI_PLACEHOLDER=True):
+            r = self.card('с чего начать?')
+        self.assertEqual(r.get('error'), 'no_key')
+        self.assertEqual(self.seen, [])
+
+    def test_staff_live_under_placeholder(self):
+        self._staff()
+        with override_settings(AI_PLACEHOLDER=True, ASSISTANT_LIVE_FOR='staff'):
+            r = self.card('с чего начать?')
+        self.assertNotEqual(r.get('error'), 'no_key')
+        self.assertEqual(len(self.seen), 1)
+
+    def test_not_staff_stays_off(self):
+        with override_settings(AI_PLACEHOLDER=True, ASSISTANT_LIVE_FOR='staff'):
+            r = self.card('с чего начать?')
+        self.assertEqual(r.get('error'), 'no_key')
+        self.assertEqual(self.seen, [])
+
+    def test_card_shows_ask_button_only_to_live_staff(self):
+        self._staff()
+        url = reverse('catalog:problem_detail', args=[self.problem.pk])
+        with override_settings(AI_PLACEHOLDER=True):
+            off = self.client.get(url).content.decode()
+        with override_settings(AI_PLACEHOLDER=True, ASSISTANT_LIVE_FOR='staff'):
+            on = self.client.get(url).content.decode()
+        self.assertNotIn('data-help-open="ai"', off)
+        self.assertIn('data-help-open="ai"', on)

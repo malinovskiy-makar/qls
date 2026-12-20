@@ -37,6 +37,17 @@ def enabled(user):
     return value == 'pilot' and user.pk in getattr(settings, 'ASSISTANT_PILOT_USER_IDS', [])
 
 
+def live_despite_placeholder(user):
+    """Модель помощника работает этому сотруднику и под глобальной заглушкой ИИ.
+
+    Только `ASSISTANT_LIVE_FOR=staff`, только `is_staff` и только при включённом
+    помощнике: показ на площадке dev, где заглушка остаётся включённой для всех
+    остальных функций ИИ (ревью R5: не снимать глобальную заглушку ради одного).
+    """
+    return (getattr(settings, 'ASSISTANT_LIVE_FOR', 'off') == 'staff'
+            and getattr(user, 'is_staff', False) and enabled(user))
+
+
 # ─── Диспетчер ────────────────────────────────────────────────────────────
 # Намерения считаются ВСЕ сразу, потом выбирается одно по старшинству. Порядок
 # старшинства разный для разговора у задачи и без неё: у задачи «как решать»

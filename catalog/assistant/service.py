@@ -414,7 +414,9 @@ def _homework(user, problem):
 def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, model, *,
                quote='', quote_source='statement', attempt='', topics=None):
     # Заглушка ИИ (AI_PLACEHOLDER) закрывает и явного поставщика: core.run её не смотрит.
-    if getattr(settings, 'AI_PLACEHOLDER', False) or not provider.is_available():
+    placeholder = (getattr(settings, 'AI_PLACEHOLDER', False)
+                   and not policy.live_despite_placeholder(row.user))
+    if placeholder or not provider.is_available():
         raise core.AiUnavailable(OFF_TEXT, kind='no_key')
     found, actions = evidence.gather(mode, text, problem=problem, own_task=own, user=row.user,
                                      topics=topics)

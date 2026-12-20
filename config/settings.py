@@ -1091,3 +1091,6 @@ ASSISTANT_KNOWLEDGE_DIR = os.environ.get('ASSISTANT_KNOWLEDGE_DIR', '').strip()
 # Кому отвечает ПОДМЕННЫЙ поставщик (fake): `staff` — только сотрудникам (показ
 # на стенде), `all` — всем (тесты). Пилотный ученик заглушку не получает.
 ASSISTANT_FAKE_FOR = os.environ.get('ASSISTANT_FAKE_FOR', 'staff').strip().lower()
+# Показ на dev под заглушкой ИИ: `staff` — модель помощника отвечает сотрудникам
+# (is_staff), хотя AI_PLACEHOLDER=1 и остальные функции ИИ выключены. По умолчанию off.
+ASSISTANT_LIVE_FOR = os.environ.get('ASSISTANT_LIVE_FOR', 'off').strip().lower()

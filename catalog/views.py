@@ -952,6 +952,16 @@ NEEDS_HUMAN_TEXT = ('Модель не ставит балл: ход решен�
 LIMIT_TEXT = 'Лимит проверок на сегодня исчерпан: завтра снова %d'
 
 
+def _assistant_live(user):
+    """Кнопки ИИ у задачи для сотрудника на показе помощника под заглушкой (dev)."""
+    if not assistant_policy.live_despite_placeholder(user):
+        return False
+    try:
+        return chat.chat_provider().is_available()
+    except KeyError:
+        return False
+
+
 def _attempt_view(attempt, can_chat=False):
     """Что нужно партиалу `_attempt_result.html` сверх самой попытки."""
     if attempt.status == 'error':
@@ -1573,7 +1583,7 @@ def _problem_context(request, problem):
             cfg['maxFiles'] = attachments.MAX_FILES
     # Чат живёт на своём поставщике (решение 15.09.2026): его карточка и кнопки,
     # которые в него пишут, зависят от чата, а не от модели проверки.
-    chat_available = chat.is_available()
+    chat_available = chat.is_available() or _assistant_live(request.user)
     # Строка лимита (решение владельца 24.09.2026): счётчик ОБЩИЙ на все
     # обращения к ИИ — и проверку, и чат, поэтому считается и тогда, когда
     # доступен только чат. Видна при остатке ≤ `LIMIT_WARN_AT`.
