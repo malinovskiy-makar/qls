@@ -308,6 +308,11 @@ def for_model(evidence, actions):
 _INTERNAL = re.compile(r'(?<![\w:/])(?:[pmlg]:[\w-]+|p\d{2,}|M\d{2,})(?![\w-])')
 
 
+_MODE_TALK = re.compile(
+    r'[^.!?\n]*\bрежим\w*\s+(?:\w+\s+){0,2}?(?:concept|hint|check|dispute|explain|solve|plan|'
+    r'olympiad|support|next|review|rubric)\b[^.!?\n]*[.!?]?\s*', re.I)
+
+
 def humanize(reply, evidence, actions):
     """Номера карточек и задач в тексте ученику — словами: «p:14» → «название».
 
@@ -332,6 +337,8 @@ def humanize(reply, evidence, actions):
         return '«%s»' % title.strip('«»') if title else m.group(0)
 
     out = _INTERNAL.sub(swap, reply)
+    # «Погоди, режим сейчас concept, отвечу по делу.» — служебная фраза, убираем предложение.
+    out = _MODE_TALK.sub('', out).strip()
     # Неизвестный служебный номер в скобках просто убираем; без скобок оставляем,
     # чтобы не ломать фразу (такого номера модель не получала).
     return re.sub(r'\s*\((?:[pmlg]:[\w-]+|p\d{2,}|M\d{2,})\)', '', out)

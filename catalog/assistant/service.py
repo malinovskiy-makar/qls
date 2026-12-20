@@ -155,6 +155,17 @@ def _task(problem, mode, own=''):
     return task
 
 
+def _new_score(reply, mode, student_text):
+    """Оценка в ответе. В разговоре об олимпиаде балл, который назвал сам ученик
+    («поставили 6 из 15, идти на апелляцию?»), оценкой помощника не считается."""
+    hits = [m.group(0) for m in SCORE.finditer(reply)]
+    if mode != 'olympiad':
+        return bool(hits)
+    own = set(re.findall(r'\d+', student_text or ''))
+    return any(not set(re.findall(r'\d+', h)) or not set(re.findall(r'\d+', h)) <= own
+               for h in hits)
+
+
 def why_rejected(reply, mode, problem, student_text):
     """Код причины, по которой ответ модели не показываем, или ''."""
     if not isinstance(reply, str) or not reply.strip():
@@ -164,7 +175,7 @@ def why_rejected(reply, mode, problem, student_text):
         return 'long'
     if LINK.search(s) or coach.CONTACT.search(s):
         return 'link_or_contact'
-    if mode != 'solve' and SCORE.search(s):
+    if mode != 'solve' and _new_score(s, mode, student_text):
         return 'score'
     answer = (problem.answer if problem is not None else '') or ''
     if mode == 'hint':

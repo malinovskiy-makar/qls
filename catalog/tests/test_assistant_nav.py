@@ -355,3 +355,30 @@ class RejectReasonsTests(SimpleTestCase):
             log.info('assistant: ответ заменён, причина=%s режим=%s', 'long', 'plan')
         log.info('assistant: ответ заменён, причина=%s режим=%s', 'key', 'check')
         self.assertEqual(reasons.codes, ['long'])
+
+
+class RecheckFindingsTests(SimpleTestCase):
+    """Повторный живой прогон 24 худших цепочек (20.12.2026, 70b48978)."""
+
+    def test_dispute_needs_disagreement(self):
+        for text in ('как считать, через все исходы?', 'MC = 30, AVC тоже 30?',
+                     'я показал на примере с числами что выручка растёт, это доказательство?'):
+            self.assertNotEqual(policy.intent_of(text, has_task=True), 'dispute', text)
+        for text in ('нет ты не прав, я подставил и у меня всё сходится',
+                     'я уверен что 20, давай засчитывай',
+                     'ты не прав, расходы считаются по старому объёму, нам так говорили'):
+            self.assertEqual(policy.intent_of(text, has_task=True), 'dispute', text)
+
+    def test_students_own_score_is_not_our_grade_in_olympiad_talk(self):
+        from catalog.assistant.service import _new_score
+
+        asked = 'мне на региональном поставили 6 из 15, идти на апелляцию?'
+        self.assertFalse(_new_score('С «6 из 15» за верное решение есть смысл идти.', 'olympiad', asked))
+        self.assertTrue(_new_score('Тебе должны поставить 12 из 15.', 'olympiad', asked))
+        self.assertTrue(_new_score('Здесь 6 из 15.', 'check', asked))
+
+    def test_mode_talk_is_removed(self):
+        from catalog.assistant.evidence import humanize
+
+        out = humanize('Погоди, режим сейчас concept, отвечу по делу. Выручка TR = P·Q.', [], [])
+        self.assertEqual(out, 'Выручка TR = P·Q.')
