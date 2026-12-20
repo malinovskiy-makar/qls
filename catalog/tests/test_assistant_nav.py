@@ -61,6 +61,19 @@ class IntentFixTests(SimpleTestCase):
                      'вершина параболы Q = 40. так можно?'):
             self.assertEqual(policy.intent_of(text, has_task=True), 'check', text)
 
+    def test_next_step_question_is_a_hint_not_a_check(self):
+        # Живая диагностика 20.12: «а излом где будет?» ушло в проверку, модель выписала
+        # весь график. Без своего хода ученика классификатор проверку не открывает.
+        self.assertEqual(policy.intent_of('а излом где будет?', has_task=True), 'hint')
+        self.assertEqual(policy.intent_of('у меня вышло P=30, это правильно?', has_task=True),
+                         'check')
+
+    def test_check_prompt_keeps_to_one_step(self):
+        from catalog.assistant import prompts
+
+        self.assertIn('один шаг исправления', prompts.MODE['check'])
+        self.assertIn('ответ и готовый график не выписывай', prompts.MODE['check'])
+
     def test_general_olympiad_question(self):
         self.assertTrue(policy.GENERAL_OLYMPIAD.search(
             'чем задачи регионального этапа ВсОШ отличаются от заключительного?'))

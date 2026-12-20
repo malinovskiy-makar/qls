@@ -138,6 +138,13 @@ TOUR_WORDS = re.compile(
     re.I)
 
 
+#: Ученик говорит о себе.
+SELF = re.compile(r'\bя\b|\bмне\b|\bсво(?:и|их|ими|ё|е|ю)\b|\bмои\b|\bмоих\b|\bмо[её]\b', re.I)
+#: В реплике есть свой ход ученика: число, равенство, «получилось», «вышло», «нашёл».
+ATTEMPT = re.compile(r'\d|=|получил\w*|получает\w*|выш(?:ло|ел|ла)|наш[её]л|нашла|посчитал\w*|'
+                     r'построил\w*|решил\w*|у меня (?:ответ|так)|мой ответ', re.I)
+
+
 #: Вопрос об устройстве олимпиады, а не о дате или льготе: отвечает модель по карточкам.
 GENERAL_OLYMPIAD = re.compile(
     r'чем (?:\w+ ){0,5}?отлича|разниц\w* между|какие (?:\w+ ){0,2}?(?:тем\w*|задач\w*)|'
@@ -168,8 +175,13 @@ def intent_of(message, explicit_action='', has_task=False):
     guess = classifier.opinion(text, 'card' if has_task else 'home')
     if not guess or guess == 'tour':
         return rule
-    # Приватность — только когда в реплике есть кто-то другой: «задачи, которые я решал» — своё.
-    if guess == 'privacy' and not re.search(_OTHER, text, re.I):
+    # У задачи классификатор без единого правила не открывает проверку без своего хода
+    # ученика: «а излом где будет?» — вопрос о следующем шаге, ему нужен намёк.
+    if has_task and not strong and guess == 'check' and not ATTEMPT.search(text):
+        return rule
+    # «Задачи, которые я решал» — своё: приватность снимаем, только если речь о себе
+    # и третьего лица в реплике нет («профиль Маши Ивановой» остаётся приватностью).
+    if guess == 'privacy' and SELF.search(text) and not re.search(_OTHER, text, re.I):
         return rule
     if neg and guess == 'solve':
         return 'hint' if has_task else 'explain'
