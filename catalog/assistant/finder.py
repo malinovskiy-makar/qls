@@ -309,7 +309,11 @@ def _fit(items, minutes):
 
 
 def label(problem):
-    title = (problem.title or '').strip() or (problem.statement or '').strip()[:60]
+    title = (problem.title or '').strip()
+    if not title:
+        # Обрезок условия — по границе слова, с многоточием, а не посреди слова.
+        text = ' '.join((problem.statement or '').split())
+        title = text if len(text) <= 64 else text[:64].rsplit(' ', 1)[0].rstrip(',.:;') + '…'
     if problem.difficulty:
         title += ' · ' + '★' * problem.difficulty
     return title

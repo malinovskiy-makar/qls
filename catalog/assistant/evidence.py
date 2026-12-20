@@ -145,15 +145,17 @@ def lore_cards(text, limit=2):
 
 
 def _lore_line(card):
-    """Строка справки по виду карточки. Даты из «сверить перед сезоном» не утверждаем."""
-    mode, claim = card.get('mode') or 'discovery_only', (card.get('claim') or '').rstrip('.')
+    """Строка справки для ученика. Текст карточки (`claim`) написан для помощника и
+    бывает служебным («не копировать рекламный тон»), поэтому ученику — название,
+    ссылка и что с ней делать. Исключение — прошлый сезон с числами: это факт с пометкой.
+    """
+    mode, claim = card.get('mode') or 'discovery_only', (card.get('claim') or '').rstrip('. ')
     if mode == 'refresh_before_claim':
-        safe = '' if re.search(r'\d', claim) else ' ' + claim + '.'
-        return '%s:%s Даты и правила этого сезона сверь по ссылке, у меня их проверенных нет.' % (
-            card['title'], safe)
-    if mode == 'historical':
+        return '%s: даты и правила этого сезона сверь по ссылке, у меня их проверенных нет.' % (
+            card['title'])
+    if mode == 'historical' and re.search(r'\d', claim):
         return '%s (прошлый сезон): %s. Новое уточни по ссылке.' % (card['title'], claim)
-    return '%s: %s.' % (card['title'], claim)
+    return '%s: смотри по ссылке ниже.' % card['title']
 
 
 DEFINE = re.compile(r'что (?:это|такое|значит|означает)|это что|расшифр|кто так\w* ', re.I)
@@ -198,8 +200,10 @@ def lore_reply(text):
     """
     lines = []
     if DEFINE.search(text or ''):
-        lines = ['%s: %s.' % (g['term'].upper() if len(g['term']) <= 4 else g['term'], g['meaning'])
-                 for g in glossary(text)]
+        for g in glossary(text):
+            term = g['term'].upper() if len(g['term']) <= 4 else g['term']
+            meaning = g['meaning'].rstrip('.')
+            lines.append('%s: %s%s' % (term, meaning, '' if meaning[-1:] in '!?' else '.'))
     raw = {'l:%s' % c.get('id'): c for c in _jsonl('lore.jsonl')}
     cards = lore_cards(text, limit=2)
     if not cards and not lines:
