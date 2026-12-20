@@ -309,8 +309,16 @@ def turn(user, data, surface, problem=None, attempt=''):
         if not decision.call_model:
             if decision.mode == 'lore':
                 found = knowledge.lore(text)
+                # В базе олимпиад нет ответа: справочник подскажет, где это проверить.
+                cards = evidence.lore_reply(text) if evidence.enabled() and (
+                    found.get('unknown') or found.get('no_fact')) else None
+                if cards and found.get('unknown'):
+                    found = cards
+                elif cards:
+                    found = dict(found, reply=found['reply'] + '\n' + cards['reply'],
+                                 sources=found['sources'] + cards['sources'])
             elif decision.mode == 'find':
-                found = knowledge.find(text, current=problem)
+                found = knowledge.find(text, current=problem, user=user)
             else:
                 found = {'reply': decision.canned, 'actions': [], 'sources': []}
             row.reply = found['reply']
@@ -349,7 +357,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
     # Заглушка ИИ (AI_PLACEHOLDER) закрывает и явного поставщика: core.run её не смотрит.
     if getattr(settings, 'AI_PLACEHOLDER', False) or not provider.is_available():
         raise core.AiUnavailable(OFF_TEXT, kind='no_key')
-    found, actions = evidence.gather(mode, text, problem=problem, own_task=own)
+    found, actions = evidence.gather(mode, text, problem=problem, own_task=own, user=row.user)
     shown_ev, shown_act = evidence.for_model(found, actions)
     payload = {
         'policy': {'mode': mode, 'homework': homework, 'score_allowed': False,
@@ -402,7 +410,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
         return RETRY_TEXT
     used, picked = evidence.chosen(data, found, actions)
     env['evidence_ids'] = used
-    env['actions'] = picked or [a for a in actions if a['id'].startswith('p')][:3]
+    env['actions'] = picked or [a for a in actions if a['id'].startswith('p')][:6 if mode == 'plan' else 3]
     clarify = data.get('clarify')
     env['clarify'] = clarify.strip()[:300] if isinstance(clarify, str) and clarify.strip() else None
     return reply.strip()

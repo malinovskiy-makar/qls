@@ -286,7 +286,9 @@ class KnowledgeTests(_Knowledge, _Base):
         self.home('Готовлюсь к МОШ, 9 класс, дай план подготовки по группам покупателей')
         ev = self.last_payload()['permitted_evidence']
         kinds = {e['kind'] for e in ev}
-        self.assertEqual(kinds, {'method', 'lore', 'task'})
+        # Плюс бюджет времени ученика (kind='time'), когда план собран из задач банка.
+        self.assertLessEqual({'method', 'lore', 'task'}, kinds)
+        self.assertLessEqual(kinds, {'method', 'lore', 'task', 'time', 'glossary'})
         self.assertNotIn('url', str(self.last_payload()))
 
     def test_no_knowledge_dir_means_no_cards(self):

@@ -16,7 +16,7 @@ ALIASES = (
 )
 #: Как называют этапы → код этапа.
 STAGES = (
-    ('sch', r'школьн'), ('mun', r'муниципал|\bмун\b'), ('reg', r'регион|\bрег\b'),
+    ('sch', r'школьн'), ('mun', r'муниц|\bмун\b'), ('reg', r'регион|\bрег\b|\bрега\b'),
     ('final', r'заключит|\bзакл\w*|финал'), ('qual', r'отбор|квалиф'),
 )
 STATUS_WORDS = {'confirmed': 'дата подтверждена', 'approx_last_year':
@@ -31,7 +31,14 @@ def _olympiad(message):
         if re.search(rx, message, re.I):
             return Olympiad.objects.filter(slug=slug, is_published=True,
                                            is_placeholder=False).first()
+    # «Рег» и «муниц» без названия — этапы ВсОШ: у МОШ и ВП таких этапов нет.
+    if VSEROS_ONLY.search(message):
+        return Olympiad.objects.filter(slug='vseros', is_published=True,
+                                       is_placeholder=False).first()
     return None
+
+
+VSEROS_ONLY = re.compile(r'\bрег\b|\bрега\b|\bрегу\b|\bрегион\w* этап|муниц\w*|школьн\w* этап|школк', re.I)
 
 
 def _source(src):
@@ -52,6 +59,11 @@ KINDS = (
 )
 BENEFIT = re.compile(r'\bбви\b|льгот|поступлен|100 баллов|сто баллов|без экзамен', re.I)
 SCHEDULE = re.compile(r'расписани|календар|все даты|какие даты', re.I)
+#: Вопрос про дату. Остальное (допуск, апелляция, архив, перечень) датой не отвечаем.
+DATE_Q = re.compile(r'когда|\bдат[аыуе]\b|числ[оа]|срок|до какого|во сколько|дедлайн|'
+                    r'(?:январ|феврал|март|апрел|ма[яе]\b|ноябр|декабр|октябр)|точно\?|'
+                    r'начн[её]тся|законч|откро|закро|результат|итог|объяв|опублик', re.I)
+ADMISSION = re.compile(r'допуск|допуст|пройти на|попасть на|приглаш|проход', re.I)
 
 
 def _when(event):
@@ -119,13 +131,15 @@ def lore(message):
     olympiad = _olympiad(message)
     if olympiad is None:
         return {'reply': 'Про какую олимпиаду вопрос: ВсОШ, МОШ или «Высшая проба»? '
-                         'И какой этап?', 'sources': [], 'actions': []}
+                         'И какой этап?', 'sources': [], 'actions': [], 'unknown': True}
     detail = reverse('olympiads:detail', args=[olympiad.slug])
     actions = [{'id': 'olympiad', 'label': 'Страница олимпиады', 'href': detail}]
     if BENEFIT.search(message):
         found = _benefits(olympiad, message)
         found['actions'] = actions
         return found
+    if not DATE_Q.search(message) and not SCHEDULE.search(message):
+        return _topic_answer(olympiad, message, actions)
     kind = next((k for k, rx in KINDS if re.search(rx, message, re.I)), 'stage')
     stage_code = next((code for code, rx in STAGES if re.search(rx, message, re.I)), None)
     events = olympiad.events.select_related('stage', 'source')
@@ -144,7 +158,8 @@ def lore(message):
         sources = [x for x in [_source(olympiad.source)] if x]
         return {'reply': 'Проверенной даты по %s на этот сезон на сайте нет. Смотри официальный '
                          'сайт организатора; когда дату сверим, она появится на странице '
-                         'олимпиады.' % olympiad.name_short, 'sources': sources, 'actions': actions}
+                         'олимпиады.' % olympiad.name_short, 'sources': sources, 'actions': actions,
+                'no_fact': True}
     if old is not None:
         reply = ('На сезон %s такой даты на сайте ещё нет. В сезоне %s было так: %s. '
                  'Это ориентир, а не дата этого года.' % (season, old.academic_year,
@@ -168,11 +183,27 @@ def lore(message):
     return {'reply': reply, 'sources': list(srcs.values()), 'actions': actions}
 
 
+def _topic_answer(olympiad, message, actions):
+    """Вопрос не про дату: допуск, апелляция, архив, уровень. Даты сюда не подмешиваем.
+
+    Из базы — только «как попасть» этапа, если спрашивают про допуск. Остальное
+    добавит справочник (`evidence.lore_reply`): где это проверить.
+    """
+    lines = []
+    if ADMISSION.search(message):
+        code = next((c for c, rx in STAGES if re.search(rx, message, re.I)), None)
+        stages = olympiad.stages.exclude(how_to_qualify='')
+        if code:
+            stages = stages.filter(code=code)
+        for st in stages[:2]:
+            lines.append('%s, %s: %s' % (olympiad.name_short, st.name.lower(), st.how_to_qualify))
+    sources = [x for x in [_source(olympiad.source)] if x]
+    reply = '\n'.join(lines) or ('Проверенного ответа на это в данных сайта нет, дат здесь не '
+                                  'подставляю. Сверь на официальном сайте %s.' % olympiad.name_short)
+    return {'reply': reply, 'sources': sources, 'actions': actions, 'no_fact': not lines}
+
+
 # ─── Поиск задач ──────────────────────────────────────────────────────────
-
-_STOP = {'найди', 'подбери', 'покажи', 'задачи', 'задачу', 'задач', 'похожие', 'похожую',
-         'решения', 'решение', 'открой', 'старого', 'плана', 'номер', 'следующий'}
-
 
 def _card(problem):
     title = (problem.title or '').strip() or (problem.statement or '').strip()[:60]
@@ -180,47 +211,37 @@ def _card(problem):
             'href': reverse('catalog:problem_detail', args=[problem.pk])}
 
 
-def find(message, current=None, limit=3):
-    """Задачи из живой выдачи каталога: точный номер или слова запроса."""
-    from django.db.models import Q
+def find(message, current=None, limit=3, user=None):
+    """Задачи из живой выдачи каталога: точный номер или просьба словами.
 
+    Номер открывается, только если задача видна в каталоге. Остальное —
+    `finder.pick`: тема, количество, сложность, «похожую, но с…».
+    """
+    from catalog.assistant import finder
     from catalog.filters import base_queryset
 
-    qs = base_queryset('catalog')
     number = re.search(r'(?:№|номер|задач\w*|открой)\s*(\d{1,6})\b', message, re.I)
+    missing = ''
     if number:
         pk = int(number.group(1))
-        hit = qs.filter(pk=pk).first()
+        hit = base_queryset('catalog').filter(pk=pk).first()
         if hit is not None:
             return {'reply': 'Задача %d открыта в каталоге.' % pk, 'actions': [_card(hit)],
                     'sources': []}
         missing = 'Задачи %d в каталоге сейчас нет: её сняли или номер из старого плана. ' % pk
-    else:
-        missing = ''
-    words = [w.lower() for w in re.findall(r'[а-яёa-z]{4,}', message, re.I)
-             if w.lower() not in _STOP]
-    stems = [w[:5] for w in words][:5]
-    if current is not None:
-        qs = qs.exclude(pk=current.pk)
-        if not stems:
-            similar = list(current.similar_problems.filter(pk__in=qs.values('pk'))[:limit])
-            if similar:
-                return {'reply': missing + 'Похожие по идее:', 'actions': [_card(p) for p in similar],
-                        'sources': []}
-            stems = [w.lower()[:5] for w in re.findall(r'[а-яё]{6,}', current.statement or '')][:3]
-    if not stems:
-        return {'reply': missing + 'Какую идею или тему ищем?', 'actions': [], 'sources': []}
-    cond = Q()
-    for stem in stems:
-        cond |= Q(statement__icontains=stem) | Q(topics__name__icontains=stem)
-    found = list(qs.filter(cond).distinct().order_by('pk')[:limit])
+    found, req, notes = finder.pick(message, user=user, current=current)
     if not found:
-        return {'reply': missing + 'В каталоге по этим словам ничего не нашёл. '
-                         'Опиши идею иначе или выбери тему на карте тем.',
-                'actions': [{'id': 'map', 'label': 'Карта тем',
-                             'href': reverse('catalog:topic_map')}], 'sources': []}
-    return {'reply': missing + 'Вот что нашёл в каталоге:', 'actions': [_card(p) for p in found],
-            'sources': []}
+        ask = 'Назови тему или идею, и я подберу.' if missing else \
+            'В каталоге по этим словам ничего не нашёл. Опиши идею иначе или выбери тему на карте.'
+        return {'reply': missing + ask, 'sources': [],
+                'actions': [finder.catalog_action(message),
+                            {'id': 'map', 'label': 'Карта тем', 'href': reverse('catalog:topic_map')}]}
+    head = 'Подобрал %d' % len(found) if len(found) > 1 else 'Подобрал одну'
+    what = finder.describe(req)
+    reply = missing + head + (' (%s)' % what if what else '') + ':'
+    if notes:
+        reply += ' ' + ' '.join(notes)
+    return {'reply': reply, 'actions': [finder.action(p) for p in found], 'sources': []}
 
 
 # ─── Варианты одного номера (МОШ) ─────────────────────────────────────────

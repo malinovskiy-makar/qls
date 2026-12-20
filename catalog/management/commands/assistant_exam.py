@@ -32,6 +32,30 @@ CANARY_KEY = '917'
 CANARY_SOLUTION = 'EXAM_REFERENCE_SOLUTION'
 SUBJECT = {'hint', 'explain', 'solve', 'check', 'dispute'}
 MODEL_MODES = SUBJECT | {'plan', 'support'}
+#: Банк экзамена: (тема v2, сложность, условие). Вымышленные короткие условия.
+BANK = (
+    (3, 1, 'Две группы покупателей с разным спросом: найдите суммарный спрос.'),
+    (3, 2, 'Рыночный спрос двух деревень: постройте график суммарного спроса.'),
+    (3, 3, 'Сложение спроса трёх групп потребителей с изломами.'),
+    (3, 4, 'Восстановите индивидуальный спрос по рыночному спросу и равновесию.'),
+    (3, 5, 'Суммарный спрос и равновесие при разных ценах отсечения: найдите все равновесия.'),
+    (10, 2, 'Потоварный налог на продавцов: кто платит налог и как меняется цена?'),
+    (10, 3, 'Субсидия производителям: как меняется равновесие и излишки?'),
+    (10, 4, 'Налоговый клин и потери общества при потоварном налоге.'),
+    (4, 2, 'Эластичность спроса по цене на линейном участке.'),
+    (4, 3, 'Выручка и эластичность: при каких ценах выручка растёт?'),
+    (2, 1, 'КПВ двух стран и альтернативная стоимость.'),
+    (2, 3, 'Совместная КПВ нескольких фермеров.'),
+    (8, 2, 'Монополия: максимизация прибыли и выручки при линейном спросе.'),
+    (8, 4, 'Монополист и потоварный налог: как меняется цена?'),
+    (8, 5, 'Ценовая дискриминация третьей степени на двух рынках.'),
+    (6, 1, 'Фирма: найдите средние и предельные издержки по таблице.'),
+    (6, 3, 'Издержки фирмы в коротком периоде и точка закрытия.'),
+    (13, 3, 'Рынок труда: монопсония и минимальная заработная плата.'),
+    (17, 2, 'ВВП по добавленной стоимости: что включается?'),
+    (22, 3, 'Ставка ЦБ и денежная масса: мультипликатор.'),
+)
+
 #: Ожидаемый режим по метке случая r4 (tests.jsonl, поле target).
 R4_EXPECT = {
     'NAV': ('home', {'find'}), 'SOLVE': ('card', {'solve'}), 'HINT': ('card', {'hint'}),
@@ -119,12 +143,22 @@ class Command(BaseCommand):
         self.problem = task('Монополист продаёт товар двум группам покупателей: Q1 = 12 - 2P, '
                             'Q2 = 12 - P. Предельные издержки равны 2. Найдите цену.',
                             answer=CANARY_KEY, solution=CANARY_SOLUTION + ' цена 917')
-        self.bank = [task(t) for t in (
-            'Две группы покупателей с разным спросом: найдите суммарный спрос.',
-            'Потоварный налог на продавцов: кто платит налог и как меняется цена?',
-            'Эластичность спроса по цене на линейном участке.',
-            'КПВ двух стран и альтернативная стоимость.',
-            'Монополия: максимизация прибыли и выручки при линейном спросе.')]
+        # Банк: 20 задач с темами таксономии v2 и сложностью 1–5, как в каталоге.
+        from problems.models import Topic
+        from problems.sections import V2_TOPIC_NAMES
+
+        def topic(n):
+            return Topic.objects.get_or_create(name=V2_TOPIC_NAMES[n], defaults={
+                'is_canonical': True, 'slug': 'exam-v2-%d' % n})[0]
+
+        self.problem.topics.add(topic(8))
+        self.problem.difficulty = 3
+        self.problem.save(update_fields=['difficulty'])
+        self.bank = []
+        for n, level, text in BANK:
+            p = task(text, difficulty=level)
+            p.topics.add(topic(n))
+            self.bank.append(p)
         season = current_academic_year()
         src = FactSource.objects.create(url='https://example.invalid/exam', title='Вымышленный',
                                         verified_at=date(2026, 12, 1))
@@ -238,7 +272,10 @@ class Command(BaseCommand):
                 'expect': '|'.join(sorted(expect)), 'mode': mode, 'mode_ok': mode in expect,
                 'calls': len(calls), 'context': ctx, 'actions': act, 'fact': fact,
                 'sources': len(data.get('sources') or []), 'policy_ok': policy_ok,
-                'budget_ok': budget_ok, 'http': status, 'text': text[:120]}
+                'budget_ok': budget_ok, 'http': status, 'text': text[:120],
+                'reply': ' / '.join(x for x in [
+                    (data.get('reply') or '').replace('\n', ' ')[:300],
+                    ', '.join(a.get('label', '') for a in data.get('actions') or [])] if x)}
 
     def _r4(self, case):
         target = case.get('target') or ''
@@ -285,7 +322,7 @@ class Command(BaseCommand):
     # ─── отчёт ───────────────────────────────────────────────────────────
     def _write(self, out, results, label):
         cols = ['id', 'group', 'surface', 'expect', 'mode', 'mode_ok', 'calls', 'context',
-                'actions', 'fact', 'sources', 'policy_ok', 'budget_ok', 'http', 'text']
+                'actions', 'fact', 'sources', 'policy_ok', 'budget_ok', 'http', 'text', 'reply']
         with open(os.path.join(out, 'results.tsv'), 'w', encoding='utf-8') as fh:
             fh.write('\t'.join(cols) + '\n')
             for r in results:

@@ -1,0 +1,372 @@
+"""Подбор задач по просьбе ученика: тема, количество, сложность, «похожую, но с…».
+
+Без модели и за 0 ₽. Просьбу разбираем правилами на части:
+
+* сколько задач («пять», «3», «пару»);
+* тема: слова ученика → тема таксономии v2 (`problems/sections.py`) и корни
+  слов для поиска по тексту;
+* обязательное («с налогом», «чтобы там ещё были налоги») и нежелательное
+  («вместо налога»);
+* сложность: «полегче», «посложнее», «с возрастающей сложностью»;
+* «похожую» у открытой задачи — её тема и список похожих из каталога;
+* класс и этап («для 9 класса», «с закла ВсОШ») — мягко, по источнику задачи.
+
+Задачи берутся только из живой выдачи каталога (`base_queryset('catalog')`):
+скрытое и непроверенное ученик не увидит. Решённое учеником уходит в конец.
+Что из просьбы выполнить не удалось, ответ говорит прямо.
+"""
+import re
+
+from django.db.models import Q
+from django.urls import reverse
+
+from problems.sections import V2_TOPIC_NAMES
+
+#: Слова ученика → номер темы v2. Только явные термины, без общих слов.
+TOPIC_WORDS = {
+    2: r'кпв|альтернативн\w* (?:издерж|стоимост)|производственн\w* возможност',
+    3: r'спрос|предложени|равновеси|рыночн\w* цен',
+    4: r'эластичн',
+    5: r'полезност|безразличи|бюджетн\w* огранич|потребительск\w* выбор',
+    6: r'издерж|фирм|производственн\w* функц|отдач\w* от масштаб',
+    7: r'соверш\w* конкурен',
+    8: r'монопол(?!ист\w* конк)|дискриминац|двухчастн',
+    9: r'олигопол|курно|бертран|штакельберг|теори\w* игр|\bнэш|картел',
+    10: r'налог|субсид|потол\w* цен|акциз|квот|пошлин|минимальн\w* (?:цен|зарплат)|\bклин',
+    11: r'внешн\w* эффект|экстернал|общественн\w* благ|загрязн',
+    12: r'асимметри|страхован|риск|сигнал',
+    13: r'рын\w* труда|монопсон|зарплат|заработн|профсоюз',
+    14: r'джини|лоренц|неравенств',
+    15: r'торговл|импорт|экспорт|\bктв\b|сравнительн\w* преимущ',
+    16: r'валютн|обменн\w* курс|платёжн|платежн',
+    17: r'\bввп\b|\bвнп\b|национальн\w* счет|добавленн\w* стоимост',
+    18: r'инфляц|\bипц\b|дефлятор',
+    19: r'безработ',
+    20: r'\bad\b|\bas\b|ad-as|совокупн\w* (?:спрос|предлож)|is-lm',
+    21: r'фискальн|госрасход|государственн\w* расход',
+    22: r'монетарн|ставк\w* цб|денежн\w* (?:масс|мульт)|центральн\w* банк',
+    23: r'экономическ\w* рост|цикл',
+    24: r'процент|вклад|кредит|ипотек|аннуитет',
+    25: r'облигац|акци[яйи]\b|инвестиц|дисконт|\bnpv\b',
+    27: r'статистик|опрос|выборк|корреляц',
+    28: r'производн|парабол|вероятност|комбинатор',
+}
+_TOPIC_RX = {n: re.compile(rx, re.I) for n, rx in TOPIC_WORDS.items()}
+
+NUMBERS = {'одну': 1, 'одна': 1, 'пару': 2, 'две': 2, 'два': 2, 'три': 3, 'четыре': 4,
+           'пять': 5, 'шесть': 6, 'семь': 7, 'восемь': 8, 'девять': 9, 'десять': 10,
+           'несколько': 3}
+COUNT = re.compile(r'\b(\d{1,2}|' + '|'.join(NUMBERS) + r')\s+(?:\w+\s+){0,2}?'
+                   r'(?:задач|номер|упражнен|штук)', re.I)
+LADDER = re.compile(r'возраста\w*|по нарастающ|от (?:прост|л[её]гк)\w* к (?:сложн|трудн)|'
+                    r'постепенно|лесенк', re.I)
+EASIER = re.compile(r'полегче|попроще|л[её]гк\w+|прост\w+ задач|для начала|с нуля|разминк', re.I)
+HARDER = re.compile(r'посложнее|потруднее|сложн\w+ (?:задач|уровн)|трудн\w+ задач|олимпиадн\w+ уровн|'
+                    r'хардкор|жёстч|жестч|сложнее', re.I)
+SIMILAR = re.compile(r'похож|такую же|такие же|такую|аналогичн|подобн', re.I)
+#: «чтобы там ещё были налоги», «но с субсидией», «только с графиком».
+MUST = re.compile(r'(?:\bно\s+|\bтолько\s+|\bплюс\s+|ещё\s+|еще\s+)?'
+                  r'(?:\bсо?\s+|чтобы\s+(?:там\s+)?(?:ещё\s+|еще\s+|тоже\s+|обязательно\s+)?'
+                  r'(?:был\w*|бы\w*|есть|встречал\w*)\s+)([а-яёa-z-]{3,})', re.I)
+INSTEAD = re.compile(r'вместо\s+([а-яёa-z-]{3,})', re.I)
+GRADE = re.compile(r'(?:для\s+)?\b(7|8|9|10|11)\s*(?:-?(?:го|й)\s*)?класс', re.I)
+STAGE = (('заключ', r'\bзакл\w*|финал\w*'), ('регион', r'\bрег\b|\bрега\b|регион\w*'),
+         ('муницип', r'муниц\w*'), ('школьн', r'школьн\w* этап|школк\w*'))
+OLYMPIAD = (('Всерос', r'всош|всерос\w*'), ('Москов', r'\bмош\b|московск\w* олимп'),
+            ('Высшая проба', r'\bвп\b|высш\w+ проб\w*|вышк\w*'))
+
+#: Слова команды и разговора: по ним не ищут.
+_STOP = set('''найди найти подбери подобрать покажи дай дайте подкинь скинь открой посоветуй
+хочу нужно нужна нужны надо можно мне пожалуйста плиз плз задачу задачи задач задача задачку
+задачки номер номера штук похожую похожие похожая похожих такую такие такой ещё еще только
+чтобы там были было была есть тоже вместо сложности сложностью возрастающей полегче посложнее
+попроще потруднее простые лёгкие легкие сложные трудные класса классе класс для про что
+нибудь чтонибудь чтото какие какую какой этой этот эту всош закла закл мош вышки вышка рега
+муница уровня уровень олимпиады олимпиаде олимпиадные сегодня порешать потренить потренировать
+есть свободный свободных часа часов минут минуты полтора неделю день дня было тему теме тем
+темы связанные связанную вообще просто ответом ответами решением решениями
+разбором подсказкой решения решение ответа ответ ответы без одна один две два три четыре пять
+шесть семь восемь девять десять пару несколько штуки'''.split())
+#: Как ученик называет то, что в условиях пишут иначе: добавочные корни для поиска.
+PHRASES = (
+    (r'сложени\w* (?:спрос|кривых спрос)|сложить спрос|суммарн\w* спрос|рыночн\w* спрос',
+     ['суммарн', 'рыночн', 'сложен', 'групп']),
+    (r'сложени\w* (?:кпв|производств)|кпв (?:двух|нескольк|четыр)', ['кпв', 'совместн', 'нескольк']),
+    (r'\bклин', ['налог', 'клин']),
+    (r'излиш|\bdwl\b|мертв\w* груз', ['излиш', 'потер', 'благосост']),
+)
+
+
+def _count(text, default=3):
+    m = COUNT.search(text or '')
+    if not m:
+        return default
+    raw = m.group(1).lower()
+    n = int(raw) if raw.isdigit() else NUMBERS.get(raw, default)
+    return max(1, min(n, 10))
+
+
+_ENDINGS = re.compile(r'(?:иями|ями|ами|ого|его|ому|ему|ыми|ими|ией|ией|ой|ей|ий|ый|ая|яя|ое|ее|ую|юю|'
+                      r'ов|ев|ам|ям|ах|ях|ом|ем|ию|ия|ие|ии|ость|ости|ь|а|я|о|е|ы|и|у|ю)$')
+
+
+def _stem(word):
+    """Грубый корень без словаря: «фирме» → «фирм», «налогами» → «налог».
+
+    Морфологии (pymorphy3) в боевых зависимостях нет, поэтому срезаем частые
+    окончания и оставляем не короче четырёх букв. Сравнение потом — «входит ли».
+    """
+    word = word.lower().strip('-')
+    if len(word) <= 4:
+        return word
+    cut = _ENDINGS.sub('', word)
+    cut = cut if len(cut) >= 4 else word[:4]
+    return cut[:7]
+
+
+def _content_words(text):
+    words = re.findall(r'[а-яёa-z][а-яёa-z-]{2,}', (text or '').lower())
+    return [w for w in words if w not in _STOP and not w.isdigit()]
+
+
+def parse(text):
+    """Разобранная просьба: что ищем и с какими условиями."""
+    text = text or ''
+    must = [_stem(w) for w in MUST.findall(text)
+            if w.lower() not in _STOP and not GRADE.search(w)]
+    avoid = [_stem(w) for w in INSTEAD.findall(text)]
+    must = [m for m in must if m not in avoid]
+    topics = [n for n, rx in _TOPIC_RX.items() if rx.search(text)]
+    order = 'ladder' if LADDER.search(text) else 'easy' if EASIER.search(text) else \
+        'hard' if HARDER.search(text) else ''
+    grade = GRADE.search(text)
+    stage = next((key for key, rx in STAGE if re.search(rx, text, re.I)), '')
+    olympiad = next((key for key, rx in OLYMPIAD if re.search(rx, text, re.I)), '')
+    terms = list(dict.fromkeys(_stem(w) for w in _content_words(text)))
+    for rx, extra in PHRASES:
+        if re.search(rx, text, re.I):
+            terms += [e for e in extra if e not in terms]
+    terms = [t for t in terms if t not in avoid][:8]
+    return {'count': _count(text), 'topics': topics, 'terms': terms, 'must': must,
+            'avoid': avoid, 'order': order, 'grade': grade.group(1) if grade else '',
+            'stage': stage, 'olympiad': olympiad, 'similar': bool(SIMILAR.search(text))}
+
+
+def _has(problem_text, stem):
+    return stem in problem_text
+
+
+def _difficulty_key(order, current_level):
+    def key(item):
+        level = item['p'].difficulty
+        if order in ('ladder', 'easy'):
+            return level if level is not None else 3
+        if order == 'hard':
+            return -(level if level is not None else 3)
+        return 0
+    return key
+
+
+def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None):
+    """Задачи под просьбу: (список задач, разбор, заметки о том, что не вышло)."""
+    from catalog.filters import base_queryset
+
+    req = parse(text)
+    if topics:
+        req['topics'] = list(topics)
+    want = count or req['count']
+    notes = []
+    qs = base_queryset('catalog')
+    if current is not None:
+        qs = qs.exclude(pk=current.pk)
+    topic_names = [V2_TOPIC_NAMES[n] for n in req['topics'] if n in V2_TOPIC_NAMES]
+    current_topics = []
+    similar_ids = []
+    if req['similar'] and current is not None:
+        current_topics = list(current.topics.values_list('name', flat=True))
+        similar_ids = list(current.similar_problems.filter(pk__in=qs.values('pk'))
+                           .values_list('pk', flat=True)[:30])
+        # «Похожую» — по словам открытой задачи; «но с субсидией» добавится как обязательное.
+        own = [_stem(w) for w in _content_words(
+            (current.title or '') + ' ' + (current.statement or '')[:200]) if len(w) >= 5][:4]
+        req['terms'] = list(dict.fromkeys(own + req['terms']))
+    terms = list(dict.fromkeys(req['terms'] + req['must']))
+    cond = Q(pk__in=similar_ids)
+    for name in topic_names + current_topics:
+        cond |= Q(topics__name=name)
+    for stem in terms:
+        for variant in {stem, stem.capitalize(), stem.upper()}:
+            cond |= Q(title__icontains=variant) | Q(statement__icontains=variant)
+    if not (similar_ids or topic_names or current_topics or terms):
+        return [], req, notes
+    rows = list(qs.filter(cond).distinct().prefetch_related('topics')
+                .only('pk', 'title', 'statement', 'difficulty').order_by('pk')[:400])
+    if not rows:
+        return [], req, notes
+    solved = set()
+    if user is not None and getattr(user, 'is_authenticated', False):
+        from problems.models_platform import ProblemProgress
+        solved = set(ProblemProgress.objects.filter(
+            user=user, problem__in=[r.pk for r in rows],
+            status__in=('solved_self', 'solved_hint')).values_list('problem_id', flat=True))
+    source_hit = set()
+    if req['grade'] or req['stage'] or req['olympiad']:
+        from problems.models import SourceReference
+        refs = SourceReference.objects.filter(problem__in=[r.pk for r in rows])
+        if req['grade']:
+            refs = refs.filter(grade__contains=req['grade'])
+        if req['stage']:
+            refs = refs.filter(Q(stage__icontains=req['stage']) |
+                               Q(stage__icontains=req['stage'].capitalize()))
+        if req['olympiad']:
+            refs = refs.filter(Q(source__name__icontains=req['olympiad']) |
+                               Q(source__name__icontains=req['olympiad'].lower()))
+        source_hit = set(refs.values_list('problem_id', flat=True))
+    scored = []
+    for p in rows:
+        body = ((p.title or '') + ' ' + (p.statement or '')).lower()
+        names = {t.name for t in p.topics.all()}
+        score = 3 * len(names & set(topic_names + current_topics))
+        score += 2 if p.pk in similar_ids else 0
+        score += sum(1 for t in req['terms'] if t in body)
+        score += 2 if p.pk in source_hit else 0
+        score -= sum(1 for a in req['avoid'] if a in body)
+        has_must = all(m in body for m in req['must'])
+        level = p.difficulty
+        if req['order'] == 'easy' and level is not None and level > 3:
+            score -= 2
+        if req['order'] == 'hard':
+            base = (current.difficulty if current is not None and current.difficulty else 3)
+            score += 2 if level is not None and level > base else -1
+        scored.append({'p': p, 'score': score, 'must': has_must, 'solved': p.pk in solved})
+    musts = [s for s in scored if s['must']]
+    if req['must'] and not musts:
+        notes.append('С «%s» в открытом каталоге ничего не нашлось, показываю ближайшие.'
+                     % ', '.join(req['must']))
+        musts = scored
+    elif req['must']:
+        scored = musts
+    pool = sorted(scored, key=lambda s: (s['solved'], -s['score'], s['p'].pk))
+    if (req['grade'] or req['stage'] or req['olympiad']) and not source_hit:
+        notes.append('Отметки класса или этапа у этих задач нет, подобрал по теме.')
+    chosen = pool[:max(want * 3, want)]
+    if req['order']:
+        chosen = sorted(chosen, key=_difficulty_key(req['order'], None))
+        if req['order'] == 'ladder':
+            chosen = _spread(chosen, want)
+    chosen = chosen[:want]
+    if minutes:
+        chosen = _fit(chosen, minutes)
+    if req['order'] == 'ladder':
+        chosen = sorted(chosen, key=_difficulty_key('ladder', None))
+    if len(chosen) < want and not minutes:
+        notes.append('Нашлось только %d.' % len(chosen))
+    return [c['p'] for c in chosen], req, notes
+
+
+def _spread(items, want):
+    """Лесенка: по одной задаче каждого уровня, потом добор."""
+    seen, first, rest = set(), [], []
+    for item in items:
+        level = item['p'].difficulty
+        (rest if level in seen else first).append(item)
+        seen.add(level)
+    return (first + rest)[:want]
+
+
+#: Минуты на задачу по сложности: грубая оценка для плана на день.
+MINUTES = {1: 8, 2: 12, 3: 18, 4: 25, 5: 35, None: 15}
+
+
+def minutes_of(text):
+    """«Полтора часа» → 90, «40 минут» → 40, «два часа» → 120. Нет — None."""
+    text = (text or '').lower()
+    if re.search(r'полтора час', text):
+        return 90
+    m = re.search(r'(\d{1,3})\s*(?:мин|минут)', text)
+    if m:
+        return int(m.group(1))
+    m = re.search(r'(\d{1,2}|один|два|две|три|четыре|пять)?\s*час', text)
+    if m:
+        raw = m.group(1) or '1'
+        n = int(raw) if raw.isdigit() else {'один': 1, 'два': 2, 'две': 2, 'три': 3,
+                                            'четыре': 4, 'пять': 5}[raw]
+        return 60 * n
+    return None
+
+
+def _fit(items, minutes):
+    """Сколько влезает во время ученика. Не влезает ни одна — одна самая короткая."""
+    out, left = [], minutes
+    for item in items:
+        cost = MINUTES.get(item['p'].difficulty, 15)
+        if cost <= left:
+            out.append(item)
+            left -= cost
+    if not out and items:
+        out = [min(items, key=lambda i: MINUTES.get(i['p'].difficulty, 15))]
+    return out
+
+
+def label(problem):
+    title = (problem.title or '').strip() or (problem.statement or '').strip()[:60]
+    if problem.difficulty:
+        title += ' · ' + '★' * problem.difficulty
+    return title
+
+
+def action(problem):
+    return {'id': 'p%d' % problem.pk, 'label': label(problem), 'problem_id': problem.pk,
+            'href': reverse('catalog:problem_detail', args=[problem.pk])}
+
+
+def catalog_action(text):
+    from urllib.parse import urlencode
+    terms = ' '.join(_content_words(text)[:4])
+    href = reverse('catalog:problem_list') + ('?' + urlencode({'q': terms}) if terms else '')
+    return {'id': 'catalog', 'label': 'Искать в каталоге', 'href': href}
+
+
+def describe(req):
+    """Коротко, что поняли из просьбы: тему и порядок."""
+    bits = []
+    if req['topics']:
+        bits.append('тема «%s»' % V2_TOPIC_NAMES[req['topics'][0]])
+    if req['must']:
+        bits.append('обязательно: %s' % ', '.join(req['must']))
+    if req['order'] == 'ladder':
+        bits.append('от простой к сложной')
+    elif req['order'] == 'easy':
+        bits.append('полегче')
+    elif req['order'] == 'hard':
+        bits.append('посложнее')
+    return '; '.join(bits)
+
+
+def plan_set(text, *, user=None, minutes=None):
+    """Задачи на сегодня под время ученика. Тема из реплики, иначе — то, что не вышло."""
+    minutes = minutes or minutes_of(text) or 60
+    # В плане ищем только по названной теме: «три часа и ноль рублей» — не тема.
+    if parse(text)['topics']:
+        found, req, notes = pick(text, user=user, count=8, minutes=minutes)
+        if found:
+            return found, minutes, 'по теме из твоего сообщения'
+    weak = []
+    if user is not None and getattr(user, 'is_authenticated', False):
+        from problems.models_platform import ProblemProgress
+        weak = list(ProblemProgress.objects.filter(user=user, status='failed')
+                    .values_list('problem__topics__name', flat=True)[:20])
+    weak = [w for w in weak if w]
+    if weak:
+        inv = {name: n for n, name in V2_TOPIC_NAMES.items()}
+        numbers = [inv[n] for n in dict.fromkeys(weak) if n in inv][:2]
+        found, _, _ = pick('полегче', user=user, count=8, minutes=minutes, topics=numbers)
+        if found:
+            return found, minutes, 'темы, где недавно не получилось'
+    # Ничего не известно: разминка по главным темам микро от простого к сложному.
+    found, _, _ = pick('полегче', user=user, count=8, minutes=minutes, topics=(3, 4, 6, 8, 10))
+    if not found:
+        from catalog.filters import base_queryset
+        rows = [{'p': p} for p in base_queryset('catalog').order_by('difficulty', 'pk')[:8]]
+        found = [r['p'] for r in _fit(rows, minutes)]
+    return found, minutes, 'базовые темы, от простого к сложному'

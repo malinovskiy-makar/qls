@@ -330,7 +330,9 @@ class KnowledgeTests(_Base):
         self.problem.needs_quality_review = True
         self.problem.save()
         r = self.home('Открой %d' % self.problem.pk).json()
-        self.assertEqual(r['actions'], [])
+        # Скрытая задача не открывается; вместо неё — поиск в каталоге и карта тем (r5).
+        self.assertEqual([a for a in r['actions'] if a.get('problem_id')], [])
+        self.assertIn('нет', r['reply'])
 
 
 class ContextTests(_Base):

@@ -56,16 +56,27 @@ def _jsonl(name):
     return rows
 
 
-def methods_for(text, mode, limit=2):
-    """Карточки приёмов, чьи сигналы встретились в условии или реплике."""
-    out = []
+def methods_for(text, mode, limit=2, message=''):
+    """Карточки приёмов, чьи сигналы встретились в реплике или условии.
+
+    Сначала карточки по словам самого ученика: его вопрос указывает на нужный
+    приём точнее условия, где упомянуто всё подряд («предельные издержки» есть
+    почти в каждой задаче про монополию). Потом — по условию.
+    """
+    by_message, by_text = [], []
     for card in _jsonl('methods.jsonl'):
         signals = card.get('signals') or ''
         try:
-            if not signals or not re.search(signals, text or '', re.I):
+            if not signals:
                 continue
+            if message and re.search(signals, message, re.I):
+                by_message.append(card)
+            elif re.search(signals, text or '', re.I):
+                by_text.append(card)
         except re.error:
             continue
+    out = []
+    for card in (by_message + by_text)[:limit]:
         if mode == 'hint':
             # Намёк: ориентир и граница применимости, а не готовый приём.
             body = {'probe': card.get('probe', ''), 'watch': card.get('error', '')}
@@ -73,24 +84,131 @@ def methods_for(text, mode, limit=2):
             body = {k: card.get(k, '') for k in ('probe', 'method', 'proof', 'error')}
         out.append({'id': 'm:%s' % card.get('id'), 'kind': 'method', 'title': card.get('title', ''),
                     **body})
-        if len(out) >= limit:
-            break
     return out
+
+
+#: Слова тегов, которые встречаются почти везде и сами по себе карточку не выбирают.
+_GENERIC_TAGS = {'экономика', 'подготовка', 'олимпиады', 'когда', 'дата', 'правила', 'курс'}
+
+
+OLYMPIAD_TAGS = {'всош': 'vseros', 'всерос': 'vseros', 'мош': 'mosh', 'вп': 'vp', 'вышка': 'vp',
+                 'высшая': 'vp'}
+
+
+def _same(word, tag):
+    """Слово реплики и тег — одно слово с точностью до окончания: «апелляцию» и «апелляция»."""
+    if word == tag:
+        return True
+    if len(tag) < 5 or len(word) < 5 or tag.isdigit() or word.isdigit():
+        return False
+    k = min(len(tag), len(word), 7) - 1
+    return word[:k] == tag[:k]
 
 
 def lore_cards(text, limit=2):
-    """Карточки справочника: где проверять факт. Даты из них не утверждаем."""
+    """Карточки справочника: где проверять факт. Даты из них не утверждаем.
+
+    Выбор по совпавшим тегам: редкий тег (олмат, лэш, econ) весит больше
+    частого (вп, всош), общие слова вроде «экономика» карточку не выбирают.
+    """
+    words = {w.lower() for w in re.findall(r'[а-яёa-z0-9]+', text or '', re.I)}
+    cards = [c for c in _jsonl('lore.jsonl') if str(c.get('url', '')).startswith('https://')
+             and c.get('mode') != 'disabled']
+    freq = {}
+    for card in cards:
+        for tag in set((card.get('tags') or '').lower().split()):
+            freq[tag] = freq.get(tag, 0) + 1
+    named = {OLYMPIAD_TAGS[w] for w in words if w in OLYMPIAD_TAGS}
+    if not named and re.search(r'\bрег\w*|муниц', text or '', re.I):
+        named = {'vseros'}
+    scored = []
+    for n, card in enumerate(cards):
+        tags = set((card.get('tags') or '').lower().split()) - _GENERIC_TAGS
+        own = {OLYMPIAD_TAGS[t] for t in tags if t in OLYMPIAD_TAGS}
+        # Спросили про ВсОШ — карточки МОШ и ВП не подмешиваем.
+        if named and own and not own & named:
+            continue
+        hit = {t for t in tags if any(_same(w, t) for w in words)}
+        if not hit:
+            continue
+        score = sum(1.0 / freq.get(t, 1) for t in hit)
+        scored.append((-score, n, card))
     out = []
-    words = {w.lower() for w in re.findall(r'[а-яёa-z]{3,}', text or '', re.I)}
-    for card in _jsonl('lore.jsonl'):
-        tags = set((card.get('tags') or '').lower().split())
-        if tags & words and str(card.get('url', '')).startswith('https://'):
-            out.append({'id': 'l:%s' % card.get('id'), 'kind': 'lore', 'title': card.get('title', ''),
-                        'claim': card.get('claim', ''), 'url': card['url'],
-                        'checked': card.get('checked')})
-        if len(out) >= limit:
+    top = -sorted(scored)[0][0] if scored else 0
+    for neg, _, card in sorted(scored)[:limit]:
+        if -neg < top * 0.6:
             break
+        out.append({'id': 'l:%s' % card.get('id'), 'kind': 'lore', 'title': card.get('title', ''),
+                    'claim': card.get('claim', ''), 'url': card['url'],
+                    'checked': card.get('checked')})
     return out
+
+
+def _lore_line(card):
+    """Строка справки по виду карточки. Даты из «сверить перед сезоном» не утверждаем."""
+    mode, claim = card.get('mode') or 'discovery_only', (card.get('claim') or '').rstrip('.')
+    if mode == 'refresh_before_claim':
+        safe = '' if re.search(r'\d', claim) else ' ' + claim + '.'
+        return '%s:%s Даты и правила этого сезона сверь по ссылке, у меня их проверенных нет.' % (
+            card['title'], safe)
+    if mode == 'historical':
+        return '%s (прошлый сезон): %s. Новое уточни по ссылке.' % (card['title'], claim)
+    return '%s: %s.' % (card['title'], claim)
+
+
+DEFINE = re.compile(r'что (?:это|такое|значит|означает)|это что|расшифр|кто так\w* ', re.I)
+
+
+def glossary(text):
+    """Сленг олимпиадников из словаря: [{term, meaning, note}] по словам реплики."""
+    path_rows = _tsv('glossary.tsv')
+    words = {w.lower() for w in re.findall(r'[а-яёa-z0-9]+', text or '', re.I)}
+    out = []
+    for row in path_rows:
+        aliases = [a.strip().lower() for a in (row.get('aliases') or '').split(',') if a.strip()]
+        hit = next((a for a in aliases if a in words), None)
+        if hit:
+            out.append({'id': 'g:%s' % aliases[0], 'kind': 'glossary', 'term': hit,
+                        'meaning': row.get('meaning', ''), 'note': row.get('response', '')})
+    return out[:4]
+
+
+def _tsv(name):
+    folder = getattr(settings, 'ASSISTANT_KNOWLEDGE_DIR', '') or ''
+    path = os.path.join(folder, name) if folder else ''
+    if not path or not os.path.isfile(path):
+        return []
+    stamp = os.path.getmtime(path)
+    hit = _CACHE.get(path)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    with open(path, encoding='utf-8') as fh:
+        lines = [line.rstrip('\n').split('\t') for line in fh if line.strip()]
+    head, rows = (lines[0], lines[1:]) if lines else ([], [])
+    rows = [dict(zip(head, r)) for r in rows]
+    _CACHE[path] = (stamp, rows)
+    return rows
+
+
+def lore_reply(text):
+    """Ответ справки по карточкам, когда в базе олимпиад факта нет: что и где проверять.
+
+    Вопрос «что это» про сленг («ПВГ и закл что это?») сначала получает
+    расшифровку из словаря, потом — где читать подробнее.
+    """
+    lines = []
+    if DEFINE.search(text or ''):
+        lines = ['%s: %s.' % (g['term'].upper() if len(g['term']) <= 4 else g['term'], g['meaning'])
+                 for g in glossary(text)]
+    raw = {'l:%s' % c.get('id'): c for c in _jsonl('lore.jsonl')}
+    cards = lore_cards(text, limit=2)
+    if not cards and not lines:
+        return None
+    lines += [_lore_line(dict(raw[c['id']], title=c['title'])) for c in cards]
+    sources = [{'id': c['id'], 'title': c['title'], 'url': c['url'], 'checked_at': c['checked'],
+                'status': 'справочник, проверено %s' % c['checked'] if c['checked'] else 'справочник'}
+               for c in cards]
+    return {'reply': '\n'.join(lines), 'sources': sources, 'actions': []}
 
 
 def stems(text, limit=5):
@@ -136,19 +254,31 @@ def task_action(problem, label=None):
             'href': reverse('catalog:problem_detail', args=[problem.pk])}
 
 
-def gather(mode, text, problem=None, own_task=''):
+def gather(mode, text, problem=None, own_task='', user=None):
     """Разрешённые модели фрагменты и действия под этот режим и эту реплику."""
     if not enabled():
         return [], []
-    subject = ' '.join(x for x in [text, own_task, getattr(problem, 'statement', '') or ''] if x)
+    subject = ' '.join(x for x in [own_task, getattr(problem, 'statement', '') or ''] if x)
     evidence, actions = [], []
     if mode in ('hint', 'explain', 'solve', 'check', 'dispute', 'plan'):
-        evidence += methods_for(subject, mode)
+        evidence += methods_for(subject, mode, limit=2 if mode == 'hint' else 3, message=text)
+    evidence += glossary(text)
     if mode == 'plan':
+        from catalog.assistant import finder
         evidence += lore_cards(text)
-    if mode in ('plan', 'explain', 'solve', 'check'):
+        found, minutes, why = finder.plan_set(text, user=user)
+        for p in found:
+            card = task_card(p, ())
+            card['minutes'] = finder.MINUTES.get(p.difficulty, 15)
+            card['why'] = why
+            evidence.append(card)
+            actions.append(finder.action(p))
+        if found:
+            evidence.append({'id': 'budget', 'kind': 'time', 'title': 'Время ученика',
+                             'minutes': minutes})
+    elif mode in ('explain', 'solve', 'check'):
         exclude = [problem.pk] if problem is not None else []
-        for p, why in bank_tasks(text if mode == 'plan' else subject, exclude=exclude):
+        for p, why in bank_tasks(' '.join([text, subject]), exclude=exclude):
             evidence.append(task_card(p, why))
             actions.append(task_action(p))
     actions.append({'id': 'map', 'label': 'Карта тем', 'href': reverse('catalog:topic_map')})
@@ -166,5 +296,5 @@ def chosen(data, evidence, actions):
     ev_ids = {e['id'] for e in evidence}
     act = {a['id']: a for a in actions}
     used = [i for i in (data.get('evidence_ids') or []) if isinstance(i, str) and i in ev_ids]
-    picked = [act[i] for i in (data.get('action_ids') or []) if isinstance(i, str) and i in act][:3]
+    picked = [act[i] for i in (data.get('action_ids') or []) if isinstance(i, str) and i in act][:6]
     return used, picked
