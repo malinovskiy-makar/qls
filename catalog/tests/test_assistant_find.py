@@ -139,9 +139,11 @@ class FinderTests(_Bank):
         self.assertEqual(req['must'], ['налог'])
 
     def test_missing_requirement_is_said_out_loud(self):
+        # Ревью 20.12.2026: ближайшие под видом точных не выдаём, предлагаем ослабить условие.
         found, _, notes = finder.pick('хочу похожую но с облигациями', current=self.mono)
-        self.assertTrue(found)
-        self.assertIn('ничего не нашлось', ' '.join(notes))
+        self.assertEqual(found, [])
+        self.assertIn('не нашлось', ' '.join(notes))
+        self.assertIn('ослабить', ' '.join(notes))
 
     def test_solved_go_last(self):
         user = make_user('finder_u')
