@@ -2119,17 +2119,20 @@ class ChatTurn(models.Model):
     # а не второй платный вызов (одна доставка).
     client_uuid = models.UUIDField('Ключ реплики клиента', null=True, blank=True)
     # Где задан вопрос: `home` — общий помощник, `card` — карточка задачи.
-    surface = models.CharField('Вход', max_length=8, blank=True, default='')
+    # db_default у четырёх полей: при откате кода без отката 0090 старый код
+    # пишет реплики без этих колонок, и база подставляет пустое значение.
+    surface = models.CharField('Вход', max_length=8, blank=True, default='', db_default='')
     # Режим, который ВЫБРАЛ СЕРВЕР (hint, explain, solve, check, lore…), —
     # не то, что прислал клиент. В `mode` для совместимости остаётся старое.
     effective_mode = models.CharField('Режим сервера', max_length=12, blank=True,
-                                      default='')
+                                      default='', db_default='')
     # Версия условия, по которой шёл разговор (`assistant.context.revision`):
     # учебная ветка = беседа + задача + версия; повтор по ключу сверяет её.
-    revision = models.CharField('Версия условия', max_length=12, blank=True, default='')
+    revision = models.CharField('Версия условия', max_length=12, blank=True, default='',
+                                db_default='')
     # Всё, что сервер доставил вместе с текстом (действия, источники, пометки,
     # уточнение): повтор по ключу отдаёт тот же конверт, а не одну строку.
-    envelope = models.JSONField('Конверт ответа', default=dict, blank=True)
+    envelope = models.JSONField('Конверт ответа', default=dict, blank=True, db_default={})
 
     class Meta:
         verbose_name = 'Реплика чата'

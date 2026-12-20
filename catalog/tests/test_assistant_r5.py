@@ -329,3 +329,27 @@ class TwoTabsTests(TransactionTestCase):
         self.assertEqual(sorted(o['delivery_status'] for o in out)[0] in ('in_progress', 'new',
                                                                            'repeat'), True)
         self.assertEqual(ChatTurn.objects.filter(client_uuid=key).count(), 1)
+
+
+class RollbackOrderTests(_Base):
+    """Откат кода без отката 0090: старый код пишет реплику без новых колонок.
+
+    20.12.2026 проверено на PostgreSQL: без значения по умолчанию в базе вставка
+    кода main падала NOT NULL на effective_mode, и чат карточки ломался у всех.
+    """
+
+    NEW = ('client_uuid', 'surface', 'effective_mode', 'revision', 'envelope')
+
+    def test_insert_without_new_columns_gets_db_defaults(self):
+        turn = ChatTurn(user=self.user, user_text='вопрос', reply='ответ')
+        fields = [f for f in ChatTurn._meta.concrete_fields
+                  if not f.primary_key and f.name not in self.NEW]
+        values = [f.get_db_prep_save(f.pre_save(turn, True), connection) for f in fields]
+        table = connection.ops.quote_name(ChatTurn._meta.db_table)
+        cols = ', '.join(connection.ops.quote_name(f.column) for f in fields)
+        with connection.cursor() as cur:
+            cur.execute('INSERT INTO %s (%s) VALUES (%s)' % (table, cols, ', '.join(['%s'] * len(fields))),
+                        values)
+        row = ChatTurn.objects.get(user=self.user, user_text='вопрос')
+        self.assertEqual((row.surface, row.effective_mode, row.revision, row.envelope),
+                         ('', '', '', {}))

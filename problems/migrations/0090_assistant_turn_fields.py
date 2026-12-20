@@ -62,28 +62,28 @@ class Migration(migrations.Migration):
             model_name="chatturn",
             name="effective_mode",
             field=models.CharField(
-                blank=True, default="", max_length=12, verbose_name="Режим сервера"
+                blank=True, default="", db_default="", max_length=12, verbose_name="Режим сервера"
             ),
         ),
         migrations.AddField(
             model_name="chatturn",
             name="envelope",
             field=models.JSONField(
-                blank=True, default=dict, verbose_name="Конверт ответа"
+                blank=True, default=dict, db_default={}, verbose_name="Конверт ответа"
             ),
         ),
         migrations.AddField(
             model_name="chatturn",
             name="revision",
             field=models.CharField(
-                blank=True, default="", max_length=12, verbose_name="Версия условия"
+                blank=True, default="", db_default="", max_length=12, verbose_name="Версия условия"
             ),
         ),
         migrations.AddField(
             model_name="chatturn",
             name="surface",
             field=models.CharField(
-                blank=True, default="", max_length=8, verbose_name="Вход"
+                blank=True, default="", db_default="", max_length=8, verbose_name="Вход"
             ),
         ),
         migrations.AddConstraint(
