@@ -251,6 +251,9 @@ def find(message, current=None, limit=3, user=None, topics=None, shown=None):
     if not found:
         ask = 'Назови тему или идею, и я подберу.' if missing else \
             'В каталоге по этим словам ничего не нашёл. Опиши идею иначе или выбери тему на карте.'
+        if notes and (req['must'] or req['avoid']):
+            # Точные условия не выполнены: честно и с предложением ослабить одно (ревью 20.12).
+            ask = ' '.join(notes)
         return {'reply': missing + ask, 'sources': [],
                 'actions': [finder.catalog_action(message),
                             {'id': 'map', 'label': 'Карта тем', 'href': reverse('catalog:topic_map')}]}

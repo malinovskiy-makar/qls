@@ -395,9 +395,13 @@ def parse(raw):
 
 def _envelope(row):
     env = row.envelope or {}
-    return {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
-                                          ('evidence_ids', []), ('clarify', None),
-                                          ('demo', False))}
+    out = {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
+                                         ('evidence_ids', []), ('clarify', None),
+                                         ('demo', False))}
+    if env.get('diagnostic') and getattr(row.user, 'is_staff', False):
+        # Служебная диагностика заглушки: только сотруднику и только отдельным полем.
+        out['diagnostic'] = env['diagnostic']
+    return out
 
 
 def _result(row, status='new', retry_after=None, reply=None, error=None):
@@ -825,11 +829,16 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
         raise core.AiUnavailable(str(exc), kind='limit')
     settled = False
     try:
-        # Без повторов SDK: резерв денег рассчитан на один вызов (решение 20.12.2026).
-        with providers.no_retries(), providers.reasoning(EFFORT.get(mode, '')):
-            result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
-                              model=model, system=system, private=True,
-                              max_tokens=max_tokens, parse=parse)
+        if provider.name == 'fake' and getattr(settings, 'ASSISTANT_DEMO_STUB', False):
+            # Показ на площадке: подробная заглушка только помощника, модель не зовётся.
+            from config import assistant_stub
+            result = core.AiResult(parse(assistant_stub.reply(system, body)), {})
+        else:
+            # Без повторов SDK: резерв денег рассчитан на один вызов (решение 20.12.2026).
+            with providers.no_retries(), providers.reasoning(EFFORT.get(mode, '')):
+                result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
+                                  model=model, system=system, private=True,
+                                  max_tokens=max_tokens, parse=parse)
         settled = True
     except core.AiUnavailable as exc:
         # Отказ до отправки (ключ, лимит) — денег нет; обрыв после — неизвестно.
@@ -843,7 +852,11 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
     row.output_tokens = usage.get('output_tokens', 0)
     if not meter.is_free(provider.name):
         row.cost_usd += Decimal(str(usage.get('cost_usd', 0)))
-    data = result.data or {}
+    data = dict(result.data or {})
+    diagnostic = data.pop('diagnostic', None)
+    if isinstance(diagnostic, str) and diagnostic.strip() and getattr(row.user, 'is_staff', False):
+        # Диагностика не смешивается с текстом: фильтр ключа видит только ответ ученику.
+        env['diagnostic'] = diagnostic.strip()[:600]
     reply = joined_reply(data)
     reason = why_rejected(reply, mode, problem, '\n'.join([text, attempt, quote]))
     if reason:

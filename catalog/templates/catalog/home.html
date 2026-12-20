@@ -54,7 +54,7 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
  {% comment %}Окно помощника. Адрес эндпоинта — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос уходит
     в поиск каталога (пометка «в разработке» у названия окна). Договор — home.js.{% endcomment %}
  <div class="under">
-  <form class="ask" id="askf" action="/catalog/" method="get"{% if assistant_url %} data-endpoint="{{ assistant_url }}"{% endif %}>
+  <form class="ask" id="askf" action="/catalog/" method="get"{% if assistant_url %} data-endpoint="{{ assistant_url }}" data-who="{{ user.pk|default:'' }}"{% endif %}>
    {% if assistant_url %}{% csrf_token %}{% endif %}
    <div class="ask-top"><span class="ask-k" id="ask-k"><i aria-hidden="true"></i>Помощник Weconomics</span>{% if not assistant_url %}<span class="ask-s">в&nbsp;разработке</span>{% endif %}<button type="button" class="ask-new" id="asknew" hidden>Новый разговор</button>{% if assistant_window_url %}<a class="ask-win" href="{{ assistant_window_url }}">Открыть отдельным окном<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>{% endif %}</div>
    <div class="ask-log" id="asklog" aria-live="polite" hidden></div>
