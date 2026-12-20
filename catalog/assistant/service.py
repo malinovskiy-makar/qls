@@ -178,6 +178,14 @@ def why_rejected(reply, mode, problem, student_text):
     return ''
 
 
+def one_question(reply):
+    """Оставить из вопросительных предложений только последнее, остальное как было."""
+    parts = re.split(r'(?<=[.!?])\s+', (reply or '').strip())
+    asks = [i for i, x in enumerate(parts) if x.rstrip().endswith('?')]
+    keep = [x for i, x in enumerate(parts) if not asks or '?' not in x or i == asks[-1]]
+    return ' '.join(keep)
+
+
 def parse(raw):
     s = (raw or '').strip()
     if s.startswith('```') and s.endswith('```'):
@@ -480,6 +488,11 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
     data = result.data or {}
     reply = data.get('reply')
     reason = why_rejected(reply, mode, problem, '\n'.join([text, attempt, quote]))
+    if reason == 'questions':
+        # Намёк с двумя вопросами: оставляем последний, а не выбрасываем оплаченный
+        # ответ целиком (живой A/B 20.12: 7 из 9 заглушек — именно это).
+        reply = one_question(reply)
+        reason = why_rejected(reply, mode, problem, '\n'.join([text, attempt, quote]))
     if reason:
         # Текст ответа в журнал не пишем: там может быть ключ.
         logger.info('assistant: ответ заменён, причина=%s режим=%s', reason, mode)

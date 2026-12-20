@@ -297,6 +297,16 @@ class LiveRunFindingsTests(_Base):
         self.assertEqual(r['reply'], service.RETRY_TEXT)
 
 
+class TwoQuestionHintTests(_Base):
+    def test_hint_with_two_questions_keeps_the_last_one(self):
+        self.reply = ('Сначала найди цену, при которой спрос первой группы обнуляется. Какая она? '
+                      'Ниже неё в сумме только одна группа. С чего начнёшь?')
+        r = self.card('подскажи, с чего начать')
+        self.assertEqual(r['mode'], 'hint')
+        self.assertEqual(r['reply'], 'Сначала найди цену, при которой спрос первой группы '
+                                     'обнуляется. Ниже неё в сумме только одна группа. С чего начнёшь?')
+
+
 class HumanizeTests(SimpleTestCase):
     def test_internal_ids_become_titles(self):
         from catalog.assistant.evidence import humanize
