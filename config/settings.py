@@ -1100,6 +1100,15 @@ ASSISTANT_KNOWLEDGE_DIR = os.environ.get('ASSISTANT_KNOWLEDGE_DIR', '').strip()
 # Кому отвечает ПОДМЕННЫЙ поставщик (fake): `staff` — только сотрудникам (показ
 # на стенде), `all` — всем (тесты). Пилотный ученик заглушку не получает.
 ASSISTANT_FAKE_FOR = os.environ.get('ASSISTANT_FAKE_FOR', 'staff').strip().lower()
+# Лимиты на аккаунт (catalog/assistant/quota.py, 20.12.2026). Считаются только ответы
+# модели; справка, поиск, отказы и сбои квоту не тратят. Сутки и месяц по Москве.
+# Тяжёлые = полный разбор, проверка, спор и распознавание фото.
+ASSISTANT_DAY_LIMIT = int(os.environ.get('ASSISTANT_DAY_LIMIT', '10') or 10)
+ASSISTANT_MONTH_LIMIT = int(os.environ.get('ASSISTANT_MONTH_LIMIT', '100') or 100)
+ASSISTANT_HEAVY_DAY_LIMIT = int(os.environ.get('ASSISTANT_HEAVY_DAY_LIMIT', '3') or 3)
+ASSISTANT_VISION_DAY_LIMIT = int(os.environ.get('ASSISTANT_VISION_DAY_LIMIT', '1') or 1)
+ASSISTANT_VISION_MONTH_LIMIT = int(os.environ.get('ASSISTANT_VISION_MONTH_LIMIT', '10') or 10)
+ASSISTANT_PER_MINUTE = int(os.environ.get('ASSISTANT_PER_MINUTE', '5') or 5)
 # Показ на dev под заглушкой ИИ: `staff` — модель помощника отвечает сотрудникам
 # (is_staff), хотя AI_PLACEHOLDER=1 и остальные функции ИИ выключены. По умолчанию off.
 ASSISTANT_LIVE_FOR = os.environ.get('ASSISTANT_LIVE_FOR', 'off').strip().lower()

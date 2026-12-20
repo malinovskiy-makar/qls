@@ -24,7 +24,7 @@ from django.utils import timezone
 from catalog import coach
 from problems.ai import core, providers
 
-from . import context, evidence, finder, knowledge, meter, policy, prompts, site
+from . import context, evidence, finder, knowledge, meter, policy, prompts, quota, site
 
 logger = logging.getLogger(__name__)
 
@@ -401,11 +401,13 @@ def _envelope(row):
 
 
 def _result(row, status='new', retry_after=None, reply=None, error=None):
+    # Новая реплика ещё не записана со своим режимом: её учитываем по памяти.
+    left = quota.state(row.user, pending=row if status == 'new' else None)
     out = {'turn_uuid': str(row.client_uuid) if row.client_uuid else None,
            'thread_id': str(row.thread) if row.thread else None,
            'problem_id': row.problem_id, 'mode': row.effective_mode,
            'reply': row.reply if reply is None else reply,
-           'quota_state': {'remaining_today': core.remaining_today(row.user)},
+           'quota_state': {'remaining_today': core.remaining_today(row.user), **left},
            'delivery_status': status, **_envelope(row)}
     if retry_after:
         out['retry_after'] = retry_after
@@ -453,6 +455,11 @@ def turn(user, data, surface, problem=None, attempt=''):
     client_uuid = _uuid(data.get('turn_uuid'), required=surface == 'home')
     explicit = data.get('explicit_action') if data.get('explicit_action') in policy.ACTIONS else ''
     thread = _uuid(data.get('thread_id')) or uuid.uuid4()
+    if _thread_deleted(user, thread) and not (
+            client_uuid and ChatTurn.objects.filter(user=user, client_uuid=client_uuid).exists()):
+        # Удалённый разговор молча не воскрешаем: реплика начинает новый (новый thread_id).
+        thread = uuid.uuid4()
+        data = dict(data, thread_id='')
     quote = str(data.get('quote') or '').strip()[:QUOTE_MAX]
     quote_source = data.get('quote_source') if data.get('quote_source') in (
         'statement', 'reply') else 'statement'
@@ -656,6 +663,50 @@ def turn(user, data, surface, problem=None, attempt=''):
         row.envelope = env
         row.latency_ms = int((time.monotonic() - started) * 1000)
         row.save()
+        _touch_thread(row)
+
+
+def _thread_deleted(user, thread):
+    from problems.models_platform import AssistantThread
+
+    return AssistantThread.objects.filter(user=user, thread=thread,
+                                          deleted_at__isnull=False).exists()
+
+
+TITLE_MAX = 60
+
+
+def auto_title(text):
+    """Заголовок разговора из первой реплики: до ~60 знаков по слову, без «·» и «—»."""
+    s = ' '.join((text or '').replace('\u00b7', ' ').replace('\u2014', '-').split())
+    if len(s) <= TITLE_MAX:
+        return s
+    cut = s[:TITLE_MAX].rsplit(' ', 1)[0] or s[:TITLE_MAX]
+    return cut.rstrip(' ,.;:-') + '\u2026'
+
+
+def _touch_thread(row):
+    """Строка разговора для списка истории: создать или освежить после каждой реплики."""
+    from problems.models_platform import AssistantThread
+
+    if not row.thread or row.surface not in quota.SURFACES:
+        return
+    now = timezone.now()
+    try:
+        obj, created = AssistantThread.objects.get_or_create(
+            user=row.user, thread=row.thread,
+            defaults={'title': auto_title(row.user_text), 'surface': row.surface,
+                      'problem_id': row.problem_id, 'updated_at': now})
+        if created:
+            return
+        fields = {'updated_at': now}
+        if row.problem_id:
+            fields['problem_id'] = row.problem_id
+        if obj.title_auto and not obj.title:
+            fields['title'] = auto_title(row.user_text)
+        AssistantThread.objects.filter(pk=obj.pk, deleted_at__isnull=True).update(**fields)
+    except Exception:  # noqa: BLE001 — список истории не должен ронять ответ
+        logger.exception('assistant: не записан разговор для истории')
 
 
 #: Предметный вопрос к задаче: после разговора об апелляции это уже не апелляция.
@@ -733,6 +784,10 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
                    and not policy.live_despite_placeholder(row.user))
     if placeholder or not provider.is_available():
         raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+    try:
+        quota.check(row.user, mode=mode)
+    except quota.Limited as exc:
+        raise core.AiUnavailable(str(exc), kind='limit')
     found, actions = evidence.gather(mode, text, problem=problem, own_task=own, user=row.user,
                                      topics=topics)
     shown_ev, shown_act = evidence.for_model(found, actions)
@@ -761,6 +816,13 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
             raise core.AiUnavailable(PRICE_TEXT, kind='price')
         except meter.OverBudget:
             raise core.AiUnavailable(BUDGET_TEXT, kind='budget')
+    # Одна реплика к модели разом (quota.busy); снимается в finally после вызова.
+    lock = quota.busy(row.user)
+    try:
+        lock.__enter__()
+    except quota.Limited as exc:
+        meter.close(hold, settled=True)  # вызова не было: резерв денег снять
+        raise core.AiUnavailable(str(exc), kind='limit')
     settled = False
     try:
         # Без повторов SDK: резерв денег рассчитан на один вызов (решение 20.12.2026).
@@ -775,6 +837,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
         raise
     finally:
         meter.close(hold, settled=settled)
+        lock.__exit__(None, None, None)
     usage = result.usage or {}
     row.input_tokens = usage.get('input_tokens', 0)
     row.output_tokens = usage.get('output_tokens', 0)

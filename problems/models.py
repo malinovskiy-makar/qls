@@ -2294,6 +2294,7 @@ from .models_gamification import (  # noqa: E402,F401
 from .models_platform import (  # noqa: E402,F401
     AiUsageLog,
     AssistantReservation,
+    AssistantThread,
     AnswerDraft,
     AssignmentItem,
     CustomProblem,
