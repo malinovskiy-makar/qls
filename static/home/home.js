@@ -30,7 +30,8 @@
  // Пока у формы нет data-endpoint (settings.HOME_ASSISTANT_URL пуст, единый помощник выключен), она
  // обычная: GET в поиск каталога.
  // ДОГОВОР С ЭНДПОИНТОМ (ADR 0182): POST JSON {text, message, turn_uuid, thread_id, context_token,
- // explicit_action}, заголовок X-CSRFToken. Историю хранит сервер, браузер её не шлёт. Ответ 200 JSON
+ // explicit_action}, заголовок X-CSRFToken. «Разобрать здесь» начинает новую учебную ветку (thread),
+ // ссылка на задачу уносит ветку в карточку (?thread=). Историю хранит сервер, браузер её не шлёт. Ответ 200 JSON
  // {reply, actions:[{label, href, problem_id}], sources:[{title, url, status}], thread_id}; при ошибке —
  // любой код и, если есть, JSON {error: "текст для человека"}. Всё выводится ТЕКСТОМ (textContent),
  // разметка не исполняется; ссылки только свои (с «/») и источники только http(s).
@@ -44,12 +45,13 @@
   function say(role,text){var m=document.createElement('div');m.className='msg '+role;m.textContent=text;log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');log.scrollTop=log.scrollHeight;return m}
   function extras(m,d){
    (d.actions||[]).forEach(function(x){
-    if(x.href&&/^\/(?!\/)/.test(x.href)){var l=document.createElement('a');l.href=x.href;l.textContent=x.label;l.className='ask-act';m.appendChild(document.createElement('br'));m.appendChild(l)}
+    if(x.href&&/^\/(?!\/)/.test(x.href)){var l=document.createElement('a');l.href=x.href+(x.problem_id&&thread?(x.href.indexOf('?')<0?'?':'&')+'thread='+thread:'');l.textContent=x.label;l.className='ask-act';m.appendChild(document.createElement('br'));m.appendChild(l)}
     if(x.problem_id){var b=document.createElement('button');b.type='button';b.className='ask-act';b.textContent='Разобрать здесь';b.addEventListener('click',function(){bind(x.problem_id,x.label)});m.appendChild(document.createTextNode(' '));m.appendChild(b)}
    });
+   if(d.clarify){var c=document.createElement('div');c.className='ask-clarify';c.textContent=d.clarify;m.appendChild(c)}
    (d.sources||[]).forEach(function(s){if(!/^https?:\/\//.test(s.url||''))return;var l=document.createElement('a');l.href=s.url;l.rel='noopener nofollow';l.target='_blank';l.textContent='Источник: '+s.title+(s.status?' ('+s.status+')':'');m.appendChild(document.createElement('br'));m.appendChild(l)});
   }
-  function bind(pk,label){post(ctxUrl,{problem_id:pk}).then(function(x){if(x.ok&&x.d.context_token){ctx=x.d.context_token;say('assistant','Работаем с задачей: '+label+'. Покажи свой ход или спроси, с чего начать.')}else say('assistant err',x.d.error||'Не удалось открыть задачу.')}).catch(function(){say('assistant err','Нет связи с помощником.')})}
+  function bind(pk,label){post(ctxUrl,{problem_id:pk}).then(function(x){if(x.ok&&x.d.context_token){ctx=x.d.context_token;thread=uid();say('assistant','Работаем с задачей: '+label+'. Покажи свой ход или спроси, с чего начать.')}else say('assistant err',x.d.error||'Не удалось открыть задачу.')}).catch(function(){say('assistant err','Нет связи с помощником.')})}
   function ask(q,action,key){
    busy=true;var wait=say('assistant wait','Думаю…');
    post(url,{text:q,message:q,turn_uuid:key,thread_id:thread,context_token:ctx,explicit_action:action||''})

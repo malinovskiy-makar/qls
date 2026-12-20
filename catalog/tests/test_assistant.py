@@ -23,7 +23,8 @@ CANARY_SOLUTION = 'NEVER_SOLUTION'
 
 FLAGS = dict(WECO_ASSISTANT='pilot', AI_PROVIDER='fake', ASSISTANT_PROVIDER='fake',
              ASSISTANT_MODEL='glm-5.3', CATALOG_CHAT_PROVIDER='fake',
-             CATALOG_CHAT_MODEL='glm-5.3', AI_PLACEHOLDER=False, WECO_COACH_V2='off')
+             CATALOG_CHAT_MODEL='glm-5.3', AI_PLACEHOLDER=False, WECO_COACH_V2='off',
+             ASSISTANT_FAKE_FOR='all')
 
 
 class _Base(TestCase):
@@ -103,7 +104,7 @@ class RouterTests(TestCase):
         ('Не решай за меня, найди ошибку', True, 'check'),
         ('Проверь мой ход', True, 'check'),
         ('Как решать?', True, 'hint'),
-        ('Привет', False, 'lore_or_plan'),
+        ('Привет', False, 'plan'),
     ]
 
     def test_cases(self):
@@ -121,8 +122,11 @@ class RouterTests(TestCase):
         self.assertEqual((d.mode, d.call_model), ('tour', False))
         d = policy.decide('find', tour_active=True, homework=False, has_task=False)
         self.assertEqual(d.mode, 'tour')
+        # Ревью R5: на туре модель не вызывается вовсе, и план тоже.
         d = policy.decide('plan', tour_active=True, homework=False, has_task=False)
-        self.assertEqual((d.mode, d.call_model), ('plan', True))
+        self.assertEqual((d.mode, d.call_model), ('tour', False))
+        d = policy.decide('lore', tour_active=True, homework=False, has_task=False)
+        self.assertEqual((d.mode, d.call_model), ('lore', False))
         d = policy.decide('solve', tour_active=False, homework=True, has_task=True)
         self.assertEqual((d.mode, d.notes), ('hint', [policy.HOMEWORK_NOTE]))
         d = policy.decide('check', tour_active=False, homework=False, has_task=False)
@@ -371,7 +375,9 @@ class DeliveryAndBudgetTests(_Base):
 
     def test_in_progress(self):
         key = uuid.uuid4()
-        ChatTurn.objects.create(user=self.user, client_uuid=key, user_text='x', mode='free')
+        # Ключ привязан к тексту реплики: тот же текст — «в работе».
+        ChatTurn.objects.create(user=self.user, client_uuid=key, user_text='Объясни эластичность',
+                                mode='free')
         r = self.home('Объясни эластичность', turn_uuid=str(key)).json()
         self.assertEqual(r['delivery_status'], 'in_progress')
         self.assertEqual(self.seen, [])
@@ -382,24 +388,30 @@ class DeliveryAndBudgetTests(_Base):
         self.assertEqual(r.status_code, 400)
 
     def test_month_cap_counts_open_reservations(self):
+        """Подменный поставщик денег не тратит, поэтому здесь его считаем платным."""
         cap = meter.cap_usd()
         AssistantReservation.objects.create(reserved_usd=cap - Decimal('0.001'))
-        r = self.home('Объясни эластичность').json()
-        self.assertEqual(r['reply'], service.BUDGET_TEXT)
-        self.assertEqual(r['error_kind'], 'budget')
-        self.assertEqual(self.seen, [])
-        AssistantReservation.objects.update(closed=True)
-        self.assertEqual(self.home('Объясни эластичность').json()['mode'], 'explain')
+        with patch.object(meter, 'is_free', return_value=False):
+            r = self.home('Объясни эластичность').json()
+            self.assertEqual(r['reply'], service.BUDGET_TEXT)
+            self.assertEqual(r['error_kind'], 'budget')
+            self.assertEqual(self.seen, [])
+            AssistantReservation.objects.update(closed=True)
+            self.assertEqual(self.home('Объясни эластичность').json()['mode'], 'explain')
         self.assertFalse(AssistantReservation.objects.filter(closed=False).exists())
 
     def test_cap_is_ten_thousand_rubles(self):
         self.assertEqual(meter.cap_usd(), Decimal('100'))
 
-    def test_failure_then_retry_keeps_canaries_away(self):
+    def test_failure_after_send_keeps_money_held_and_canaries_away(self):
+        """Обрыв после отправки: списание неизвестно, резерв удержан до сверки."""
         self.fail_next = True
-        r = self.card('подскажи', mode='method')
+        with patch.object(meter, 'is_free', return_value=False):
+            r = self.card('подскажи', mode='method')
         self.assertTrue(r.get('error'))
-        self.assertFalse(AssistantReservation.objects.filter(closed=False).exists())
+        held = AssistantReservation.objects.get()
+        self.assertFalse(held.closed)
+        self.assertTrue(held.unsettled)
         self.card('подскажи ещё', mode='method')
         self.assertEqual(len(self.seen), 1)
         self.assertEqual(self.last_payload()['history'], [])
@@ -410,6 +422,8 @@ class DeliveryAndBudgetTests(_Base):
             r = self.home('Объясни эластичность').json()
             self.assertEqual(r['reply'], service.OFF_TEXT)
             r = self.home('Открой %d' % self.problem.pk).json()
+            self.assertEqual(r['mode'], 'find')
+            r = self.card('Открой %d' % self.problem.pk)
             self.assertEqual(r['mode'], 'find')
         self.assertEqual(self.seen, [])
 

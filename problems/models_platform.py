@@ -2124,6 +2124,12 @@ class ChatTurn(models.Model):
     # не то, что прислал клиент. В `mode` для совместимости остаётся старое.
     effective_mode = models.CharField('Режим сервера', max_length=12, blank=True,
                                       default='')
+    # Версия условия, по которой шёл разговор (`assistant.context.revision`):
+    # учебная ветка = беседа + задача + версия; повтор по ключу сверяет её.
+    revision = models.CharField('Версия условия', max_length=12, blank=True, default='')
+    # Всё, что сервер доставил вместе с текстом (действия, источники, пометки,
+    # уточнение): повтор по ключу отдаёт тот же конверт, а не одну строку.
+    envelope = models.JSONField('Конверт ответа', default=dict, blank=True)
 
     class Meta:
         verbose_name = 'Реплика чата'
@@ -2143,14 +2149,17 @@ class AssistantReservation(models.Model):
 
     Месячный потолок пилота (`ASSISTANT_MONTH_CAP_RUB`) сверяется ДО вызова:
     потрачено по журналу расхода + открытые резервы + верхняя оценка этого
-    вызова. Резерв закрывается после вызова (удачного или нет) — тогда
-    фактический расход уже лежит в `AiUsageLog`. Две вкладки на остатке
-    денег не пробивают потолок: резерв ставится под блокировкой.
+    вызова. Резерв закрывается после вызова с известным исходом — тогда
+    фактический расход уже лежит в `AiUsageLog`. Обрыв после отправки
+    (списание неизвестно) оставляет резерв открытым до сверки
+    (`unsettled`): деньги удержаны, пока человек не сверит их с поставщиком.
+    Две вкладки на остатке денег не пробивают потолок: резерв под блокировкой.
     """
 
     created_at = models.DateTimeField('Когда', auto_now_add=True, db_index=True)
     reserved_usd = models.DecimalField('Резерв, $', max_digits=10, decimal_places=6)
     closed = models.BooleanField('Закрыт', default=False, db_index=True)
+    unsettled = models.BooleanField('Ждёт сверки', default=False)
     turn = models.ForeignKey(ChatTurn, on_delete=models.SET_NULL, null=True, blank=True,
                              related_name='+')
 

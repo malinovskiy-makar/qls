@@ -42,6 +42,8 @@ def api_assistant_turn(request):
     data.setdefault('text', data.get('message'))
     try:
         out = service.turn(request.user, data, 'home')
+    except service.KeyConflict as exc:
+        return JsonResponse({'error': str(exc)}, status=409)
     except service.BadRequest as exc:
         return JsonResponse({'error': str(exc)}, status=400)
     if out.get('error'):

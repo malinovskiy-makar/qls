@@ -329,15 +329,30 @@ def _spent(result):
 CARD_ACTION = {'method': 'hint', 'theory': 'explain', 'check': 'check', 'free': ''}
 
 
-def _assistant_answer(problem, message, user, last_attempt, mode, attachments, thread):
+def card_turn(problem, message, user, *, last_attempt=None, mode='free', attachments=(),
+              thread=None, quote='', quote_source='statement', turn_uuid=None):
+    """Реплика карточки через единый помощник → полный конверт ответа (ADR 0182).
+
+    Поднимает `service.BadRequest`. Ошибка модели — в конверте (`error`).
+    """
     from catalog.assistant import service
 
     data = {'text': message, 'thread_id': str(thread) if thread else '',
             'explicit_action': CARD_ACTION.get(mode, ''),
             'attachment_refs': [a.pk for a in attachments],
-            'attempt': getattr(last_attempt, 'text', '') or ''}
+            'quote': quote, 'quote_source': quote_source, 'turn_uuid': turn_uuid}
+    return service.turn(user, data, 'card', problem=problem,
+                        attempt=getattr(last_attempt, 'text', '') or '')
+
+
+def _assistant_answer(problem, message, user, last_attempt, mode, attachments, thread,
+                      quote='', quote_source='statement'):
+    from catalog.assistant import service
+
     try:
-        out = service.turn(user, data, 'card', problem=problem)
+        out = card_turn(problem, message, user, last_attempt=last_attempt, mode=mode,
+                        attachments=attachments, thread=thread, quote=quote,
+                        quote_source=quote_source)
     except service.BadRequest as exc:
         raise core.AiUnavailable(str(exc), kind='bad_request')
     if out.get('error'):
@@ -365,7 +380,7 @@ def answer(problem, message, history, user, last_attempt=None, mode='free',
         # Единый помощник (ADR 0182): тот же путь, что на главной. «Оспорить
         # оценку» тура (`extra_system`) остаётся здесь со своими критериями.
         return _assistant_answer(problem, message, user, last_attempt, mode, attachments,
-                                 thread)
+                                 thread, quote=quote, quote_source=quote_source)
     provider = chat_provider()
     model = getattr(settings, 'CATALOG_CHAT_MODEL', '') or None
     vision_model = getattr(settings, 'CATALOG_CHAT_VISION_MODEL', '')

@@ -13,6 +13,10 @@ SALT = 'weco-assistant-context'
 MAX_AGE = 6 * 3600
 
 
+CHANGED_TEXT = ('Условие задачи изменилось после того, как ты её открыл. '
+                'Обнови карточку, чтобы мы говорили об одном тексте.')
+
+
 class ContextError(Exception):
     """Человеческий текст отказа привязки (снято, чужое, устарело)."""
 
@@ -53,6 +57,5 @@ def resolve(user, token, expected_revision=''):
         raise ContextError('Этой задачи сейчас нет в каталоге. Могу подобрать похожую.')
     current = revision(problem)
     if current != data.get('r') or (expected_revision and expected_revision != current):
-        raise ContextError('Условие задачи изменилось после того, как ты её открыл. '
-                           'Обнови карточку, чтобы мы говорили об одном тексте.')
+        raise ContextError(CHANGED_TEXT)
     return problem, current

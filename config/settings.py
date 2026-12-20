@@ -1081,3 +1081,13 @@ ASSISTANT_MODEL = os.environ.get('ASSISTANT_MODEL', '').strip() or CATALOG_CHAT_
 # Месячный потолок пилота в рублях и курс для пересчёта долларового журнала.
 ASSISTANT_MONTH_CAP_RUB = int(os.environ.get('ASSISTANT_MONTH_CAP_RUB', '10000') or 10000)
 ASSISTANT_RUB_PER_USD = float(os.environ.get('ASSISTANT_RUB_PER_USD', '100') or 100)
+# Доля помощника внутри общего предела проекта (ADR 0182, ревью R5): общий
+# предел считает ВСЕ платные работы ИИ за месяц, доля — только помощника.
+ASSISTANT_SHARE_RUB = int(os.environ.get('ASSISTANT_SHARE_RUB', '6000') or 6000)
+# Методические карточки и справочник помощника лежат ВНЕ публичного репозитория
+# (неопубликованные материалы команды): папка с methods.jsonl и lore.jsonl.
+# Пусто — карточек нет, помощник работает на банке задач и фактах базы.
+ASSISTANT_KNOWLEDGE_DIR = os.environ.get('ASSISTANT_KNOWLEDGE_DIR', '').strip()
+# Кому отвечает ПОДМЕННЫЙ поставщик (fake): `staff` — только сотрудникам (показ
+# на стенде), `all` — всем (тесты). Пилотный ученик заглушку не получает.
+ASSISTANT_FAKE_FOR = os.environ.get('ASSISTANT_FAKE_FOR', 'staff').strip().lower()

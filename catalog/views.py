@@ -1293,8 +1293,6 @@ def api_chat(request):
     if len(message) > chat.MESSAGE_MAX:
         return JsonResponse({'error': 'long', 'reply': 'Слишком длинный вопрос: сократите его.'},
                             status=400)
-    if not chat.is_available():
-        return JsonResponse({'error': 'no_key', 'reply': 'Помощник сейчас выключен.'})
     try:
         thread = uuid.UUID(str(data.get('thread') or ''))
     except ValueError:
@@ -1305,6 +1303,24 @@ def api_chat(request):
         # После «Решить заново» прежняя попытка — не часть нового разговора.
         last_attempt = last_attempt.filter(created_at__gt=since)
     last_attempt = last_attempt.order_by('-created_at').first()
+    if assistant_policy.enabled(request.user):
+        # Единый помощник (ADR 0182): полный конверт — действия, источники,
+        # пометки; повтор по `turn_uuid` отдаёт тот же конверт. Справка и поиск
+        # работают и под заглушкой ИИ: модель закрывает сам сервис.
+        from .assistant import service as assistant_service
+
+        try:
+            out = chat.card_turn(problem, message, request.user, last_attempt=last_attempt,
+                                 mode=mode, attachments=attachments, thread=thread, quote=quote,
+                                 quote_source=quote_source, turn_uuid=data.get('turn_uuid'))
+        except assistant_service.KeyConflict as exc:
+            return JsonResponse({'error': 'conflict', 'reply': str(exc)}, status=409)
+        except assistant_service.BadRequest as exc:
+            return JsonResponse({'error': 'bad_request', 'reply': str(exc)}, status=400)
+        out['remaining'] = ai.remaining_today(request.user)
+        return JsonResponse(out)
+    if not chat.is_available():
+        return JsonResponse({'error': 'no_key', 'reply': 'Помощник сейчас выключен.'})
     try:
         reply = chat.answer(problem, message, data.get('history'), request.user,
                             last_attempt=last_attempt, mode=mode, attachments=attachments,
@@ -1384,6 +1400,11 @@ def api_chat_history(request, problem_id):
     return JsonResponse({'turns': [
         {'message': t.user_text, 'reply': t.reply, 'mode': t.mode,
          'quote': t.quote, 'quote_source': t.quote_source,
+         # Беседа и действия единого помощника: карточка продолжает ту же
+         # ветку после перезагрузки и при переходе с главной (ADR 0182).
+         'thread': str(t.thread) if t.thread else None,
+         'actions': [a for a in (t.envelope or {}).get('actions', [])
+                     if str(a.get('href') or '').startswith('/')],
          'ts': t.created_at.isoformat(),
          'attachments': [{'id': a.pk, 'name': a.name, 'mime': a.mime,
                           'url': reverse('catalog:chat_attachment', args=[a.pk])}

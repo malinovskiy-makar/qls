@@ -1,9 +1,14 @@
 """Одна реплика единого помощника — общий путь для главной и карточки.
 
-Порядок проверок (08-IMPLEMENT): размер и повтор по ключу → тур и домашка →
-привязка к задаче и версии → режим → источники → резерв денег → модель →
-проверка ответа → запись и доставка. Отказ, переход по номеру и справка
-по олимпиаде модель не вызывают.
+Порядок (08-IMPLEMENT, ревью R5): размер → привязка к задаче и версии →
+тур (по базе и по словам) → повтор по ключу (с проверкой прав СЕЙЧАС) →
+режим → справка без модели → разрешённые фрагменты и действия → резерв
+денег → модель → проверка ответа → тур ещё раз перед доставкой → запись
+конверта. Отказ, переход по номеру и справка по олимпиаде модель не вызывают.
+
+Учебная ветка = беседа (`thread`) + задача + версия условия: история другой
+задачи или прежней редакции в запрос не попадает, а полный разбор не
+попадает в историю намёка.
 """
 import json
 import logging
@@ -14,33 +19,58 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from catalog import coach
 from problems.ai import core, providers
 
-from . import context, knowledge, meter, policy, prompts
+from . import context, evidence, knowledge, meter, policy, prompts
 
 logger = logging.getLogger(__name__)
 
 PROFILE = meter.PROFILE
 MESSAGE_MAX = 2000
+QUOTE_MAX = 300
 HISTORY_PAIRS = 3
+#: Через сколько секунд незавершённая реплика считается оборванной.
+STALE_SECONDS = 120
 MAX_TOKENS = {'hint': 1500, 'explain': 2000, 'solve': 6000, 'check': 3000, 'dispute': 3000,
               'plan': 2500, 'support': 1200}
 REPLY_MAX = {'hint': 540, 'explain': 900, 'solve': 8000, 'check': 1500, 'dispute': 1500,
              'plan': 1500, 'support': 900}
+#: Где нужна прошлая попытка ученика. В объяснении понятия и плане — нет.
+ATTEMPT_MODES = ('hint', 'check', 'dispute')
 RETRY_TEXT = coach.RETRY
 OFF_TEXT = ('Помощник по задачам сейчас выключен. Поиск задач и справка по олимпиадам '
             'работают.')
 BUDGET_TEXT = 'Помощник на этот месяц выбрал общий бюджет пилота. Поиск и справка работают.'
+PRICE_TEXT = 'Помощник сейчас недоступен: у модели не настроена цена. Поиск и справка работают.'
 MEDIA_TEXT = 'Фото и листы пока не принимаю. Перепиши спорную строку текстом.'
-SCORE = re.compile(r'\b\d+(?:[.,]\d+)?\s*(?:балл\w*|из\s+\d+)', re.I)
+STALE_TEXT = 'Ответ на этот вопрос не пришёл. Отправь его ещё раз.'
+CONFLICT_TEXT = 'Этот ключ уже занят другой репликой. Обнови страницу и спроси заново.'
+NUMBER_WORDS = (r'ноль|один|одн\w+|два|две|двух|три|тр[её]х|четыр\w+|пят\w*|шест\w*|сем\w*|'
+                r'восем\w*|девят\w*|десят\w*')
+SCORE = re.compile(
+    r'(?:\b\d+(?:[.,]\d+)?|\b(?:' + NUMBER_WORDS + r'))\s*(?:из\s+\d+\s*)?балл\w*|'
+    r'\b\d+(?:[.,]\d+)?\s*из\s+\d+\b|'
+    r'(?:дал|дам|дала|поставил\w*|поставлю|ставлю|оценил\w*|оценю|оценка|оцениваю|'
+    r'засчитал\w*|получаешь|получил\w*|выйдет|будет)\s+(?:бы\s+)?(?:это\s+|тебе\s+|за\s+\w+\s+)?'
+    r'(?:в\s+|на\s+)?\d+(?:[.,]\d+)?\s*(?:/|из)\s*\d+', re.I)
 LINK = re.compile(r'https?://\S+|www\.\S+|<[a-z/][^>]*>', re.I)
-#: Режимы, чьи реплики идут в историю для модели. Отказы, справка, заглушки — нет.
+#: Признаки СВОЕЙ задачи ученика, написанной в сообщении (без карточки сайта).
+OWN_TASK = re.compile(r'спрос|предложени|издерж|прибыл|выручк|функци|монопол|цен[аеуы]|'
+                      r'\b[QPq]\s*[=(]|\b[A-Z]?[CR]\s*=|налог|ввп|инфляц', re.I)
+#: Режимы, где модель видит разговор. Отказы, справка, заглушки — нет.
 HISTORY_MODES = policy.MODEL_MODES
+#: Режимы ответа сервера без вызова модели, которые можно повторить и на туре.
+SAFE_REPLAY = ('lore', 'privacy', 'refuse', 'tour', 'context', 'media_off', 'need_task')
 
 
 class BadRequest(Exception):
+    pass
+
+
+class KeyConflict(BadRequest):
     pass
 
 
@@ -53,11 +83,8 @@ def _uuid(value, required=False):
         return None
 
 
-def tour_active(user, message):
-    """Тур или контрольная со сроком идёт у этого человека — по базе, не по словам.
-
-    Слова «сейчас пишу тур» тоже закрывают помощь: ученик сам сказал.
-    """
+def tour_active(user, message=''):
+    """Тур или контрольная со сроком идёт у этого человека — по базе и по словам."""
     from django.db.models import Q
     from django.utils.timezone import now
 
@@ -70,18 +97,52 @@ def tour_active(user, message):
                 or TrainingAttempt.objects.filter(running, user=user, with_timer=True).exists())
 
 
-def history(user, thread, before_pk):
+def looks_like_task(text):
+    """Ученик прислал условие своей задачи: длинно, с числами и словами предмета."""
+    return len(text) >= 50 and bool(re.search(r'\d', text)) and bool(OWN_TASK.search(text))
+
+
+def key_of(problem):
+    answer = (getattr(problem, 'answer', '') or '').strip(' \t\n$').replace('\u2212', '-')
+    return answer if re.fullmatch(r'-?\d+(?:[.,]\d+)?', answer) else ''
+
+
+def key_in(reply, number):
+    """Встречается ли числовой ключ в ответе отдельным числом (сверка локальная)."""
+    if not number or not re.fullmatch(r'-?\d+(?:[.,]\d+)?', number):
+        return False
+    pattern = re.escape(number.replace(',', '.')).replace(r'\.', '[.,]')
+    return bool(re.search(r'(?<![\d.,])' + pattern + r'(?!\d|[.,]\d)',
+                          (reply or '').replace('\u2212', '-')))
+
+
+def history(user, thread, before_pk, *, problem_id, revision, mode, key=''):
+    """Последние удачные пары ЭТОЙ учебной ветки, без спойлеров для намёка."""
     from problems.models_platform import ChatTurn
 
-    rows = (ChatTurn.objects.filter(user=user, thread=thread, error='',
-                                    effective_mode__in=HISTORY_MODES, pk__lt=before_pk)
-            .exclude(reply='').exclude(reply__in=coach.CANNED | {RETRY_TEXT})
-            .order_by('-pk').values_list('user_text', 'reply')[:HISTORY_PAIRS])
-    return [[coach.clean(m, 900), coach.clean(r, 1200)] for m, r in reversed(list(rows))]
+    rows = ChatTurn.objects.filter(user=user, thread=thread, problem_id=problem_id, error='',
+                                   effective_mode__in=HISTORY_MODES, pk__lt=before_pk)
+    if revision:
+        rows = rows.filter(revision=revision)
+    if mode != 'solve':
+        # Полный разбор, выданный раньше по просьбе, не становится подсказкой.
+        rows = rows.exclude(effective_mode='solve')
+    rows = (rows.exclude(reply='').exclude(reply__in=coach.CANNED | {RETRY_TEXT})
+            .order_by('-pk').values_list('user_text', 'reply')[:HISTORY_PAIRS * 2])
+    out = []
+    for msg, rep in rows:
+        if mode != 'solve' and key and key_in(rep, key) and not key_in(msg, key):
+            continue
+        out.append([coach.clean(msg, 900), coach.clean(rep, 1200)])
+        if len(out) >= HISTORY_PAIRS:
+            break
+    return list(reversed(out))
 
 
-def _task(problem, mode):
+def _task(problem, mode, own=''):
     """Условие для модели. Эталон — ТОЛЬКО в полном разборе по прямой просьбе."""
+    if own:
+        return {'statement': coach.clean(own, 4000), 'own': True, 'parts': []}
     if problem is None:
         return None
     task = {'statement': coach.clean(problem.statement, 16000),
@@ -97,11 +158,11 @@ def why_rejected(reply, mode, problem, student_text):
     if not isinstance(reply, str) or not reply.strip():
         return 'empty'
     s = reply.strip()
-    if len(s) > REPLY_MAX[mode]:
+    if len(s) > REPLY_MAX.get(mode, 900):
         return 'long'
     if LINK.search(s) or coach.CONTACT.search(s):
         return 'link_or_contact'
-    if mode in ('check', 'dispute') and SCORE.search(s):
+    if mode != 'solve' and SCORE.search(s):
         return 'score'
     answer = (problem.answer if problem is not None else '') or ''
     if mode == 'hint':
@@ -109,19 +170,10 @@ def why_rejected(reply, mode, problem, student_text):
     if mode == 'solve':
         return ''
     # Числовой ключ, который ученик не писал сам, вне полного разбора не повторяем.
-    number = answer.strip(' \t\n$').replace('\u2212', '-')
-    if number and number not in (student_text or '') and key_in(s, number):
+    number = key_of(problem)
+    if number and not key_in(student_text or '', number) and key_in(s, number):
         return 'key'
     return ''
-
-
-def key_in(reply, number):
-    """Встречается ли числовой ключ в ответе отдельным числом (сверка локальная)."""
-    if not re.fullmatch(r'-?\d+(?:[.,]\d+)?', number):
-        return False
-    pattern = re.escape(number.replace(',', '.')).replace(r'\.', '[.,]')
-    return bool(re.search(r'(?<![\d.,])' + pattern + r'(?!\d|[.,]\d)',
-                          reply.replace('\u2212', '-')))
 
 
 def parse(raw):
@@ -135,19 +187,55 @@ def parse(raw):
     return data if isinstance(data, dict) else {'reply': None}
 
 
-def _result(turn, *, actions=(), sources=(), status='new', notes=(), retry_after=None):
-    out = {'turn_uuid': str(turn.client_uuid) if turn.client_uuid else None,
-           'thread_id': str(turn.thread) if turn.thread else None,
-           'problem_id': turn.problem_id, 'mode': turn.effective_mode, 'reply': turn.reply,
-           'actions': list(actions), 'sources': list(sources), 'notes': list(notes),
-           'quota_state': {'remaining_today': core.remaining_today(turn.user)},
-           'delivery_status': status}
+def _envelope(row):
+    env = row.envelope or {}
+    return {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
+                                          ('evidence_ids', []), ('clarify', None),
+                                          ('demo', False))}
+
+
+def _result(row, status='new', retry_after=None, reply=None, error=None):
+    out = {'turn_uuid': str(row.client_uuid) if row.client_uuid else None,
+           'thread_id': str(row.thread) if row.thread else None,
+           'problem_id': row.problem_id, 'mode': row.effective_mode,
+           'reply': row.reply if reply is None else reply,
+           'quota_state': {'remaining_today': core.remaining_today(row.user)},
+           'delivery_status': status, **_envelope(row)}
     if retry_after:
         out['retry_after'] = retry_after
+    if error:
+        out['error'] = error
     return out
 
 
-def turn(user, data, surface, problem=None):
+def _replay(done, text, problem, bound, tour):
+    """Повтор того же ключа: тот же конверт, но права проверяются СЕЙЧАС."""
+    if done.user_text != text or done.problem_id != (problem.pk if problem else None):
+        raise KeyConflict(CONFLICT_TEXT)
+    if not done.reply and not done.error:
+        if (timezone.now() - done.created_at).total_seconds() > STALE_SECONDS:
+            done.error = 'stale: ответ не дошёл'
+            done.save(update_fields=['error'])
+            return _result(done, status='failed', reply=STALE_TEXT, error='stale')
+        return _result(done, status='in_progress', retry_after=3)
+    if done.error:
+        return _result(done, status='failed', reply=STALE_TEXT, error='failed')
+    if tour and done.effective_mode not in SAFE_REPLAY:
+        # Журнал не трогаем: после сдачи ответ снова доступен по тому же ключу.
+        return _result(done, status='blocked', reply=policy.TOUR_TEXT)
+    if done.revision and bound and done.revision != bound:
+        return _result(done, status='blocked', reply=context.CHANGED_TEXT)
+    return _result(done, status='repeat')
+
+
+def _fake_allowed(user, provider):
+    if provider.name != 'fake':
+        return True
+    return (getattr(settings, 'ASSISTANT_FAKE_FOR', 'staff') == 'all'
+            or getattr(user, 'is_staff', False))
+
+
+def turn(user, data, surface, problem=None, attempt=''):
     """Реплика помощника → словарь ответа. Поднимает BadRequest на мусор."""
     from problems.models_platform import ChatTurn
 
@@ -159,16 +247,11 @@ def turn(user, data, surface, problem=None):
     client_uuid = _uuid(data.get('turn_uuid'), required=surface == 'home')
     explicit = data.get('explicit_action') if data.get('explicit_action') in policy.ACTIONS else ''
     thread = _uuid(data.get('thread_id')) or uuid.uuid4()
+    quote = str(data.get('quote') or '').strip()[:QUOTE_MAX]
+    quote_source = data.get('quote_source') if data.get('quote_source') in (
+        'statement', 'reply') else 'statement'
 
-    # Повтор той же реплики (таймаут, двойной клик) — та же доставка, без вызова.
-    if client_uuid:
-        done = ChatTurn.objects.filter(user=user, client_uuid=client_uuid).first()
-        if done is not None:
-            if not done.reply and not done.error:
-                return _result(done, status='in_progress', retry_after=3)
-            return _result(done, status='repeat')
-
-    bound, ctx_error = None, ''
+    bound, ctx_error = '', ''
     if problem is None and data.get('context_token'):
         try:
             problem, bound = context.resolve(user, str(data['context_token']),
@@ -177,42 +260,52 @@ def turn(user, data, surface, problem=None):
             ctx_error = str(exc)
     elif problem is not None:
         bound = context.revision(problem)
+    tour = tour_active(user, text)
+
+    if client_uuid:
+        done = ChatTurn.objects.filter(user=user, client_uuid=client_uuid).first()
+        if done is not None:
+            return _replay(done, text, problem, bound, tour)
 
     provider = providers.get_provider(getattr(settings, 'ASSISTANT_PROVIDER', 'glm'))
     model = getattr(settings, 'ASSISTANT_MODEL', '') or None
     row = ChatTurn(user=user, problem=problem, thread=thread, mode='free', user_text=text,
                    client_uuid=client_uuid, surface=surface, provider=provider.name,
-                   model=model or '')
+                   model=model or '', revision=bound, quote=quote,
+                   quote_source=quote_source if quote else '')
     try:
         with transaction.atomic():
             row.save()
     except IntegrityError:
-        done = ChatTurn.objects.filter(user=user, client_uuid=client_uuid).first()
-        return _result(done, status='in_progress', retry_after=3)
+        done = ChatTurn.objects.get(user=user, client_uuid=client_uuid)
+        return _replay(done, text, problem, bound, tour)
 
     started = time.monotonic()
-    actions, sources, notes = [], [], []
+    env = {'actions': [], 'sources': [], 'notes': [], 'evidence_ids': [], 'clarify': None,
+           'demo': provider.name == 'fake'}
+    row.envelope = env  # тот же словарь: всё, что положим ниже, уйдёт и в ответ, и в журнал
     try:
         if ctx_error:
             row.effective_mode, row.reply = 'context', ctx_error
-            actions = [{'id': 'find', 'label': 'Подобрать похожую', 'href': None}]
-            return _result(row, actions=actions)
+            env['actions'] = [{'id': 'find', 'label': 'Подобрать похожую', 'href': None}]
+            return _result(row)
         if data.get('attachment_refs') and not getattr(settings, 'ASSISTANT_MEDIA', False):
             row.effective_mode, row.reply = 'media_off', MEDIA_TEXT
             return _result(row)
 
-        tour = tour_active(user, text)
+        own = text if problem is None and looks_like_task(text) else ''
+        has_task = problem is not None or bool(own)
         homework = problem is not None and _homework(user, problem)
-        intent = policy.intent_of(text, explicit, has_task=problem is not None)
-        if problem is None and not tour and intent in policy.SUBJECT + ('lore', 'lore_or_plan'):
+        intent = policy.intent_of(text, explicit, has_task=has_task)
+        if not has_task and not tour and intent in policy.SUBJECT + ('lore', 'plan'):
             choice = knowledge.variant_choices(text)
             if choice:
                 row.effective_mode, row.reply = 'variant', choice['reply']
-                return _result(row, actions=choice['actions'])
-        decision = policy.decide(intent, tour_active=tour, homework=homework,
-                                 has_task=problem is not None)
+                env['actions'] = choice['actions']
+                return _result(row)
+        decision = policy.decide(intent, tour_active=tour, homework=homework, has_task=has_task)
         row.effective_mode = decision.mode
-        notes = decision.notes
+        env['notes'] = list(decision.notes)
         if not decision.call_model:
             if decision.mode == 'lore':
                 found = knowledge.lore(text)
@@ -220,20 +313,27 @@ def turn(user, data, surface, problem=None):
                 found = knowledge.find(text, current=problem)
             else:
                 found = {'reply': decision.canned, 'actions': [], 'sources': []}
-            row.reply, actions, sources = found['reply'], found['actions'], found['sources']
-            return _result(row, actions=actions, sources=sources, notes=notes)
-        row.reply = _ask_model(row, decision.mode, problem, text, thread, homework, provider,
-                               model, attempt=str(data.get('attempt') or ''))
-        return _result(row, notes=notes)
+            row.reply = found['reply']
+            env['actions'], env['sources'] = found['actions'], found['sources']
+            return _result(row)
+        if not _fake_allowed(user, provider):
+            raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+        row.reply = _ask_model(row, env, decision.mode, problem, own, text, thread, homework,
+                               provider, model, quote=quote, quote_source=quote_source,
+                               attempt=attempt if decision.mode in ATTEMPT_MODES else '')
+        # Тур мог начаться, пока модель думала: проверяем ещё раз перед доставкой.
+        if tour_active(user):
+            row.effective_mode, row.reply = 'tour', policy.TOUR_TEXT
+            env['actions'], env['evidence_ids'], env['clarify'] = [], [], None
+        return _result(row)
     except core.AiUnavailable as exc:
         row.error = ('%s: %s' % (exc.kind, exc))[:500]
         row.reply = ''
-        out = _result(row, notes=notes)
-        out['reply'] = (BUDGET_TEXT if exc.kind == 'budget' else
-                        OFF_TEXT if exc.kind == 'no_key' else str(exc))
-        out['error'] = exc.kind
-        return out
+        human = {'budget': BUDGET_TEXT, 'no_key': OFF_TEXT, 'price': PRICE_TEXT}.get(
+            exc.kind, str(exc))
+        return _result(row, reply=human, error=exc.kind)
     finally:
+        row.envelope = env
         row.latency_ms = int((time.monotonic() - started) * 1000)
         row.save()
 
@@ -244,41 +344,65 @@ def _homework(user, problem):
     return in_active_homework(user, problem)
 
 
-def _ask_model(row, mode, problem, text, thread, homework, provider, model, attempt=''):
+def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, model, *,
+               quote='', quote_source='statement', attempt=''):
     # Заглушка ИИ (AI_PLACEHOLDER) закрывает и явного поставщика: core.run её не смотрит.
     if getattr(settings, 'AI_PLACEHOLDER', False) or not provider.is_available():
         raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+    found, actions = evidence.gather(mode, text, problem=problem, own_task=own)
+    shown_ev, shown_act = evidence.for_model(found, actions)
     payload = {
         'policy': {'mode': mode, 'homework': homework, 'score_allowed': False,
                    'surface': row.surface},
-        'context': _task(problem, mode),
-        'history': history(row.user, thread, row.pk),
+        'context': _task(problem, mode, own),
+        'history': history(row.user, thread, row.pk, problem_id=row.problem_id,
+                           revision=row.revision, mode=mode, key=key_of(problem)),
         'student_message': coach.clean(text, MESSAGE_MAX),
-        'student_attempt': coach.clean(attempt, 2400) if problem is not None else '',
-        'permitted_evidence': [],
-        'allowed_actions': [],
+        'quote': [quote_source, coach.clean(quote, QUOTE_MAX)] if quote else None,
+        'student_attempt': coach.clean(attempt, 2400) if attempt else '',
+        'permitted_evidence': shown_ev,
+        'allowed_actions': shown_act,
     }
+    body = json.dumps(payload, ensure_ascii=False)
+    system = [prompts.CORE, prompts.MODE[mode]]
     max_tokens = MAX_TOKENS[mode]
+    hold = None
+    if not meter.is_free(provider.name):
+        try:
+            hold = meter.reserve(model or '', max_tokens,
+                                 len(body) + sum(len(b) for b in system), turn=row)
+        except meter.UnknownPrice:
+            raise core.AiUnavailable(PRICE_TEXT, kind='price')
+        except meter.OverBudget:
+            raise core.AiUnavailable(BUDGET_TEXT, kind='budget')
+    settled = False
     try:
-        hold = meter.reserve(model or '', max_tokens, turn=row)
-    except meter.OverBudget:
-        raise core.AiUnavailable(BUDGET_TEXT, kind='budget')
-    try:
-        result = core.run(PROFILE, json.dumps(payload, ensure_ascii=False), prompts.SCHEMA,
-                          row.user, provider=provider, model=model,
-                          system=[prompts.CORE, prompts.MODE[mode]], private=True,
-                          max_tokens=max_tokens, parse=parse)
+        result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
+                          model=model, system=system, private=True, max_tokens=max_tokens,
+                          parse=parse)
+        settled = True
+    except core.AiUnavailable as exc:
+        # Отказ до отправки (ключ, лимит) — денег нет; обрыв после — неизвестно.
+        settled = exc.kind in ('no_key', 'limit')
+        raise
     finally:
-        meter.close(hold)
+        meter.close(hold, settled=settled)
     usage = result.usage or {}
     row.input_tokens = usage.get('input_tokens', 0)
     row.output_tokens = usage.get('output_tokens', 0)
-    row.cost_usd += Decimal(str(usage.get('cost_usd', 0)))
-    reply = (result.data or {}).get('reply')
-    reason = why_rejected(reply, mode, problem, text + '\n' + attempt)
+    if not meter.is_free(provider.name):
+        row.cost_usd += Decimal(str(usage.get('cost_usd', 0)))
+    data = result.data or {}
+    reply = data.get('reply')
+    reason = why_rejected(reply, mode, problem, '\n'.join([text, attempt, quote]))
     if reason:
         # Текст ответа в журнал не пишем: там может быть ключ.
         logger.info('assistant: ответ заменён, причина=%s режим=%s', reason, mode)
         row.effective_mode = 'fallback'
         return RETRY_TEXT
+    used, picked = evidence.chosen(data, found, actions)
+    env['evidence_ids'] = used
+    env['actions'] = picked or [a for a in actions if a['id'].startswith('p')][:3]
+    clarify = data.get('clarify')
+    env['clarify'] = clarify.strip()[:300] if isinstance(clarify, str) and clarify.strip() else None
     return reply.strip()
