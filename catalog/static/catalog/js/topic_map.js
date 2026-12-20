@@ -121,15 +121,15 @@ function readPalette() {
      блок наследует, поэтому одного чтения хватает на всё. */
   var cs = getComputedStyle(root);
   var dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  var bgRaw = cs.getPropertyValue('--bg') || (dark ? '#10141c' : '#f5f5f3');
+  var bgRaw = cs.getPropertyValue('--bg') || (dark ? '#0E1117' : '#FFFFFF');
   var bg = hexToRgb(bgRaw);
 
   PAL.dark = dark;
   PAL.bg = bg;
   PAL.bgCss = 'rgb(' + bg[0] + ',' + bg[1] + ',' + bg[2] + ')';
-  PAL.text = hexToRgb(cs.getPropertyValue('--text') || (dark ? '#e7e9ef' : '#1a1a1a'));
-  PAL.text2 = hexToRgb(cs.getPropertyValue('--text2') || (dark ? '#a7aebc' : '#5b6472'));
-  PAL.accent = hexToRgb(cs.getPropertyValue('--accent') || (dark ? '#FF4D94' : '#BE185D'));
+  PAL.text = hexToRgb(cs.getPropertyValue('--text') || (dark ? '#E8EAF0' : '#14141F'));
+  PAL.text2 = hexToRgb(cs.getPropertyValue('--text2') || (dark ? '#A9AFBC' : '#4B4B57'));
+  PAL.accent = hexToRgb(cs.getPropertyValue('--accent') || (dark ? '#3D9BE0' : '#0078BF'));
   PAL.accentCss = 'rgb(' + PAL.accent.join(',') + ')';
   PAL.textCss = 'rgb(' + PAL.text.join(',') + ')';
   PAL.text2Css = 'rgb(' + PAL.text2.join(',') + ')';
@@ -2573,9 +2573,9 @@ function renderHover(n) {
     html += '<span class="tmap-kind">тема ' + n.n + ' · ' + cnt + ' тегов</span>';
     html += '<div class="tmap-name">' + esc(n.l) + '</div>';
     if (n.d) html += '<div class="tmap-def">' + esc(n.d) + '</div>';
-    html += n.c
-      ? '<div class="tmap-num"><b>' + fmtNum(n.c) + '</b> задач по тегам темы</div>'
-      : '<div class="tmap-num tmap-num--none">счётчиков у тегов темы нет</div>';
+    html += n.c === null || n.c === undefined
+      ? '<div class="tmap-num tmap-num--none">– <span>этой темы в каталоге нет</span></div>'
+      : '<div class="tmap-num"><b>' + fmtNum(n.c) + '</b> задач по теме</div>';
   } else {
     var parent = byId['t' + n.n];
     html += '<span class="tmap-kind">тег темы ' + n.n + '</span>';
@@ -2585,7 +2585,7 @@ function renderHover(n) {
     }
     /* Канон 2.3: отсутствие числа — прочерк и причина, а не пустое место. */
     html += n.c === null || n.c === undefined
-      ? '<div class="tmap-num tmap-num--none">– <span>счётчика нет, тег размечается вручную</span></div>'
+      ? '<div class="tmap-num tmap-num--none">– <span>этого тега в каталоге нет</span></div>'
       : '<div class="tmap-num"><b>' + fmtNum(n.c) + '</b> задач</div>';
 
     var near = nearOf[n.id] || [];
@@ -2634,7 +2634,7 @@ function renderRoute(r) {
     if (th) html += '<div class="tmap-parent"><span>' + esc(th.l) + '</span></div>';
   }
   html += (far.c === null || far.c === undefined)
-    ? '<div class="tmap-num tmap-num--none">– <span>счётчика нет</span></div>'
+    ? '<div class="tmap-num tmap-num--none">– <span>в каталоге нет</span></div>'
     : '<div class="tmap-num"><b>' + fmtNum(far.c) + '</b> задач</div>';
 
   if (isCross && r.why) {
@@ -2889,7 +2889,13 @@ function placeTourCard() {
   tourCard.style.top = top + 'px';
 }
 
+/* Обучение построено на мыши: колесо, наведение, «вести курсор вдоль линии».
+   На сенсорном экране половину шагов не сделать, а «возьмите мышью»
+   читается как ошибка (аудит 19.12) — там обучение не показываем. */
+var TOUCH_ONLY = !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+
 function tourStart() {
+  if (TOUCH_ONLY) return;
   tourOn = true;
   tourBox.hidden = false;
   tourShow(0);

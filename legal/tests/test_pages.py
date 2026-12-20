@@ -206,8 +206,10 @@ class RootTemplateFooterTests(SimpleTestCase):
 
 
 class FooterRenderTests(TestCase):
-    LINE = ('© 2026 Weconomics', 'Документы', 'Политика', 'Соглашение', 'Рекомендации',
-            'Настройки cookie', '12+')
+    # 19.12.2026 (комментарий владельца): из строки сняты «Политика», «Соглашение»,
+    # «Рекомендации». «Документы» остаётся — по ней их находит и гость.
+    LINE = ('© 2026 Weconomics', 'Документы', 'Настройки cookie', '12+')
+    GONE = ('Политика', 'Соглашение', 'Рекомендации')
 
     def test_footer_is_on_home_legal_login_register(self):
         for url in ('/', '/login/', '/register/', '/legal/', '/legal/privacy/'):
@@ -218,8 +220,17 @@ class FooterRenderTests(TestCase):
             text = re.sub(r'<[^>]+>', ' ', block[1].split('</p>', 1)[0])
             for part in self.LINE:
                 self.assertIn(part, text, url)
-            for href in ('/legal/', '/legal/privacy/', '/legal/terms/', '/legal/recommendations/'):
-                self.assertIn('href="%s"' % href, block[1].split('</p>', 1)[0], url)
+            for part in self.GONE:
+                self.assertNotIn(part, text, url)
+            self.assertIn('href="/legal/"', block[1].split('</p>', 1)[0], url)
+
+    def test_profile_lists_the_documents(self):
+        from problems.tests.factories import make_user
+        self.client.force_login(make_user('docs_card'))
+        html = self.client.get('/profile/?tab=data').content.decode('utf-8')
+        card = html.split('id="pf-docs"', 1)[1].split('</div>\n  </div>', 1)[0]
+        for slug in ('privacy', 'terms', 'recommendations', 'cookies'):
+            self.assertIn('href="%s"' % reverse('legal:document', args=[slug]), card, slug)
 
     def test_game_calculator_and_catalog_have_no_footer(self):
         """Решение 29.10.2026: в игре, на калькуляторе и в каталоге подвала нет."""
@@ -233,7 +244,11 @@ class FooterRenderTests(TestCase):
         html = self.client.get('/calc2/').content.decode('utf-8')
         self.assertIn('id="scene-picker"', html)
         self.assertNotIn('calc-foot', html)
-        self.assertIn('.app { height: calc(100vh - 48px - var(--ck-h, 0px)); }', html)
+        # На телефоне страница идёт одним потоком, на компьютере занимает
+        # окно за вычетом фактической шапки и cookie-панели, без полосы футера.
+        self.assertRegex(html, r'@media\s*\(min-width:\s*760px\)\s*\{\s*'
+                         r'\.app\s*\{\s*height:\s*calc\(100dvh - '
+                         r'var\(--calc2-app-top, 48px\) - var\(--ck-h, 0px\)\);\s*\}')
         self.assertIn('#scene-picker { bottom: var(--ck-h, 0px); }', html)
 
     def test_calculator_has_the_docs_link_in_the_header(self):

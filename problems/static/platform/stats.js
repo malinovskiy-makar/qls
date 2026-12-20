@@ -24,11 +24,11 @@
 
   function palette() {
     return {
-      accent: token('--accent', '#BE185D'),
-      green: token('--green', '#1d7e45'),
-      amber: token('--amber', '#b26b00'),
-      error: token('--error', '#c0392b'),
-      text: token('--text2', '#5b6472'),
+      accent: token('--accent', '#0078BF'),
+      green: token('--green', '#1F7A4D'),
+      amber: token('--amber', '#7C5E00'),
+      error: token('--error', '#B3261E'),
+      text: token('--text2', '#4B4B57'),
       grid: token('--border-soft', 'rgba(0,0,0,.07)'),
       surface: token('--surface', '#fff'),
     };

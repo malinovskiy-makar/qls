@@ -1,0 +1,64 @@
+{% extends 'olympiads/base_olymp.html' %}
+{% load olymp_tags %}
+{% comment %}
+Календарь в новом стиле (макет Calendar, холст «Олимпиады: новый раздел,
+макеты», 19.12.2026): список по месяцам, строка на событие. Даты — те же,
+что у полос старого календаря (`navigator.calendar_season`), раскладка —
+`design.calendar_months`. «Добавить в календарь» — разовый файл .ics.
+{% endcomment %}
+{% block title %}Календарь олимпиад {{ season.year }}{% endblock %}
+{% block main_class %}o2-main{% endblock %}
+{% block olymp_content %}
+<div class="o2 o2-cal">
+  <nav class="o2-crumbs" aria-label="Хлебные крошки"><a href="{% url 'olympiads:list' %}">Олимпиады</a> / <span>Календарь</span></nav>
+  <h1 class="o2-h1 o2-mt12">Календарь олимпиад {{ season.year }}</h1>
+
+  <div class="o2-cal__bar">
+    <nav class="o2-seg" aria-label="Какие олимпиады показать">
+      <a href="?season={{ season.year|urlencode }}" aria-current="{% if not only_mine %}page{% else %}false{% endif %}">Все олимпиады</a>
+      {% if user.is_authenticated %}<a href="?season={{ season.year|urlencode }}&amp;mine=1" aria-current="{% if only_mine %}page{% else %}false{% endif %}">Только мои</a>{% else %}<a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" aria-current="false">Только мои</a>{% endif %}
+    </nav>
+    {% if season.seasons|length > 1 %}
+    <select class="o2-sel o2-sel--pill" data-o2-go aria-label="Сезон">{% for y in season.seasons %}<option value="?season={{ y|urlencode }}{% if only_mine %}&amp;mine=1{% endif %}"{% if y == season.year %} selected{% endif %}>Сезон {{ y }}</option>{% endfor %}</select>
+    {% endif %}
+    <a class="o2-btn o2-btn--sec o2-cal__ics" href="{% url 'olympiads:calendar_ics' %}?season={{ season.year|urlencode }}{% if only_mine %}&amp;mine=1{% endif %}" download>{% include 'olympiads/v2/_ico.html' with name='cal' %}Добавить в календарь</a>
+  </div>
+
+  {% if user.is_authenticated %}
+  <section class="o2-cal__mine" aria-labelledby="o2-mine-h">
+    <h2 class="o2-cal__mine-t" id="o2-mine-h">Мои олимпиады</h2>
+    <div class="o2-cal__chips">{% for c in all_chips %}<form method="post" action="{% url 'olympiads:follow' c.olympiad.slug %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">{% if c.on %}<input type="hidden" name="action" value="remove">{% endif %}<button type="submit" class="o2-cal__chip{% if c.on %} is-on{% endif %}" aria-pressed="{% if c.on %}true{% else %}false{% endif %}">{{ c.name }}</button></form>{% endfor %}</div>
+  </section>
+  {% endif %}
+
+  {% for mo in cal.months %}
+  <section class="o2-cal__mo" aria-labelledby="mo-{{ forloop.counter }}">
+    <h2 class="o2-h3" id="mo-{{ forloop.counter }}">{{ mo.title }}</h2>
+    <ul class="o2-cal__list">
+      {% for r in mo.rows %}
+      <li class="o2-cal__row{% if r.soft %} o2-cal__row--soft{% endif %}">
+        <span class="o2-cal__date">{{ r.date }}{% if r.soft %}<small class="o2-cal__soft">{{ r.hint }}</small>{% endif %}</span>
+        <a class="o2-cal__who" href="{% url 'olympiads:detail' r.olympiad.slug %}">{% include 'olympiads/v2/_plate.html' with logo=r.logo size='cal' %}<span><b>{{ r.name }}</b><span>{{ r.what }}</span></span></a>
+        <span class="o2-cal__tag">{% if r.reg %}<span class="o2-pill o2-pill--org">Регистрация</span>{% endif %}{% if r.followed %}<span class="o2-pill o2-pill--mid">Моя</span>{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% empty %}
+  <div class="o2-cal__empty">{% if only_mine %}У выбранных олимпиад пока нет объявленных дат. Добавьте ещё олимпиады или посмотрите все.{% else %}В этом сезоне впереди пока нет объявленных дат.{% endif %}</div>
+  {% endfor %}
+
+  {% if cal.undated %}
+  <div class="o2-cal__notes">
+    {% if cal.undated %}<p>Даты пока не объявлены: {{ cal.undated|join:", " }}.</p>{% endif %}
+  </div>
+  {% endif %}
+  {% if cal.past_rows %}
+  <details class="o2-cal__past">
+    <summary>Прошедшие этапы: {{ cal.past_rows|length }}</summary>
+    <ul class="o2-cal__list">{% for r in cal.past_rows %}<li class="o2-cal__row"><span class="o2-cal__date">{{ r.date }}</span><a class="o2-cal__who" href="{% url 'olympiads:detail' r.olympiad.slug %}">{% include 'olympiads/v2/_plate.html' with logo=r.logo size='cal' %}<span><b>{{ r.name }}</b><span>{{ r.what }}</span></span></a><span class="o2-cal__tag"></span></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</div>
+{% include 'olympiads/v2/_js.html' %}
+{% endblock %}

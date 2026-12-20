@@ -116,6 +116,17 @@ class ProblemPageTests(TestCase):
         self.assertIn('Ответ: <b class="math-content">7</b>', html)
         self.assertNotIn('id="sol-btn"', self.client.get(_url(self.p_bare)).content.decode())
 
+    def test_short_solution_with_answer_label_is_not_doubled(self):
+        """Аудит 19.12 (задача 29970): решение «Ответ: Первый игрок» стало ответом
+        и показывалось как «Ответ: Ответ: Первый игрок»."""
+        self.client.force_login(make_user('sol_label'))
+        problem = make_problem('Игра с камнями: кто выигрывает?', title='Камни',
+                               solution='Ответ: Первый игрок')
+        html = self.client.post(reverse('catalog:api_solution', args=[problem.pk]), '{}',
+                                content_type='application/json').json()['html']
+        self.assertIn('Ответ: <b class="math-content">Первый игрок</b>', html)
+        self.assertNotIn('Ответ: Ответ', html)
+
     def test_solution_needs_soft_confirmation_before_reveal(self):
         self.client.force_login(make_user('sol_confirm'))
         html = self.client.get(_url(self.p_named)).content.decode()
@@ -137,7 +148,10 @@ class ProblemPageTests(TestCase):
     def test_test_options_are_playable_tiles(self):
         """Этап 7: варианты теста — кнопки игры, а не статичные плитки."""
         html = self.client.get(_url(self.p_test)).content.decode()
-        self.assertEqual(html.count('aria-pressed="false"'), 3)
+        # Считаются только варианты: с PR 19 в шапке есть ещё кнопка снегопада.
+        self.assertEqual(html.count('data-l="а" aria-pressed="false"')
+                         + html.count('data-l="б" aria-pressed="false"')
+                         + html.count('data-l="в" aria-pressed="false"'), 3)
         self.assertIn('<span class="opt-l">а</span>', html)
         centre = html.split('id="stol-help"')[0]
         self.assertEqual(centre.count('Показать ответ'), 1)

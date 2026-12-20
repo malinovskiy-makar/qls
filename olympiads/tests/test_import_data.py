@@ -166,6 +166,49 @@ class IdempotencyTests(ImportTestCase):
         self.assertEqual(UniversityProgram.objects.count(), 0)
 
 
+class UnstagedEventTests(ImportTestCase):
+    """Аудит 19.12: событие без этапа, разложенное файлом по этапам, уходит.
+
+    У Колокольникова был один «тур 24.01–25.04» без этапа; файл дал три
+    этапа. Без уборки старая полоса стояла бы в календаре рядом с новыми.
+    """
+
+    def _stages(self):
+        self.write('stages.jsonl', [
+            dict(slug='vs', code='a', name='Первый', order=1, format='online'),
+            dict(slug='vs', code='b', name='Второй', order=2, format='offline')])
+
+    def test_unstaged_event_is_replaced_by_staged_ones(self):
+        self.base()
+        self._stages()
+        self.write('events.jsonl', [dict(
+            slug='vs', academic_year='2026/27', kind='stage',
+            date_start='2027-01-24', date_end='2027-04-25',
+            date_status='confirmed', source='s1')])
+        call_command('import_olympiads_data', yes=True, verbosity=0)
+        self.write('events.jsonl', [
+            dict(slug='vs', academic_year='2026/27', kind='stage', stage_code='a',
+                 date_start='2027-01-24', date_status='confirmed', source='s1'),
+            dict(slug='vs', academic_year='2026/27', kind='stage', stage_code='b',
+                 date_start='2027-03-02', date_status='confirmed', source='s1')])
+        call_command('import_olympiads_data', yes=True, verbosity=0)
+        codes = sorted(e.stage.code for e in OlympiadEvent.objects.all())
+        self.assertEqual(codes, ['a', 'b'])
+
+    def test_unstaged_event_stays_while_file_keeps_it(self):
+        self.base()
+        self._stages()
+        self.write('events.jsonl', [
+            dict(slug='vs', academic_year='2026/27', kind='registration_close',
+                 date_start='2027-01-22', date_status='confirmed', source='s1'),
+            dict(slug='vs', academic_year='2026/27', kind='stage', stage_code='a',
+                 date_start='2027-01-24', date_status='confirmed', source='s1')])
+        call_command('import_olympiads_data', yes=True, verbosity=0)
+        call_command('import_olympiads_data', yes=True, verbosity=0)
+        self.assertEqual(OlympiadEvent.objects.filter(stage__isnull=True).count(), 1)
+        self.assertEqual(OlympiadEvent.objects.count(), 2)
+
+
 class MissingOlympiadTests(ImportTestCase):
     """Льгота настоящей олимпиады, которой ещё нет в olympiads.jsonl
     (06.09.2026: «Финатлон» в перечне Финуниверситета), не роняет заливку и

@@ -51,13 +51,14 @@ def counts():
     return {
         'problems': visible.count(),
         'with_solution': with_solution.count(),
-        'olympiads': Olympiad.objects.filter(is_published=True).count(),
+        # Как раздел олимпиад: заглушки не считаем (было 23 на главной при 20 в разделе, 19.12).
+        'olympiads': Olympiad.objects.filter(is_published=True, is_placeholder=False).count(),
     }
 
 
 def olympiad_names():
     """Короткие имена опубликованных олимпиад — бегущая строка блока олимпиад."""
-    return list(Olympiad.objects.filter(is_published=True)
+    return list(Olympiad.objects.filter(is_published=True, is_placeholder=False)
                 .order_by('-manual_rank', 'name_short')
                 .values_list('name_short', flat=True))
 

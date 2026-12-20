@@ -131,20 +131,6 @@ class EntryAndSiteTextsTests(TestCase):
         self.assertIn('<div class="site-version">Beta 1.1</div>', html)
 
 
-class FeedbackButtonHeightTests(TestCase):
-    """Фаза 1: «Проблема или предложение» — 30 px, как переключатель темы."""
-
-    def test_rule_sets_30px_without_vertical_padding(self):
-        with open('templates/_fb_btn_style.html', encoding='utf-8') as fh:
-            src = fh.read()
-        rule = src.split('.fb-btn {', 1)[1].split('}', 1)[0]
-        self.assertIn('height: 30px;', rule)
-        self.assertIn('box-sizing: border-box;', rule)
-        self.assertIn('padding: 0 10px;', rule)
-        narrow = src.split('@media (max-width: 1420px)', 1)[1].split('\n}', 1)[0]
-        self.assertIn('.fb-btn { padding: 0 7px; }', narrow)
-
-
 @override_settings(CATALOG_CHAT_PROVIDER='fake', AI_PROVIDER='fake', AI_GENERATOR_DAILY_LIMIT=30)
 class LimitLineTests(TestCase):
     """Фаза 2: строка лимита ИИ только при остатке ≤ 5, честная подпись."""

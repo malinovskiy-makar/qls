@@ -550,8 +550,13 @@ def _source_options(base, active, corpus):
                     str(s.id) in active['sources']) for s in rows]
 
 
-def _solution_option(base, active):
+def _solution_option(base, active, strict=True):
+    # Число у «Есть решение» считается тем же правилом, что и выдача:
+    # при strict непроверенные решения не в счёт (аудит 19.12: 1 770 у
+    # переключателя против 1 748 в выдаче).
     counted = _counted(base, active, 'has_solution').exclude(solution='')
+    if strict:
+        counted = counted.filter(solution_needs_review=False)
     return _option('1', 'Есть решение', counted.distinct().count(),
                    active['has_solution'])
 
@@ -719,7 +724,7 @@ def build(base, active, *, mode='strip', action='', hidden=(), carry=None,
     tags = _tag_options(base, active)
     sources = _source_options(base, active, corpus)
     difficulty = _difficulty_options(base, active, corpus)
-    solution = _solution_option(base, active)
+    solution = _solution_option(base, active, strict=solution_strict)
     character = _character_options(base, active, corpus)
     feature = _feature_options(base, active, corpus)
 

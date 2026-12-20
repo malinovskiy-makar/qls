@@ -6,8 +6,33 @@
 раньше, начатая попытка доступна владельцу по коду до сдачи (доступ к попытке —
 `views._get_attempt`, он видимость не спрашивает НАМЕРЕННО).
 """
+from functools import wraps
+
+from django.conf import settings
+from django.http import Http404
+
 from vp import config
 from vp.models import VPVariant
+
+
+def section_public():
+    """Открыт ли раздел посетителям (флаг `VP_SECTION_PUBLIC`, 16.12.2026)."""
+    return getattr(settings, 'VP_SECTION_PUBLIC', True)
+
+
+def section_open_for(request):
+    user = getattr(request, 'user', None)
+    return section_public() or bool(user and user.is_authenticated and user.is_staff)
+
+
+def section_gate(view):
+    """Экран раздела: при выключенном разделе посетителю — 404, персоналу — как есть."""
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if not section_open_for(request):
+            raise Http404('Раздел скрыт')
+        return view(request, *args, **kwargs)
+    return wrapped
 
 
 def visible_variants():

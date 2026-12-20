@@ -31,6 +31,21 @@ TITLE_MAX = 70
 # `$$x$$` читался бы как два пустых `$…$`.
 _RX_MATH = re.compile(r'\$\$(.+?)\$\$|\\\[(.+?)\\\]|\$(.+?)\$|\\\((.+?)\\\)', re.DOTALL)
 # Токены картинок и таблиц: страница задачи ставит на их место картинку.
+# Окружения, которые KaTeX набирает только выносной формулой. В превью
+# формула строчная, и `$\\begin{equation*}…$` давал красный сырой TeX (98 задач,
+# обход 19.12.2026). equation и multline снимаются, align и gather становятся
+# строчными aligned и gathered.
+_RX_DISPLAY_ENV = re.compile(r'\\(begin|end)\{(equation|multline|align|gather)\*?\}')
+_ENV_INLINE = {'equation': '', 'multline': '', 'align': 'aligned', 'gather': 'gathered'}
+
+
+def _inline_env(body):
+    def swap(m):
+        name = _ENV_INLINE[m.group(2)]
+        return '\\%s{%s}' % (m.group(1), name) if name else ' '
+    return _RX_DISPLAY_ENV.sub(swap, body).strip()
+
+
 _RX_TOKEN = re.compile(r'\[\[[A-Z_]+:[^\]]*\]\]')
 _RX_CMD_ARG = re.compile(r'\\[a-zA-Z]+\*?\s*\{([^{}]*)\}')
 _RX_CMD = re.compile(r'\\[a-zA-Z]+\*?')
@@ -72,7 +87,7 @@ def tex_preview(statement, limit=PREVIEW_CHARS):
         if match.start() > pos:
             pieces.append((False, _text_piece(text[pos:match.start()])))
         body = next(g for g in match.groups() if g is not None).strip()
-        pieces.append((True, '$%s$' % body))
+        pieces.append((True, '$%s$' % _inline_env(body)))
         pos = match.end()
     if pos < len(text):
         pieces.append((False, _text_piece(text[pos:])))

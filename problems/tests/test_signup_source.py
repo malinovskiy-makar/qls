@@ -429,14 +429,17 @@ class WebvisorTests(TestCase):
                 # Вошедшего Вебвизор не пишет вовсе (часть Б); класс остаётся
                 # вторым рубежом на случай, если правило когда-нибудь ослабят.
                 self.assertIn('webvisor: false', self._init_line(html))
-                chip = re.search(r'<a class="([^"]*)" href="/profile/">(.*?)</a>', html, re.S)
-                self.assertIsNotNone(chip, 'нет плашки профиля в шапке')
+                # Уголок профиля (19.12.2026): круг и меню с именем — в одной обёртке,
+                # и класс Вебвизора стоит на ней, то есть на всём, что видно в углу.
+                chip = re.search(r'<div class="([^"]*)">\s*<button type="button" class="nav-user"(.*?)</form>',
+                                 html, re.S)
+                self.assertIsNotNone(chip, 'нет уголка профиля в шапке')
                 classes = chip.group(1).split()
-                self.assertIn('nav-user', classes)
+                self.assertIn('nav-user-wrap', classes)
                 self.assertIn('ym-hide-content', classes)
                 self.assertIn(self.NAME, chip.group(2))
                 self.assertIn('ИП', chip.group(2))
-                # Имя в шапке — единственное место на странице, где оно видно.
+                # Имя в меню профиля — единственное место на странице, где оно видно.
                 self.assertEqual(html.count(self.NAME), 1)
                 self.assertNotIn(self.NAME, recorded_text(html))
 
@@ -499,14 +502,17 @@ class WebvisorTests(TestCase):
 
     def test_vp_my_attempts_list_is_hidden_header_and_tabs_stay(self):
         me = self._login('vp_moi', 'student')
-        variant = self._vp_demo_with_attempts((me, 70, 1300))
+        self._vp_demo_with_attempts((me, 70, 1300))
         html = self.client.get(reverse('vp:my')).content.decode()
         recorded = recorded_text(html)
         # Список с баллами и местами скрыт…
-        self.assertIn('в таблице · 1-е', html)
-        self.assertNotIn('в таблице', recorded)
-        self.assertIn(variant.title, html)
-        self.assertNotIn(variant.title, recorded)
+        self.assertIn('в лидерборде · <span class="vp-nowrap">1-е</span>', html)
+        self.assertNotIn('в лидерборде', recorded)
+        # Название и класс теперь отдельные узлы; оба остаются приватными.
+        self.assertIn('Официальная демоверсия', html)
+        self.assertIn('10 класс', html)
+        self.assertNotIn('Официальная демоверсия', recorded)
+        self.assertNotIn('10 класс', recorded)
         # …а шапка страницы и фильтры остаются в записи.
         self.assertIn('Мои попытки', recorded)
         self.assertIn('Все · 1', html)

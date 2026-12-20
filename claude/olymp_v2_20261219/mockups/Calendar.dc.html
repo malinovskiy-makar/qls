@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Календарь олимпиад</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&amp;family=Unbounded:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+%%THEME%%
+.seg{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:var(--sf2)}
+.seg button{min-height:40px;padding:0 16px;border:0;border-radius:10px;font:500 15px 'Golos Text',sans-serif;cursor:pointer;background:transparent;color:var(--tx2)}
+.seg button[aria-pressed="true"]{background:var(--sf);color:var(--tx);font-weight:600;box-shadow:var(--lift)}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;border:0;font:500 14px 'Golos Text',sans-serif;cursor:pointer}
+.lg{flex:none;width:68px;height:46px;border-radius:10px;display:grid;place-items:center;padding:5px 6px;box-sizing:border-box;box-shadow:inset 0 0 0 1px rgba(20,20,31,.08);overflow:hidden}
+.lg img{width:100%;height:100%;object-fit:contain}
+.row{display:grid;grid-template-columns:170px minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 18px;border-top:1px solid var(--ln)}
+@media (max-width:640px){.row{grid-template-columns:minmax(0,1fr)}}
+</style>
+</helmet>
+<div class="th {{themeClass}}">
+%%NAV%%
+<main style="max-width: 920px; margin: 0 auto; padding: 28px 24px 80px; box-sizing: border-box">
+<nav aria-label="Путь" style="font-size: 14px; color: var(--tx3)"><a href="Main.dc.html" style="text-decoration: none">Олимпиады</a> <span aria-hidden="true">/</span> Календарь</nav>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 16px">
+<h1 class="h" style="font-size: 34px">Календарь олимпиад 2026/27</h1>
+</div>
+
+<div style="margin-top: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px">
+<div class="seg" role="group" aria-label="Какие олимпиады показать"><button type="button" aria-pressed="{{allOn}}" onClick="{{showAll}}">Все олимпиады</button><button type="button" aria-pressed="{{mineOn}}" onClick="{{showMine}}">Только мои</button></div>
+<a href="#" class="btn b-sec" style="min-height: 48px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16M12 13v4M10 15h4"></path></svg>Добавить в календарь</a>
+</div>
+
+<section aria-labelledby="my-h" style="margin-top: 16px; background: var(--sf2); border-radius: 18px; padding: 16px 18px">
+<h2 id="my-h" style="margin: 0 0 12px; font-size: 16px; font-weight: 600">Мои олимпиады</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{all}}" as="a" hint-placeholder-count="10"><button type="button" class="chip" aria-pressed="{{a.on}}" onClick="{{a.toggle}}" style="background: {{a.bg}}; color: {{a.tx}}; box-shadow: {{a.ring}}; font-weight: {{a.fw}}">{{a.name}}</button></sc-for></div>
+</section>
+
+<sc-for list="{{months}}" as="mo" hint-placeholder-count="4">
+<section style="margin-top: 32px">
+<h2 class="h" style="font-size: 20px; margin-bottom: 12px">{{mo.title}}</h2>
+<div style="background: var(--sf); border-radius: 18px; box-shadow: var(--lift); overflow: hidden">
+<sc-for list="{{mo.rows}}" as="e" hint-placeholder-count="4">
+<div class="row" style="border-top-color: {{e.line}}">
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px"><span style="font: 600 16px Unbounded, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; color: {{e.dateTx}}">{{e.date}}</span><sc-if value="{{e.soft}}" hint-placeholder-val="{{false}}"><span style="background: var(--mid-sf); color: var(--mid); font-weight: 600; font-size: 12px; padding: 2px 8px; border-radius: 999px">ожидается</span></sc-if></div>
+<div style="min-width: 0; display: flex; align-items: center; gap: 14px">
+<span class="lg" style="background: {{e.plate}}; padding: {{e.pad}}"><sc-if value="{{e.logo}}" hint-placeholder-val="{{true}}"><img src="{{e.logo}}" alt="" style="object-fit: {{e.fit}}"></sc-if><sc-if value="{{e.mono}}" hint-placeholder-val="{{false}}"><span class="h" style="font-size: 15px; color: #14141F">{{e.mono}}</span></sc-if></span>
+<div style="min-width: 0"><a href="{{e.href}}" style="font-weight: 600; font-size: 16px; color: var(--tx); text-decoration: none">{{e.name}}</a><div style="color: var(--tx2); font-size: 15px; margin-top: 2px">{{e.stage}}</div></div></div>
+<sc-if value="{{e.reg}}" hint-placeholder-val="{{false}}"><span style="justify-self: start; background: var(--mid-sf); color: var(--mid); font-weight: 600; font-size: 13px; padding: 4px 10px; border-radius: 999px; white-space: nowrap">Регистрация</span></sc-if>
+<sc-if value="{{e.notReg}}" hint-placeholder-val="{{true}}"><span></span></sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+
+<sc-if value="{{nothing}}" hint-placeholder-val="{{false}}"><p style="margin-top: 32px; color: var(--tx2)">У выбранных олимпиад пока нет объявленных дат. Добавьте ещё олимпиады или посмотрите все.</p></sc-if>
+
+<p style="margin: 32px 0 0; font-size: 15px; color: var(--tx2)">Даты пока не объявлены: Кондратьевская, IEO, Колокольникова. ВолНЦ РАН в этом сезоне не проводится.</p>
+<details style="margin-top: 20px; background: var(--sf2); border-radius: 18px; padding: 0 20px">
+<summary style="cursor: pointer; padding: 16px 0; font-weight: 600">Прошедшие этапы: 42</summary>
+<div style="margin: 0 0 16px; display: flex; flex-direction: column; gap: 10px; color: var(--tx2); font-size: 15px">
+<div style="display: grid; grid-template-columns: 170px minmax(0,1fr); gap: 16px"><span>16 и 21 ноября</span><span>Высшая проба, отбор, 2 тур</span></div>
+<div style="display: grid; grid-template-columns: 170px minmax(0,1fr); gap: 16px"><span>8–14 декабря</span><span>МОШ, отборочный этап</span></div>
+<div style="display: grid; grid-template-columns: 170px minmax(0,1fr); gap: 16px"><span>Ноябрь и декабрь</span><span>ВсОШ, муниципальный этап</span></div>
+</div>
+</details>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":2300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state;
+    const A = %%ASSETS%%;
+    const LG = { vseros: [A['vseros-econ'], '#FFFFFF'], vp: [A.vp, '#FFFFFF'], mosh: [A.mosh, '#FFFFFF'], spbgu: [A.spbgu, '#FFFFFF'], dano: [A.dano, '#333333'], pleh: [A.rea, '#FFFFFF'], mis: [A['uni-fa'], '#FFFFFF'], ranepa: [A.ranepa, '#FFFFFF'], sb: [A.sb, '#1E2A4A'], och: [A.och, '#FFFFFF'], vernadsky: [A['vernadsky-icon'], '#3B6EF5', 'contain', '0'], nes: [A.nes, '#FFFFFF'] };
+    const N = { vseros: 'ВсОШ', vp: 'Высшая проба', mosh: 'МОШ', spbgu: 'СПбГУ', dano: 'DANO', pleh: 'Плехановская', mis: 'Миссия выполнима', ranepa: 'РАНХиГС', sb: 'Сибириада', och: 'Открытый чемпионат', vernadsky: 'Вернадский', nes: 'Конкурс РЭШ', kondrat: 'Кондратьевская', ieo: 'IEO', kolokolnikov: 'Колокольникова' };
+    const my = st.my || { vseros: true, vp: true, mosh: true };
+    const onlyMine = !!st.onlyMine;
+    const E = [
+      ['Декабрь 2026', '20–25 дек', 'sb', 'Первый отборочный этап, онлайн', 0],
+      ['Декабрь 2026', '22 дек – 18 янв', 'ranepa', 'Регистрация на заключительный этап', 1],
+      ['Декабрь 2026', 'до 23 дек', 'dano', 'Проектный тур заключительного этапа, срок сдачи', 0],
+      ['Январь 2027', '17 янв', 'sb', 'Второй отборочный этап', 0],
+      ['Январь 2027', 'до 20 янв', 'pleh', 'Регистрация на отборочный этап', 1],
+      ['Январь 2027', 'до 24 янв', 'pleh', 'Отборочный этап', 0],
+      ['Январь 2027', '26 янв', 'vseros', 'Региональный этап', 0],
+      ['Январь 2027', '29 янв', 'mis', 'Заключительный этап', 0],
+      ['Январь 2027', '30 янв – 11 фев', 'ranepa', 'Заключительный этап, очно', 0],
+      ['Январь 2027', '31 янв', 'spbgu', 'Заключительный этап, 8–9 класс', 0],
+      ['Февраль 2027', '5 фев', 'vp', 'Заключительный этап', 0, 1],
+      ['Февраль 2027', '7 фев', 'spbgu', 'Заключительный этап, 10–11 класс', 0],
+      ['Февраль 2027', 'до 8 фев', 'vernadsky', 'Регистрация', 1],
+      ['Февраль 2027', '14 фев', 'mosh', 'Заключительный этап, экономика', 0, 1],
+      ['Февраль 2027', 'фев – мар', 'pleh', 'Заключительный этап', 0, 1],
+      ['Февраль 2027', 'фев – мар', 'nes', 'Отборочный этап, по прошлому сезону', 0, 1],
+      ['Февраль 2027', '26 фев – 1 мар', 'sb', 'Финал', 0],
+      ['Февраль 2027', '27 фев', 'mosh', 'Заключительный этап, финансовая грамотность', 0],
+      ['Февраль 2027', '28 фев', 'vernadsky', 'Отборочный этап', 0],
+      ['Март 2027', '17–24 мар', 'vseros', 'Заключительный этап, Москва', 0],
+      ['Апрель 2027', '3 апр', 'vernadsky', 'Заключительный этап', 0],
+      ['Апрель 2027', '18 апр', 'och', 'Открытый чемпионат школ по экономике', 0],
+      ['Май 2027', 'май', 'nes', 'Финал, по прошлому сезону', 0, 1]
+    ].filter(e => !onlyMine || my[e[2]]);
+    const months = [];
+    E.forEach(e => {
+      let m = months.find(x => x.title === e[0]);
+      if (!m) { m = { title: e[0], rows: [] }; months.push(m); }
+      const lg = LG[e[2]] || ['', '#EEF2F7'];
+      m.rows.push({ date: e[1], name: N[e[2]], stage: e[3], reg: !!e[4], notReg: !e[4], line: m.rows.length ? 'var(--ln)' : 'transparent',
+        soft: !!e[5], dateTx: e[5] ? 'var(--tx2)' : 'var(--tx)', logo: lg[0], plate: lg[1], fit: lg[2] || 'contain', pad: lg[3] || '5px 6px', mono: lg[0] ? '' : N[e[2]][0],
+        href: e[2] === 'vp' ? 'OlympiadVP.dc.html' : 'Olympiad.dc.html' });
+    });
+    const setMy = (k, v) => this.setState({ my: Object.assign({}, my, { [k]: v }) });
+    return {
+      themeClass: this.props.dark ? 'dark' : '',
+      allOn: onlyMine ? 'false' : 'true', mineOn: onlyMine ? 'true' : 'false',
+      showAll: () => this.setState({ onlyMine: false }), showMine: () => this.setState({ onlyMine: true }),
+      mine: Object.keys(N).filter(k => my[k]).map(k => ({ name: N[k], remove: () => setMy(k, false) })),
+      picking: st.pick !== false, pickOpen: st.pick !== false ? 'true' : 'false', togglePick: () => this.setState({ pick: st.pick === false }),
+      all: Object.keys(N).map(k => ({ name: N[k], on: my[k] ? 'true' : 'false', fw: my[k] ? '600' : '500',
+        bg: my[k] ? 'var(--acc)' : 'var(--sf)', tx: my[k] ? 'var(--on-acc)' : 'var(--tx)', ring: my[k] ? 'none' : 'inset 0 0 0 1px var(--ln2)',
+        toggle: () => setMy(k, !my[k]) })),
+      months, nothing: months.length === 0
+    };
+  }
+}
+</script>
+</body>
+</html>

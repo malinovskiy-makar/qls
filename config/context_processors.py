@@ -91,7 +91,13 @@ def _menu(request):
     # ⚠️ МЕТКА NEW ГАСНЕТ САМА ПО `vp.config.NEW_BADGE_UNTIL`, ОТДЕЛЬНО ОТ СЕЗОННОСТИ ПУНКТА:
     # оставят пункт после тура — «новое» вместе с ним не останется. Подпись «Тренажёр ВП», а не
     # «Высшая проба»: слово «тренажёр» говорит, что внутри можно решать (решение 22.09.2026).
-    add('/vp/', 'Тренажёр ВП', is_new=timezone.localdate() < NEW_BADGE_UNTIL, namespace='vp')
+    # ⚠️ 19.12.2026 (комментарий владельца «скрыть вп раздел»): при выключенном разделе пункта
+    # нет ни у кого, и у персонала тоже. Персонал по-прежнему открывает `/vp/` по адресу
+    # (`section_gate`), но в шапке раздела не видит — шапка у всех одна, как на бою.
+    from vp.visibility import section_public
+    if section_public():                # VP_SECTION_PUBLIC=0 — пункта нет (16.12.2026)
+        add('/vp/', 'Тренажёр ВП', is_new=timezone.localdate() < NEW_BADGE_UNTIL,
+            namespace='vp')
     add('/calc2/', 'Графики', path_has='calc2')
     add('/game/', 'Wecon Rush', path_has='/game/')
 
@@ -115,6 +121,15 @@ def _avatar_url(user):
     return '/profile/avatar/%d/?v=%d' % (user.pk, stamp)
 
 
+def newyear_on(today=None):
+    """Идёт ли новогодний сезон: настройка NEWYEAR_THEME, при auto — 20.12–14.01."""
+    mode = getattr(settings, 'NEWYEAR_THEME', 'auto')
+    if mode in ('on', 'off'):
+        return mode == 'on'
+    today = today or timezone.localdate()
+    return (today.month == 12 and today.day >= 20) or (today.month == 1 and today.day <= 14)
+
+
 def site_meta(request):
     """Версия сайта, меню шапки и плашка пользователя."""
     user = getattr(request, 'user', None)
@@ -129,6 +144,7 @@ def site_meta(request):
         # плашки разбор бага легко пойдёт не по тому сайту.
         'site_env': settings.SITE_ENV,
         'site_build': settings.SITE_BUILD,
+        'newyear': newyear_on(),
         'nav_items': _menu(request),
         'nav_user_initials': _initials(user) if authed else '',
         'nav_user_name': (user.get_full_name() or user.get_username()) if authed else '',

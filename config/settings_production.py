@@ -244,3 +244,10 @@ SMART_SEARCH_CORPUS_DISK_CACHE = (
 # EMAIL_HOST и ключа не пустит сайт подняться (проверка mail.E001).
 MAIL_ENABLED = (os.environ.get('MAIL_ENABLED', '0').strip().lower()
                 in ('1', 'true', 'yes', 'on'))
+
+
+# Заглушка ИИ на боевых настройках (dev и бой) включена по умолчанию — решение
+# Макара 19.12.2026: сначала проверить сайт без ИИ, ИИ-помощника включить
+# отдельно. ⚠️ Чтобы вернуть на бою чат беты, нужна строка AI_PLACEHOLDER=0
+# в .env. Подробности — config/settings.py рядом с CATALOG_CHAT_PROVIDER.
+AI_PLACEHOLDER = os.environ.get('AI_PLACEHOLDER', '1').strip() == '1'

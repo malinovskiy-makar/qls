@@ -16,11 +16,11 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
 from legal.guards import ai_consent_missing, ai_consent_required
-from problems import problem_types
+from problems import email_codes, problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
-from . import attachments, attempts, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
+from . import attachments, attempts, calc2_link, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
 )
@@ -864,6 +864,9 @@ def source_url(ref):
     return ''
 
 
+_ANSWER_LABEL = re.compile(r'^\s*ответ\s*:\s*', re.IGNORECASE)
+
+
 def _norm_answer(text):
     return re.sub(r'[\s$,.;:]+', '', (text or '').casefold())
 
@@ -888,6 +891,10 @@ def _solution_block(problem, parts):
         if not answer:
             answer = solution
         solution = ''
+    # Аудит 19.12 (задача 29970): решение «Ответ: Первый игрок» стало ответом,
+    # и шаблон, сам пишущий «Ответ:», показывал «Ответ: Ответ:». Подпись снимаем
+    # при показе, данные не трогаем.
+    answer = _ANSWER_LABEL.sub('', answer)
     part_rows = []
     for part in parts:
         part_solution = '' if problem.solution_needs_review else (part.solution or '').strip()
@@ -1591,6 +1598,7 @@ def _problem_context(request, problem):
         'show_how':     show_how,
         'ai_available': ai_available,
         'chat_available': chat_available,
+        'ai_placeholder': settings.AI_PLACEHOLDER,
         # Нет согласия на помощника → панель показывает его вместо поля ввода.
         'ai_consent':   not ai_consent_missing(request.user),
         'hint_total':   hint_total,
@@ -1621,6 +1629,8 @@ def _problem_context(request, problem):
             {'next': reverse('catalog:problem_detail', args=[problem.pk])})),
         'register_next_url': '%s?%s' % (reverse('register'), urlencode(
             {'next': reverse('catalog:problem_detail', args=[problem.pk])})),
+        # Приглашение описывает регистрацию как она есть: с почтой — код из письма (аудит 19.12).
+        'mail_on':      email_codes.mail_enabled(),
         # Лестница пуста, только пока человек ничем не пользовался. Реплики чата
         # тоже в счёт (24.09.2026): у кого разговор уже есть, стартовый блок не
         # мелькает до прихода истории.
@@ -1629,6 +1639,9 @@ def _problem_context(request, problem):
         'teacher_assignments': _teacher_assignments(request), 'is_tutor': _is_tutor(request.user),
         # Как эту задачу решают в игре (строка под условием и в тесте).
         'game_stat':    _game_stat(problem.pk),
+        # «Построить в «Графиках»»: модель по каноническим тегам (ADR 0145),
+        # из уже загруженных тегов и тем, без запросов.
+        'calc2_links':  calc2_link.links_for(problem.pk, tags, topics),
     }
 
 
@@ -2270,7 +2283,9 @@ def _map_stats():
 
 def _map_context():
     """Дерево разделов и числа шапки карты тем — для партиала `_stol_map.html`."""
-    text, _etag = _topic_map_payload()
+    # Числа дерева — живые (задач каталога), как в подсказке узла и в
+    # фильтрах; статичные числа справочника давали 1 365 против 180 (аудит 19.12).
+    text, _etag = map_numbers.live_payload(*_topic_map_payload())
     data = json.loads(text)
     themes = [n for n in data['nodes'] if n['k'] == 'theme']
     tags = [n for n in data['nodes'] if n['k'] == 'tag']
@@ -2284,10 +2299,9 @@ def _map_context():
     # клиенте пришлось бы держать вторую копию справочника и собирать те же
     # строки при каждом раскрытии.
     #
-    # ⚠️ ЧИСЛО РЯДОМ СО СТРОКОЙ — ЭТО ЧИСЛО ЗАДАЧ, А НЕ ЧИСЛО ДЕТЕЙ. У темы
-    # оно есть не всегда (складывается из счётчиков её тегов, а те заданы у
-    # 180 из 343), и тогда вместо него ставится прочерк — канон 2.3:
-    # отсутствие числа это прочерк и причина, а не пустое место.
+    # ⚠️ ЧИСЛО РЯДОМ СО СТРОКОЙ — ЭТО ЧИСЛО ЗАДАЧ КАТАЛОГА (`c` из
+    # map_numbers), а не число детей. Узла нет в базе (`c` = None) — прочерк
+    # и причина (канон 2.3), ноль — честный ноль.
     sections = []
     by_n = {t['n']: t for t in themes}
     for g in data['groups']:

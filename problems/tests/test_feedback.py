@@ -387,7 +387,9 @@ class ScreenshotAccessTests(MediaTempMixin, TestCase):
 
 
 class OnEveryScreenTests(TestCase):
-    """Кнопка и кружок есть везде, где есть шапка, плюс вход и регистрация."""
+    """Кружок Telegram есть везде, где есть шапка, плюс вход и регистрация. Кнопки
+    «Проблема или предложение» в шапке и круга на входе нет с 19.12.2026: окно
+    открывает пункт меню профиля «Сообщить о проблеме» (`data-fb-open`)."""
 
     PAGES = ('/', '/catalog/', '/calc2/', '/game/', '/olympiads/',
              '/textbook/', '/login/', '/register/', '/calendar/')
@@ -395,9 +397,7 @@ class OnEveryScreenTests(TestCase):
     def test_button_and_telegram_circle_are_rendered(self):
         for url in self.PAGES:
             html = self.client.get(url).content.decode('utf-8')
-            # Проверяем ПРЕФИКС класса: на экранах входа у кнопки есть
-            # второй класс `fb-btn--onpage` (там светлый фон, не графит).
-            self.assertIn('class="fb-btn', html, url)
+            self.assertNotIn('class="fb-btn', html, url)
             self.assertIn('class="tg-fab"', html, url)
             self.assertIn('t.me/weconomics_ru', html, url)
 
@@ -469,10 +469,8 @@ class OnEveryScreenTests(TestCase):
 
     def test_hidden_from_print(self):
         html = self.client.get('/catalog/').content.decode('utf-8')
-        self.assertIn('@media print', html)
-        block = html.split('@media print', 1)[1][:200]
-        self.assertIn('.fb-btn', block)
-        self.assertIn('.tg-fab', block)
+        blocks = [b[:200] for b in html.split('@media print')[1:]]
+        self.assertTrue(any('.tg-fab' in b and '.fb-back' in b for b in blocks))
 
 
 class ScreenshotNoteScriptTests(TestCase):

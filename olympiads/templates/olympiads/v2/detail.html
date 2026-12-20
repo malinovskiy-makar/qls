@@ -1,0 +1,196 @@
+{% extends 'olympiads/base_olymp.html' %}
+{% load olymp_tags %}
+{% comment %}
+Страница олимпиады в новом стиле (макет Olympiad, холст 19.12.2026). Числа —
+навигатор и services, раскладка — `olympiads/design.py`. Год и класс варианта
+переключаются адресом (`?stage=&season=&grade=#variants`) и работают без JS.
+Комментарии владельца на холсте 19.12: пояснения к льготам — внизу страницы
+свёрнутыми; подписи под графиком нет; порогов дипломов без данных не
+показываем вовсе.
+{% endcomment %}
+{% block title %}{{ olympiad.name_short }}{% endblock %}
+{% block main_class %}o2-main{% endblock %}
+{% block olymp_content %}
+<div class="o2 o2-olymp">
+  <nav class="o2-crumbs" aria-label="Путь"><a href="{% url 'olympiads:list' %}">Олимпиады</a> <span aria-hidden="true">/</span> {{ olympiad.name_short }}</nav>
+
+  <header class="o2-ohead">
+    <div class="o2-ohead__logo">{% include 'olympiads/v2/_plate.html' with logo=o2_logo size='head' %}</div>
+    <div class="o2-ohead__tx">
+      <div class="o2-ohead__t"><h1 class="o2-h1 o2-h1--xl">{{ olympiad.name_short }}</h1>{% include 'olympiads/v2/_star.html' with big=True %}</div>
+      <p class="o2-ohead__full">{{ olympiad.name_full }}</p>
+      {% if olympiad.organizer %}<p class="o2-ohead__lead">Проводит {{ olympiad.organizer }}.{% if admission and admission.law %} Диплом заключительного этапа даёт поступление на экономику без экзаменов.{% endif %}</p>{% endif %}
+      {% if olympiad.official_url %}<a class="o2-btn o2-btn--sec o2-btn--s o2-ohead__site" href="{{ olympiad.official_url }}" target="_blank" rel="noopener">Сайт олимпиады{% include 'olympiads/v2/_ico.html' with name='right' size='s' %}</a>{% endif %}
+    </div>
+  </header>
+
+  <dl class="o2-facts">
+    <div class="o2-fact"><dt>Уровень олимпиады</dt><dd>{{ level_fact }}</dd></div>
+    {% if grades_fact %}<div class="o2-fact"><dt>Классы</dt><dd>{{ grades_fact }}</dd></div>{% endif %}
+    <div class="o2-fact"><dt>Этапы</dt><dd>{{ facts.stages }} {{ facts.stages|ru_plural:"этап,этапа,этапов" }}</dd></div>
+    {% if facts.nearest %}<div class="o2-fact"><dt>Ближайший этап</dt><dd>{{ facts.nearest_name }}{% if facts.nearest.is_confirmed %}, {{ facts.nearest.display_date }}{% elif facts.nearest_when %}, {{ facts.nearest_when }} <span class="o2-pill o2-pill--mid">{{ facts.nearest_pill }}</span>{% else %} <span class="o2-pill o2-pill--mid">{{ facts.nearest.status_word }}</span>{% endif %}</dd></div>{% endif %}
+  </dl>
+
+  {% if picker %}
+  <section class="o2-sec o2-sec--l" id="variants" aria-labelledby="var-h">
+    <h2 class="o2-h2" id="var-h">Прошлые варианты</h2>
+    <div class="o2-box">
+      {% if picker.tabs|length > 1 %}
+      <nav class="o2-tabs" aria-label="Этап">{% for t in picker.tabs %}<a href="{{ t.href }}"{% if t.on %} aria-current="true"{% endif %}><span class="o2-tabs__n" aria-hidden="true">{{ t.n }}</span>{{ t.label }}</a>{% endfor %}</nav>
+      {% endif %}
+      <div class="o2-var">
+        <div class="o2-var__sub">
+          <label class="o2-sr" for="o2-season">Учебный год</label>
+          <select class="o2-sel o2-sel--pill" id="o2-season" data-o2-go>{% for s in picker.seasons %}<option value="{{ s.href }}"{% if s.on %} selected{% endif %}>{{ s.label }}</option>{% endfor %}</select>
+          {% if picker.chips|length > 1 %}<div class="o2-segchips" role="group" aria-label="Класс">{% for c in picker.chips %}<a href="{{ c.href }}" aria-current="{{ c.on|yesno:'true,false' }}">{{ c.label }}</a>{% endfor %}</div>{% endif %}
+          <noscript><span class="o2-small">Год меняется в списке и кнопкой «Показать»</span></noscript>
+        </div>
+
+        <div class="o2-var__hd">
+          <div class="o2-h3 o2-var__t">{{ picker.title }}</div>
+          <div class="o2-muted">{{ picker.meta }}</div>
+          {% if picker.variants_note %}<p class="o2-small o2-var__note">{{ picker.variants_note }}</p>{% endif %}
+        </div>
+
+        <div class="o2-tours">
+          {% for tour in picker.tours %}
+          <div class="o2-tour">
+            <div class="o2-tour__tx">
+              <div class="o2-tour__t">{% if picker.tours|length > 1 or picker.trainer %}{{ tour.label }}{% else %}Вариант{% endif %}</div>
+              <div class="o2-small">{{ tour.tasks_label }}{% if tour.max_label %}, максимум {{ tour.max_label }} {{ tour.max_score|ru_plural:"балл,балла,баллов" }}{% endif %}{% if tour.hours %}, {{ tour.hours }}{% endif %}</div>
+              {% if tour.done %}<div class="o2-mine">Вы решали: <b>{{ tour.state.score|score }} из {{ tour.state.max|score }}</b> <a href="{% url 'olympiads:training_result' olympiad.slug tour.pk %}">Разбор</a></div>{% elif tour.started %}<div class="o2-mine">Вариант начат, можно продолжить</div>{% endif %}
+              {% with pdf=tour.pdfs.tasks sol=tour.pdfs.solutions %}{% if pdf or sol %}<div class="o2-links">{% if pdf %}<a href="{{ pdf.href }}" target="_blank" rel="noopener">{% include 'olympiads/v2/_ico.html' with name='file' size='s' %}Условия, PDF</a>{% endif %}{% if sol %}<a href="{{ sol.href }}" target="_blank" rel="noopener">{% include 'olympiads/v2/_ico.html' with name='file' size='s' %}Решения и критерии, PDF</a>{% endif %}</div>{% endif %}{% endwith %}
+              {% if tour.closed_note %}<div class="o2-small">{{ tour.closed_note }}</div>{% endif %}
+            </div>
+            <div class="o2-tour__go">
+              {% if tour.started %}
+              <a class="o2-btn o2-btn--main o2-btn--l" href="{% url 'olympiads:training_take' olympiad.slug tour.pk %}">Продолжить</a>
+              {% elif tour.tasks and tour.solvable %}
+              <button type="button" class="o2-btn o2-btn--main o2-btn--l" aria-haspopup="dialog" aria-expanded="false" data-o2-pop="pop-{{ tour.pk }}">{% include 'olympiads/v2/_ico.html' with name='pen' %}{% if tour.done %}Решить ещё раз{% else %}Решать на weconomics.ai{% endif %}</button>
+              <form class="o2-pop" id="pop-{{ tour.pk }}" role="dialog" aria-label="Как решать вариант" method="post" action="{% url 'olympiads:training_start' olympiad.slug tour.pk %}" hidden>
+                {% csrf_token %}
+                <div class="o2-h3 o2-pop__t">Как будете решать?</div>
+                {% if tour.minutes %}
+                <label class="o2-opt"><input type="radio" name="timer" value="1" checked><span class="o2-opt__rd" aria-hidden="true"></span><span><b>На время, {{ tour.hours }}</b><span class="o2-small">Как на олимпиаде. Таймер не останавливается{% if tour.compares %}, в конце сравним с проходным{% endif %}.</span></span></label>
+                {% endif %}
+                <label class="o2-opt"><input type="radio" name="timer" value="0"{% if not tour.minutes %} checked{% endif %}><span class="o2-opt__rd" aria-hidden="true"></span><span><b>Без таймера</b><span class="o2-small">В своём темпе. Можно уйти и вернуться к той же задаче.</span></span></label>
+                <button type="submit" class="o2-btn o2-btn--main">Начать</button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+          {% if picker.trainer %}
+          <div class="o2-tour">
+            <div class="o2-tour__tx"><div class="o2-tour__t">2 тур</div><div class="o2-small">Задачи с кратким ответом, онлайн. Варианты 2 тура собраны в отдельном тренажёре.</div></div>
+            <div class="o2-tour__go"><a class="o2-btn o2-btn--main o2-btn--l" href="{% url 'vp:index' %}">Решать в тренажёре ВП</a></div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if ben_rows %}
+  <section class="o2-sec o2-sec--l" id="benefits" aria-labelledby="ben-h">
+    <h2 class="o2-h2" id="ben-h">Льготы при поступлении</h2>
+    <div class="o2-box o2-tblwrap">
+      <table class="o2-tbl">
+        <thead><tr><th>Программа</th><th class="o2-tbl__c">Победителю</th><th class="o2-tbl__c">Призёру</th><th class="o2-tbl__e">ЕГЭ для подтверждения</th></tr></thead>
+        <tbody>
+        {% for b in ben_rows %}
+          <tr>
+            <td><div class="o2-prog">{% if b.logos %}<span class="o2-prog__logos">{% for l in b.logos %}<span class="o2-unilogo"><img src="{{ l.src }}" alt="{{ l.alt }}" loading="lazy"></span>{% endfor %}</span>{% endif %}<span><span class="o2-prog__t">{{ b.prog }}</span><span class="o2-small o2-block">{{ b.uni }}</span></span></div></td>
+            <td data-k="Победителю"><span class="o2-pill{% if b.winner.1 %} o2-pill--{{ b.winner.1 }}{% endif %}">{{ b.winner.0 }}</span></td>
+            <td data-k="Призёру"><span class="o2-pill{% if b.prize.1 %} o2-pill--{{ b.prize.1 }}{% endif %}">{{ b.prize.0 }}</span></td>
+            <td data-k="ЕГЭ"{% if b.ege_soft %} class="o2-muted"{% endif %}>{{ b.ege }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if admission.note %}<p class="o2-small o2-note-link"><a href="#notes">Как читать льготы</a></p>{% endif %}
+  </section>
+  {% endif %}
+
+  {% if flow %}
+  <section class="o2-sec o2-sec--l" id="stages" aria-labelledby="st-h">
+    <h2 class="o2-h2" id="st-h">Этапы</h2>
+    <ol class="o2-flow" style="--n: {{ flow|length }};">
+      {% for n in flow %}
+      <li class="o2-flow__i{% if n.now %} is-now{% elif n.before %} is-past{% endif %}">
+        <div class="o2-flow__hd"><span class="o2-flow__n" aria-hidden="true">{{ n.n }}</span><span class="o2-h3">{{ n.name }}</span></div>
+        {% if n.when %}<div class="o2-flow__w">{{ n.when }}{% if n.soft %} <span class="o2-pill o2-pill--mid">{{ n.pill }}</span>{% endif %}</div>{% endif %}
+        {% if n.note %}<div class="o2-small o2-flow__note">{{ n.note }}</div>{% endif %}
+        {% if n.pts or n.regional or n.law %}<ul class="o2-flow__pts">{% for p in n.pts %}<li>{{ p }}</li>{% endfor %}{% if n.regional %}<li>Формат свой в каждом регионе</li>{% endif %}{% if n.law %}<li>Льготу даёт только диплом этого этапа</li>{% endif %}</ul>{% endif %}
+        {% if n.now %}<span class="o2-sr">Ближайший этап</span>{% endif %}
+        {% if not forloop.last %}<span class="o2-flow__ar" aria-hidden="true">{% include 'olympiads/v2/_ico.html' with name='arrow' %}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  {% if pass_panels %}
+  <section class="o2-sec o2-sec--l" id="scores" aria-labelledby="pass-h">
+    <div class="o2-sechd o2-sechd--l"><h2 class="o2-h2" id="pass-h">Проходной на заключительный</h2>
+      {% if pass_panels|length > 1 %}<div class="o2-seg" role="group" aria-label="Класс">{% for p in pass_panels %}<button type="button" data-o2-seg="pass" data-key="{{ p.grade }}" aria-pressed="{{ p.first|yesno:'true,false' }}">{{ p.grade }} класс</button>{% endfor %}</div>{% endif %}
+    </div>
+    <div class="o2-box o2-chart">
+      {% for p in pass_panels %}
+      <div class="o2-bars" role="img" aria-label="{{ p.aria }}" data-o2-pane="pass" data-key="{{ p.grade }}"{% if not p.first %} hidden{% endif %}>
+        <div class="o2-bars__plot">{% for b in p.bars %}<div class="o2-bar{% if b.last %} is-last{% endif %}"><span class="o2-bar__v">{{ b.v }}<span>/{{ b.max }}</span></span><span class="o2-bar__c" style="height: {{ b.h }}px;">{{ b.pct }}%</span></div>{% endfor %}</div>
+        <div class="o2-bars__x">{% for b in p.bars %}<span>{{ b.year }}</span>{% endfor %}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% if pass_note %}<p class="o2-chart__note">{{ pass_note }}</p>{% endif %}
+  </section>
+  {% endif %}
+
+  {% if dip_panels %}
+  <section class="o2-sec o2-sec--l" id="diplomas" aria-labelledby="dip-h">
+    <div class="o2-sechd o2-sechd--l"><h2 class="o2-h2" id="dip-h">Баллы на диплом</h2>
+      {% if dip_panels|length > 1 %}<div class="o2-seg" role="group" aria-label="Класс">{% for p in dip_panels %}<button type="button" data-o2-seg="dip" data-key="{{ p.grade }}" aria-pressed="{{ p.first|yesno:'true,false' }}">{% if p.grade %}{{ p.grade }} класс{% else %}Все классы{% endif %}</button>{% endfor %}</div>{% endif %}
+    </div>
+    <div class="o2-box o2-chart">
+      <div class="o2-leg"><span><i class="o2-leg__i o2-leg__i--win"></i>Победитель</span><span><i class="o2-leg__i o2-leg__i--prize"></i>Призёр</span><span class="o2-leg__r">Заключительный этап, баллы</span></div>
+      {% for p in dip_panels %}
+      <div class="o2-dl" data-o2-pane="dip" data-key="{{ p.grade }}"{% if not p.first %} hidden{% endif %}>
+        {% for y in p.years %}<div class="o2-dl__y">{{ y.year }}</div><div class="o2-trk" role="img" aria-label="{{ y.year }}: победитель от {{ y.win|default:'нет данных' }}, призёр от {{ y.prize|default:'нет данных' }} из {{ y.max }}">{% if y.prize %}<span class="o2-trk__p" style="left: {{ y.prize_x }}%;">{{ y.prize }}</span>{% endif %}{% if y.win %}<span class="o2-trk__w" style="left: {{ y.win_x }}%;">{{ y.win }}</span>{% endif %}</div>{% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if olympiad.description or regions or sources or admission.note %}
+  <section class="o2-sec o2-sec--l" id="notes" aria-label="Справка">
+    {% if olympiad.description or regions or sources %}
+    <details class="o2-det">
+      <summary>Справка{% include 'olympiads/v2/_ico.html' with name='down' %}</summary>
+      <div class="o2-det__bd">
+        {% if olympiad.description %}<p>{{ olympiad.description }}</p>{% endif %}
+        {% if regions %}
+        <details class="o2-det2"><summary>Региональные координаторы, {{ regions|length }}</summary>
+          <ul class="o2-cols">{% for region in regions %}<li>{% if region.url %}<a href="{{ region.url }}" target="_blank" rel="noopener">{{ region.region_name }}</a>{% else %}{{ region.region_name }}{% endif %}</li>{% endfor %}</ul>
+        </details>
+        {% endif %}
+        {% if sources %}
+        <div><b class="o2-strong">Источники</b><ul class="o2-srcs">{% for source in sources %}<li>{% if source.url %}<a href="{{ source.url }}" target="_blank" rel="noopener">{{ source.title }}</a>{% else %}{{ source.title }} <span class="o2-small">(архив организатора, в браузере не открывается)</span>{% endif %}{% if source.publisher %}<span class="o2-small">, {{ source.publisher }}</span>{% endif %}</li>{% endfor %}</ul></div>
+        {% endif %}
+      </div>
+    </details>
+    {% endif %}
+    {% if admission.note %}
+    <details class="o2-det">
+      <summary>Как читать льготы{% include 'olympiads/v2/_ico.html' with name='down' %}</summary>
+      <div class="o2-det__bd"><p>{{ admission.title }}. {{ admission.note }}</p>{% if ben_year %}<p>Условия из правил приёма {{ ben_year }} года. «Без экзаменов» значит на бюджет без вступительных испытаний. «От 75» значит, что балл ЕГЭ по этому предмету нужен не ниже 75, иначе льгота не действует.</p>{% endif %}</div>
+    </details>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% include 'olympiads/v2/_js.html' %}
+{% endblock %}

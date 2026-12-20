@@ -163,6 +163,8 @@ function mount(el, options) {
   var ds = el.dataset || {};
   if (ds.tmapPreviewData) opt.dataUrl = ds.tmapPreviewData;
   if (ds.tmapPreviewHref) opt.href = ds.tmapPreviewHref;
+  /* Крупность облака атрибутом (главная, 19.12.2026): data-tmap-preview-zoom="1.4". */
+  if (ds.tmapPreviewZoom && +ds.tmapPreviewZoom > 0) opt.zoom = +ds.tmapPreviewZoom;
   if (el.tagName === 'A' && el.getAttribute('href')) opt.href = el.getAttribute('href');
   if (options) for (k in options) opt[k] = options[k];
 

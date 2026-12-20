@@ -16,6 +16,11 @@
 
 Приложение НИЧЕГО не пишет в `problems`. Связь с банком задач — только на
 чтение, через `problems.OlympiadRef.olympiad_slug`.
+
+⚠️ С 30.10.2026 у комплекта из пакета олимпиад есть состав —
+`OlympiadVariantItem`: позиция комплекта ссылается на задачу банка
+(`Problem`), сами тексты заданий живут в банке, а не здесь (решение
+владельца 30.10 «задания пакета едут в банк скрытыми», ADR 0169).
 """
 from datetime import date
 
@@ -547,11 +552,27 @@ class OlympiadEvent(models.Model):
 
     @property
     def display_date(self):
-        """Как показать дату: «24 сентября, 2026» или ориентир словами."""
+        """Как показать дату: «24 сентября 2026», «17–24 марта 2027»,
+        «26 сентября – 21 ноября 2026» (короткое тире, правило сайта) или ориентир словами.
+
+        Без запятой перед годом — так даты пишут по-русски. Конец периода
+        показываем: тур «17 марта» без «–24» читался как однодневный.
+        """
         if self.date_status == self.DateStatus.CONFIRMED and self.date_start:
-            day = self.date_start
-            return '{} {}, {}'.format(
-                day.day, MONTHS_GENITIVE[day.month - 1], day.year)
+            start, end = self.date_start, self.date_end
+            if end is None or end <= start:
+                return '{} {} {}'.format(
+                    start.day, MONTHS_GENITIVE[start.month - 1], start.year)
+            if (start.year, start.month) == (end.year, end.month):
+                return '{}–{} {} {}'.format(
+                    start.day, end.day, MONTHS_GENITIVE[end.month - 1], end.year)
+            if start.year == end.year:
+                return '{} {} – {} {} {}'.format(
+                    start.day, MONTHS_GENITIVE[start.month - 1],
+                    end.day, MONTHS_GENITIVE[end.month - 1], end.year)
+            return '{} {} {} – {} {} {}'.format(
+                start.day, MONTHS_GENITIVE[start.month - 1], start.year,
+                end.day, MONTHS_GENITIVE[end.month - 1], end.year)
         return self.approx_text
 
     @property
@@ -790,7 +811,10 @@ class OlympiadVariant(models.Model):
         OlympiadStage, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='variants', verbose_name='Этап',
     )
-    year = models.PositiveSmallIntegerField('Год')
+    # ⚠️ Год может быть неизвестен: в пакете олимпиад 30.10 есть комплект
+    # без сезона (`vseros-regional-unknown-ru-all-all`). Выдумывать ему год
+    # нельзя — по году строится сетка «этап × сезон».
+    year = models.PositiveSmallIntegerField('Год', null=True, blank=True)
     grade = models.PositiveSmallIntegerField('Класс', null=True, blank=True)
     variant_label = models.CharField('Вариант', max_length=100, blank=True)
     problem_count = models.PositiveSmallIntegerField(
@@ -821,6 +845,86 @@ class OlympiadVariant(models.Model):
         FactSource, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='variants', verbose_name='Источник',
     )
+
+    # --- Поля пакета олимпиад (olympiads_20261029, ADR 0169) --------------
+    # ⚠️ `kit_key` — КЛЮЧ ИДЕМПОТЕНТНОСТИ комплекта, `kit_id` пакета как
+    # есть. Естественный ключ (олимпиада, сезон, этап, тур, класс, вариант)
+    # не годится: в пакете шесть комплектов совпадают по нему целиком.
+    # NULL — комплект заведён не из пакета (12 прежних, демонстрационные).
+    kit_key = models.CharField(
+        'Ключ комплекта в пакете', max_length=100, null=True, blank=True,
+        unique=True)
+    # Учебный год строкой «2022/23»; год `year` — год конца сезона.
+    season = models.CharField('Сезон', max_length=10, blank=True)
+    # ⚠️ Тур СТРОКОЙ, как в пакете: «1», «2», «test», «problems», «essay»,
+    # «tur1». Приведение к числу потеряло бы «test» и «essay», а русская
+    # подпись — дело шаблона.
+    tour = models.CharField('Тур', max_length=20, blank=True)
+    # Исходная строка класса («10-11», «all», пусто) — для подписи комплекта.
+    # По какому классу комплект ищется — `OlympiadVariantGrade`.
+    grade_raw = models.CharField('Класс (как в источнике)', max_length=20,
+                                 blank=True)
+    subject = models.CharField('Предмет', max_length=60, blank=True)
+    region_code = models.CharField('Код региона', max_length=10, blank=True)
+    region_name = models.CharField('Регион', max_length=200, blank=True)
+    reference_version = models.CharField('Версия эталона', max_length=20,
+                                         blank=True)
+    # Известные пропуски: на странице источника есть задания, которых нет
+    # в эталоне. Непустой список — на экране плашка «вариант неполный».
+    open_issues = models.JSONField('Известные пропуски', default=list,
+                                   blank=True)
+
+    class Visibility(models.TextChoices):
+        PUBLISHED = 'published', 'Показывается'
+        HIDDEN = 'hidden', 'Скрыт'
+
+    # ⚠️ Скрыт — например, все задания комплекта «под вопросом» (8 в пакете
+    # 30.10). Прежние 12 комплектов получают «показывается»: так они и
+    # показывались до этого поля.
+    visibility = models.CharField(
+        'Видимость', max_length=10, choices=Visibility.choices,
+        default=Visibility.PUBLISHED, db_index=True)
+
+    # --- Счётчики комплекта (миграция 0010) -------------------------------
+    # ⚠️ СНИМАЮТСЯ С ПАКЕТА ПРИ ИМПОРТЕ, а не считаются по позициям. Навигатор
+    # выводит разом все комплекты, и пересчёт по `items` на каждое открытие
+    # страницы был бы расточителен; к тому же позиций у комплекта может не
+    # быть вовсе (задания пакета в банк едут отдельной волной). Меняет их
+    # только импорт: тот же пакет — те же числа.
+    tasks_total = models.PositiveIntegerField('Заданий всего', default=0)
+    tasks_clean = models.PositiveIntegerField('Заданий чистых', default=0)
+    tasks_flagged = models.PositiveIntegerField(
+        'Заданий под вопросом', default=0)
+    # Эталон ответа — непустой `answer` ИЛИ непустой ключ теста. Не разбор.
+    tasks_with_answer = models.PositiveIntegerField(
+        'Заданий с эталоном ответа', default=0)
+    tasks_with_solution = models.PositiveIntegerField(
+        'Заданий с решением', default=0)
+    tasks_with_criteria = models.PositiveIntegerField(
+        'Заданий с критериями', default=0)
+    # Комплекта нет в последнем пакете. НЕ удаляется: на нём могут висеть
+    # попытки, а пропуск в пакете бывает и ошибкой сборки.
+    absent_in_last_import = models.BooleanField(
+        'Нет в последнем пакете', default=False)
+
+    # --- Повтор другого комплекта (миграция 0011, ADR 0171) ---------------
+    # ⚠️ ПОМЕТКА, А НЕ СКРЫТИЕ. Один вариант лежит в пакете по 2–3 раза:
+    # каждый источник оцифрован своим комплектом. Навигатору нужен один вход
+    # на вариант, поэтому повтор ссылается на основной, но не удаляется и
+    # `visibility` не меняет — его PDF остаются дополнительными файлами.
+    # Ставит и снимает только `mark_olympiad_kit_duplicates`. Цепочек нет:
+    # ссылка всегда на корень, у которого своей ссылки нет.
+    class DuplicateKind(models.TextChoices):
+        NONE = '', 'Не повтор'
+        SOURCE = 'source', 'Тот же вариант из другого источника'
+        COMBINED = 'combined', 'Сводный файл нескольких туров'
+
+    duplicate_of = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='duplicates', verbose_name='Повтор комплекта')
+    duplicate_kind = models.CharField(
+        'Вид повтора', max_length=10, choices=DuplicateKind.choices,
+        default=DuplicateKind.NONE, blank=True)
 
     class Meta:
         verbose_name = 'Комплект заданий'
@@ -866,6 +970,200 @@ class OlympiadVariant(models.Model):
         else:
             word = 'заданий'
         return '{} {}'.format(n, word)
+
+
+class OlympiadVariantGrade(models.Model):
+    """Один класс комплекта. Диапазон «10-11» — две строки, 10 и 11.
+
+    ⚠️ Решение владельца 30.10: школьник ищет «мне в 10 класс», а не
+    «мне комплект на 10-11», поэтому комплект с диапазоном попадает и в
+    фильтр 10, и в фильтр 11, и в обе ячейки сетки. Исходная строка — в
+    `OlympiadVariant.grade_raw`. У «all» и пустого класса строк нет вовсе.
+    """
+
+    variant = models.ForeignKey(
+        OlympiadVariant, on_delete=models.CASCADE, related_name='grades',
+        verbose_name='Комплект')
+    grade = models.PositiveSmallIntegerField('Класс')
+
+    class Meta:
+        verbose_name = 'Класс комплекта'
+        verbose_name_plural = 'Классы комплектов'
+        ordering = ['variant', 'grade']
+        constraints = [
+            models.UniqueConstraint(fields=['variant', 'grade'],
+                                    name='olymp_variant_grade_uniq'),
+            # Классы школы — с 1 по 11; в пакете бывают «3-4».
+            models.CheckConstraint(condition=models.Q(grade__gte=1, grade__lte=11),
+                                   name='olymp_variant_grade_1_11'),
+        ]
+
+    def __str__(self):
+        return '{} · {} класс'.format(self.variant, self.grade)
+
+
+class OlympiadVariantFile(models.Model):
+    """Файл-источник комплекта: PDF условий, решений, критериев.
+
+    Ключ — `(variant, sha256)`: тот же файл повторным импортом не
+    перекладывается. Один PDF бывает общим у нескольких комплектов — тогда
+    у каждого своя строка с тем же `sha256`.
+    """
+
+    variant = models.ForeignKey(
+        OlympiadVariant, on_delete=models.CASCADE, related_name='files',
+        verbose_name='Комплект')
+    # Вид как в пакете: «условия», «решения+критерии», «ответы» и т. п.
+    kind = models.CharField('Что в файле', max_length=40)
+    url = models.URLField('Адрес на сайте', max_length=800, blank=True)
+    # False — файл взят с зеркала (SolveHub и т. п.), а не с сайта
+    # организатора: экран пишет об этом рядом со ссылкой.
+    official = models.BooleanField('С сайта организатора', default=True)
+    sha256 = models.CharField('SHA-256', max_length=64)
+    size = models.PositiveBigIntegerField('Размер, байт', null=True,
+                                          blank=True)
+    original_name = models.CharField('Имя файла у источника', max_length=300,
+                                     blank=True)
+    # Сам файл в томе media. Пусто — строка заведена, файл ещё не залит.
+    file = models.FileField('Файл', upload_to='olympiads/', max_length=300,
+                            blank=True)
+    # Если PDF получен конвертацией из Word — путь к Word в пакете.
+    original_path = models.CharField('Исходный Word', max_length=500,
+                                     blank=True)
+    note = models.CharField('Заметка', max_length=300, blank=True)
+    order = models.PositiveSmallIntegerField('Порядок', default=0)
+
+    class Meta:
+        verbose_name = 'Файл комплекта'
+        verbose_name_plural = 'Файлы комплектов'
+        ordering = ['variant', 'order', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['variant', 'sha256'],
+                                    name='olymp_variant_file_sha_uniq'),
+        ]
+
+    def __str__(self):
+        return '{} · {}'.format(self.variant, self.original_name or self.kind)
+
+
+class OlympiadVariantItem(models.Model):
+    """Позиция комплекта: «задание № N этого тура — вот эта задача банка».
+
+    ⚠️ ТЕКСТОВ ЗДЕСЬ НЕТ И НЕ БУДЕТ. Условие, пункты, ответ, решение и
+    рисунки живут в `Problem` (решение владельца 30.10). Здесь — только то,
+    что принадлежит ТУРУ, а не задаче: номер и порядок в комплекте, балл,
+    страницы PDF и вердикт пакета о качестве оцифровки этой позиции.
+
+    ⚠️ ПОЧЕМУ `ref_key` ЗДЕСЬ, А НЕ В `problems.OlympiadRef`. Там стоит
+    `unique(problem, event_id)`, а в пакете 238 пар «задача × комплект»
+    несут по два-три ключа (564 задания: варианты 5:1 / 5:2 / 5:3 отборочного
+    МОШ с одним текстом). В `OlympiadRef` эти ключи не помещаются, и
+    повторный импорт не узнал бы потерянные — заводил бы их заново.
+
+    ⚠️ «ПОД ВОПРОСОМ» — ПРИЗНАК ПОЗИЦИИ, А НЕ ПЯТЫЙ ПРИЗНАК ЗАДАЧИ. В
+    `Problem` четыре механизма скрытия, и пятый заводить запрещено
+    (CLAUDE.md). Импортированная задача и так скрыта до ревью; этот признак
+    говорит разделу, показывать ли позицию, а ревьюеру — с чего начинать.
+    """
+
+    class Quality(models.TextChoices):
+        CLEAN = 'clean', 'Чисто'
+        FLAGGED = 'flagged', 'Под вопросом'
+
+    variant = models.ForeignKey(
+        OlympiadVariant, on_delete=models.CASCADE, related_name='items',
+        verbose_name='Комплект')
+    # ⚠️ Ключ пакета как есть: «событие:номер» или «событие:номер:вариант».
+    # Не пересчитывать и не нормализовать (правило README пакета).
+    ref_key = models.CharField('Ключ задания в пакете', max_length=100,
+                               unique=True)
+    # ⚠️ PROTECT: задача банка, стоящая в комплекте, не удаляется молча —
+    # иначе комплект потерял бы задание, а попытки — то, что решали.
+    problem = models.ForeignKey(
+        'problems.Problem', on_delete=models.PROTECT,
+        related_name='olympiad_items', verbose_name='Задача банка')
+    number = models.CharField('Номер в туре', max_length=20, blank=True)
+    task_variant = models.CharField('Вариант задания', max_length=20,
+                                    blank=True)
+    order = models.PositiveIntegerField('Порядок в комплекте', default=0)
+    max_score = models.DecimalField('Максимум баллов', max_digits=6,
+                                    decimal_places=2, null=True, blank=True)
+    quality = models.CharField(
+        'Качество оцифровки', max_length=10, choices=Quality.choices,
+        default=Quality.CLEAN, db_index=True)
+    quality_reasons = models.JSONField('Почему под вопросом', default=list,
+                                       blank=True)
+    has_solution = models.BooleanField('Есть решение', default=False)
+    # ⚠️ ЭТАЛОН ОТВЕТА — НЕ РЕШЕНИЕ. Непустой `answer` задания или ключ теста.
+    # Режим «На время» включается именно им (решение владельца 30.10): машина
+    # проверяет ответ по эталону, а разбор нужен только для показа после
+    # сдачи. По умолчанию «нет» — забытая разметка не включит таймер там,
+    # где проверить нечем.
+    has_answer = models.BooleanField('Есть эталон ответа', default=False)
+    # ⚠️ КРИТЕРИИ — ОСНОВА ПРОВЕРКИ ИИ (решение владельца 30.10): балл за
+    # развёрнутое решение ставится по официальным критериям. Нет критериев —
+    # ученику показывается только эталонное решение, без балла.
+    has_criteria = models.BooleanField('Есть критерии', default=False)
+    # Файл-источник и страницы: {"source_file": [...], "source_pages": [...],
+    # "solution_pages": [...], "criteria_pages": [...]} — пути как в пакете.
+    pages = models.JSONField('Страницы в PDF', default=dict, blank=True)
+    # Хеш записи пакета: тот же хеш при повторном импорте — «без изменений».
+    content_hash = models.CharField('Хеш записи пакета', max_length=64,
+                                    blank=True)
+    # Задания нет в последнем пакете. Позиция НЕ удаляется: на ней могут
+    # висеть попытки, а пропуск в пакете бывает и ошибкой сборки.
+    absent_in_last_import = models.BooleanField(
+        'Нет в последнем пакете', default=False)
+    # Задание чужого тура (день 30.10, Д5): лежит в комплекте, но к этому
+    # туру не относится. Позиция НЕ удаляется (на ней могут висеть попытки),
+    # а раздел её не видит: навигатор, тренировка, счётчики. Ставит
+    # `exclude_foreign_tour_items`.
+    excluded = models.BooleanField('Не относится к туру', default=False,
+                                   db_index=True)
+    excluded_reason = models.CharField('Почему не относится', max_length=500,
+                                       blank=True)
+    created_at = models.DateTimeField('Заведена', auto_now_add=True)
+    updated_at = models.DateTimeField('Изменена', auto_now=True)
+
+    class Meta:
+        verbose_name = 'Позиция комплекта'
+        verbose_name_plural = 'Позиции комплектов'
+        ordering = ['variant', 'order', 'id']
+        indexes = [
+            models.Index(fields=['variant', 'order'],
+                         name='olymp_item_variant_order'),
+        ]
+
+    def __str__(self):
+        return self.ref_key
+
+
+class OlympiadFollow(models.Model):
+    """«Мои олимпиады»: человек отметил олимпиаду звёздочкой (ночь 30.10, Э1).
+
+    Только для вошедших: гостю звёздочка ведёт на вход, в базу он не пишет.
+    Пара «человек + олимпиада» уникальна — повторное нажатие ничего не плодит.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='olympiad_follows', verbose_name='Пользователь')
+    olympiad = models.ForeignKey(
+        Olympiad, on_delete=models.CASCADE, related_name='follows',
+        verbose_name='Олимпиада')
+    created_at = models.DateTimeField('Добавлена', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Моя олимпиада'
+        verbose_name_plural = 'Мои олимпиады'
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'olympiad'],
+                                    name='olymp_follow_uniq'),
+        ]
+
+    def __str__(self):
+        return '{} → {}'.format(self.user, self.olympiad)
 
 
 class RegionalCoordinator(models.Model):
@@ -1106,3 +1404,139 @@ class TrainingItemResult(models.Model):
     def __str__(self):
         return '#{} задача {}: {}'.format(self.attempt_id, self.problem_id,
                                           self.score)
+
+
+def _upload_path(instance, filename):
+    """Имя листа даём сами: имя файла с телефона ученика хранилищу не нужно."""
+    import uuid
+    ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else 'bin'
+    return 'olympiad_training/{}/{}.{}'.format(instance.attempt_id,
+                                                uuid.uuid4().hex, ext)
+
+
+class TrainingUpload(models.Model):
+    """Лист решения тура: фото или PDF, с компьютера или с телефона (ночь 30.10, Э5).
+
+    ⚠️ ЛИСТ ПРИНАДЛЕЖИТ ПОПЫТКЕ, а не человеку: у гостя человека нет, и
+    уборка гостевых попыток (`cleanup_training_attempts`) удаляет листы вместе
+    с файлами. Проверка файла — та же, что у вложений «Стола»
+    (`catalog.attachments.validate_upload`); EXIF снимается пересохранением.
+    """
+
+    class Source(models.TextChoices):
+        PHONE = 'phone', 'С телефона'
+        COMPUTER = 'computer', 'С компьютера'
+
+    attempt = models.ForeignKey(
+        TrainingAttempt, on_delete=models.CASCADE, related_name='uploads',
+        verbose_name='Попытка')
+    problem = models.ForeignKey(
+        'problems.Problem', on_delete=models.CASCADE,
+        related_name='olympiad_training_uploads', verbose_name='Задача')
+    file = models.FileField('Файл', upload_to=_upload_path, max_length=300)
+    page = models.PositiveSmallIntegerField('Лист', default=1)
+    source = models.CharField('Откуда', max_length=10, choices=Source.choices,
+                              default=Source.COMPUTER)
+    sha256 = models.CharField('SHA-256', max_length=64)
+    mime = models.CharField('Тип', max_length=40, blank=True)
+    created_at = models.DateTimeField('Загружен', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Лист решения тура'
+        verbose_name_plural = 'Листы решений тура'
+        ordering = ['attempt', 'problem', 'page', 'id']
+        indexes = [models.Index(fields=['attempt', 'problem'],
+                                name='olymp_upload_att_prob')]
+
+    def __str__(self):
+        return '#{} задача {} лист {}'.format(self.attempt_id, self.problem_id,
+                                             self.page)
+
+
+class PhoneUploadToken(models.Model):
+    """Пропуск телефона к ОДНОМУ заданию попытки: QR-код на экране тура (Э6).
+
+    ⚠️ Токен — `secrets.token_urlsafe(24)`, живёт 30 минут, открывает только
+    своё задание своей попытки и гаснет со сдачей попытки (и со сдачей задания
+    в режиме «Без времени»). Входа на телефоне не нужно: токен и есть пропуск,
+    поэтому он короткоживущий и ни к чему, кроме загрузки листов, не ведёт.
+    """
+
+    attempt = models.ForeignKey(
+        TrainingAttempt, on_delete=models.CASCADE, related_name='phone_tokens',
+        verbose_name='Попытка')
+    problem = models.ForeignKey(
+        'problems.Problem', on_delete=models.CASCADE,
+        related_name='olympiad_phone_tokens', verbose_name='Задача')
+    token = models.CharField('Токен', max_length=64, unique=True)
+    expires_at = models.DateTimeField('Истекает')
+    created_at = models.DateTimeField('Выдан', auto_now_add=True)
+    # Когда телефон впервые открыл страницу — «телефон подключён» на компьютере.
+    used_at = models.DateTimeField('Телефон открыл', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Пропуск телефона'
+        verbose_name_plural = 'Пропуски телефона'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return '#{} задача {}'.format(self.attempt_id, self.problem_id)
+
+
+class TrainingCheck(models.Model):
+    """Проверка решения задания тура моделью по критериям жюри (ночь 30.10, Э7).
+
+    Одна на пару «попытка + задача». Итог переносится в `TrainingItemResult`
+    (балл и `is_pending=False`); сама запись хранит разбор по критериям — его
+    показывает экран и получает чат «Оспорить оценку» (Э8).
+
+    ⚠️ `error` — модель ответила не по схеме или не прошла нашу проверку
+    (код не из списка, балл больше максимума): балла нет, страница не падает.
+    `unavailable` — модель недоступна (нет ключа, лимит, бюджет).
+    """
+
+    class Status(models.TextChoices):
+        QUEUED = 'queued', 'В очереди'
+        RUNNING = 'running', 'Проверяется'
+        DONE = 'done', 'Проверено'
+        ERROR = 'error', 'Ошибка проверки'
+        UNAVAILABLE = 'unavailable', 'Модель недоступна'
+
+    attempt = models.ForeignKey(
+        TrainingAttempt, on_delete=models.CASCADE, related_name='checks',
+        verbose_name='Попытка')
+    problem = models.ForeignKey(
+        'problems.Problem', on_delete=models.CASCADE,
+        related_name='olympiad_training_checks', verbose_name='Задача')
+    status = models.CharField('Статус', max_length=12, choices=Status.choices,
+                              default=Status.QUEUED, db_index=True)
+    score = models.DecimalField('Балл', max_digits=6, decimal_places=2,
+                                null=True, blank=True)
+    max_score = models.DecimalField('Максимум', max_digits=6, decimal_places=2,
+                                    null=True, blank=True)
+    # [{code, text, max, score, verdict, why, part}] — по критерию.
+    criteria = models.JSONField('Разбор по критериям', default=list, blank=True)
+    summary = models.TextField('Общий комментарий', blank=True)
+    transcription = models.TextField('Расшифровка фото', blank=True)
+    approximate = models.BooleanField('Оценка ориентировочная', default=False)
+    provider = models.CharField('Поставщик', max_length=40, blank=True)
+    model = models.CharField('Модель', max_length=80, blank=True)
+    cost = models.DecimalField('Стоимость, $', max_digits=10, decimal_places=6,
+                               default=0)
+    # «Отправить на проверку человеку» из чата «Оспорить оценку» (Э8).
+    human_review = models.BooleanField('Попросили человека', default=False)
+    created_at = models.DateTimeField('Создана', auto_now_add=True)
+    finished_at = models.DateTimeField('Закончена', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Проверка задания тура'
+        verbose_name_plural = 'Проверки заданий тура'
+        ordering = ['attempt', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['attempt', 'problem'],
+                                    name='uniq_training_check'),
+        ]
+
+    def __str__(self):
+        return '#{} задача {}: {}'.format(self.attempt_id, self.problem_id,
+                                         self.status)

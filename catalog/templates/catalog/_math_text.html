@@ -3,4 +3,4 @@
 Ждёт `text` и `problem` (формат текста берётся у задачи: PLAIN — автоэскейп +
 переносы, MARKDOWN — узкий рендерер `problems/rendering.py`). KaTeX ходит по
 тексту сам (`catalog/base.html`), `$$` раньше `$`.
-{% endcomment %}{% if problem.content_format == 'markdown' %}{{ text|render_markdown|render_figures:problem|safe }}{% else %}{{ text|linebreaksbr }}{% endif %}
+{% endcomment %}{% if problem.content_format == 'markdown' %}{{ text|render_markdown|render_figures:problem|safe }}{% else %}{{ text|math_linebreaksbr|safe }}{% endif %}

@@ -1,0 +1,16 @@
+{% load olymp_tags %}{% comment %}Содержимое раскрытой строки задания на экране результата: разбор ИИ по критериям, разбор жюри, «Оспорить оценку». Общий для старого и нового вида (OLYMPIADS_V2).{% endcomment %}
+        {% if row.check and row.check.status == 'done' %}
+          {% for group in row.check_parts %}
+          {% if group.part %}<div class="cr-part"><span class="om-grow">{{ group.part }})</span><span class="om-score{% if group.score == group.max %} om-score--full{% endif %}">{{ group.score|score }} из {{ group.max|score }}</span></div>{% endif %}
+          {% for c in group.rows %}<div class="om-crit{% if dispute.code == c.code and dispute.check.problem_id == row.problem.pk %} om-crit--on{% endif %}"><span><span class="math-content">{{ c.text }}</span>{% if c.why and c.verdict != 'ok' %}<span class="om-crit__why">{{ c.why }}</span>{% endif %}</span><span class="om-score{% if c.score == c.max %} om-score--full{% elif c.score == 0 %} om-score--zero{% endif %}">{{ c.score|score }} из {{ c.max|score }}</span></div>{% endfor %}
+          {% endfor %}
+          {% if row.check.approximate %}<p class="meta">{% if not row.criteria and not row.review_pending %}Официальных критериев нет, оценка ориентировочная{% else %}Оценка ориентировочная: критерии не разобраны по баллам{% endif %}</p>{% endif %}
+          {% if row.check.summary %}<p class="meta om-mt10">{{ row.check.summary }}</p>{% endif %}
+        {% elif row.status.code == 'failed' %}<p class="meta">Не проверено: {% if row.check.status == 'unavailable' %}ИИ сейчас недоступен{% else %}проверка не удалась{% endif %} — балл не поставлен.</p>
+        <form method="post" action="{% url 'olympiads:training_recheck' olympiad.slug variant.pk %}" class="om-mt10">{% csrf_token %}<input type="hidden" name="problem" value="{{ row.problem.pk }}"><button type="submit" class="k-btn k-btn--main k-btn--sm">Проверить ещё раз</button></form>
+        {% elif row.status.code == 'no_work' %}<p class="meta">Решения нет — задание не проверялось, 0 баллов.</p>
+        {% elif row.comment %}<p class="meta">{{ row.comment }}</p>{% endif %}
+        {% if row.review_pending %}<p class="meta">Разбор этого задания ещё сверяется с оригиналом.</p>{% elif not ai_on and row.status.code == 'pending' %}<p class="meta">Разбор и критерии жюри — для самопроверки.</p>{% endif %}
+        {% if row.criteria and not row.check %}<details class="om-det"><summary class="om-row"><span class="om-grow om-det__t">Критерии жюри</span>{% include 'olympiads/_ico.html' with name='down' %}</summary><div class="math-content om-ref">{% include "catalog/_math_text.html" with text=row.criteria problem=row.problem %}</div></details>{% endif %}
+        {% if row.reference %}<details class="om-det"><summary class="om-row"><span class="om-grow om-det__t">Разбор задачи</span>{% include 'olympiads/_ico.html' with name='down' %}</summary><div class="math-content om-ref">{% include "catalog/_math_text.html" with text=row.reference problem=row.problem %}</div></details>{% endif %}
+        {% if row.check.status == 'done' and chat_on and user.is_authenticated and attempt.user_id == user.pk %}<div class="om-mt10"><a class="k-btn k-btn--plain k-btn--sm om-dispute-btn" href="?dispute={{ row.problem.pk }}#dispute">Оспорить оценку</a></div>{% endif %}

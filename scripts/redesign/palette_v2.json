@@ -1,0 +1,623 @@
+{
+  "_о_файле": [
+    "Карта «старый токен -> новое значение» для перекраски всего сайта (палитра и шрифты 19.12.2026).",
+    "Источник решения: redesign/DECISIONS_PALETTE_FONTS_20261219.md в общей папке проекта.",
+    "Значения ещё НЕ применены: _tokens.html не тронут. Применяет scripts/redesign/palette.py apply --write,",
+    "запускать только после выкатки олимпиад и отдельного «да» владельца (docs/REDESIGN_PALETTE.md).",
+    "Поле src: decision = из файла решения владельца; o2 = уже принято в новом разделе олимпиад (_tokens_o2.html);",
+    "home = уже принято на новой главной (PR 15, --home-*); claude = предложение Claude, проверить глазами;",
+    "keep = значение не меняется. Пустой dark = в тёмной теме токен не переопределяется (наследует светлое).",
+    "Тест problems/tests/test_redesign_palette.py проверяет: у каждого цветового токена _tokens.html есть строка здесь,",
+    "и все пары текст/фон из PAIRS проходят порог контраста."
+  ],
+  "tokens": {
+    "--accent": {
+      "light": "#0078BF",
+      "dark": "#3D9BE0",
+      "src": "decision",
+      "note": "синий бренда; заливки, полосы, значки"
+    },
+    "--accent-ink": {
+      "light": "#0067A5",
+      "dark": "#5AAEEA",
+      "src": "o2",
+      "note": "текст и ссылки синим; #0078BF на белом даёт 4,63 — на грани, поэтому ссылки темнее"
+    },
+    "--accent-deep": {
+      "light": "#0067A5",
+      "dark": "#5AAEEA",
+      "src": "o2"
+    },
+    "--accent-tint": {
+      "light": "rgba(0,120,191,.08)",
+      "dark": "rgba(61,155,224,.14)",
+      "src": "decision"
+    },
+    "--accent-ring": {
+      "light": "rgba(0,120,191,.30)",
+      "dark": "rgba(61,155,224,.40)",
+      "src": "decision"
+    },
+    "--accent-rgb": {
+      "light": "0, 120, 191",
+      "dark": "61, 155, 224",
+      "src": "decision",
+      "kind": "rgb"
+    },
+    "--on-accent": {
+      "light": "#FFFFFF",
+      "dark": "#0E1117",
+      "src": "o2"
+    },
+    "--brand-mark": {
+      "light": "#0078BF",
+      "dark": "#2A7DBA",
+      "src": "decision",
+      "note": "знак W; токен уже заведён в ветке шапки (jjhyfh)",
+      "new": true
+    },
+    "--medal-gold": {
+      "light": "#d6a525",
+      "dark": "",
+      "src": "keep",
+      "note": "металл, не бренд"
+    },
+    "--medal-silver": {
+      "light": "#9a958c",
+      "dark": "",
+      "src": "keep"
+    },
+    "--medal-bronze": {
+      "light": "#b87333",
+      "dark": "",
+      "src": "keep"
+    },
+    "--medal-ring": {
+      "light": "rgba(255,255,255,.8)",
+      "dark": "",
+      "src": "keep"
+    },
+    "--act-ink": {
+      "light": "#14141F",
+      "dark": "#E8EAF0",
+      "src": "claude",
+      "note": "= --text"
+    },
+    "--act-ink-solid": {
+      "light": "#FFFFFF",
+      "dark": "#0E1117",
+      "src": "claude",
+      "note": "текст на самой плотной клетке активности"
+    },
+    "--act-a1": {
+      "light": ".20",
+      "dark": ".13",
+      "src": "keep",
+      "kind": "number"
+    },
+    "--act-a2": {
+      "light": ".40",
+      "dark": ".26",
+      "src": "keep",
+      "kind": "number"
+    },
+    "--act-a3": {
+      "light": ".60",
+      "dark": ".39",
+      "src": "keep",
+      "kind": "number"
+    },
+    "--bg": {
+      "light": "#FFFFFF",
+      "dark": "#0E1117",
+      "src": "decision"
+    },
+    "--surface": {
+      "light": "#FFFFFF",
+      "dark": "#171B23",
+      "src": "decision"
+    },
+    "--surface-2": {
+      "light": "#F4F6F9",
+      "dark": "#12161D",
+      "src": "claude",
+      "note": "утопленная панель. ⚠️ в o2 тёмное значение #1D222C (приподнятая) — решить при сведении"
+    },
+    "--surface-tool": {
+      "light": "#E5F1F8",
+      "dark": "#1A2733",
+      "src": "claude",
+      "note": "панель инструмента: было сплошная бирюза; теперь тихий синий, сплошной, чтобы не зависеть от подложки"
+    },
+    "--surface-info": {
+      "light": "#F4F6F9",
+      "dark": "#1B2029",
+      "src": "o2"
+    },
+    "--border": {
+      "light": "rgba(20,20,31,.18)",
+      "dark": "rgba(255,255,255,.16)",
+      "src": "o2"
+    },
+    "--border-soft": {
+      "light": "rgba(20,20,31,.10)",
+      "dark": "rgba(255,255,255,.08)",
+      "src": "o2"
+    },
+    "--text": {
+      "light": "#14141F",
+      "dark": "#E8EAF0",
+      "src": "decision"
+    },
+    "--text2": {
+      "light": "#4B4B57",
+      "dark": "#A9AFBC",
+      "src": "decision"
+    },
+    "--text3": {
+      "light": "#666673",
+      "dark": "#8E95A3",
+      "src": "o2",
+      "note": "в накладке макета было #575763 / #8C93A1"
+    },
+    "--brand-amber": {
+      "light": "#D98840",
+      "dark": "#D98840",
+      "src": "decision",
+      "note": "оранжевый главных кнопок «Найти», «Войти»"
+    },
+    "--brand-amber-ink": {
+      "light": "#14141F",
+      "dark": "#0E1117",
+      "src": "decision"
+    },
+    "--brand-amber-hover": {
+      "light": "#E39550",
+      "dark": "#E39550",
+      "src": "o2"
+    },
+    "--brand-amber-text": {
+      "light": "#AD5F1E",
+      "dark": "#E3A15C",
+      "src": "home",
+      "note": "оранжевый ТЕКСТОМ: сам #D98840 на белом 2,8",
+      "new": true
+    },
+    "--brand-cream": {
+      "light": "#FFFFFF",
+      "dark": "#FFFFFF",
+      "src": "claude",
+      "note": "в живом коде не используется"
+    },
+    "--btn-bg": {
+      "light": "#14141F",
+      "dark": "#E8EAF0",
+      "src": "o2"
+    },
+    "--btn-bg-hover": {
+      "light": "#2A2A38",
+      "dark": "#FFFFFF",
+      "src": "o2"
+    },
+    "--on-btn": {
+      "light": "#FFFFFF",
+      "dark": "#0E1117",
+      "src": "o2"
+    },
+    "--nav-bg": {
+      "light": "#14141F",
+      "dark": "#080A0E",
+      "src": "decision",
+      "note": "шапка; раньше в тёмной теме не переопределялась"
+    },
+    "--nav-accent": {
+      "light": "#5AAEEA",
+      "dark": "#5AAEEA",
+      "src": "o2",
+      "note": "активный пункт шапки; в накладке макета был оранжевый"
+    },
+    "--nav-accent-glow": {
+      "light": "rgba(90,174,234,.40)",
+      "dark": "rgba(90,174,234,.40)",
+      "src": "o2"
+    },
+    "--chip-bg": {
+      "light": "rgba(20,20,31,.06)",
+      "dark": "rgba(255,255,255,.07)",
+      "src": "decision"
+    },
+    "--chip-text": {
+      "light": "#4B4B57",
+      "dark": "#A9AFBC",
+      "src": "decision"
+    },
+    "--amber": {
+      "light": "#7C5E00",
+      "dark": "#EBCB6B",
+      "src": "claude",
+      "note": "сигнал: звёзды сложности, золото. ⚠️ o2 взял #8F5410 / #E3A15C, но они почти не отличаются от оранжевого кнопок (ΔE 23 и 12 при пороге 30, test_palette_tokens::test_6)"
+    },
+    "--amber-tint": {
+      "light": "rgba(124,94,0,.11)",
+      "dark": "rgba(235,203,107,.14)",
+      "src": "claude"
+    },
+    "--amber-border": {
+      "light": "rgba(124,94,0,.34)",
+      "dark": "rgba(235,203,107,.34)",
+      "src": "claude"
+    },
+    "--amber-ink": {
+      "light": "#5E4700",
+      "dark": "#F5E2A8",
+      "src": "claude"
+    },
+    "--green": {
+      "light": "#1F7A4D",
+      "dark": "#4CC38A",
+      "src": "o2"
+    },
+    "--green-tint": {
+      "light": "rgba(31,122,77,.10)",
+      "dark": "rgba(76,195,138,.12)",
+      "src": "o2"
+    },
+    "--green-border": {
+      "light": "rgba(31,122,77,.30)",
+      "dark": "rgba(76,195,138,.32)",
+      "src": "claude"
+    },
+    "--green-ink": {
+      "light": "#17633E",
+      "dark": "#BFECD4",
+      "src": "claude"
+    },
+    "--error": {
+      "light": "#B3261E",
+      "dark": "#F07167",
+      "src": "o2"
+    },
+    "--error-ink": {
+      "light": "#B3261E",
+      "dark": "#FFD2CE",
+      "src": "claude"
+    },
+    "--error-tint": {
+      "light": "rgba(179,38,30,.08)",
+      "dark": "rgba(240,113,103,.12)",
+      "src": "o2"
+    },
+    "--error-border": {
+      "light": "rgba(179,38,30,.28)",
+      "dark": "rgba(240,113,103,.30)",
+      "src": "claude"
+    },
+    "--skip": {
+      "light": "#9A9DA8",
+      "dark": "#7A808E",
+      "src": "claude",
+      "note": "серый «пропущено», без тёплого оттенка"
+    },
+    "--on-skip": {
+      "light": "#14141F",
+      "dark": "#0E1117",
+      "src": "claude"
+    },
+    "--on-error": {
+      "light": "#FFFFFF",
+      "dark": "#0E1117",
+      "src": "claude"
+    },
+    "--on-green": {
+      "light": "#FFFFFF",
+      "dark": "#0E1117",
+      "src": "claude"
+    },
+    "--shadow-pop": {
+      "light": "0 6px 20px rgba(0,0,0,.14)",
+      "dark": "",
+      "src": "keep",
+      "kind": "shadow"
+    },
+    "--focus": {
+      "light": "#0078BF",
+      "dark": "#5AAEEA",
+      "src": "o2"
+    },
+    "--focus-ring": {
+      "light": "rgba(0,120,191,.25)",
+      "dark": "rgba(90,174,234,.30)",
+      "src": "decision"
+    },
+    "--fade-edge": {
+      "light": "rgba(20,20,31,.14)",
+      "dark": "rgba(255,255,255,.13)",
+      "src": "claude"
+    },
+    "--pending": {
+      "light": "#475467",
+      "dark": "#AEB6C4",
+      "src": "claude",
+      "note": "«ждёт проверки»: был серо-синий, рядом с новым синим бренда спутается — стал нейтральным графитом"
+    },
+    "--pending-tint": {
+      "light": "rgba(71,84,103,.09)",
+      "dark": "rgba(174,182,196,.14)",
+      "src": "claude"
+    },
+    "--pending-border": {
+      "light": "rgba(71,84,103,.28)",
+      "dark": "rgba(174,182,196,.32)",
+      "src": "claude"
+    },
+    "--num-line": {
+      "light": "rgba(20,20,31,.34)",
+      "dark": "rgba(255,255,255,.34)",
+      "src": "claude"
+    },
+    "--map-node": {
+      "light": "#4A5260",
+      "dark": "#C8CEDA",
+      "src": "keep",
+      "note": "карта тем: категориальные цвета, не бренд"
+    },
+    "--map-region": {
+      "light": "#3E6C99",
+      "dark": "#6794C1",
+      "src": "keep"
+    },
+    "--map-g-micro": {
+      "light": "#A94223",
+      "dark": "#DA6B49",
+      "src": "keep"
+    },
+    "--map-g-macro": {
+      "light": "#6847C2",
+      "dark": "#9A85D6",
+      "src": "keep"
+    },
+    "--map-g-fin": {
+      "light": "#8C3180",
+      "dark": "#D27FC7",
+      "src": "keep"
+    },
+    "--map-g-math": {
+      "light": "#1C5F25",
+      "dark": "#36BA48",
+      "src": "keep"
+    },
+    "--map-g-other": {
+      "light": "#704C10",
+      "dark": "#D6931F",
+      "src": "keep"
+    },
+    "--bg-pattern-alpha": {
+      "light": ".055",
+      "dark": ".10",
+      "src": "decision",
+      "kind": "number"
+    },
+    "--bg-pattern-bright-alpha": {
+      "light": ".10",
+      "dark": ".08",
+      "src": "decision",
+      "kind": "number"
+    },
+    "--font-ui": {
+      "light": "'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
+      "dark": "",
+      "src": "decision",
+      "kind": "font"
+    },
+    "--font-display": {
+      "light": "'Unbounded', 'Golos Text', -apple-system, 'Segoe UI', Arial, sans-serif",
+      "dark": "",
+      "src": "decision",
+      "kind": "font",
+      "new": true,
+      "note": "заголовки, крупные цифры, названия карточек; вес 600"
+    },
+    "--fw-body": {
+      "light": "500",
+      "dark": "",
+      "src": "decision",
+      "kind": "number",
+      "new": true,
+      "note": "Golos 500 по плотности как Montserrat 400"
+    },
+    "--snow-cap": {
+      "light": "#FFFFFF",
+      "dark": "",
+      "src": "keep",
+      "note": "новогодний снег на W: своя сезонная палитра, не трогаем"
+    },
+    "--snow-shade": {
+      "light": "#BFDDF2",
+      "dark": "#8FBFE3",
+      "src": "keep",
+      "note": "новогодний снег на W: своя сезонная палитра, не трогаем"
+    },
+    "--snow-rim": {
+      "light": "#5FA6DA",
+      "dark": "transparent",
+      "src": "keep",
+      "note": "новогодний снег на W: своя сезонная палитра, не трогаем"
+    },
+    "--snow-flake": {
+      "light": "rgba(0, 120, 191, .30)",
+      "dark": "rgba(232, 234, 240, .85)",
+      "src": "keep",
+      "note": "новогодний снег на W: своя сезонная палитра, не трогаем"
+    },
+    "--home-bg": {
+      "light": "#ffffff",
+      "dark": "#0e1117",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-surface": {
+      "light": "#ffffff",
+      "dark": "#171b23",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-text": {
+      "light": "#14141f",
+      "dark": "#e8eaf0",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-text-2": {
+      "light": "#4b4b57",
+      "dark": "#a9afbc",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-line": {
+      "light": "#e1e5ea",
+      "dark": "#262c37",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-grid": {
+      "light": "#eef1f5",
+      "dark": "rgba(232,234,240,.07)",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-brand": {
+      "light": "#0078bf",
+      "dark": "#3d9be0",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-sign": {
+      "light": "#0078bf",
+      "dark": "#2a7dba",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-accent": {
+      "light": "#d98840",
+      "dark": "",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-accent-h": {
+      "light": "#e69d5c",
+      "dark": "",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-accent-ink": {
+      "light": "#ad5f1e",
+      "dark": "#d98840",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-on-accent": {
+      "light": "#14141f",
+      "dark": "#0e1117",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-ring": {
+      "light": "rgba(0,120,191,.18)",
+      "dark": "rgba(61,155,224,.26)",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-header": {
+      "light": "#14141f",
+      "dark": "#080a0e",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-on-header": {
+      "light": "#ffffff",
+      "dark": "",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-on-header-2": {
+      "light": "#c5c8d1",
+      "dark": "",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-on-header-link": {
+      "light": "#5aaeea",
+      "dark": "",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-pat-a": {
+      "light": ".055",
+      "dark": ".10",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    },
+    "--home-pat-b": {
+      "light": ".10",
+      "dark": ".07",
+      "src": "keep",
+      "note": "новая главная: уже в новой палитре, принята владельцем — не трогаем; сведение к общим токенам отдельным шагом"
+    }
+  },
+  "aliases_after_switch": {
+    "_о_блоке": "Параллельные ветки завели свои копии палитры. После перекраски они становятся ссылками на общие токены, а потом удаляются.",
+    "--home-bg": "--bg",
+    "--home-surface": "--surface",
+    "--home-text": "--text",
+    "--home-text-2": "--text2",
+    "--home-brand": "--accent",
+    "--home-sign": "--brand-mark",
+    "--home-accent": "--brand-amber",
+    "--home-accent-h": "--brand-amber-hover",
+    "--home-accent-ink": "--brand-amber-text",
+    "--home-on-accent": "--brand-amber-ink",
+    "--home-ring": "--accent-ring",
+    "--home-header": "--nav-bg",
+    "--home-pat-a": "--bg-pattern-alpha",
+    "--home-pat-b": "--bg-pattern-bright-alpha",
+    "--o2-bg": "--bg",
+    "--o2-sf": "--surface",
+    "--o2-sf2": "--surface-2",
+    "--o2-tx": "--text",
+    "--o2-tx2": "--text2",
+    "--o2-tx3": "--text3",
+    "--o2-ln": "--border-soft",
+    "--o2-ln2": "--border",
+    "--o2-acc": "--accent",
+    "--o2-acc-tx": "--accent-ink",
+    "--o2-link": "--accent-ink",
+    "--o2-on-acc": "--on-accent",
+    "--o2-acc-sf": "--accent-tint",
+    "--o2-org": "--brand-amber",
+    "--o2-org-hover": "--brand-amber-hover",
+    "--o2-on-org": "--brand-amber-ink",
+    "--o2-org-ink": "--brand-amber-text",
+    "--o2-hd": "--nav-bg",
+    "--o2-ok": "--green",
+    "--o2-ok-sf": "--green-tint",
+    "--o2-bad": "--error",
+    "--o2-bad-sf": "--error-tint",
+    "--o2-mid": "--amber",
+    "--o2-mid-sf": "--amber-tint",
+    "--o2-font-display": "--font-display"
+  },
+  "fonts": {
+    "files_from_branch": "claude/project-thread-7er8hj (и PR 15): static/fonts/golos-cyr.woff2, golos-lat.woff2, unbounded-cyr.woff2, unbounded-lat.woff2, static/fonts/README.md",
+    "montserrat": "файлы montserrat-*.woff2 оставить до конца перекраски (их читают calc2 и печатные формы), удалить отдельным шагом"
+  },
+  "svg_recolor": {
+    "_о_блоке": "Цвет знаков узора запечён в файлы (фоновая картинка не видит переменных CSS). Перекрашиваются при apply --write. Логотипы (favicon, logo-*.svg) НЕ здесь: новый знак и надпись Unbounded в кривых — отдельная работа по redesign/logo.",
+    "static/img/bg-pattern.svg": {
+      "#00797a": "#0078BF"
+    },
+    "static/img/bg-pattern-bright.svg": {
+      "#81b5b4": "#D98840",
+      "#d6a525": "#D98840"
+    }
+  }
+}

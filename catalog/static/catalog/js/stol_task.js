@@ -762,6 +762,9 @@
           correct = d.correct_labels.slice();
           mode = 'revealed';
           showLabels.textContent = correct.join(', ');
+          /* Ничего не отмечали — нечего «видеть ниже» (аудит 19.12). */
+          var tail = t.$('show-tail');
+          if (tail) tail.hidden = !(sel.length || tried.length);
           document.dispatchEvent(new CustomEvent('weco:progress', { detail: d }));
         })
         .catch(function () {})

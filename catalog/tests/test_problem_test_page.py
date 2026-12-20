@@ -57,7 +57,7 @@ class TestPageTests(TestCase):
         # Правило над вариантами — только у теста с несколькими верными (README §5).
         self.assertNotIn('class="tq-rule"', html)
         self.assertIn('"multi": false', html)
-        self.assertIn('<b>Не то</b> попробуйте другой вариант', html)
+        self.assertIn('<b>Не то.</b> Попробуйте другой вариант', html)
 
     def test_more_test_link_only_with_another_test_by_topic(self):
         other = make_problem('Второй тест.', problem_type='тест: один ответ', answer='а', topic=self.topic)
