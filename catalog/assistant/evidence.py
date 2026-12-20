@@ -303,6 +303,40 @@ def for_model(evidence, actions):
             [{'id': a['id'], 'label': a['label']} for a in actions])
 
 
+#: Служебные номера, которые модель иногда пишет в текст: «p:14», «p10», «m:M05», «M02».
+#: Без двоеточия — только от двух цифр: «p1», «p2» — это цены, а M0–M2 — денежные агрегаты.
+_INTERNAL = re.compile(r'(?<![\w:/])(?:[pmlg]:[\w-]+|p\d{2,}|M\d{2,})(?![\w-])')
+
+
+def humanize(reply, evidence, actions):
+    """Номера карточек и задач в тексте ученику — словами: «p:14» → «название».
+
+    Ученик видит кнопки с названиями; номер в тексте выглядит как мусор, а номер
+    карточки метода раскрывает устройство закрытого справочника."""
+    names = {}
+    for e in evidence:
+        title = (e.get('title') or e.get('term') or '').strip()
+        if title:
+            names[e['id']] = title
+            if e['id'].startswith('m:'):
+                names[e['id'][2:]] = title
+    for a in actions:
+        if a.get('label'):
+            names.setdefault(a['id'], a['label'].strip())
+    for e_id, title in list(names.items()):
+        if e_id.startswith('p:'):
+            names.setdefault('p' + e_id[2:], title)
+
+    def swap(m):
+        title = names.get(m.group(0))
+        return '«%s»' % title.strip('«»') if title else m.group(0)
+
+    out = _INTERNAL.sub(swap, reply)
+    # Неизвестный служебный номер в скобках просто убираем; без скобок оставляем,
+    # чтобы не ломать фразу (такого номера модель не получала).
+    return re.sub(r'\s*\((?:[pmlg]:[\w-]+|p\d{2,}|M\d{2,})\)', '', out)
+
+
 def chosen(data, evidence, actions):
     """Идентификаторы из ответа модели → только присланные сервером."""
     ev_ids = {e['id'] for e in evidence}

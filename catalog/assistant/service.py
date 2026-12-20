@@ -41,6 +41,8 @@ REPLY_MAX = {'hint': 540, 'explain': 900, 'solve': 8000, 'check': 1500, 'dispute
 #: Где нужна прошлая попытка ученика. В объяснении понятия и плане — нет.
 ATTEMPT_MODES = ('hint', 'check', 'dispute')
 RETRY_TEXT = coach.RETRY
+#: Без задачи «какая строка вызывает сомнение?» бессмысленно: строк нет.
+RETRY_FREE = 'Не получилось собрать короткий ответ. Сузь вопрос: тема, олимпиада или сколько у тебя времени.'
 OFF_TEXT = ('Помощник по задачам сейчас выключен. Поиск задач и справка по олимпиадам '
             'работают.')
 BUDGET_TEXT = 'Помощник на этот месяц выбрал общий бюджет пилота. Поиск и справка работают.'
@@ -302,6 +304,17 @@ def turn(user, data, surface, problem=None, attempt=''):
                 and earlier[-1][1] == 'plan'):
             # «А если завтра ещё час, что дальше?» — продолжение плана, а не задача.
             intent = 'plan'
+        if (not explicit and not tour and earlier and earlier[-1][1] == 'olympiad'
+                and intent in ('hint', 'explain', 'plan', 'lore') and evidence.enabled()
+                and not policy.ATTEMPT.search(text)):
+            # «Как это сформулировать?» после вопроса об апелляции — тот же разговор об
+            # олимпиаде, а не подсказка к задаче на карточке.
+            row.effective_mode = 'olympiad'
+            if not _fake_allowed(user, provider):
+                raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+            row.reply = _ask_model(row, env, 'olympiad', None, '',
+                                   '%s\n%s' % (earlier[-1][0], text), thread, False, provider, model)
+            return _result(row)
         if not has_task and not tour and intent in policy.SUBJECT + ('lore', 'plan'):
             choice = knowledge.variant_choices(text)
             if choice:
@@ -471,8 +484,9 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
         # Текст ответа в журнал не пишем: там может быть ключ.
         logger.info('assistant: ответ заменён, причина=%s режим=%s', reason, mode)
         row.effective_mode = 'fallback'
-        return RETRY_TEXT
+        return RETRY_TEXT if problem is not None or own else RETRY_FREE
     used, picked = evidence.chosen(data, found, actions)
+    reply = evidence.humanize(reply, found, actions)
     env['evidence_ids'] = used
     env['actions'] = picked or [a for a in actions if a['id'].startswith('p')][:6 if mode == 'plan' else 3]
     clarify = data.get('clarify')

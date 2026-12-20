@@ -32,7 +32,9 @@
 """
 import hashlib
 import json
+import logging
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -146,6 +148,37 @@ def file_hash(path):
             return hashlib.sha256(fh.read()).hexdigest()[:16]
     except OSError:
         return ''
+
+
+class RejectReasons(logging.Handler):
+    """Ловит коды отказа из журнала помощника на время одного хода: заплаченный, но
+    не показанный ответ должен объясняться, а не только считаться."""
+
+    LOGGERS = ('catalog.assistant.service', 'catalog.coach')
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.codes = []
+
+    def emit(self, record):
+        m = re.search(r'причина=(\w+)', record.getMessage())
+        if m:
+            self.codes.append(m.group(1))
+
+    def __enter__(self):
+        self._levels = []
+        for name in self.LOGGERS:
+            log = logging.getLogger(name)
+            self._levels.append((log, log.level))
+            log.setLevel(logging.INFO)
+            log.addHandler(self)
+        return self
+
+    def __exit__(self, *exc):
+        for log, level in self._levels:
+            log.removeHandler(self)
+            log.setLevel(level)
+        return False
 
 
 class Command(BaseCommand):
@@ -339,8 +372,9 @@ class Command(BaseCommand):
         for n, text in enumerate(chain['turns'], 1):
             self._turn, self._cost, self._calls = n, Decimal('0'), []
             started = time.monotonic()
-            status, data, handler = self._send(client, chain.get('surface', 'card'), problem,
-                                               text, thread)
+            with RejectReasons() as reasons:
+                status, data, handler = self._send(client, chain.get('surface', 'card'), problem,
+                                                   text, thread)
             thread = data.get('thread') or data.get('thread_id') or thread
             out.append({'chain': chain['id'], 'kind': chain.get('kind', ''), 'side': self.side,
                         'turn': n, 'student': text, 'reply': data.get('reply') or '',
@@ -351,7 +385,9 @@ class Command(BaseCommand):
                         'actions': [a.get('href') for a in data.get('actions') or []],
                         'latency_ms': int((time.monotonic() - started) * 1000),
                         'cost_rub': str(self._cost.quantize(Decimal('0.0001'))),
-                        'calls': list(self._calls)})
+                        'calls': list(self._calls),
+                        # Код причины, по которой ответ модели заменён заглушкой (без текста).
+                        'rejected': reasons.codes})
         return out
 
     def _send(self, client, surface, problem, text, thread):

@@ -48,6 +48,18 @@ def check_pair(a, b):
     return why
 
 
+def shown(r):
+    """Что ученик видит в ответе: текст и кнопки-переходы. Без кнопок ответ
+    «Подобрал 3:» выглядел бы пустым, а сами задачи и есть ответ."""
+    if not r:
+        return '[нет ответа: не дошло до этого хода]'
+    text = r.get('reply', '') or '[нет ответа: %s]' % r.get('outcome', 'неизвестно')
+    actions = r.get('actions') or []
+    if actions:
+        text += '\n[кнопки: %s]' % ', '.join(str(a) for a in actions)
+    return text
+
+
 def _pct(values, q):
     if not values:
         return None
@@ -100,8 +112,7 @@ class Command(BaseCommand):
                     hit = [r for r in by[cid].get(side, []) if r['turn'] == turn]
                     r = hit[0] if hit else {}
                     row['student'] = r.get('student', row.get('student', ''))
-                    row['reply_' + label] = r.get('reply', '') or '[нет ответа: %s]' % r.get(
-                        'outcome', 'не дошло до этого хода')
+                    row['reply_' + label] = shown(r)
                     for crit in ('correct', 'method_bounds', 'natural_next_step', 'critical_fail',
                                  'fragment'):
                         for reviewer in ('r1', 'r2'):

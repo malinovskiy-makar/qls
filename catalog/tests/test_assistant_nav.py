@@ -244,3 +244,104 @@ class PlaceholderStaffDemoTests(_Base):
             on = self.client.get(url).content.decode()
         self.assertNotIn('data-help-open="ai"', off)
         self.assertIn('data-help-open="ai"', on)
+
+
+class LiveRunFindingsTests(_Base):
+    """Живой A/B 20.12.2026: вопрос «идти на апелляцию?» на карточке уходил в подбор задач
+    (слова «за похожую задачу»), продолжение «как это сформулировать?» — в заглушку."""
+
+    APPEAL = ('мне на региональном поставили 6 из 15 за похожую задачу, решение верное, '
+              'но без графика. идти на апелляцию?')
+
+    def setUp(self):
+        super().setUp()
+        self.dir = tempfile.mkdtemp()
+        with open(os.path.join(self.dir, 'lore.jsonl'), 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(json.dumps(r, ensure_ascii=False) for r in LORE))
+        over = override_settings(ASSISTANT_KNOWLEDGE_DIR=self.dir, ASSISTANT_RETRIEVAL=True)
+        over.enable()
+        self.addCleanup(over.disable)
+
+    def test_appeal_is_not_task_search(self):
+        self.assertNotEqual(policy.intent_of(self.APPEAL, has_task=True), 'find')
+        self.assertTrue(policy.GENERAL_OLYMPIAD.search(self.APPEAL))
+        self.assertEqual(policy.intent_of('дай похожую задачу', has_task=True), 'find')
+
+    def test_appeal_on_card_and_its_follow_up_go_to_olympiad_mode(self):
+        first = self.card(self.APPEAL)
+        self.assertEqual(first['mode'], 'olympiad')
+        r = self.card('как это сформулировать?', thread=first['thread_id'])
+        self.assertEqual(r['mode'], 'olympiad')
+        self.assertIn('апелляц', json.loads(self.seen[-1][1])['student_message'])
+        # Задача на карточке в разговор об апелляции не подмешивается.
+        self.assertIsNone(json.loads(self.seen[-1][1])['context'])
+
+    def test_own_attempt_after_olympiad_is_subject_again(self):
+        first = self.card(self.APPEAL)
+        r = self.card('у меня получилось P = 60, проверь', thread=first['thread_id'])
+        self.assertNotEqual(r['mode'], 'olympiad')
+
+    def test_rejected_plan_does_not_ask_for_a_line(self):
+        from catalog.assistant import service
+
+        self.reply = 'План. ' * 400  # длиннее предела плана — ответ заменяется
+        r = self.home('распиши неделю тренировок по часу в будни перед ВП').json()
+        self.assertEqual(r['reply'], service.RETRY_FREE)
+        self.assertNotIn('строка', r['reply'])
+
+    def test_rejected_card_answer_keeps_line_question(self):
+        from catalog.assistant import service
+
+        self.reply = 'Подсказка. ' * 200
+        r = self.card('подскажи, с чего начать')
+        self.assertEqual(r['reply'], service.RETRY_TEXT)
+
+
+class HumanizeTests(SimpleTestCase):
+    def test_internal_ids_become_titles(self):
+        from catalog.assistant.evidence import humanize
+
+        ev = [{'id': 'p:14', 'title': 'Монополия и налог'},
+              {'id': 'm:M05', 'title': 'Потери от монополии'}]
+        acts = [{'id': 'p140', 'label': 'Две группы покупателей'}]
+        out = humanize('Начни с p:14, потом p140; площадь по m:M05, как в методе M05.', ev, acts)
+        self.assertEqual(out, 'Начни с «Монополия и налог», потом «Две группы покупателей»; '
+                              'площадь по «Потери от монополии», как в методе «Потери от монополии».')
+
+    def test_prices_and_money_are_left_alone(self):
+        from catalog.assistant.evidence import humanize
+
+        text = 'Сравни p1 и p2, а агрегат M2 тут ни при чём.'
+        self.assertEqual(humanize(text, [{'id': 'p:1', 'title': 'Задача'}], []), text)
+
+    def test_unknown_id_in_brackets_is_dropped(self):
+        from catalog.assistant.evidence import humanize
+
+        self.assertEqual(humanize('Реши похожую (p:999).', [], []), 'Реши похожую.')
+
+
+class PromptRulesTests(SimpleTestCase):
+    def test_live_run_rules_are_in_prompts(self):
+        from catalog.assistant import prompts
+
+        self.assertIn('служебные идентификаторы', prompts.CORE)
+        self.assertIn('без английских слов', prompts.CORE)
+        self.assertIn('пересчитай ключевое равенство', prompts.MODE['check'])
+        self.assertIn('итоговое число называй, только если ученик сам его написал',
+                      prompts.MODE['dispute'])
+        self.assertIn('личный опыт себе не приписывай', prompts.MODE['olympiad'])
+        self.assertIn('1200 знаков', prompts.MODE['plan'])
+        self.assertNotIn('1200 знаков', prompts.MODE['support'])
+
+
+class RejectReasonsTests(SimpleTestCase):
+    def test_codes_are_caught_only_inside_the_block(self):
+        import logging
+
+        from catalog.management.commands.assistant_live_ab import RejectReasons
+
+        log = logging.getLogger('catalog.assistant.service')
+        with RejectReasons() as reasons:
+            log.info('assistant: ответ заменён, причина=%s режим=%s', 'long', 'plan')
+        log.info('assistant: ответ заменён, причина=%s режим=%s', 'key', 'check')
+        self.assertEqual(reasons.codes, ['long'])

@@ -10,7 +10,7 @@ from decimal import Decimal
 from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase
 
-from catalog.management.commands.assistant_ab_pack import check_pair
+from catalog.management.commands.assistant_ab_pack import check_pair, shown
 from catalog.management.commands.assistant_live_ab import Ledger, StopBudget
 
 BASE = {'side': 'A', 'sha': 'a' * 40, 'dirty': False, 'service_sha': 's1', 'model': 'glm-5.3',
@@ -35,6 +35,15 @@ class PairTests(SimpleTestCase):
 
     def test_valid_pair(self):
         self.assertEqual(check_pair(BASE, dict(BASE, side='B', sha='b' * 40, service_sha='s2')), [])
+
+
+class ShownTests(SimpleTestCase):
+    def test_buttons_are_part_of_the_reply(self):
+        # Подбор задач отвечает кнопками; без них проверяющий видел бы «Подобрал 3:».
+        cell = shown({'reply': 'Подобрал 3:', 'actions': ['/catalog/problem/14/']})
+        self.assertIn('/catalog/problem/14/', cell)
+        self.assertEqual(shown({'reply': 'Текст', 'actions': []}), 'Текст')
+        self.assertIn('нет ответа', shown({}))
 
 
 class LedgerTests(SimpleTestCase):
