@@ -127,6 +127,11 @@ services:
       # площадки перезаписал бы файлы, которые отдаёт боевой nginx.
       - static_dev:/app/staticfiles
       - media_dev:/app/media
+      # Карточки методики и справочника помощника: вне публичного репозитория,
+      # только чтение. Помощник читает их, только если в .env площадки задано
+      # ASSISTANT_KNOWLEDGE_DIR=/app/assistant_knowledge и ASSISTANT_RETRIEVAL=1.
+      # Пустая папка = карточек нет, помощник работает без них.
+      - /srv/weconomics/dev/assistant_knowledge:/app/assistant_knowledge:ro
     depends_on:
       redis-dev:
         condition: service_healthy

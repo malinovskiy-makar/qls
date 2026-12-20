@@ -46,6 +46,7 @@
 <script defer src="{% static 'catalog/js/stol_task.js' %}"></script>
 <script defer src="{% static 'catalog/js/stol.js' %}"></script>
 {% if is_tutor %}<script defer src="{% static 'catalog/js/stol_basket.js' %}"></script>{% endif %}
+{% if user.is_staff %}<script defer src="{% static 'catalog/js/staff_tools.js' %}"></script>{% endif %}
 {% if view == 'map' %}<link rel="stylesheet" href="{% static 'catalog/css/topic_map.css' %}">
 <script defer src="{% static 'catalog/js/stol_map.js' %}"></script>{% endif %}
 {% endblock %}

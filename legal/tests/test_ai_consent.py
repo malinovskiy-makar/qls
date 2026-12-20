@@ -319,6 +319,8 @@ class CallSiteInventoryTests(SimpleTestCase):
     #: файл -> (сколько вызовов `core.run(`, чем закрыт).
     KNOWN = {
         'catalog/chat.py': (2, 'api_chat, api_chat_upload: @ai_consent_required'),
+        'catalog/coach.py': (1, 'api_chat через chat.answer (помощник v2): @ai_consent_required'),
+        'catalog/assistant/service.py': (1, 'api_assistant_turn: @ai_consent_required; api_chat через chat.answer: @ai_consent_required'),
         'catalog/attachments.py': (1, 'api_attempt, api_attempt_file: @ai_consent_required'),
         'catalog/attempts.py': (1, 'api_attempt: @ai_consent_required'),
         'problems/hw_generator.py': (1, 'assignment_generate: проверка перед parse_request'),

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import chat_files, views
+from . import chat_files, views, views_assistant
 
 app_name = 'catalog'
 
@@ -27,6 +27,12 @@ urlpatterns = [
     path('api/attempt/',                        views.api_attempt,        name='api_attempt'),
     path('api/attempt-file/',                   views.api_attempt_file,   name='api_attempt_file'),
     # Чат по задаче — одна реплика, история на клиенте (ADR 0080).
+    # Единый помощник (ADR 0182): реплика с главной и привязка к задаче. Флаг выключен — 404.
+    path('api/assistant/turn/',                 views_assistant.api_assistant_turn, name='assistant_turn'),
+    path('api/assistant/context/',              views_assistant.api_assistant_context, name='assistant_context'),
+    path('api/assistant/source-check/',         views_assistant.api_source_check, name='assistant_source_check'),
+    path('api/assistant/fragment/read/',        views_assistant.api_fragment_read, name='assistant_fragment_read'),
+    path('api/assistant/fragment/check/',       views_assistant.api_fragment_check, name='assistant_fragment_check'),
     path('api/chat/',                           views.api_chat,           name='api_chat'),
     # Фото или PDF решения к реплике чата: только вход, 10 файлов в сутки.
     path('api/chat/upload/',                    views.api_chat_upload,    name='api_chat_upload'),

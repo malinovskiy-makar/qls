@@ -17,10 +17,52 @@
     AI_PROVIDER = 'fake'
     AI_FAKE_REPLY = '{"rows": [...]}'   # или функция (profile, text) → str
 """
+import contextlib
+import contextvars
 import json
 import logging
 import os
 import time
+
+# Повторы SDK (anthropic, openai) по умолчанию до 2 раз на вызов: каждый
+# повтор оплачивается, а резерв денег считает ОДИН вызов. Помощник и платный
+# эксперимент включают `no_retries()`; остальные функции ИИ пока как были
+# (решение Макара 20.12.2026: «остальные функции сайта пока не меняй»).
+_NO_RETRIES = contextvars.ContextVar('ai_no_retries', default=False)
+# Уровень рассуждения на один блок вызовов вместо общего AI_REASONING_EFFORT:
+# помощник поднимает его для проверки, спора и олимпиад (решение Макара
+# 20.12.2026). Вне блока всё как было.
+_EFFORT = contextvars.ContextVar('ai_reasoning_effort', default='')
+
+
+@contextlib.contextmanager
+def no_retries():
+    """Внутри блока клиенты поставщиков создаются с `max_retries=0`."""
+    token = _NO_RETRIES.set(True)
+    try:
+        yield
+    finally:
+        _NO_RETRIES.reset(token)
+
+
+@contextlib.contextmanager
+def reasoning(effort):
+    """Внутри блока поставщики берут уровень рассуждения `effort`, а не AI_REASONING_EFFORT."""
+    token = _EFFORT.set(effort or '')
+    try:
+        yield
+    finally:
+        _EFFORT.reset(token)
+
+
+def reasoning_effort(settings):
+    """Уровень рассуждения вызова: из `reasoning()`, иначе из настройки."""
+    return _EFFORT.get() or getattr(settings, 'AI_REASONING_EFFORT', 'none')
+
+
+def client_kwargs():
+    """Доп. параметры клиента SDK: `max_retries=0` внутри `no_retries()`."""
+    return {'max_retries': 0} if _NO_RETRIES.get() else {}
 
 
 def image_pairs(images):
@@ -213,7 +255,7 @@ class AnthropicProvider(BaseProvider):
                     'data': base64.b64encode(bytes(data)).decode('ascii')}})
             content.append({'type': 'text', 'text': user_text})
 
-        client = anthropic.Anthropic(api_key=self.api_key())
+        client = anthropic.Anthropic(api_key=self.api_key(), **client_kwargs())
         try:
             response = client.messages.create(
                 model=model,
@@ -355,9 +397,9 @@ class OpenAIProvider(BaseProvider):
 
         self._warn_if_cache_too_short(system_blocks)
 
-        effort = getattr(settings, 'AI_REASONING_EFFORT', 'none')
+        effort = reasoning_effort(settings)
 
-        client = openai.OpenAI(api_key=self.api_key())
+        client = openai.OpenAI(api_key=self.api_key(), **client_kwargs())
         try:
             response = client.responses.create(
                 model=model,
@@ -559,7 +601,7 @@ class GLMProvider(BaseProvider):
 
         from django.conf import settings
 
-        effort = getattr(settings, 'AI_REASONING_EFFORT', 'none')
+        effort = reasoning_effort(settings)
         instructions = '\n\n'.join(system_blocks) + self._schema_instruction(schema)
 
         # ⚠️ GLM-5.3-Flash ВСЕГДА рассуждает — `thinking.type: disabled`
@@ -572,7 +614,8 @@ class GLMProvider(BaseProvider):
         extra_body['reasoning_effort'] = effort if effort in (
             'low', 'high', 'max') else 'low'
 
-        client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL)
+        client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL,
+                               **client_kwargs())
         try:
             response = client.chat.completions.create(
                 model=model,
@@ -720,9 +763,10 @@ class DeepSeekProvider(BaseProvider):
 
         from django.conf import settings
 
-        effort = getattr(settings, 'AI_REASONING_EFFORT', 'none')
+        effort = reasoning_effort(settings)
         instructions = '\n\n'.join(system_blocks) + self._schema_instruction(schema)
-        client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL)
+        client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL,
+                               **client_kwargs())
         try:
             response = client.chat.completions.create(
                 model=model,
@@ -849,7 +893,8 @@ class OpenRouterProvider(BaseProvider):
         import openai
 
         instructions = '\n\n'.join(system_blocks) + self._schema_instruction(schema)
-        client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL)
+        client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL,
+                               **client_kwargs())
         try:
             response = client.chat.completions.create(
                 model=model,

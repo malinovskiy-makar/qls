@@ -20,6 +20,7 @@ from problems import email_codes, problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
+from .assistant import policy as assistant_policy
 from . import attachments, attempts, calc2_link, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
@@ -191,7 +192,10 @@ def home(request):
         'socials':         home_data.socials(),
         # Бегущая подсказка поля — общий партиал, фразы из одной константы.
         'home_phrases':    HOME_PHRASES,
-        'assistant_url':   settings.HOME_ASSISTANT_URL,
+        # Единый помощник пускает этого человека — окно говорит с ним (ADR 0182).
+        'assistant_url':   (reverse('catalog:assistant_turn')
+                            if assistant_policy.enabled(request.user)
+                            else settings.HOME_ASSISTANT_URL),
         'seo_title':       seo.HOME_TITLE,
         'seo_description': seo.HOME_DESCRIPTION,
     }
@@ -948,6 +952,16 @@ NEEDS_HUMAN_TEXT = ('Модель не ставит балл: ход решен�
 LIMIT_TEXT = 'Лимит проверок на сегодня исчерпан: завтра снова %d'
 
 
+def _assistant_live(user):
+    """Кнопки ИИ у задачи для сотрудника на показе помощника под заглушкой (dev)."""
+    if not assistant_policy.live_despite_placeholder(user):
+        return False
+    try:
+        return chat.chat_provider().is_available()
+    except KeyError:
+        return False
+
+
 def _attempt_view(attempt, can_chat=False):
     """Что нужно партиалу `_attempt_result.html` сверх самой попытки."""
     if attempt.status == 'error':
@@ -1289,8 +1303,6 @@ def api_chat(request):
     if len(message) > chat.MESSAGE_MAX:
         return JsonResponse({'error': 'long', 'reply': 'Слишком длинный вопрос: сократите его.'},
                             status=400)
-    if not chat.is_available():
-        return JsonResponse({'error': 'no_key', 'reply': 'Помощник сейчас выключен.'})
     try:
         thread = uuid.UUID(str(data.get('thread') or ''))
     except ValueError:
@@ -1301,6 +1313,24 @@ def api_chat(request):
         # После «Решить заново» прежняя попытка — не часть нового разговора.
         last_attempt = last_attempt.filter(created_at__gt=since)
     last_attempt = last_attempt.order_by('-created_at').first()
+    if assistant_policy.enabled(request.user):
+        # Единый помощник (ADR 0182): полный конверт — действия, источники,
+        # пометки; повтор по `turn_uuid` отдаёт тот же конверт. Справка и поиск
+        # работают и под заглушкой ИИ: модель закрывает сам сервис.
+        from .assistant import service as assistant_service
+
+        try:
+            out = chat.card_turn(problem, message, request.user, last_attempt=last_attempt,
+                                 mode=mode, attachments=attachments, thread=thread, quote=quote,
+                                 quote_source=quote_source, turn_uuid=data.get('turn_uuid'))
+        except assistant_service.KeyConflict as exc:
+            return JsonResponse({'error': 'conflict', 'reply': str(exc)}, status=409)
+        except assistant_service.BadRequest as exc:
+            return JsonResponse({'error': 'bad_request', 'reply': str(exc)}, status=400)
+        out['remaining'] = ai.remaining_today(request.user)
+        return JsonResponse(out)
+    if not chat.is_available():
+        return JsonResponse({'error': 'no_key', 'reply': 'Помощник сейчас выключен.'})
     try:
         reply = chat.answer(problem, message, data.get('history'), request.user,
                             last_attempt=last_attempt, mode=mode, attachments=attachments,
@@ -1380,6 +1410,11 @@ def api_chat_history(request, problem_id):
     return JsonResponse({'turns': [
         {'message': t.user_text, 'reply': t.reply, 'mode': t.mode,
          'quote': t.quote, 'quote_source': t.quote_source,
+         # Беседа и действия единого помощника: карточка продолжает ту же
+         # ветку после перезагрузки и при переходе с главной (ADR 0182).
+         'thread': str(t.thread) if t.thread else None,
+         'actions': [a for a in (t.envelope or {}).get('actions', [])
+                     if str(a.get('href') or '').startswith('/')],
          'ts': t.created_at.isoformat(),
          'attachments': [{'id': a.pk, 'name': a.name, 'mime': a.mime,
                           'url': reverse('catalog:chat_attachment', args=[a.pk])}
@@ -1480,6 +1515,21 @@ def _neighbour_titles(meta):
     return {'prev_title': titles.get(meta['prev'], ''), 'next_title': titles.get(meta['next'], '')}
 
 
+def _staff_source(user):
+    from .assistant import source_check
+
+    return source_check.enabled(user) and assistant_policy.enabled(user)
+
+
+def _staff_fragment(user, problem):
+    """Схема шага для задачи ('' — шаг проверит помощник) или None, если режим закрыт."""
+    from .assistant import fragment
+
+    if not (fragment.enabled(user) and assistant_policy.enabled(user)):
+        return None
+    return 'step' if fragment.step_for(problem) else 'model'
+
+
 def _problem_context(request, problem):
     """Всё, что рисуют партиалы задачи «Стола» (`stol/_stol_center.html`,
     `stol/_stol_help.html`) — и при прямой ссылке, и в ответе `?pane=1`.
@@ -1548,7 +1598,7 @@ def _problem_context(request, problem):
             cfg['maxFiles'] = attachments.MAX_FILES
     # Чат живёт на своём поставщике (решение 15.09.2026): его карточка и кнопки,
     # которые в него пишут, зависят от чата, а не от модели проверки.
-    chat_available = chat.is_available()
+    chat_available = chat.is_available() or _assistant_live(request.user)
     # Строка лимита (решение владельца 24.09.2026): счётчик ОБЩИЙ на все
     # обращения к ИИ — и проверку, и чат, поэтому считается и тогда, когда
     # доступен только чат. Видна при остатке ≤ `LIMIT_WARN_AT`.
@@ -1598,6 +1648,9 @@ def _problem_context(request, problem):
         'show_how':     show_how,
         'ai_available': ai_available,
         'chat_available': chat_available,
+        # Два режима только для сотрудников за своими флагами (R8/R9, 20.12.2026).
+        'staff_source': _staff_source(request.user),
+        'staff_fragment': _staff_fragment(request.user, problem),
         'ai_placeholder': settings.AI_PLACEHOLDER,
         # Нет согласия на помощника → панель показывает его вместо поля ввода.
         'ai_consent':   not ai_consent_missing(request.user),

@@ -422,11 +422,26 @@
     var aiIn = t.$('ai-in'), aiText = t.$('ai-text'), aiSend = t.$('ai-send');
     if (!aiIn || !once(aiIn) || !aiText || !aiSend) return;
     var history = [];
-    var thread = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
-      : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-        var r = Math.random() * 16 | 0;
-        return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+    function uid() {
+      return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+          var r = Math.random() * 16 | 0;
+          return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+        });
+    }
+    /* Беседа: из адреса (?thread= — переход с главной), иначе последняя ветка
+       этой задачи из журнала (ниже), иначе новая (ADR 0182). */
+    var urlThread = (location.search.match(/[?&]thread=([0-9a-f-]{36})/i) || [])[1];
+    var thread = urlThread || uid();
+    /* Ссылки действий помощника: только свои адреса, текстом. */
+    function actionLinks(box, actions) {
+      (actions || []).forEach(function (a) {
+        if (!a || !a.href || !/^\/(?!\/)/.test(a.href)) return;
+        var l = document.createElement('a');
+        l.className = 'ai-msg-act'; l.href = a.href; l.textContent = a.label || a.href;
+        box.appendChild(document.createElement('br')); box.appendChild(l);
       });
+    }
     var files = [];                          /* [{file, name}] — ещё не загружены */
     var quote = '', quoteSource = 'statement';  /* statement | reply («Ответить») */
     var clip = t.$('ai-clip'), fileIn = t.$('ai-file'), att = t.$('ai-att'), attStatus = t.$('ai-att-status');
@@ -539,7 +554,7 @@
         var shown = uploaded.map(function (d) { return { url: d.url, mime: d.mime, name: d.name || 'файл' }; });
         bubble(true, text, { quote: q, files: shown });
         var payload = { problem_id: t.cfg.problemId, message: text, mode: mode, thread: thread,
-                        history: history.slice(-HISTORY_LIMIT) };
+                        turn_uuid: uid(), history: history.slice(-HISTORY_LIMIT) };
         if (q) { payload.quote = q; payload.quote_source = qs; }
         if (uploaded.length) payload.attachment_ids = uploaded.map(function (d) { return d.id; });
         if (window.weco.track) weco.track('chat_send', { problem_id: t.cfg.problemId, mode: mode, has_file: uploaded.length > 0, files: uploaded.length, quote: !!q });
@@ -549,6 +564,8 @@
           t.limit(d.error === 'limit' ? 0 : d.remaining);
           var reply = d.reply || d.message || 'Не получилось ответить, попробуйте ещё раз.';
           rich(wait, reply);
+          actionLinks(wait, d.actions);
+          if (d.thread_id) thread = d.thread_id;
           t.reveal(wait);
           if (d.note) {
             var line = document.createElement('div');
@@ -633,7 +650,9 @@
           if (cur !== t || !(d.turns || []).length) return;
           (d.turns || []).forEach(function (turn) {
             bubble(true, turn.message, { files: turn.attachments, quote: turn.quote });
-            bubble(false, turn.reply);
+            var old = bubble(false, turn.reply);
+            if (old) actionLinks(old, turn.actions);
+            if (turn.thread && !urlThread) thread = turn.thread;
             history.push({ role: 'me', text: turn.message }, { role: 'ai', text: turn.reply });
           });
           history = history.slice(-HISTORY_LIMIT);

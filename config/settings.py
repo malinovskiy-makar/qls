@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -370,6 +371,10 @@ AI_DAILY_COST_CAPS = {
     # отвечает «до завтра», страница не ломается.
     'catalog_chat': float(
         os.environ.get('CATALOG_CHAT_DAILY_CAP_USD', '1.0').strip() or 1.0),
+    # Единый помощник (ADR 0182): свой суточный потолок рядом с месячным
+    # ASSISTANT_MONTH_CAP_RUB. 3$ в сутки ≈ 9 000 ₽ в месяц при курсе 100.
+    'assistant': float(
+        os.environ.get('ASSISTANT_DAILY_CAP_USD', '3.0').strip() or 3.0),
     # ⚠️ ПОТОЛОК У КАЖДОЙ ПЛАТНОЙ РАБОТЫ, ДО КОТОРОЙ ДОТЯГИВАЕТСЯ САЙТ
     # (24.09.2026). До этого потолок был только у двух верхних: проверка
     # решения по фото, распознавание вложений и ИИ-сборка домашки тратили
@@ -1054,3 +1059,55 @@ DATA_RETENTION_MONTHS = int(os.environ.get('DATA_RETENTION_MONTHS', '12'))
 # CI было зелено, и расхождение перестало быть сигналом поломки.
 # Подробности и сторож — config/test_runner.py, config/tests/test_env_isolation.py.
 TEST_RUNNER = 'config.test_runner.EnvIsolatedRunner'
+
+# Предварительный тьютор. off | staff | on. Незнакомое значение выключает.
+WECO_COACH_V2 = os.environ.get('WECO_COACH_V2', 'off').strip().lower()
+
+# ── Единый олимпиадный помощник (catalog/assistant, ADR 0182, 20.12.2026) ──
+# off | staff | pilot. staff — только is_staff; pilot — staff и id из
+# ASSISTANT_PILOT_USER_IDS. Незнакомое значение выключает. Включения на
+# сервере этим изменением нет.
+WECO_ASSISTANT = os.environ.get('WECO_ASSISTANT', 'off').strip().lower()
+ASSISTANT_PILOT_USER_IDS = [int(x) for x in os.environ.get(
+    'ASSISTANT_PILOT_USER_IDS', '').replace(' ', '').split(',') if x.isdigit()]
+# Независимые переключатели слоёв. Все выключены: поиск по смыслу, фото и
+# листы, оценка по рубрике, оплата учеником.
+ASSISTANT_RETRIEVAL = os.environ.get('ASSISTANT_RETRIEVAL', '0').strip() == '1'
+ASSISTANT_MEDIA = os.environ.get('ASSISTANT_MEDIA', '0').strip() == '1'
+ASSISTANT_RUBRIC = os.environ.get('ASSISTANT_RUBRIC', '0').strip() == '1'
+ASSISTANT_BILLING = os.environ.get('ASSISTANT_BILLING', '0').strip() == '1'
+# Модель — та же, что у чата карточки (GLM-5.3), пока слепое сравнение не решит иначе.
+ASSISTANT_PROVIDER = os.environ.get('ASSISTANT_PROVIDER', '').strip() or CATALOG_CHAT_PROVIDER
+ASSISTANT_MODEL = os.environ.get('ASSISTANT_MODEL', '').strip() or CATALOG_CHAT_MODEL
+# Месячный потолок пилота в рублях и курс для пересчёта долларового журнала.
+ASSISTANT_MONTH_CAP_RUB = int(os.environ.get('ASSISTANT_MONTH_CAP_RUB', '10000') or 10000)
+ASSISTANT_RUB_PER_USD = float(os.environ.get('ASSISTANT_RUB_PER_USD', '100') or 100)
+# Доля помощника внутри общего предела проекта (ADR 0182, ревью R5): общий
+# предел считает ВСЕ платные работы ИИ за месяц, доля — только помощника.
+ASSISTANT_SHARE_RUB = int(os.environ.get('ASSISTANT_SHARE_RUB', '6000') or 6000)
+# Методические карточки и справочник помощника лежат ВНЕ публичного репозитория
+# (неопубликованные материалы команды): папка с methods.jsonl и lore.jsonl.
+# Пусто — карточек нет, помощник работает на банке задач и фактах базы.
+ASSISTANT_KNOWLEDGE_DIR = os.environ.get('ASSISTANT_KNOWLEDGE_DIR', '').strip()
+# Кому отвечает ПОДМЕННЫЙ поставщик (fake): `staff` — только сотрудникам (показ
+# на стенде), `all` — всем (тесты). Пилотный ученик заглушку не получает.
+ASSISTANT_FAKE_FOR = os.environ.get('ASSISTANT_FAKE_FOR', 'staff').strip().lower()
+# Показ на dev под заглушкой ИИ: `staff` — модель помощника отвечает сотрудникам
+# (is_staff), хотя AI_PLACEHOLDER=1 и остальные функции ИИ выключены. По умолчанию off.
+ASSISTANT_LIVE_FOR = os.environ.get('ASSISTANT_LIVE_FOR', 'off').strip().lower()
+# Два независимых режима только для сотрудников (R8, 20.12.2026), оба выключены.
+# «Проверить по источнику»: живой GET страниц организаторов из списка доменов
+# (catalog/assistant/source_check.py). «Показать фрагмент»: картинка → строка или
+# оси → «Верно / Исправить» → проверка одного перехода (catalog/assistant/fragment.py).
+# Визуальный поставщик: mock | glm | yandex; живые вызовы — только при
+# ASSISTANT_FRAGMENT_LIVE=1, в этом выпуске не включаются.
+ASSISTANT_SOURCE_CHECK = os.environ.get('ASSISTANT_SOURCE_CHECK', '0').strip() == '1'
+ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
+ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
+ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()
+# Задачи, у которых шаг фрагмента проверяет код (JSON {"id задачи": "схема"}), схемы —
+# fragment.STEPS. Пусто — шаг проверяет обычный помощник.
+try:
+    ASSISTANT_FRAGMENT_STEPS = json.loads(os.environ.get('ASSISTANT_FRAGMENT_STEPS', '') or '{}')
+except ValueError:
+    ASSISTANT_FRAGMENT_STEPS = {}

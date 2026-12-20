@@ -34,6 +34,9 @@ from django.utils import timezone
 
 from problems.ai import core, prompts, providers
 
+from . import coach
+from .assistant import policy as assistant_policy
+
 logger = logging.getLogger(__name__)
 
 PROFILE = 'catalog_chat'
@@ -322,6 +325,41 @@ def _spent(result):
 
 # ─── Реплика ───────────────────────────────────────────────────────────────
 
+#: Кнопка карточки → намерение единого помощника. «Свободный» вопрос — по словам.
+CARD_ACTION = {'method': 'hint', 'theory': 'explain', 'check': 'check', 'free': ''}
+
+
+def card_turn(problem, message, user, *, last_attempt=None, mode='free', attachments=(),
+              thread=None, quote='', quote_source='statement', turn_uuid=None):
+    """Реплика карточки через единый помощник → полный конверт ответа (ADR 0182).
+
+    Поднимает `service.BadRequest`. Ошибка модели — в конверте (`error`).
+    """
+    from catalog.assistant import service
+
+    data = {'text': message, 'thread_id': str(thread) if thread else '',
+            'explicit_action': CARD_ACTION.get(mode, ''),
+            'attachment_refs': [a.pk for a in attachments],
+            'quote': quote, 'quote_source': quote_source, 'turn_uuid': turn_uuid}
+    return service.turn(user, data, 'card', problem=problem,
+                        attempt=getattr(last_attempt, 'text', '') or '')
+
+
+def _assistant_answer(problem, message, user, last_attempt, mode, attachments, thread,
+                      quote='', quote_source='statement'):
+    from catalog.assistant import service
+
+    try:
+        out = card_turn(problem, message, user, last_attempt=last_attempt, mode=mode,
+                        attachments=attachments, thread=thread, quote=quote,
+                        quote_source=quote_source)
+    except service.BadRequest as exc:
+        raise core.AiUnavailable(str(exc), kind='bad_request')
+    if out.get('error'):
+        raise core.AiUnavailable(out['reply'], kind=out['error'])
+    return out['reply']
+
+
 def answer(problem, message, history, user, last_attempt=None, mode='free',
            attachments=(), thread=None, quote='', quote_source='statement',
            extra_system=()):
@@ -338,6 +376,11 @@ def answer(problem, message, history, user, last_attempt=None, mode='free',
     from problems.models_platform import ChatTurn
 
     mode = mode if mode in MODES else 'free'
+    if assistant_policy.enabled(user) and not extra_system:
+        # Единый помощник (ADR 0182): тот же путь, что на главной. «Оспорить
+        # оценку» тура (`extra_system`) остаётся здесь со своими критериями.
+        return _assistant_answer(problem, message, user, last_attempt, mode, attachments,
+                                 thread, quote=quote, quote_source=quote_source)
     provider = chat_provider()
     model = getattr(settings, 'CATALOG_CHAT_MODEL', '') or None
     vision_model = getattr(settings, 'CATALOG_CHAT_VISION_MODEL', '')
@@ -348,17 +391,35 @@ def answer(problem, message, history, user, last_attempt=None, mode='free',
                     provider=provider.name, model=model or '')
     started = time.monotonic()
     try:
+        # Новый помощник — только для четырёх режимов карточки. «Оспорить
+        # оценку» (`dispute`, свои системные блоки критериев) идёт старым путём.
+        upgraded = coach.enabled(user) and mode in coach.MODES and not extra_system
+        if upgraded:
+            stop = coach.gate(user, message)
+            if stop:
+                turn.reply = stop
+                return turn.reply
         note = pages_note(attachments)
+        if upgraded and note:
+            turn.reply = coach.TOO_MANY_PAGES
+            return turn.reply
         text, images = ('%s\n\n%s' % (message, note)) if note else message, None
         if attachments:
             pictures = attachment_images(*attachments)
+            if upgraded and (not pictures or not vision_model):
+                turn.reply = coach.CANT_READ
+                return turn.reply
             if pictures and vision_model:
                 seen = core.run(
                     PROFILE, 'Перепиши дословно всё, что на этих фото или страницах. '
                     'Картинок %d, sha256 %s.' % (len(pictures), _digest(pictures)),
                     VISION_SCHEMA, user, images=pictures, provider=provider,
-                    model=vision_model, system=[prompts.CORE, prompts.CATALOG_CHAT_VISION])
-                turn.vision_text = str((seen.data or {}).get('text') or '').strip()
+                    model=vision_model, system=[prompts.CORE, prompts.CATALOG_CHAT_VISION],
+                    **({'private': True} if upgraded else {}))
+                reading = (seen.data or {}).get('text')
+                if upgraded and not isinstance(reading, str):
+                    reading = ''
+                turn.vision_text = str(reading or '').strip()
                 turn.vision_input_tokens = (seen.usage or {}).get('input_tokens', 0)
                 turn.vision_output_tokens = (seen.usage or {}).get('output_tokens', 0)
                 turn.cost_usd += _spent(seen)
@@ -368,6 +429,14 @@ def answer(problem, message, history, user, last_attempt=None, mode='free',
                 images = pictures
                 text = '%s\n\n[фото: картинок %d, sha256 %s]' % (text, len(pictures),
                                                                  _digest(pictures))
+        if upgraded:
+            if attachments and not turn.vision_text:
+                turn.reply = coach.UNREAD_PHOTO
+                return turn.reply
+            turn.reply = coach.respond(
+                turn, message, last_attempt, in_active_homework(user, problem),
+                provider, model, turn.vision_text or '', CHAT_SCHEMA)
+            return turn.reply
         prompt = build_prompt(problem, list(problem.parts.all()), text, clean_history(history),
                               last_attempt=last_attempt,
                               homework=in_active_homework(user, problem), quote=quote,

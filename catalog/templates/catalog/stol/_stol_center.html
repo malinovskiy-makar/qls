@@ -93,6 +93,7 @@
   {% endif %}
 </section>
 {% include "catalog/stol/_calc_link.html" %}
+{% if staff_source or staff_fragment %}{% include "catalog/stol/_staff_tools.html" %}{% endif %}
 
 {% if show_how %}
 {% comment %}«Как прошло?» — один клик, повторный снимает; «Решил сам» недоступно после открытого решения (ADR 0119); после отметки справа «Дальше ›».{% endcomment %}

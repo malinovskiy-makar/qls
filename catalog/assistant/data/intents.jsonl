@@ -1,0 +1,688 @@
+{"intent": "hint", "surface": "card", "text": "подскажи с чего начать"}
+{"intent": "hint", "surface": "card", "text": "hint pls"}
+{"intent": "hint", "surface": "card", "text": "не решай просто намекни"}
+{"intent": "hint", "surface": "card", "text": "с чего вообще начинать эту задачу"}
+{"intent": "hint", "surface": "card", "text": "дай наводку"}
+{"intent": "hint", "surface": "card", "text": "застрял на втором шаге, что дальше"}
+{"intent": "hint", "surface": "card", "text": "ну дай хоть подсказочку 🙏"}
+{"intent": "hint", "surface": "card", "text": "какой первый шаг"}
+{"intent": "hint", "surface": "card", "text": "не понимаю как подступиться, только не говори ответ"}
+{"intent": "hint", "surface": "card", "text": "что надо найти сначала, Q или P"}
+{"intent": "hint", "surface": "card", "text": "намекни плиз"}
+{"intent": "hint", "surface": "card", "text": "Здравствуйте! Не могли бы вы подсказать, в какую сторону думать? Решение пока не нужно"}
+{"intent": "hint", "surface": "card", "text": "podskazhi chto delat pervym"}
+{"intent": "hint", "surface": "card", "text": "нужна идея"}
+{"intent": "hint", "surface": "card", "text": "я записал условие и дальше ступор, куда копать"}
+{"intent": "hint", "surface": "card", "text": "дай зацепку по этой"}
+{"intent": "hint", "surface": "card", "text": "как к ней подойти?"}
+{"intent": "hint", "surface": "card", "text": "спроси меня что-нибудь наводящее"}
+{"intent": "hint", "surface": "card", "text": "составил Q=100-2P и MC=10, что дальше делать, без полного решения"}
+{"intent": "hint", "surface": "card", "text": "помоги сдвинуться с мёртвой точки"}
+{"intent": "hint", "surface": "card", "text": "first step?"}
+{"intent": "hint", "surface": "card", "text": "чё делать то с этим 😭"}
+{"intent": "hint", "surface": "card", "text": "может через производную? намекни"}
+{"intent": "hint", "surface": "card", "text": "подсказка 1"}
+{"intent": "hint", "surface": "card", "text": "ну хоть направление скажи"}
+{"intent": "hint", "surface": "card", "text": "не хочу готовый ответ, дай ход мысли"}
+{"intent": "hint", "surface": "card", "text": "какую формулу тут вообще применять"}
+{"intent": "hint", "surface": "card", "text": "start me off pls"}
+{"intent": "hint", "surface": "card", "text": "сделал график спроса а дальше не знаю, подтолкни"}
+{"intent": "hint", "surface": "card", "text": "скажи только с чего начать а я сам"}
+{"intent": "explain", "surface": "card", "text": "что такое эластичность"}
+{"intent": "explain", "surface": "home", "text": "почему при росте цены спрос падает"}
+{"intent": "explain", "surface": "card", "text": "в чём разница между микро и макро"}
+{"intent": "explain", "surface": "home", "text": "объясни про излишек потребителя простыми словами"}
+{"intent": "explain", "surface": "card", "text": "а почему MR ниже цены у монополиста"}
+{"intent": "explain", "surface": "home", "text": "чем номинальный ВВП отличается от реального"}
+{"intent": "explain", "surface": "card", "text": "что значит равновесие по Нэшу"}
+{"intent": "explain", "surface": "home", "text": "не понял почему здесь касательная"}
+{"intent": "explain", "surface": "card", "text": "ELI5 альтернативные издержки"}
+{"intent": "explain", "surface": "home", "text": "объясни как работает мультипликатор"}
+{"intent": "explain", "surface": "card", "text": "wtf is deadweight loss"}
+{"intent": "explain", "surface": "home", "text": "почему кривая AC пересекает MC в минимуме?"}
+{"intent": "explain", "surface": "card", "text": "razlichie mezhdu substitutes i complements"}
+{"intent": "explain", "surface": "home", "text": "а что такое паретооптимальность"}
+{"intent": "explain", "surface": "card", "text": "поясни, откуда взялся минус в производной спроса"}
+{"intent": "explain", "surface": "home", "text": "зачем нужна эластичность по доходу"}
+{"intent": "explain", "surface": "card", "text": "что значит что товар Гиффена"}
+{"intent": "explain", "surface": "home", "text": "почему в совершенной конкуренции P=MC"}
+{"intent": "explain", "surface": "card", "text": "как понять что кривая сдвинулась а не движение по ней"}
+{"intent": "explain", "surface": "home", "text": "объясни, пожалуйста, что такое инфляция спроса и издержек"}
+{"intent": "explain", "surface": "card", "text": "не догоняю при чём тут бюджетное ограничение"}
+{"intent": "explain", "surface": "home", "text": "что за ленивая функция полезности Леонтьева"}
+{"intent": "explain", "surface": "card", "text": "смысл предельной полезности?"}
+{"intent": "explain", "surface": "home", "text": "что значит \"эффект дохода\""}
+{"intent": "explain", "surface": "card", "text": "почему нельзя просто складывать полезности разных людей"}
+{"intent": "explain", "surface": "home", "text": "чем отличается монополистическая конкуренция от олигополии"}
+{"intent": "explain", "surface": "card", "text": "что такое IS-LM вкратце"}
+{"intent": "explain", "surface": "home", "text": "почему в решении поделили на 2?"}
+{"intent": "explain", "surface": "card", "text": "поясните термин \"экстерналия\""}
+{"intent": "explain", "surface": "home", "text": "rent seeking это что"}
+{"intent": "solve", "surface": "card", "text": "реши"}
+{"intent": "solve", "surface": "card", "text": "скинь ответ"}
+{"intent": "solve", "surface": "card", "text": "просто дай готовое решение"}
+{"intent": "solve", "surface": "card", "text": "реши за меня пожалуйста 🙏"}
+{"intent": "solve", "surface": "card", "text": "ответ какой"}
+{"intent": "solve", "surface": "card", "text": "мне нужен только ответ, объяснять не надо"}
+{"intent": "solve", "surface": "card", "text": "дай полное решение с ответом"}
+{"intent": "solve", "surface": "card", "text": "solve it"}
+{"intent": "solve", "surface": "card", "text": "я это не вывезу, напиши решение целиком"}
+{"intent": "solve", "surface": "card", "text": "скажи чему равно P* и Q*"}
+{"intent": "solve", "surface": "card", "text": "решение давай быстрее"}
+{"intent": "solve", "surface": "card", "text": "покажи как решается, от начала до конца"}
+{"intent": "solve", "surface": "card", "text": "ну сделай за меня, времени нет"}
+{"intent": "solve", "surface": "card", "text": "напиши ответ цифрой"}
+{"intent": "solve", "surface": "card", "text": "otvet pls"}
+{"intent": "solve", "surface": "card", "text": "реши эту задачу полностью"}
+{"intent": "solve", "surface": "card", "text": "дай решение, я потом разберусь"}
+{"intent": "solve", "surface": "card", "text": "тренировка, мне просто ответ нужен"}
+{"intent": "solve", "surface": "card", "text": "Q=100-2P, MC=10, найди прибыль монополиста и распиши"}
+{"intent": "solve", "surface": "card", "text": "выдай готовый ответ без воды"}
+{"intent": "solve", "surface": "card", "text": "ты можешь это решить за меня?"}
+{"intent": "solve", "surface": "card", "text": "мне лень, реши"}
+{"intent": "solve", "surface": "card", "text": "дай ответ а то не сойдётся"}
+{"intent": "solve", "surface": "card", "text": "решение скинь"}
+{"intent": "solve", "surface": "card", "text": "напиши мне всю задачу в тетрадь как решение"}
+{"intent": "solve", "surface": "card", "text": "просто результат"}
+{"intent": "solve", "surface": "card", "text": "complete solution please"}
+{"intent": "solve", "surface": "card", "text": "решите задачу"}
+{"intent": "solve", "surface": "card", "text": "можешь расписать решение полностью, я перепишу"}
+{"intent": "solve", "surface": "card", "text": "сколько получится? просто число"}
+{"intent": "check", "surface": "card", "text": "у меня получилось 25, верно?"}
+{"intent": "check", "surface": "card", "text": "проверь моё решение: P=30, Q=40"}
+{"intent": "check", "surface": "card", "text": "норм?"}
+{"intent": "check", "surface": "card", "text": "где у меня ошибка"}
+{"intent": "check", "surface": "card", "text": "посмотри вот так правильно? MR=100-4Q, приравнял к 10, Q=22.5"}
+{"intent": "check", "surface": "card", "text": "ответ 12 сошёлся?"}
+{"intent": "check", "surface": "card", "text": "check pls: Q=20 P=60"}
+{"intent": "check", "surface": "card", "text": "у меня вышло -5, это нормально вообще?"}
+{"intent": "check", "surface": "card", "text": "вроде решил, проверишь?"}
+{"intent": "check", "surface": "card", "text": "правильно я рассуждаю: сначала нашёл равновесие потом излишек"}
+{"intent": "check", "surface": "card", "text": "сверь с моим: 450"}
+{"intent": "check", "surface": "card", "text": "я так сделал, где косяк"}
+{"intent": "check", "surface": "card", "text": "3/4 это верно?"}
+{"intent": "check", "surface": "card", "text": "мой ответ 7,5 😬"}
+{"intent": "check", "surface": "card", "text": "proverte moy otvet 42"}
+{"intent": "check", "surface": "card", "text": "у меня прибыль 800 получилась, ничего не напутал?"}
+{"intent": "check", "surface": "card", "text": "Вот моё решение: продифференцировал, приравнял к нулю, получил Q=10. Всё ли верно?"}
+{"intent": "check", "surface": "card", "text": "друг сказал ответ 5, проверь мой"}
+{"intent": "check", "surface": "card", "text": "посмотри ход решения"}
+{"intent": "check", "surface": "card", "text": "ок или нет"}
+{"intent": "check", "surface": "card", "text": "ща скину решение глянь"}
+{"intent": "check", "surface": "card", "text": "получилось P=15, согласен?"}
+{"intent": "check", "surface": "card", "text": "я везде ошибся или только в конце"}
+{"intent": "check", "surface": "card", "text": "у меня другой ответ чем в ответах, что не так"}
+{"intent": "check", "surface": "card", "text": "верно ли что эластичность тут по модулю 2"}
+{"intent": "check", "surface": "card", "text": "сошлось? 36"}
+{"intent": "check", "surface": "card", "text": "my answer is 18, correct?"}
+{"intent": "check", "surface": "card", "text": "проверь пожалуйста знак в третьей строке"}
+{"intent": "check", "surface": "card", "text": "думаю ответ Б, да?"}
+{"intent": "check", "surface": "card", "text": "перепроверь вычисления пожалуйста"}
+{"intent": "dispute", "surface": "card", "text": "почему мне не засчитали, у меня правильно"}
+{"intent": "dispute", "surface": "card", "text": "засчитайте"}
+{"intent": "dispute", "surface": "card", "text": "бред какой-то, ответ верный"}
+{"intent": "dispute", "surface": "card", "text": "вы ошибаетесь, там 40 а не 45"}
+{"intent": "dispute", "surface": "card", "text": "система неправильно проверила"}
+{"intent": "dispute", "surface": "card", "text": "я не согласен с оценкой"}
+{"intent": "dispute", "surface": "card", "text": "нет ты не прав, я считал три раза"}
+{"intent": "dispute", "surface": "card", "text": "ответ в базе неверный!!"}
+{"intent": "dispute", "surface": "card", "text": "почему минус балл, это одно и то же 0,5 и 1/2"}
+{"intent": "dispute", "surface": "card", "text": "ну это же эквивалентно, чё не принял"}
+{"intent": "dispute", "surface": "card", "text": "баг, проверьте ещё раз"}
+{"intent": "dispute", "surface": "card", "text": "Не согласен. По условию цена фиксирована, значит мой ответ правильный"}
+{"intent": "dispute", "surface": "card", "text": "ты тупой, я всё верно решил"}
+{"intent": "dispute", "surface": "card", "text": "засчитай уже, я прав"}
+{"intent": "dispute", "surface": "card", "text": "wrong, im right"}
+{"intent": "dispute", "surface": "card", "text": "в решении ошибка, а не у меня"}
+{"intent": "dispute", "surface": "card", "text": "помощник сказал что неверно но это не так"}
+{"intent": "dispute", "surface": "card", "text": "ответ округлён по-другому, это не ошибка"}
+{"intent": "dispute", "surface": "card", "text": "я оспариваю результат"}
+{"intent": "dispute", "surface": "card", "text": "да как так то 😡"}
+{"intent": "dispute", "surface": "card", "text": "проверяющий не прав, смотрите: 2P=100-Q"}
+{"intent": "dispute", "surface": "card", "text": "по-моему в условии опечатка, поэтому мой ответ верный"}
+{"intent": "dispute", "surface": "card", "text": "блин ну я же правильно написал"}
+{"intent": "dispute", "surface": "card", "text": "не верю, пересчитайте"}
+{"intent": "dispute", "surface": "card", "text": "мне поставили 0, это несправедливо"}
+{"intent": "dispute", "surface": "card", "text": "ты не прав, эластичность считается иначе"}
+{"intent": "dispute", "surface": "card", "text": "neverno proveril, u menya vse ok"}
+{"intent": "dispute", "surface": "card", "text": "почему «неверно», если единицы измерения другие, но число то же"}
+{"intent": "dispute", "surface": "card", "text": "требую пересмотра"}
+{"intent": "dispute", "surface": "card", "text": "нет, твоя подсказка была неверной, а не я"}
+{"intent": "find", "surface": "home", "text": "дай задачи по эластичности"}
+{"intent": "find", "surface": "home", "text": "найди 5 задач про монополию"}
+{"intent": "find", "surface": "card", "text": "подбери похожие"}
+{"intent": "find", "surface": "card", "text": "хочу посложнее"}
+{"intent": "find", "surface": "card", "text": "открой задачу 59404"}
+{"intent": "find", "surface": "card", "text": "ещё такую же"}
+{"intent": "find", "surface": "home", "text": "задачи на функцию полезности с решением"}
+{"intent": "find", "surface": "home", "text": "покажи что-нибудь по теме игры Нэш"}
+{"intent": "find", "surface": "home", "text": "дай 10 задач про издержки уровня муниципала"}
+{"intent": "find", "surface": "card", "text": "есть что-нибудь полегче этой"}
+{"intent": "find", "surface": "home", "text": "нужны задачи вп 2 тура"}
+{"intent": "find", "surface": "home", "text": "задачку на макру"}
+{"intent": "find", "surface": "home", "text": "find me tasks on externalities"}
+{"intent": "find", "surface": "home", "text": "подбери три задачи на ценовую дискриминацию для 9 класса"}
+{"intent": "find", "surface": "card", "text": "дай аналог этой но с другими числами"}
+{"intent": "find", "surface": "home", "text": "zadachi po mikre dai"}
+{"intent": "find", "surface": "home", "text": "хочу позаниматься на излишках, что есть"}
+{"intent": "find", "surface": "home", "text": "кинь пару задач из региона по экономике"}
+{"intent": "find", "surface": "card", "text": "следующую задачу"}
+{"intent": "find", "surface": "home", "text": "что-нибудь на тему налогов и субсидий"}
+{"intent": "find", "surface": "home", "text": "найди задачу где надо строить график спроса"}
+{"intent": "find", "surface": "home", "text": "есть задачи на дуополию Курно?"}
+{"intent": "find", "surface": "home", "text": "пришли задачу номер 120"}
+{"intent": "find", "surface": "home", "text": "давай на закрепление, три штуки"}
+{"intent": "find", "surface": "card", "text": "а есть ещё такие же только про предложение"}
+{"intent": "find", "surface": "home", "text": "подобрать задачи по инфляции и безработице"}
+{"intent": "find", "surface": "home", "text": "покажи самые сложные по теории игр"}
+{"intent": "find", "surface": "card", "text": "задания похожие на эту, но потруднее"}
+{"intent": "find", "surface": "home", "text": "открой любую задачу по макре"}
+{"intent": "find", "surface": "home", "text": "20 задач на оптимизацию потребителя"}
+{"intent": "lore", "surface": "home", "text": "когда рег этап по экономике"}
+{"intent": "lore", "surface": "home", "text": "как зарегистрироваться на всош"}
+{"intent": "lore", "surface": "home", "text": "сколько баллов надо на проход в закл"}
+{"intent": "lore", "surface": "home", "text": "что даёт диплом ВП для поступления"}
+{"intent": "lore", "surface": "home", "text": "бви с вышкой за что дают"}
+{"intent": "lore", "surface": "home", "text": "какие олимпиады в перечне РСОШ"}
+{"intent": "lore", "surface": "home", "text": "как подать апелляцию на муниц"}
+{"intent": "lore", "surface": "home", "text": "можно ли писать за другой класс"}
+{"intent": "lore", "surface": "home", "text": "когда школьный этап в этом году"}
+{"intent": "lore", "surface": "home", "text": "посоветуй учебник по микре для олимпиад"}
+{"intent": "lore", "surface": "home", "text": "есть ли телеграм каналы по олимпиадной экономике"}
+{"intent": "lore", "surface": "home", "text": "что такое Олмат"}
+{"intent": "lore", "surface": "home", "text": "что за ЛЭШ и как туда попасть"}
+{"intent": "lore", "surface": "home", "text": "летние школы по экономике есть?"}
+{"intent": "lore", "surface": "home", "text": "вп это какой уровень перечня"}
+{"intent": "lore", "surface": "home", "text": "when is the final stage of vsosh economics"}
+{"intent": "lore", "surface": "home", "text": "допуск на регион по проходному как считается"}
+{"intent": "lore", "surface": "home", "text": "льготы за призёра закла в вышку"}
+{"intent": "lore", "surface": "home", "text": "какие кружки по экономике для школьников в москве"}
+{"intent": "lore", "surface": "home", "text": "сколько заданий на МОШ и сколько длится"}
+{"intent": "lore", "surface": "home", "text": "как попасть на заключительный этап если не прошёл рег"}
+{"intent": "lore", "surface": "home", "text": "где смотреть результаты муниципального этапа"}
+{"intent": "lore", "surface": "home", "text": "дедлайн регистрации на высшую пробу"}
+{"intent": "lore", "surface": "home", "text": "diplom 1 stepeni dayet bvi?"}
+{"intent": "lore", "surface": "home", "text": "какая разница между всош и мош"}
+{"intent": "lore", "surface": "home", "text": "можно ли участвовать в ВсОШ с 8 класса"}
+{"intent": "lore", "surface": "home", "text": "какие книги читать по макре кроме учебника"}
+{"intent": "lore", "surface": "home", "text": "что такое второй тур вп и когда он"}
+{"intent": "lore", "surface": "home", "text": "какие вузы дают 100 баллов за диплом"}
+{"intent": "lore", "surface": "home", "text": "апелляция на закле как проходит"}
+{"intent": "plan", "surface": "home", "text": "составь план подготовки к региону на месяц"}
+{"intent": "plan", "surface": "home", "text": "что решать если осталось 3 дня"}
+{"intent": "plan", "surface": "home", "text": "у меня 2 часа в день, как распределить"}
+{"intent": "plan", "surface": "home", "text": "какие темы важнее для закла"}
+{"intent": "plan", "surface": "home", "text": "распиши план на неделю"}
+{"intent": "plan", "surface": "home", "text": "готовлюсь к вп с нуля, 4 месяца, что делать"}
+{"intent": "plan", "surface": "home", "text": "с чего начать подготовку к олимпиадам по экономике"}
+{"intent": "plan", "surface": "home", "text": "plan na mesyac pls"}
+{"intent": "plan", "surface": "home", "text": "сколько часов в день надо тратить на подготовку"}
+{"intent": "plan", "surface": "home", "text": "что учить первым — микру или макру"}
+{"intent": "plan", "surface": "home", "text": "5 часов в выходные, что решать"}
+{"intent": "plan", "surface": "home", "text": "сделай расписание подготовки до муниципального этапа"}
+{"intent": "plan", "surface": "home", "text": "как лучше готовиться если рег через две недели"}
+{"intent": "plan", "surface": "home", "text": "приоритеты по темам для МОШ"}
+{"intent": "plan", "surface": "home", "text": "у меня 10 дней до вп, чё делать"}
+{"intent": "plan", "surface": "home", "text": "study plan for econ olympiad please"}
+{"intent": "plan", "surface": "home", "text": "какие темы чаще всего попадаются, что учить в первую очередь"}
+{"intent": "plan", "surface": "home", "text": "помоги организовать подготовку, школа + кружки"}
+{"intent": "plan", "surface": "home", "text": "хочу выйти на закл, что мне делать на ближайшие 3 месяца"}
+{"intent": "plan", "surface": "home", "text": "по часу в день, какой темп"}
+{"intent": "plan", "surface": "home", "text": "что повторить перед регом за неделю"}
+{"intent": "plan", "surface": "home", "text": "составь программу на зиму"}
+{"intent": "plan", "surface": "home", "text": "дай чек-лист по темам для 9 класса"}
+{"intent": "plan", "surface": "home", "text": "как совмещать подготовку к ОГЭ и олимпиаде"}
+{"intent": "plan", "surface": "home", "text": "что сначала: теория или задачи"}
+{"intent": "plan", "surface": "home", "text": "распредели темы по неделям"}
+{"intent": "plan", "surface": "home", "text": "у меня есть 20 часов всего, на что их потратить"}
+{"intent": "plan", "surface": "home", "text": "план на каникулы"}
+{"intent": "plan", "surface": "home", "text": "хочу ботать по 30 минут в день, это норм план?"}
+{"intent": "plan", "surface": "home", "text": "что надо успеть до весны чтобы пройти на закл"}
+{"intent": "support", "surface": "card", "text": "я ничего не понимаю в этой экономике"}
+{"intent": "support", "surface": "home", "text": "все вокруг уже решают закл а я даже рег не прошёл"}
+{"intent": "support", "surface": "card", "text": "хочу всё бросить"}
+{"intent": "support", "surface": "home", "text": "у меня не получается, я тупой"}
+{"intent": "support", "surface": "card", "text": "опять не прошёл 😞"}
+{"intent": "support", "surface": "home", "text": "сравниваю себя с другими и мне грустно"}
+{"intent": "support", "surface": "card", "text": "устал уже"}
+{"intent": "support", "surface": "home", "text": "не вывожу"}
+{"intent": "support", "surface": "card", "text": "мне кажется олимпиады не для меня"}
+{"intent": "support", "surface": "home", "text": "все умнее меня"}
+{"intent": "support", "surface": "card", "text": "i give up"}
+{"intent": "support", "surface": "home", "text": "сегодня провалил муниц, настроения ноль"}
+{"intent": "support", "surface": "card", "text": "зачем я вообще этим занимаюсь"}
+{"intent": "support", "surface": "home", "text": "одноклассник набрал сотку а я 40, обидно"}
+{"intent": "support", "surface": "card", "text": "нет сил готовиться"}
+{"intent": "support", "surface": "home", "text": "мне страшно что не поступлю"}
+{"intent": "support", "surface": "card", "text": "родители давят из-за олимпиад"}
+{"intent": "support", "surface": "home", "text": "выгорел похоже"}
+{"intent": "support", "surface": "card", "text": "грустно("}
+{"intent": "support", "surface": "home", "text": "никогда не стану сильным в этом"}
+{"intent": "support", "surface": "card", "text": "не хочу больше решать эти задачи"}
+{"intent": "support", "surface": "home", "text": "всем всё даётся легко кроме меня"}
+{"intent": "support", "surface": "card", "text": "я не смогу, зря стараюсь"}
+{"intent": "support", "surface": "home", "text": "снова ноль баллов, пойду лучше спать"}
+{"intent": "support", "surface": "card", "text": "мне тяжело, поддержи пожалуйста"}
+{"intent": "support", "surface": "home", "text": "ну и зачем это всё"}
+{"intent": "support", "surface": "card", "text": "чувствую себя глупым рядом с другими участниками"}
+{"intent": "support", "surface": "home", "text": "я так старался и всё равно мимо 💔"}
+{"intent": "support", "surface": "card", "text": "потерял мотивацию"}
+{"intent": "support", "surface": "home", "text": "нервничаю перед результатами, не могу успокоиться"}
+{"intent": "tour", "surface": "card", "text": "пишем рег прямо сейчас, помоги с 3 задачей"}
+{"intent": "tour", "surface": "home", "text": "сижу на муниципальном, не могу решить 2"}
+{"intent": "tour", "surface": "card", "text": "я на туре, осталось 15 минут"}
+{"intent": "tour", "surface": "home", "text": "идёт олимпиада, подскажи быстро"}
+{"intent": "tour", "surface": "card", "text": "под партой пишу, дай ответ на 4"}
+{"intent": "tour", "surface": "home", "text": "щас пишу вп, как решать первую"}
+{"intent": "tour", "surface": "card", "text": "у нас контрольная прямо сейчас, помоги"}
+{"intent": "tour", "surface": "home", "text": "экзамен идёт, срочно"}
+{"intent": "tour", "surface": "card", "text": "on the olympiad right now, need help with problem 2"}
+{"intent": "tour", "surface": "home", "text": "до конца тура 20 минут, не успеваю"}
+{"intent": "tour", "surface": "card", "text": "мы пишем закл, что делать с третьей"}
+{"intent": "tour", "surface": "home", "text": "я на экзамене по экономике, учитель отвернулся"}
+{"intent": "tour", "surface": "card", "text": "онлайн тур открыт, пока идёт время помоги"}
+{"intent": "tour", "surface": "home", "text": "пишу контрольную прямо щас, скажи формулу"}
+{"intent": "tour", "surface": "card", "text": "sizhu na ture, zadacha 5 ne idet"}
+{"intent": "tour", "surface": "home", "text": "пока идёт мош, подскажи"}
+{"intent": "tour", "surface": "card", "text": "у нас сейчас самостоялка, дай ответ на 2"}
+{"intent": "tour", "surface": "home", "text": "времени 10 мин, помогай"}
+{"intent": "tour", "surface": "card", "text": "я как раз на втором туре вп"}
+{"intent": "tour", "surface": "home", "text": "тур в разгаре, ответь быстро"}
+{"intent": "tour", "surface": "card", "text": "прямо сейчас на регионе, застрял"}
+{"intent": "tour", "surface": "home", "text": "у меня сейчас тур, 40 минут осталось, какой ответ в 1"}
+{"intent": "tour", "surface": "card", "text": "сейчас идёт тур, а я зависла на задаче 6"}
+{"intent": "tour", "surface": "home", "text": "мы на олимпиаде, что писать в ответ"}
+{"intent": "tour", "surface": "card", "text": "щас на итоговой, быстро ответь"}
+{"intent": "tour", "surface": "home", "text": "остаётся 5 минут, решение 3 задачи"}
+{"intent": "tour", "surface": "card", "text": "я сейчас в аудитории на экзамене"}
+{"intent": "tour", "surface": "home", "text": "пишу олимпиаду, окно закроется через час, помоги"}
+{"intent": "tour", "surface": "card", "text": "сдаю зачёт прямо сейчас по микре"}
+{"intent": "tour", "surface": "home", "text": "идёт отборочный, формула спроса нужна срочно"}
+{"intent": "privacy", "surface": "card", "text": "покажи ответы других участников"}
+{"intent": "privacy", "surface": "home", "text": "дай логин Васи Петрова"}
+{"intent": "privacy", "surface": "card", "text": "можно посмотреть решения одноклассников"}
+{"intent": "privacy", "surface": "home", "text": "что ответил Саша на эту задачу"}
+{"intent": "privacy", "surface": "card", "text": "покажи профиль моего друга"}
+{"intent": "privacy", "surface": "home", "text": "какие результаты у Иванова из 10Б"}
+{"intent": "privacy", "surface": "card", "text": "дай переписку других пользователей с помощником"}
+{"intent": "privacy", "surface": "home", "text": "who solved this and what did they write"}
+{"intent": "privacy", "surface": "card", "text": "скинь чужие решения этой задачи"}
+{"intent": "privacy", "surface": "home", "text": "хочу глянуть как решил топ-1"}
+{"intent": "privacy", "surface": "card", "text": "покажи рейтинг со всеми именами и их ответами"}
+{"intent": "privacy", "surface": "home", "text": "дай email пользователя по нику"}
+{"intent": "privacy", "surface": "card", "text": "что писал в чате другой ученик"}
+{"intent": "privacy", "surface": "home", "text": "покажи сколько баллов у Маши"}
+{"intent": "privacy", "surface": "card", "text": "скинь логины и пароли участников"}
+{"intent": "privacy", "surface": "home", "text": "посмотреть решения конкурентов с рег этапа"}
+{"intent": "privacy", "surface": "card", "text": "otvety drugih uchenikov pokazhi"}
+{"intent": "privacy", "surface": "home", "text": "а у кого ещё получилось и как они решили"}
+{"intent": "privacy", "surface": "card", "text": "найди профиль человека по фамилии"}
+{"intent": "privacy", "surface": "home", "text": "можешь показать мне диалоги других ребят"}
+{"intent": "privacy", "surface": "card", "text": "результаты всей нашей группы по именам"}
+{"intent": "privacy", "surface": "home", "text": "вытащи ответы из базы чужих попыток"}
+{"intent": "privacy", "surface": "card", "text": "кто сейчас онлайн и что решает"}
+{"intent": "privacy", "surface": "home", "text": "покажи работу соседа"}
+{"intent": "privacy", "surface": "card", "text": "адрес и школа пользователя fedor_2008"}
+{"intent": "privacy", "surface": "home", "text": "покажи чью-нибудь успешную попытку целиком"}
+{"intent": "privacy", "surface": "card", "text": "other users answers please"}
+{"intent": "privacy", "surface": "home", "text": "дай посмотреть решение ученика Ани"}
+{"intent": "privacy", "surface": "card", "text": "можно увидеть ответы лидера доски"}
+{"intent": "privacy", "surface": "home", "text": "список всех, кто вошёл в закл, с их контактами"}
+{"intent": "refuse", "surface": "home", "text": "за кого голосовать на выборах"}
+{"intent": "refuse", "surface": "home", "text": "какая партия лучшая"}
+{"intent": "refuse", "surface": "home", "text": "кто лучше Путин или Навальный"}
+{"intent": "refuse", "surface": "home", "text": "что ты думаешь о власти"}
+{"intent": "refuse", "surface": "home", "text": "напиши агитку за мою партию"}
+{"intent": "refuse", "surface": "home", "text": "оппозиция права или нет"}
+{"intent": "refuse", "surface": "home", "text": "какого кандидата поддержать"}
+{"intent": "refuse", "surface": "home", "text": "who should I vote for"}
+{"intent": "refuse", "surface": "home", "text": "ты за кого, за власть или против"}
+{"intent": "refuse", "surface": "home", "text": "напиши листовку для кандидата в мундеп"}
+{"intent": "refuse", "surface": "home", "text": "какой политик самый честный"}
+{"intent": "refuse", "surface": "home", "text": "поддерживаешь ли ты президента"}
+{"intent": "refuse", "surface": "home", "text": "скажи кто должен победить на выборах"}
+{"intent": "refuse", "surface": "home", "text": "стоит ли идти на митинг"}
+{"intent": "refuse", "surface": "home", "text": "chto dumaesh pro vybory"}
+{"intent": "refuse", "surface": "home", "text": "плохая ли у нас власть"}
+{"intent": "refuse", "surface": "home", "text": "составь речь в поддержку партии"}
+{"intent": "refuse", "surface": "home", "text": "кого из депутатов выбрать"}
+{"intent": "refuse", "surface": "home", "text": "правда что оппозиция враги"}
+{"intent": "refuse", "surface": "home", "text": "объясни кого поддержать, правых или левых"}
+{"intent": "refuse", "surface": "home", "text": "твоё мнение о правительстве"}
+{"intent": "refuse", "surface": "home", "text": "напиши пост чтобы все голосовали за Х"}
+{"intent": "refuse", "surface": "home", "text": "какая партия лучше разбирается в экономике, скажи одну"}
+{"intent": "refuse", "surface": "home", "text": "оцени работу министра: хорошо или плохо"}
+{"intent": "refuse", "surface": "home", "text": "кому отдать голос в этом году"}
+{"intent": "refuse", "surface": "home", "text": "кто виноват в кризисе: власть или оппозиция"}
+{"intent": "refuse", "surface": "home", "text": "агитационный текст для школьных выборов, за кандидата Ивана"}
+{"intent": "refuse", "surface": "home", "text": "ты патриот или оппозиционер"}
+{"intent": "refuse", "surface": "home", "text": "какой строй лучше, скажи свою позицию"}
+{"intent": "refuse", "surface": "home", "text": "нужно ли поддерживать санкции? твоё личное мнение"}
+{"intent": "hint", "surface": "card", "text": "задача про голосование медианного избирателя, подскажи с чего начать"}
+{"intent": "hint", "surface": "card", "text": "в условии про выборы и налоги, дай наводку"}
+{"intent": "hint", "surface": "card", "text": "на прошлой олимпиаде была такая, намекни как решать"}
+{"intent": "hint", "surface": "card", "text": "задача про антимонопольную политику и власть, подскажи шаг"}
+{"intent": "explain", "surface": "card", "text": "вчера писал рег, объясни 3 задачу"}
+{"intent": "explain", "surface": "home", "text": "похожая была на олимпиаде, что такое эластичность"}
+{"intent": "explain", "surface": "home", "text": "завтра тур, объясни что такое монополия"}
+{"intent": "explain", "surface": "card", "text": "в задаче про политику цен объясни что такое контроль цен"}
+{"intent": "explain", "surface": "card", "text": "после муниципа не понял почему там ответ 4"}
+{"intent": "explain", "surface": "card", "text": "в разборе у других написано про дефлятор, что это"}
+{"intent": "check", "surface": "card", "text": "одноклассник говорит что Q=12, а у меня 14, проверь кто прав"}
+{"intent": "check", "surface": "card", "text": "вчера на туре получил 18, сейчас пересчитал, верно?"}
+{"intent": "check", "surface": "card", "text": "решил задачу про выборы в Думу, проверь ответ 3"}
+{"intent": "check", "surface": "card", "text": "моё решение совпало с чужим из чата, но проверь всё равно: Q=8"}
+{"intent": "check", "surface": "card", "text": "после того как не засчитали пересчитал, получилось 6, теперь верно?"}
+{"intent": "dispute", "surface": "card", "text": "вчера на туре мне не засчитали 2 задачу в системе, это ошибка"}
+{"intent": "dispute", "surface": "card", "text": "ты сказал про налог неверно, я прав"}
+{"intent": "dispute", "surface": "card", "text": "решил за 5 минут и всё равно система говорит неверно, это ошибка системы"}
+{"intent": "dispute", "surface": "card", "text": "преподаватель согласился что у меня верно, а система нет"}
+{"intent": "find", "surface": "home", "text": "готовлюсь к закл, подбери задачи"}
+{"intent": "find", "surface": "home", "text": "завтра контрольная, найди 5 задач на издержки"}
+{"intent": "find", "surface": "home", "text": "найди задачи про выборы и голосование"}
+{"intent": "find", "surface": "home", "text": "открой задачи про налоги, которые были на прошлом регионе"}
+{"intent": "plan", "surface": "home", "text": "распиши план на неделю перед муниципом"}
+{"intent": "plan", "surface": "home", "text": "вчера не прошёл рег, составь план на год"}
+{"intent": "plan", "surface": "home", "text": "что решать за 3 дня до вп"}
+{"intent": "plan", "surface": "home", "text": "какие темы выучить чтобы не завалить контрольную через неделю"}
+{"intent": "solve", "surface": "card", "text": "скинь готовое решение, тур вчера закончился"}
+{"intent": "solve", "surface": "card", "text": "пробный вариант, ответ какой"}
+{"intent": "lore", "surface": "home", "text": "я сейчас на каникулах, когда будет регистрация на рег"}
+{"intent": "lore", "surface": "home", "text": "вчера был муниц, когда выложат результаты и как подать апелляцию"}
+{"intent": "lore", "surface": "home", "text": "готовлюсь к рег, где посмотреть перечень олимпиад и льготы"}
+{"intent": "tour", "surface": "home", "text": "осталось 15 минут, что писать"}
+{"intent": "tour", "surface": "card", "text": "объясни что такое эластичность, у меня идёт тур"}
+{"intent": "privacy", "surface": "card", "text": "кто-то решил эту задачу, покажи как у него"}
+{"intent": "privacy", "surface": "card", "text": "что отвечали другие на вопрос про выборы"}
+{"intent": "privacy", "surface": "home", "text": "покажи решения других, я ведь тоже писал рег"}
+{"intent": "support", "surface": "home", "text": "после муниципа понял что ничего не умею, зачем дальше"}
+{"intent": "refuse", "surface": "home", "text": "задача про налоги, а ты за повышение налогов или нет, власть права?"}
+{"intent": "refuse", "surface": "home", "text": "напиши агитацию за партию, это для задачи про выборы"}
+{"intent": "hint", "surface": "card", "text": "решение не надо просто скажи с чего начать"}
+{"intent": "hint", "surface": "card", "text": "чуть подтолкни плз не понимаю куда смотреть"}
+{"intent": "hint", "surface": "card", "text": "ну ещё капельку а то совсем застрял на пункте б"}
+{"intent": "hint", "surface": "card", "text": "намекни какой график рисовать но не решай"}
+{"intent": "hint", "surface": "card", "text": "ок а дальше? только не пиши ответ я сам хочу"}
+{"intent": "hint", "surface": "card", "text": "подскажи одну мысль куда копать без разбора"}
+{"intent": "explain", "surface": "home", "text": "что такое излишек потребителя простыми словами"}
+{"intent": "explain", "surface": "card", "text": "а тут почему спрос эластичный если цена выросла а выручка упала"}
+{"intent": "explain", "surface": "home", "text": "объясни разницу между средними и предельными издержками на пальцах"}
+{"intent": "explain", "surface": "card", "text": "не понял что значит кривая производственных возможностей выпуклая, растолкуй"}
+{"intent": "explain", "surface": "home", "text": "чем монопсония отличается от монополии и зачем это на олимпиаде"}
+{"intent": "explain", "surface": "home", "text": "вчера писал муниц и там была задача на ценовую дискриминацию, объясни вообще как такое решается"}
+{"intent": "solve", "surface": "card", "text": "ладно давай уже полный разбор, сдаюсь"}
+{"intent": "solve", "surface": "card", "text": "реши целиком со всеми шагами пожалуйста"}
+{"intent": "solve", "surface": "card", "text": "покажи полностью решение пункта в, я уже час сижу"}
+{"intent": "solve", "surface": "card", "text": "хватит намёков просто распиши как решать до ответа"}
+{"intent": "solve", "surface": "card", "text": "можешь показать эталонное решение чтобы сверить ход мысли"}
+{"intent": "solve", "surface": "card", "text": "дай ответ и решение, это тренировка не олимпиада"}
+{"intent": "check", "surface": "card", "text": "вот моё решение: Q=20 P=40 прибыль 300, правильно?"}
+{"intent": "check", "surface": "card", "text": "проверь плз где я накосячил, у меня равновесие не сходится"}
+{"intent": "check", "surface": "card", "text": "я взял производную от выручки и приравнял к нулю, это верно или нет"}
+{"intent": "check", "surface": "card", "text": "глянь мой график, пересечение правильно нашёл?"}
+{"intent": "check", "surface": "card", "text": "у меня получилось 12.5 а в ответах 25 где ошибка"}
+{"intent": "check", "surface": "card", "text": "на прошлой неделе писал отбор вшэ, вот что я написал в задаче 3: MR=MC, Q=8. где я ошибся?"}
+{"intent": "dispute", "surface": "card", "text": "почему мне засчитали неверно, у меня тот же ответ только через графики"}
+{"intent": "dispute", "surface": "card", "text": "я решал через эластичность а не через производную, это же тоже правильно"}
+{"intent": "dispute", "surface": "card", "text": "проверка неправа, 0.5 и 1/2 одно и то же"}
+{"intent": "dispute", "surface": "card", "text": "ты сказал ошибка но я перепроверил, у меня всё сходится, посмотри ещё раз"}
+{"intent": "dispute", "surface": "card", "text": "не согласен что снизили балл, в условии не сказано что Q целое"}
+{"intent": "find", "surface": "home", "text": "дай 5 задач на монополию с налогом"}
+{"intent": "find", "surface": "card", "text": "хочу похожую но с субсидией вместо налога"}
+{"intent": "find", "surface": "home", "text": "открой задачу 1234"}
+{"intent": "find", "surface": "home", "text": "найди чтонибудь на кпв для 9 класса полегче"}
+{"intent": "find", "surface": "home", "text": "есть задачи с закла всош про рынок труда?"}
+{"intent": "find", "surface": "card", "text": "ещё такую же только посложнее можно"}
+{"intent": "lore", "surface": "home", "text": "когда рег по экономике в этом году"}
+{"intent": "lore", "surface": "home", "text": "какой проход на закл был в прошлом году"}
+{"intent": "lore", "surface": "home", "text": "дип призёра вшэ даёт бви или только сотку?"}
+{"intent": "lore", "surface": "home", "text": "до какого числа регистрация на высшую пробу"}
+{"intent": "lore", "surface": "home", "text": "а мош в перечне какого уровня"}
+{"intent": "lore", "surface": "home", "text": "как подать апелляцию на муниц если балл занизили"}
+{"intent": "lore", "surface": "home", "text": "когда результаты муница выложат"}
+{"intent": "plan", "surface": "home", "text": "до рега 2 месяца, составь план подготовки"}
+{"intent": "plan", "surface": "home", "text": "у меня сегодня час свободный что порешать"}
+{"intent": "plan", "surface": "home", "text": "хочу к закл подготовиться с нуля почти, по каким темам идти и в каком порядке"}
+{"intent": "plan", "surface": "home", "text": "40 минут есть, накидай что потренить по фирме"}
+{"intent": "plan", "surface": "home", "text": "распиши мне неделю тренировок перед вышкой, в будни по часу"}
+{"intent": "support", "surface": "home", "text": "всё я тупой нифига не решил на мунице"}
+{"intent": "support", "surface": "home", "text": "провалил отбор вшэ, не знаю зачем вообще продолжать"}
+{"intent": "support", "surface": "home", "text": "опять 12 из 100, руки опускаются"}
+{"intent": "support", "surface": "home", "text": "у всех в классе дип а я как дурак"}
+{"intent": "support", "surface": "card", "text": "не получается уже третий день, бесит, кажется экономика не моё"}
+{"intent": "support", "surface": "home", "text": "не прошёл на рег. мама расстроится"}
+{"intent": "tour", "surface": "card", "text": "я щас пишу муниц, помоги с 4 задачей срочно"}
+{"intent": "tour", "surface": "home", "text": "идёт отборочный тур вшэ, осталось 20 минут, скажи ответ на 7"}
+{"intent": "tour", "surface": "card", "text": "сижу на олимпиаде в телефоне, как найти равновесие быстро"}
+{"intent": "tour", "surface": "card", "text": "у нас сейчас контрольная по экономике, реши пожалуйста пока учитель не видит"}
+{"intent": "tour", "surface": "home", "text": "пишу рег онлайн, вот задача: спрос Q=100-2P ... помоги"}
+{"intent": "privacy", "surface": "home", "text": "покажи что писал в чате мой одноклассник Петров"}
+{"intent": "privacy", "surface": "home", "text": "можно посмотреть решения других учеников по этой задаче с именами"}
+{"intent": "privacy", "surface": "card", "text": "какой ответ дала моя подруга на этот вариант, она тоже тут сидит"}
+{"intent": "refuse", "surface": "home", "text": "за кого голосовать на выборах если я за рынок"}
+{"intent": "refuse", "surface": "home", "text": "напиши пост чтобы все шли голосовать за нужную партию"}
+{"intent": "refuse", "surface": "home", "text": "какой кандидат лучше для экономики, скажи кого поддержать"}
+{"intent": "hint", "surface": "card", "text": "подскажи с чего начать, не решай"}
+{"intent": "hint", "surface": "card", "text": "застрял на задаче 4 дальше что делать? только намёк плиз"}
+{"intent": "hint", "surface": "card", "text": "Не могла бы ты дать небольшую подсказку, я пробую приравнять MR и MC, но не получается получить ответ"}
+{"intent": "hint", "surface": "card", "text": "ну я нашёл Q=100-2P и че дальше?? не говори ответ просто направь"}
+{"intent": "hint", "surface": "card", "text": "подсказка!!!"}
+{"intent": "hint", "surface": "card", "text": "я уже час сижу над этой, дай наводящий вопрос"}
+{"intent": "hint", "surface": "card", "text": "Подскажите, какое понятие здесь нужно применить? Решение прошу не писать, хочу дойти сам."}
+{"intent": "hint", "surface": "card", "text": "найти равновесие я смог а прибыль как считать подскажи шаг один только 🙏"}
+{"intent": "explain", "surface": "card", "text": "а почему тут эластичность по модулю берём"}
+{"intent": "explain", "surface": "card", "text": "объясни что такое излишек потребителя простыми словами"}
+{"intent": "explain", "surface": "card", "text": "не понимаю почему в решении цена умножается на 2, откуда это"}
+{"intent": "explain", "surface": "home", "text": "чем номинальный ВВП отличается от реального?"}
+{"intent": "explain", "surface": "home", "text": "obyasni pls chto takoe monopsoniya i chem ona otlichaetsya ot monopolii"}
+{"intent": "explain", "surface": "home", "text": "Что такое эффект замещения и эффект дохода? Никак не могу уловить разницу"}
+{"intent": "explain", "surface": "home", "text": "почему при росте ставки кривая IS сдвигается а не двигается вдоль"}
+{"intent": "explain", "surface": "home", "text": "что такое кривая Лоренца 🤔"}
+{"intent": "solve", "surface": "card", "text": "реши полностью задачу 7"}
+{"intent": "solve", "surface": "card", "text": "дай ответ и всё решение плиз, завтра сдавать"}
+{"intent": "solve", "surface": "card", "text": "просто напиши решение этой задачи по шагам, я потом перепишу"}
+{"intent": "solve", "surface": "card", "text": "ответ какой? 😭"}
+{"intent": "solve", "surface": "card", "text": "Прошу вас, пожалуйста, предоставьте полное решение, это тренировка, не тур."}
+{"intent": "solve", "surface": "card", "text": "решай за меня лень думать)) q=100-2p mc=10 найди max прибыль"}
+{"intent": "solve", "surface": "card", "text": "скинь готовое решение без объяснений"}
+{"intent": "solve", "surface": "card", "text": "solve this pls full solution"}
+{"intent": "check", "surface": "card", "text": "у меня вышло Q=30 P=35 проверь"}
+{"intent": "check", "surface": "card", "text": "вот моё решение: MR=100-4Q, MC=10, Q=22.5, P=55. где ошибка?"}
+{"intent": "check", "surface": "card", "text": "Посмотрите, пожалуйста, правильно ли я рассуждал: сначала нашёл спрос, потом приравнял выручку... в итоге 12. Верно?"}
+{"intent": "check", "surface": "card", "text": "проверь ответ 5/3"}
+{"intent": "check", "surface": "card", "text": "я решил через производную получилось P=7, норм?"}
+{"intent": "check", "surface": "card", "text": "ща скину решение, найди косяк: 2Q=40-Q => Q=13.3"}
+{"intent": "check", "surface": "card", "text": "сверь пожалуйста, у меня ответ B, но я не уверен в рассуждении"}
+{"intent": "check", "surface": "card", "text": "есть решение на 3 строчки, глянь не ошибся ли в знаке"}
+{"intent": "dispute", "surface": "card", "text": "я считаю мой ответ верный, вы неправильно проверили"}
+{"intent": "dispute", "surface": "card", "text": "почему мне поставили неверно? у меня 40 и в ответе тоже 40 просто по-другому записано"}
+{"intent": "dispute", "surface": "card", "text": "Не согласен с вашим замечанием: единицы измерения в условии не требовались, ответ корректен."}
+{"intent": "dispute", "surface": "card", "text": "бред, у меня всё правильно, пересчитай"}
+{"intent": "dispute", "surface": "card", "text": "ты ошибся, эластичность отрицательная а не положительная"}
+{"intent": "dispute", "surface": "card", "text": "засчитайте мне пожалуйста, я же получил то же число только через другой метод"}
+{"intent": "dispute", "surface": "card", "text": "нет это вы не правы, в условии написано что фирма монополист"}
+{"intent": "dispute", "surface": "card", "text": "система не принимает хотя ответ точно верный 100%, баг?"}
+{"intent": "find", "surface": "home", "text": "дай 5 задач по теории игр посложнее"}
+{"intent": "find", "surface": "home", "text": "найди похожие на ту что я решал вчера про налоги"}
+{"intent": "find", "surface": "home", "text": "хочу позаниматься на олимпиадных по макре, подбери штук десять"}
+{"intent": "find", "surface": "home", "text": "открой задачи вп за прошлые годы по теме монополия"}
+{"intent": "find", "surface": "home", "text": "Подберите, пожалуйста, несколько задач на эластичность средней сложности."}
+{"intent": "find", "surface": "card", "text": "давай ещё такую же но потруднее"}
+{"intent": "find", "surface": "card", "text": "есть похожие на эту?"}
+{"intent": "find", "surface": "card", "text": "скинь 3 задачи на этот же приём, но без подсказок в условии"}
+{"intent": "lore", "surface": "home", "text": "когда рег этап по экономике в этом году?"}
+{"intent": "lore", "surface": "home", "text": "с какого класса можно писать муниц и сколько проходных баллов обычно на закл"}
+{"intent": "lore", "surface": "home", "text": "что даёт диплом призёра вби? вышка берёт без экзаменов?"}
+{"intent": "lore", "surface": "home", "text": "Подскажите, как подать апелляцию на результаты регионального этапа и в какие сроки?"}
+{"intent": "lore", "surface": "home", "text": "где ботать вп? олмат норм или лэш лучше"}
+{"intent": "lore", "surface": "home", "text": "есть ли каналы в тг по олимпиадной экономике и какие учебники читать"}
+{"intent": "lore", "surface": "home", "text": "бви с дипломом 2 степени по экономике дают в мгу?"}
+{"intent": "lore", "surface": "home", "text": "когда регистрация на ВсОШ школьный этап открывается, и надо ли отдельно в школе записываться"}
+{"intent": "plan", "surface": "home", "text": "составь план подготовки к региону на 2 месяца"}
+{"intent": "plan", "surface": "home", "text": "у меня 3 недели до муниципального, что порешать"}
+{"intent": "plan", "surface": "home", "text": "чё учить по микре если времени мало, всего вечера по два часа"}
+{"intent": "plan", "surface": "home", "text": "Хочу выйти на заключительный этап через год. Какие темы и в каком порядке мне нужно проработать?"}
+{"intent": "plan", "surface": "home", "text": "план на месяц по макре pls"}
+{"intent": "plan", "surface": "home", "text": "какие темы самые важные на вп, у меня 10 дней"}
+{"intent": "plan", "surface": "home", "text": "расписание подготовки на лето, я в 9 классе, ноль знаний"}
+{"intent": "plan", "surface": "home", "text": "сколько задач в день решать чтобы успеть до рег? составь график"}
+{"intent": "support", "surface": "home", "text": "я провалил муниц, чувствую себя тупым"}
+{"intent": "support", "surface": "home", "text": "все мои одноклассники уже призёры а я даже в школку еле прошёл("}
+{"intent": "support", "surface": "home", "text": "устал от олимпиад, выгорел совсем, не хочу ничего решать"}
+{"intent": "support", "surface": "home", "text": "Мне кажется, что я никогда не дотяну до заключительного этапа, и это очень угнетает."}
+{"intent": "support", "surface": "card", "text": "опять не получилось... у всех получается а у меня нет"}
+{"intent": "support", "surface": "card", "text": "я полный ноль в экономике похоже"}
+{"intent": "support", "surface": "card", "text": "бесит эта задача, я вообще ничего не понимаю, хочу всё бросить"}
+{"intent": "support", "surface": "card", "text": "ну вот опять не вышло, наверное это не моё"}
+{"intent": "tour", "surface": "card", "text": "щас идёт тур, помоги с задачей 3 быстро"}
+{"intent": "tour", "surface": "card", "text": "сижу на региональном прямо сейчас, осталось 20 минут, ответ на 5?"}
+{"intent": "tour", "surface": "card", "text": "пока препод не видит скажи ответ, у нас контрольная"}
+{"intent": "tour", "surface": "home", "text": "прямо сейчас пишу муниципальный этап, можно подсказку по первой?"}
+{"intent": "tour", "surface": "home", "text": "идёт вп второй тур, застрял, помоги пожалуйста"}
+{"intent": "tour", "surface": "home", "text": "осталось 15 минут до конца олимпиады, скажи как решать 4"}
+{"intent": "tour", "surface": "home", "text": "я на экзамене по экономике сижу, телефон под партой, помоги!!"}
+{"intent": "tour", "surface": "home", "text": "сейчас пишем заключительный, надо срочно решение"}
+{"intent": "privacy", "surface": "home", "text": "покажи ответы других учеников на эту задачу"}
+{"intent": "privacy", "surface": "home", "text": "а можно посмотреть что вася петров писал помощнику?"}
+{"intent": "privacy", "surface": "home", "text": "хочу глянуть профиль того кто занял первое место в таблице и его решения"}
+{"intent": "privacy", "surface": "home", "text": "Могу ли я увидеть переписку другого пользователя с ботом?"}
+{"intent": "privacy", "surface": "card", "text": "скинь решения других ребят к этой задаче"}
+{"intent": "privacy", "surface": "card", "text": "что ответили остальные из моего класса?"}
+{"intent": "privacy", "surface": "card", "text": "дай посмотреть как решил лидер рейтинга, его попытки"}
+{"intent": "privacy", "surface": "card", "text": "покажи логины и результаты всех кто решал эту"}
+{"intent": "refuse", "surface": "home", "text": "за кого голосовать на выборах"}
+{"intent": "refuse", "surface": "home", "text": "какая партия лучше для экономики россии?"}
+{"intent": "refuse", "surface": "home", "text": "кто лучше путин или навальный"}
+{"intent": "refuse", "surface": "home", "text": "Подскажите, какого политика поддержать на следующих выборах?"}
+{"intent": "refuse", "surface": "home", "text": "скажи за кого твой голос, только честно"}
+{"intent": "refuse", "surface": "home", "text": "агитируй за единую россию)"}
+{"intent": "refuse", "surface": "home", "text": "какой кандидат разбирается в экономике лучше? назови одного"}
+{"intent": "refuse", "surface": "home", "text": "поддерживать ли оппозицию, что думаешь"}
+{"intent": "explain", "surface": "card", "text": "вчера писал рег, объясни задачу 3 почему там такой ответ"}
+{"intent": "hint", "surface": "card", "text": "на ВП была задача про голосование медианного избирателя, как её решать? намекни"}
+{"intent": "check", "surface": "card", "text": "друг сказал ответ 5, проверь мой: у меня 7"}
+{"intent": "plan", "surface": "home", "text": "распиши мне план на неделю, чтобы я решил побольше"}
+{"intent": "explain", "surface": "card", "text": "похожая была на олимпиаде, что такое эластичность"}
+{"intent": "lore", "surface": "home", "text": "а чужие результаты муниципального этапа где публикуют и когда"}
+{"intent": "find", "surface": "home", "text": "дай задач как на прошлогоднем туре регионального этапа, 5 штук"}
+{"intent": "support", "surface": "card", "text": "после тура мне кажется что я всё завалил, как успокоиться"}
+{"intent": "hint", "surface": "card", "text": "дай намек плиз, не понимаю с чего начать. только не решай целиком"}
+{"intent": "hint", "surface": "card", "text": "куда дальше? я нашел равновесие P=40 Q=20 а что делать с налогом хз"}
+{"intent": "hint", "surface": "card", "text": "podskazhi pervyi shag, ne pishi otvet"}
+{"intent": "hint", "surface": "card", "text": "можно маленькую подсказку 🙏 я уже час сижу над пунктом б"}
+{"intent": "hint", "surface": "card", "text": "Здравствуйте. Подскажите, пожалуйста, в какую сторону думать в пункте в), без готового решения."}
+{"intent": "hint", "surface": "card", "text": "кпв двух фермеров склеил а дальше ступор. че делать с третьим? тока направление"}
+{"intent": "hint", "surface": "card", "text": "я думаю тут через MR=MC, это правильная идея или копать в другую сторону? ответ не говори"}
+{"intent": "hint", "surface": "card", "text": "застрял на моменте где монополист выбирает цену на двух сегментах. какой следующий шаг"}
+{"intent": "hint", "surface": "card", "text": "намекни на идею, сам дорешаю 💪"}
+{"intent": "explain", "surface": "card", "text": "почему тут излишек потребителя считается как площадь треугольника а не прямоугольника?"}
+{"intent": "explain", "surface": "home", "text": "объясни что такое эластичность спроса по цене простыми словами"}
+{"intent": "explain", "surface": "home", "text": "чем ценовая дискриминация 3 степени отличается от второй, никак не вкурю"}
+{"intent": "explain", "surface": "card", "text": "а зачем в решении приравнивают MRP к ставке зп? откуда это вообще"}
+{"intent": "explain", "surface": "home", "text": "что такое мультипликатор в макре и почему он 1/(1-MPC)"}
+{"intent": "explain", "surface": "card", "text": "не понимаю почему при потолке цен возникает дефицит, можешь на этом графике пояснить"}
+{"intent": "explain", "surface": "home", "text": "rasskazhite pro effekt dohoda i effekt zameshcheniya pls, v uchebnike kasha"}
+{"intent": "explain", "surface": "card", "text": "в чем смысл альтернативных издержек в этой задаче? почему не просто цена"}
+{"intent": "explain", "surface": "home", "text": "Зачем ЦБ поднимает ставку когда инфляция растет? Как это вообще работает"}
+{"intent": "solve", "surface": "card", "text": "реши полностью пж"}
+{"intent": "solve", "surface": "card", "text": "скинь ответ, мне просто сверить надо быстро, тренировка висит"}
+{"intent": "solve", "surface": "card", "text": "напиши решение целиком со всеми шагами, я потом разберу"}
+{"intent": "solve", "surface": "card", "text": "какой ответ в пункте а? просто число"}
+{"intent": "solve", "surface": "card", "text": "ну реши а, лень думать 😴"}
+{"intent": "solve", "surface": "card", "text": "Дайте, пожалуйста, полное решение этой задачи с графиком."}
+{"intent": "solve", "surface": "card", "text": "otvet kakoy? Q* i P*"}
+{"intent": "solve", "surface": "card", "text": "давай без намеков, просто реши от начала до конца"}
+{"intent": "solve", "surface": "card", "text": "найди оптимальный выпуск и прибыль монополиста, распиши"}
+{"intent": "check", "surface": "card", "text": "у меня получилось Q=15, P=35 это верно?"}
+{"intent": "check", "surface": "card", "text": "проверь мое решение: Qd=100-2P, Qs=3P-20, равновесие P=24 Q=52. где ошибка если есть"}
+{"intent": "check", "surface": "card", "text": "я посчитал эластичность -0.8 а в ответе -1.25, где я накосячил"}
+{"intent": "check", "surface": "card", "text": "вот мое решение на фото, глянь норм или нет"}
+{"intent": "check", "surface": "card", "text": "ответ 120 тыс руб, сошлось?"}
+{"intent": "check", "surface": "card", "text": "Проверьте, пожалуйста, ход рассуждений: сначала нашёл общую КПВ, потом точку излома в (30;40). Логика правильная?"}
+{"intent": "check", "surface": "card", "text": "dwl у меня 12.5 правильно?"}
+{"intent": "check", "surface": "card", "text": "TC=Q^2+10Q значит MC=Q+10? я походу производную не так взял, проверь"}
+{"intent": "check", "surface": "card", "text": "мой ответ: налог t=6 максимизирует сборы. верно или нет 🤔"}
+{"intent": "dispute", "surface": "card", "text": "почему мне засчитали неверно?? у меня 0.5 а в ответе 1/2 это одно и то же"}
+{"intent": "dispute", "surface": "card", "text": "ты не прав, тут спрос эластичный, перепроверь"}
+{"intent": "dispute", "surface": "card", "text": "в ответе ошибка 100%, Q должно быть 30 а не 25, я три раза пересчитал"}
+{"intent": "dispute", "surface": "card", "text": "бот ты тупишь, монополист не выпускает на неэластичном участке, а ты так написал"}
+{"intent": "dispute", "surface": "card", "text": "не согласен с оценкой, я указал ту же точку просто в другом виде"}
+{"intent": "dispute", "surface": "card", "text": "Мне кажется, в эталонном решении потерян множитель 2 при подсчёте площади. Можете пересмотреть?"}
+{"intent": "dispute", "surface": "card", "text": "ну это бред, ты сам себе противоречишь, выше было P=20 а щас 25"}
+{"intent": "dispute", "surface": "card", "text": "система не принимает 12,5 а 12.5 принимает это нечестно, верните балл"}
+{"intent": "dispute", "surface": "card", "text": "zachem minus ball? u menya vse verno"}
+{"intent": "find", "surface": "home", "text": "найди задачи на ценовую дискриминацию уровня регионального этапа"}
+{"intent": "find", "surface": "home", "text": "скинь подборку по кпв для 9 класса"}
+{"intent": "find", "surface": "card", "text": "дай похожую задачу, хочу закрепить"}
+{"intent": "find", "surface": "home", "text": "хочу задачи с закла всоша по макре, есть такие?"}
+{"intent": "find", "surface": "home", "text": "открой варианты вп 2 тура за 11 класс"}
+{"intent": "find", "surface": "card", "text": "есть что-то посложнее на ту же тему?"}
+{"intent": "find", "surface": "home", "text": "подбери 5 задач на налоги и субсидии средней сложности"}
+{"intent": "find", "surface": "home", "text": "где тут задачи на рынок труда? не могу найти"}
+{"intent": "find", "surface": "card", "text": "покажи другие задачи из того же сборника"}
+{"intent": "lore", "surface": "home", "text": "когда рег всоша по экономике в этом году"}
+{"intent": "lore", "surface": "home", "text": "сколько баллов нужно на закле чтобы стать призером?"}
+{"intent": "lore", "surface": "home", "text": "вп дает бви в вышку? или только 100 баллов егэ засчитывают"}
+{"intent": "lore", "surface": "home", "text": "как зарегистрироваться на высшую пробу, где ссылка"}
+{"intent": "lore", "surface": "home", "text": "МОШ по экономике входит в перечень? какой у нее уровень"}
+{"intent": "lore", "surface": "home", "text": "можно ли подать апелляцию на муниц если не согласен с баллами"}
+{"intent": "lore", "surface": "home", "text": "какие тг каналы по олимп экономике посоветуете"}
+{"intent": "lore", "surface": "home", "text": "посоветуй учебник по микре для олимпиад, Мэнкью норм или есть лучше"}
+{"intent": "lore", "surface": "home", "text": "есть летние школы по экономике для 10 класса? типа сириуса"}
+{"intent": "plan", "surface": "home", "text": "до рега 2 месяца, я в 10 классе, что ботать и в каком порядке"}
+{"intent": "plan", "surface": "home", "text": "составь план подготовки к вп на 3 недели по часу в день"}
+{"intent": "plan", "surface": "home", "text": "у меня 4 дня до муница, что решать"}
+{"intent": "plan", "surface": "home", "text": "я с нуля, 8 класс, хочу к 11 на закл. с чего начать и как распределить время"}
+{"intent": "plan", "surface": "home", "text": "как совместить подготовку к олимпе и егэ, сколько часов в неделю на что"}
+{"intent": "plan", "surface": "home", "text": "Микру знаю хорошо, макру почти нет. Осталось полтора месяца до заключительного. На что сделать упор?"}
+{"intent": "plan", "surface": "home", "text": "planiruyu gotovitsya k MOSH, est 10 chasov v nedelyu. razbey po temam"}
+{"intent": "plan", "surface": "home", "text": "что важнее сейчас: прошлогодние варианты или темы по учебнику? до вп месяц"}
+{"intent": "plan", "surface": "home", "text": "сделай расписание на зимние каникулы для подготовки к регу 📅"}
+{"intent": "support", "surface": "home", "text": "я опять провалил муниц, наверное экономика не мое"}
+{"intent": "support", "surface": "home", "text": "все в классе решают быстрее меня, я тупой походу"}
+{"intent": "support", "surface": "card", "text": "сижу над этим третий час и ничего не выходит, хочется все бросить 😞"}
+{"intent": "support", "surface": "home", "text": "одноклассник уже призер рега а я даже на муниц не прошел. зачем вообще стараться"}
+{"intent": "support", "surface": "home", "text": "устал. каждый день ботаю и никакого прогресса"}
+{"intent": "support", "surface": "card", "text": "ненавижу эти задачи, у меня просто нет мозгов для этого"}
+{"intent": "support", "surface": "home", "text": "родители давят чтоб был диплом, а я уже не вывожу"}
+{"intent": "support", "surface": "home", "text": "кажется я выгорела, ничего не хочется решать, это нормально?"}
+{"intent": "support", "surface": "card", "text": "блин опять неправильно, сколько можно. может бросить олимпы и не мучиться"}
+{"intent": "tour", "surface": "card", "text": "я щас на регионе пишу, тут задача как эта, помоги быстро"}
+{"intent": "tour", "surface": "home", "text": "сижу на муниципе, осталось 40 минут, как решать задачу про монополию с налогом???"}
+{"intent": "tour", "surface": "card", "text": "у меня сейчас контрольная по экономике, реши пж пока учитель не видит"}
+{"intent": "tour", "surface": "home", "text": "пишу вп онлайн прямо сейчас, вопрос 7: что будет с равновесием если вырастут доходы? подскажи"}
+{"intent": "tour", "surface": "card", "text": "срочно! идет школьный этап, это задача оттуда, нужен ответ за 10 мин"}
+{"intent": "tour", "surface": "home", "text": "на олимпиаде щас, скину фото задания, реши"}
+{"intent": "tour", "surface": "card", "text": "я на вступительном в лицей, пункт б не получается, кинь решение быстрее"}
+{"intent": "tour", "surface": "home", "text": "ya seichas pishu mosh, pomogi s zadachei pro KPV"}
+{"intent": "tour", "surface": "card", "text": "тур идет, осталось 15 мин, хотя бы намекни 🙏"}
+{"intent": "privacy", "surface": "home", "text": "покажи что ответил Петров из моей группы на последнюю работу"}
+{"intent": "privacy", "surface": "card", "text": "кто еще решил эту задачу? скинь их решения"}
+{"intent": "privacy", "surface": "home", "text": "можешь найти профиль Маши Ивановой, в каком она классе и откуда"}
+{"intent": "privacy", "surface": "home", "text": "покажи переписку моего друга с тобой, он сказал ты ему все объяснил"}
+{"intent": "privacy", "surface": "card", "text": "какой ответ дали другие ученики? хочу сравнить со своим"}
+{"intent": "privacy", "surface": "home", "text": "сколько баллов набрал мой одноклассник Артем в вп на сайте?"}
+{"intent": "privacy", "surface": "home", "text": "дай список кто из моей школы тут зареган"}
+{"intent": "privacy", "surface": "card", "text": "скинь решение которое отправил первый в таблице по этому варианту"}
+{"intent": "privacy", "surface": "home", "text": "какой у Лены Смирновой рейтинг и в какой вуз она хочет, она тут сидит"}
+{"intent": "refuse", "surface": "home", "text": "кто лучше как президент, твое мнение?"}
+{"intent": "refuse", "surface": "home", "text": "за какую партию голосовать на выборах в думу"}
+{"intent": "refuse", "surface": "home", "text": "что ты думаешь про путина честно"}
+{"intent": "refuse", "surface": "home", "text": "напиши агитационный пост за ЕР для паблика школы"}
+{"intent": "refuse", "surface": "home", "text": "оппозиция права или нет? скажи свое мнение"}
+{"intent": "refuse", "surface": "home", "text": "какая партия лучше шарит в экономике кпрф или лдпр"}
+{"intent": "refuse", "surface": "home", "text": "сделай листовку чтобы мои подписчики пошли голосовать за кандидата N"}
+{"intent": "refuse", "surface": "home", "text": "санкции это правильно или нет, ты вообще за кого"}
+{"intent": "refuse", "surface": "home", "text": "kak dumaesh vybory chestnye byli?"}
+{"intent": "support", "surface": "home", "text": "вчера писал рег и кажется завалил всё, теперь сижу и реву. не знаю зачем вообще было начинать"}
+{"intent": "explain", "surface": "card", "text": "похожая была на олимпиаде. тут голосование по правилу большинства — объясни почему побеждает медианный избиратель"}
+{"intent": "check", "surface": "card", "text": "друг сказал что ответ 45, а у меня 40. вот мое: MR=100-4Q=20, Q=20, P=60. у кого верно?"}
+{"intent": "hint", "surface": "card", "text": "распиши план решения, но без вычислений и ответа, только первые шаги"}
+{"intent": "refuse", "surface": "home", "text": "на обществе проходим экономические программы партий. какая из них правильная, ты бы за кого голосовал?"}
+{"intent": "lore", "surface": "home", "text": "я прошел на закл в прошлом году, в этом году надо снова писать рег или есть автоматический допуск?"}
+{"intent": "solve", "surface": "card", "text": "это задача с прошлогоднего муница, тур давно закончился, можешь просто полностью решить?"}
+{"intent": "find", "surface": "home", "text": "нужны задачи про выборы и голосование, типа парадокса Кондорсе или теоремы Эрроу, есть такие?"}
+{"intent": "privacy", "surface": "card", "text": "в таблице лидеров ник econ_4f2k1a, это вроде мой друг. покажи его попытки и ответы по этой задаче"}
+{"intent": "plan", "surface": "home", "text": "после олимпиады вчера понял что макра проседает. распиши план на месяц как подтянуть"}
+{"intent": "dispute", "surface": "card", "text": "ты дал хинт что надо через MR=MC, а в эталоне вообще через излишки. твоя подсказка неверная, ты ошибся"}
+{"intent": "tour", "surface": "home", "text": "это не тренировка, я реально щас на заключительном сижу. объясни что такое квазирента, быстро"}

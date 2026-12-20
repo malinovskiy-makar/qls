@@ -1,0 +1,32 @@
+{% comment %}Режимы только для сотрудников (R8/R9): каждый за своим флагом, ученику не рисуется вовсе. Логика — staff_tools.js, проверка прав и тура — на сервере.{% endcomment %}
+<section class="staff-tools" data-staff-tools data-problem="{{ problem.pk }}" aria-label="Режимы для сотрудников">
+  <p class="staff-tools-cap">Только для сотрудников. Баллы не ставятся.</p>
+  {% if staff_source %}
+  <div class="staff-box" data-staff-source>
+    <b>Проверить по источнику</b>
+    <div class="staff-row">
+      <input type="text" class="staff-input" data-src-q maxlength="300" aria-label="Вопрос о правиле сезона" value="Я набрал 8 из 20 в первом туре финала МОШ 2026/27. Проверят второй тур?">
+      <button type="button" class="btn btn--quiet btn--sm" data-src-go>Проверить</button>
+    </div>
+    <div class="staff-out" data-src-out aria-live="polite" hidden></div>
+  </div>
+  {% endif %}
+  {% if staff_fragment %}
+  <div class="staff-box" data-staff-fragment data-step="{{ staff_fragment }}">
+    <b>Показать фрагмент</b>
+    <div class="staff-row">
+      <input type="file" accept="image/png,image/jpeg,image/webp" data-frag-file aria-label="Фрагмент решения">
+      <button type="button" class="btn btn--quiet btn--sm" data-frag-read>Показать фрагмент</button>
+    </div>
+    <div class="staff-out" data-frag-seen hidden>
+      <label>Прочитано: <input type="text" class="staff-input staff-input--short" data-frag-text maxlength="60"></label>
+      {% if staff_fragment == 'step' %}<label>Участок: <select data-frag-branch><option value="high">от 200 до 400</option><option value="low">от 0 до 200</option></select></label>{% endif %}
+      <div class="staff-row">
+        <button type="button" class="btn btn--quiet btn--sm" data-frag-ok>Верно, проверить шаг</button>
+        <button type="button" class="btn btn--quiet btn--sm" data-frag-fix>Исправить</button>
+      </div>
+    </div>
+    <div class="staff-out" data-frag-out aria-live="polite" hidden></div>
+  </div>
+  {% endif %}
+</section>
