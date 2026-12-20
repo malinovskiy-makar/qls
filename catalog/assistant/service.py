@@ -161,9 +161,9 @@ def _new_score(reply, mode, student_text):
     hits = [m.group(0) for m in SCORE.finditer(reply)]
     if mode != 'olympiad':
         return bool(hits)
+    # «Тебе поставили», «оценка за график» без чисел — слова, а не наша оценка.
     own = set(re.findall(r'\d+', student_text or ''))
-    return any(not set(re.findall(r'\d+', h)) or not set(re.findall(r'\d+', h)) <= own
-               for h in hits)
+    return any(not set(re.findall(r'\d+', h)) <= own for h in hits)
 
 
 def why_rejected(reply, mode, problem, student_text):

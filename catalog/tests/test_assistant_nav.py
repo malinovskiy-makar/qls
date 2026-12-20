@@ -376,6 +376,14 @@ class RecheckFindingsTests(SimpleTestCase):
         self.assertFalse(_new_score('С «6 из 15» за верное решение есть смысл идти.', 'olympiad', asked))
         self.assertTrue(_new_score('Тебе должны поставить 12 из 15.', 'olympiad', asked))
         self.assertTrue(_new_score('Здесь 6 из 15.', 'check', asked))
+        # Третий живой прогон: слова без чисел («поставили», «оценка») тоже не наша оценка.
+        self.assertFalse(_new_score('Раз тебе поставили меньше за отсутствие графика, '
+                                    'оценка спорная.', 'olympiad', asked))
+
+    def test_cjk_is_removed(self):
+        from catalog.assistant.evidence import humanize
+
+        self.assertEqual(humanize('Да,思路 верный: выпиши исходы.', [], []), 'Да, верный: выпиши исходы.')
 
     def test_mode_talk_is_removed(self):
         from catalog.assistant.evidence import humanize
