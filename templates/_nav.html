@@ -156,9 +156,6 @@ nav.site-nav {
 .nav-snow-btn[aria-pressed="true"] { color: #fff; background: rgba(255, 255, 255, .14); }
 .nav-icon-btn:focus-visible, .nav-user:focus-visible { outline: 2px solid var(--nav-accent); outline-offset: 2px; }
 a.nav-icon-btn { text-decoration: none; }
-.nav-docs-btn .qi { width: 18px; height: 18px; }
-/* Ниже порога бургера «Документы» живёт в панели ☰, значок не нужен. */
-@media (max-width: 1031px) { .nav-docs-btn { display: none; } }
 /* Значок темы (`_theme_icon.html`): какой из двух виден, решает тема на <html>. Смена —
    короткий поворот с растворением; при «меньше движения» — без анимации. */
 .theme-ico { position: relative; display: block; width: 18px; height: 18px; }
@@ -362,13 +359,11 @@ a.nav-icon-btn { text-decoration: none; }
 
   <div class="nav-right">
     {% comment %}
-    «Документы» значком, и ТОЛЬКО там, где футеру некуда встать: игра,
-    калькулятор и «Стол» каталога заняты ровно в высоту окна (Правовой
-    контур, часть А). Остальные страницы несут ссылки в футере
-    (`_legal_footer.html`). Это не пункт ряда `.nav-links`: состав ряда
-    (6/7/7) решает владелец, и его сторожит `config/tests/test_nav.py`.
+    «Документы» в шапке больше НЕ ставятся (решение владельца 20.12.2026): ссылки на
+    документы живут внизу главной под чертой (`_legal_footer.html`) и в меню профиля
+    («Документы» → /profile/?tab=data#pf-docs). Флаг `nav_docs_link` остался в
+    контексте игры, калькулятора и «Стола», но шапка его не читает.
     {% endcomment %}
-    {% if nav_docs_link %}<a class="nav-icon-btn nav-docs-btn" href="{% url 'legal:index' %}" aria-label="Документы" title="Документы">{% include '_icon.html' with name='info' %}</a>{% endif %}
     {% if newyear %}
       {% comment %}Новогодняя тема: снегопад по кнопке, по умолчанию выключен (static/snow.js).{% endcomment %}
       <button id="snow-toggle" type="button" class="nav-icon-btn nav-snow-btn" aria-pressed="false"
@@ -444,7 +439,6 @@ a.nav-icon-btn { text-decoration: none; }
       {% endfor %}
       {% if not user.is_authenticated %}<a class="nav-link nav-panel-register" href="{% url 'register' %}">Создать аккаунт</a>{% endif %}
     </div>
-    {% if nav_docs_link %}<a class="nav-link nav-docs-panel" href="{% url 'legal:index' %}">Документы</a>{% endif %}
   </div>
 </nav>
 <script>

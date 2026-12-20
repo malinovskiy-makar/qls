@@ -201,7 +201,9 @@ class RootTemplateFooterTests(SimpleTestCase):
                     'problems/templates/platform/profile.html',
                     'templates/registration/login.html', 'templates/registration/register.html'):
             text = (base / rel).read_text(encoding='utf-8')
-            self.assertIn("{% block site_footer %}{% include '_site_footer.html' %}{% endblock %}",
+            # Главная дописывает после подвала сноску про Meta (20.12.2026), поэтому
+            # проверяем начало блока, а не его целиком.
+            self.assertIn("{% block site_footer %}{% include '_site_footer.html' %}",
                           text, rel)
 
 
@@ -251,19 +253,20 @@ class FooterRenderTests(TestCase):
                          r'var\(--calc2-app-top, 48px\) - var\(--ck-h, 0px\)\);\s*\}')
         self.assertIn('#scene-picker { bottom: var(--ck-h, 0px); }', html)
 
-    def test_calculator_has_the_docs_link_in_the_header(self):
+    def test_calculator_has_no_docs_link_in_the_header(self):
+        """20.12.2026: документы в шапке не ставятся, они в меню профиля и внизу главной."""
         from problems.tests.factories import make_user
         self.client.force_login(make_user('calc_legal'))
         html = self.client.get('/calc2/').content.decode('utf-8')
-        self.assertIn('nav-docs-btn', html)
-        self.assertIn('nav-docs-panel', html)
-        self.assertIn('href="%s">Документы</a>' % reverse('legal:index'), html)
+        self.assertNotIn('nav-docs-btn', html)
+        self.assertNotIn('nav-docs-panel', html)
+        self.assertIn('href="/profile/?tab=data#pf-docs"', html)
 
-    def test_task_screen_has_the_docs_link_in_the_header_and_hides_the_footer(self):
-        """Экран задачи занят ровно в высоту окна: футер там скрыт, ссылка стоит в шапке."""
+    def test_task_screen_has_no_docs_link_in_the_header_and_hides_the_footer(self):
+        """Экран задачи занят ровно в высоту окна: футер скрыт, документы в меню профиля (20.12.2026)."""
         from problems.tests.factories import make_problem
         problem = make_problem('Условие.', title='Задача')
         html = self.client.get(reverse('catalog:problem_detail', args=[problem.pk])).content.decode('utf-8')
-        self.assertIn('<a class="nav-icon-btn nav-docs-btn" href="%s"' % reverse('legal:index'), html)
+        self.assertNotIn('nav-docs-btn', html)
         css = (Path(settings.BASE_DIR) / 'catalog/static/catalog/css/stol.css').read_text(encoding='utf-8')
         self.assertIn('body:has(.stol-app[data-view="stol"]) .legal-foot { display: none; }', css)

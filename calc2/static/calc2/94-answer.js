@@ -107,7 +107,7 @@ const HERO_STATE = {
     const g = { g: 'После двух вмешательств' };
     return [['info-tax', 'Q', null, ['Количество', 'Q'], null, g],
       ['info-tax', 'P рынка', null, ['Цена рынка', 'Pm', 'P_m'], null, g],
-      ['info-tax', 'P покупателя', null, ['Платит покупатель', 'Pb', 'P_b'], null, g],
+      ['info-tax', 'P покупателя', null, ['Платит покупатель', 'Pd', 'P_d'], null, g],
       ['info-tax', 'P продавца', null, ['Получает продавец', 'Ps', 'P_s'], null, g],
       ['info-tax', 'DWL', null, ['Потери общества', 'DWL'], null, g]];
   },

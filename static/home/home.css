@@ -122,9 +122,9 @@
 .h6 .rail a:hover{color:var(--text)}
 .h6 .rail a[aria-current=true]{background:var(--header);color:var(--on-header)}
 [data-theme=dark] .h6 .rail a[aria-current=true]{background:var(--brand);color:var(--bg)}
-.h6 .nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin-top:72px;padding-top:28px;border-top:1px solid var(--line)}
+.h6 .nums{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:24px;margin-top:72px;padding-top:28px;border-top:1px solid var(--line)}
 .h6 .nums a{text-decoration:none}
-.h6 .nums b{display:block;font:600 clamp(40px,4.6vw,72px)/1 var(--fd);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.h6 .nums b{display:block;font:600 clamp(36px,4vw,64px)/1 var(--fd);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .h6 .nums span{display:block;margin-top:10px;font-size:16px;color:var(--text-2)}
 .h6 .nums a:hover b{color:var(--brand)}
 .h6 .orb{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px;align-items:center}
@@ -189,7 +189,7 @@
 @media (max-width:720px){
  .h6 .ch{padding-block:96px 0}
  .h6 .sub{padding-block:80px 0}
- .h6 .nums{grid-template-columns:1fr 1fr;row-gap:28px;margin-top:48px}
+ .h6 .nums{grid-auto-flow:row;grid-template-columns:1fr 1fr;row-gap:28px;margin-top:48px}
  .h6 .tl{display:none}
  .h6,.h6 .hero{overflow-x:clip}
  .h6 .rail{left:12px;right:12px;justify-content:space-between;transform:translateY(140%)}
@@ -365,9 +365,10 @@
 .h6 .cue:hover{color:var(--brand)}
 @keyframes h6-down{0%,100%{transform:translateY(-3px)}50%{transform:translateY(5px)}}
 .h6 .search{margin-top:44px;max-width:860px}
-.h6 .search-k{display:flex;align-items:baseline;gap:12px;font:600 15px var(--fd);color:var(--brand)}
+.h6 .search-k{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font:600 clamp(20px,1.8vw,26px)/1.2 var(--fd);letter-spacing:-.01em;color:var(--text)}
+.h6 .search-k svg{width:1.05em;height:1.05em;fill:var(--accent);flex:none}
 .h6 .search-k span{font:500 15px var(--ft);color:var(--text-2)}
-.h6 .search-row{display:flex;gap:8px;margin-top:12px;padding:6px 6px 6px 20px;background:var(--surface);border:1px solid var(--line);border-radius:18px;transition:border-color .2s,box-shadow .2s}
+.h6 .search-row{display:flex;gap:8px;margin-top:14px;padding:6px 6px 6px 20px;background:var(--surface);border:2px solid var(--brand);border-radius:18px;box-shadow:0 0 0 5px var(--ring);transition:border-color .2s,box-shadow .2s}
 .h6 .search-row:focus-within{border-color:var(--brand);box-shadow:0 0 0 4px var(--ring)}
 .h6 .search-row input{flex:1;min-width:0;border:0;outline:0;background:none;font:500 18px var(--ft)}
 .h6 .search-row input::placeholder{color:var(--text-2)}
@@ -455,3 +456,19 @@
  .h6 .msg{max-width:90%;font-size:16px}
  .h6 .ask-log{max-height:52vh}
 }
+
+/* 20.12.2026 (решение владельца): знак Wecon Rush вместо слова, заголовок блока «Графики»,
+   иконки соцсетей. Цвета только токенами главной. */
+.h6 .rush .k .rush-logo{display:inline-block;font:800 26px/1 var(--ft);letter-spacing:-.02em;color:var(--on-header);white-space:nowrap;user-select:none}
+.h6 .rush .k .rush-logo .w-mark{height:.7em;width:calc(.7em * 1.3756);display:inline-block;vertical-align:baseline;color:var(--accent)}
+.h6 .rush .k .rush-logo .bolt{margin:0 .08em;color:var(--accent)}
+.h6 .rush .k .rush-logo .bolt .qi{width:.9em;height:.9em;vertical-align:-.1em}
+.h6 .rush .k .rush-logo .rush{display:inline-block;padding:0;border-radius:0;background:none;color:var(--accent);transform:rotate(-2deg) skewX(-6deg)}
+.h6 .mkt-head{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;flex-wrap:wrap}
+.h6 .mkt .cv2{margin-top:28px}
+.h6 .soc .k{display:flex;align-items:center;gap:10px}
+.h6 .soc-i{width:22px;height:22px;fill:currentColor;flex:none}
+.h6 .ask-win{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font:600 14px var(--ft);color:var(--accent-ink);text-decoration:none}
+.h6 .ask-win:hover{text-decoration:underline;text-underline-offset:3px}
+.h6 .ask-win svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.h6 .ask-new:not([hidden])+.ask-win{margin-left:0}

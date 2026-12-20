@@ -125,10 +125,10 @@ class EntryAndSiteTextsTests(TestCase):
         self.assertNotIn('заключительного этапа', html)
 
     def test_site_version_is_beta_1_1(self):
-        self.assertEqual(settings.SITE_VERSION, 'Beta 1.1')
+        self.assertEqual(settings.SITE_VERSION, 'Beta 1.2')
         # Метка версии — в подвале, а подвал с 29.10.2026 есть на главной, не в каталоге.
         html = self.client.get('/').content.decode()
-        self.assertIn('<div class="site-version">Beta 1.1</div>', html)
+        self.assertIn('<div class="site-version">Beta 1.2</div>', html)
 
 
 @override_settings(CATALOG_CHAT_PROVIDER='fake', AI_PROVIDER='fake', AI_GENERATOR_DAILY_LIMIT=30)
