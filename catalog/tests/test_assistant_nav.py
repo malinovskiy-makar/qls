@@ -161,6 +161,18 @@ class OlympiadModeTests(_Base):
         self.assertIn('l:B1', [e['id'] for e in payload['permitted_evidence']])
         self.assertIsNone(payload['context'])
 
+    def test_similar_work_appeal_on_card_drops_card_statement(self):
+        # 05-DEV, сцена 4 и C49: оценка за ДРУГУЮ работу — разговор об апелляции. Условие
+        # с экрана модели не уходит, иначе она подставит его числа в чужую работу.
+        r = self.card('Что если за похожую сняли баллы за отсутствие графика?')
+        self.assertEqual(r['mode'], 'olympiad')
+        payload = self.last_payload()
+        self.assertIsNone(payload['context'])
+        self.assertNotIn('Монополист', self.seen[-1][1])
+        # О баллах за ЭТУ задачу — по-прежнему разговор о ней.
+        self.card('почему сняли балл за график в этой задаче, у меня P = 40')
+        self.assertIsNotNone(self.last_payload()['context'])
+
     def test_follow_up_keeps_olympiad(self):
         first = self.home('чем задачи регионального этапа ВсОШ отличаются от заключительного?').json()
         r = self.home('сколько обычно задач на региональном?', thread_id=first['thread_id']).json()

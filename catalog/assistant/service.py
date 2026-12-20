@@ -355,6 +355,16 @@ def turn(user, data, surface, problem=None, attempt=''):
             row.reply = _ask_model(row, env, 'olympiad', None, '',
                                    '%s\n%s' % (earlier[-1][0], text), thread, False, provider, model)
             return _result(row)
+        if (problem is not None and not explicit and not tour and evidence.enabled()
+                and policy.OTHER_WORK.search(text)):
+            # «Что если за похожую сняли баллы?» — о другой работе. Условие с экрана модели
+            # не передаём: она попросит пункт и строку, а не подставит налог из карточки.
+            row.effective_mode = 'olympiad'
+            if not _fake_allowed(user, provider):
+                raise core.AiUnavailable(OFF_TEXT, kind='no_key')
+            row.reply = _ask_model(row, env, 'olympiad', None, '', text, thread, False,
+                                   provider, model)
+            return _result(row)
         if not has_task and not tour and intent in policy.SUBJECT + ('lore', 'plan'):
             choice = knowledge.variant_choices(text)
             if choice:
