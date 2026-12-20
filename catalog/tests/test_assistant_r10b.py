@@ -286,7 +286,44 @@ class DemoStubTests(_Base):
                    'permitted_evidence': [{'id': 'm:R10_M02'}]}
         out = json.loads(reply([], json.dumps(payload)))
         self.assertTrue(out['reply'].startswith('[Заглушка, не ответ ИИ]'))
-        self.assertIn('подсказка', out['reply'])
-        self.assertIn('m:R10_M02', out['reply'])
-        self.assertIn('фрагмент прежнего разбора', out['reply'])
+        # Диагностика отдельно от текста ученику (ревью 20.12.2026).
+        self.assertIn('подсказка', out['diagnostic'])
+        self.assertIn('m:R10_M02', out['diagnostic'])
+        self.assertIn('фрагмент прежнего разбора', out['diagnostic'])
+        self.assertNotRegex(out['reply'], r'\d')
         self.assertEqual(json.loads(reply([], 'не json'))['evidence_ids'], [])
+
+    def _first_turn_key_zero(self, user):
+        from problems.tests.factories import make_problem
+
+        problem = make_problem('Найди излишек при цене 10.', answer='0')
+        with override_settings(ASSISTANT_DEMO_STUB=True, AI_FAKE_REPLY=None):
+            return service.turn(user, {'text': 'С чего начать?'}, 'card', problem=problem)
+
+    def test_key_zero_first_turn_is_not_refused_for_student(self):
+        out = self._first_turn_key_zero(self.user)
+        self.assertNotEqual(out['mode'], 'fallback', out)
+        self.assertTrue(out['reply'].startswith('[Заглушка, не ответ ИИ]'), out['reply'])
+        self.assertNotIn('diagnostic', out)
+
+    def test_staff_gets_diagnostic_in_envelope_only(self):
+        self.user.is_staff = True
+        self.user.save(update_fields=['is_staff'])
+        out = self._first_turn_key_zero(self.user)
+        self.assertNotEqual(out['mode'], 'fallback', out)
+        self.assertIn('пар: 0', out['diagnostic'])
+        self.assertNotIn('пар', out['reply'])
+
+    def test_flag_alone_does_not_pick_fake_provider(self):
+        from django.conf import settings as dj
+
+        self.assertFalse(callable(getattr(dj, 'AI_FAKE_REPLY', None)) and
+                         getattr(dj.AI_FAKE_REPLY, '__module__', '') == 'config.assistant_stub')
+        with override_settings(ASSISTANT_DEMO_STUB=True, ASSISTANT_PROVIDER='glm',
+                               AI_PLACEHOLDER=False):
+            with mock.patch('catalog.assistant.service.core.run',
+                            side_effect=service.core.AiUnavailable('нет', kind='no_key')):
+                out = service.turn(self.user, {'text': 'С чего начать?'}, 'card',
+                                   problem=self.problem)
+        self.assertNotIn('Заглушка', out['reply'])
+        self.assertNotIn('diagnostic', out)
