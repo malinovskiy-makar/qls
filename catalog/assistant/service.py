@@ -549,7 +549,12 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
     used, picked = evidence.chosen(data, found, actions)
     reply = evidence.humanize(reply, found, actions)
     env['evidence_ids'] = used
-    env['actions'] = picked or [a for a in actions if a['id'].startswith('p')][:6 if mode == 'plan' else 3]
+    # Ссылки на другие задачи без выбора модели: только вне работы над задачей. В намёке,
+    # проверке и споре у карточки три чужие задачи сбивали с хода (показ 20.12.2026);
+    # после полного разбора похожая задача для закрепления остаётся.
+    working = problem is not None and mode in ('hint', 'check', 'dispute')
+    env['actions'] = picked or ([] if working else
+                                [a for a in actions if a['id'].startswith('p')][:6 if mode == 'plan' else 3])
     clarify = data.get('clarify')
     env['clarify'] = clarify.strip()[:300] if isinstance(clarify, str) and clarify.strip() else None
     return reply.strip()

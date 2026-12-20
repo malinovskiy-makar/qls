@@ -265,6 +265,16 @@ class KnowledgeTests(_Knowledge, _Base):
         self.assertIn('p:%d' % other.pk, [e['id'] for e in ev])
         self.assertEqual(out['actions'][0]['problem_id'], other.pk)
 
+    def test_check_on_card_gets_no_unasked_task_links(self):
+        # Показ 20.12.2026: к каждому намёку и проверке на карточке шли три чужие задачи.
+        self.problem.statement = 'Две группы покупателей с разным спросом. Найди цену.'
+        self.problem.save()
+        make_problem('Ещё две группы покупателей: найди суммарный спрос.')
+        self.reply = 'Сложение верное, проверь цену отсечения второй группы.'
+        out = self.card('я сложил спрос: Q = 70 - 3P, проверь')
+        self.assertEqual(out['mode'], 'check')
+        self.assertEqual(out['actions'], [])
+
     def test_model_cannot_invent_ids(self):
         self.reply = 'Смотри.'
 
