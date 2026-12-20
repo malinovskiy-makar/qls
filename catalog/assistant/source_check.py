@@ -212,3 +212,135 @@ def check(source_id='', url='', claim='', season='', fetcher=None):
         return dict(base, status='manual', text=STATUS_TEXT['manual'], content_type=kind)
     result = compare(claim, season, page_text(raw) if 'html' in kind else raw)
     return dict(base, text=STATUS_TEXT[result['status']], **result)
+
+
+# ─── Реестр документов с выверенными правилами (R9, 20.12.2026) ──────────
+#
+# Наружу уходит только фиксированный GET адреса из реестра: ни текст вопроса, ни
+# работа ученика в запрос не попадают, редиректы запрещены. Правило вычитано
+# человеком по конкретной редакции документа; если хеш живого файла другой,
+# ответ блокируется до новой вычитки (статус conflict), а не угадывается.
+
+MOS_URL = 'https://mos.olimpiada.ru/files/m_Regulations/20/reglament_economy_2026-2027.pdf'
+REGISTRY = {
+    'mos-econ-2026-27': {
+        'url': MOS_URL, 'kind': 'application/pdf', 'season': '2026/27',
+        'title': 'Регламент МОШ по экономике 2026/27',
+        # Редакция, вычитанная для R9 20.12.2026 (lookup.py пакета R9).
+        'sha256': '0fc05e5f5fd6d594ed4a51d770549c199dc1f6aabc56d9f8a2559ed5002f7fa7',
+    },
+}
+DOC_MAX_BYTES = 4_000_000
+SEASON = re.compile(r'(20\d\d)\s*[/–-]\s*(?:20)?(\d\d)\b')
+FRACTION = re.compile(r'(?<![\d.,−-])(\d{1,4})\s*(?:из|/)\s*(\d{1,4})(?!\d|[.,]\d)')
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Реестр знает точный адрес: любой редирект значит, что документ не тот."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise Refused(newurl)
+
+
+def fetch_document(doc_id):
+    """(тип, байты) документа из реестра. Сеть — только здесь, адрес только из кода."""
+    doc = REGISTRY[doc_id]
+    allowed(doc['url'])
+    opener = urllib.request.build_opener(_NoRedirect)
+    req = urllib.request.Request(doc['url'], headers={'User-Agent': 'WeconomicsSourceCheck/1.0'})
+    # Адрес из реестра в коде, https, домен организатора: ввод человека сюда не попадает.
+    with opener.open(req, timeout=TIMEOUT) as resp:  # nosec B310
+        kind = resp.headers.get_content_type()
+        raw = resp.read(DOC_MAX_BYTES + 1)
+    if len(raw) > DOC_MAX_BYTES:
+        raise ValueError('size')
+    return kind, raw
+
+
+def season_of(text):
+    """«2026/27» из вопроса; два разных сезона в одном вопросе — None (уточнить)."""
+    found = {'%s/%s' % (a, b) for a, b in SEASON.findall(text or '')
+             if (int(a) + 1) % 100 == int(b)}
+    return found.pop() if len(found) == 1 else None
+
+
+def route(question):
+    """Какой документ реестра отвечает на вопрос, или None (справочник закрыт)."""
+    q = (question or '').lower().replace('ё', 'е')
+    if re.search(r'\bмош\b|московск\w* олимпиад', q):
+        return 'mos-econ-2026-27'
+    return None
+
+
+def _mos_rule(q):
+    """(страница, пункт, ответ) по вычитанной редакции регламента МОШ 2026/27."""
+    if 'апел' in q:
+        if re.search(r'когда|срок|дата|дедлайн|до како', q):
+            return None, '', 'Регламент описывает процедуру, дату подачи по нему не подтверждаю. ' \
+                             'Проверь объявление организатора и личный кабинет.'
+        return 5, '3.20', 'По п. 3.20 после апелляции балл может остаться прежним, снизиться ' \
+                          'или вырасти. Сопоставь строку своей работы с критерием.'
+    if re.search(r'сколько мин|длит|времени', q):
+        return 4, '3.8', 'По п. 3.8 на первый тур финала отводят до 40 минут, на второй до 180. ' \
+                         'Точную длительность объявляют отдельно.'
+    if re.search(r'провер|2 тур|втор\w* тур|порог', q):
+        reply = 'По п. 3.7.2 второй тур финала проверяют, если за первый тур набрано не меньше ' \
+                '40% максимума, ровно 40% тоже подходит. Это допуск к проверке, а не порог диплома.'
+        hits = FRACTION.findall(SEASON.sub(' ', q))  # «2026/27» — сезон, а не дробь
+        about_first = re.search(r'перв\w*|1[- ]?м?\s*тур|1 тур', q)
+        if len(hits) == 1 and about_first and not re.search(r'диплом|приз[её]р|проход', q):
+            n, total = map(int, hits[0])
+            if 0 <= n <= total and total > 0:
+                ok = 5 * n >= 2 * total
+                reply += ' %d из %d: это %s 40%%, второй тур %s.' % (
+                    n, total, 'не меньше' if ok else 'меньше',
+                    'проверят' if ok else 'по этому правилу проверять не будут')
+        return 3, '3.7.2', reply
+    if 'класс' in q:
+        return 2, '', 'Класс участия выбирают на дистанционном этапе, от 7 до 11, и он ' \
+                      'сохраняется на финале.'
+    return None, '', ''
+
+
+def ask(question, season='', fetcher=None):
+    """Вопрос сотрудника о правиле сезона → ответ по живому документу реестра."""
+    import hashlib
+
+    q = (question or '').lower().replace('ё', 'е')
+    doc_id = route(q)
+    season = season or season_of(q) or ''
+    out = {'document_id': doc_id or '', 'url': '', 'page': None, 'checked_at': None,
+           'season': season, 'status': 'unknown', 'evidence': '', 'point': '',
+           'note': 'Уточни олимпиаду и сезон. Вне реестра документов поиск закрыт.'}
+    if doc_id is None:
+        return out
+    doc = REGISTRY[doc_id]
+    out['url'] = doc['url']
+    if season != doc['season']:
+        out.update(status='other_year' if season else 'clarify',
+                   note='Есть вычитанная редакция только за %s. %s' % (
+                       doc['season'], 'Для другого сезона нужен его документ.' if season
+                       else 'Укажи сезон, например 2026/27.'))
+        return out
+    try:
+        kind, raw = (fetcher or fetch_document)(doc_id)
+    except (Refused, urllib.error.URLError, OSError, ValueError):
+        out.update(status='offline', note='Документ не открылся. Новые сведения не подтверждены.')
+        return out
+    out['checked_at'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    if kind != doc['kind'] or hashlib.sha256(raw).hexdigest() != doc['sha256']:
+        out.update(status='conflict', note='Редакция документа изменилась после вычитки. '
+                                           'Ответ закрыт до новой сверки человеком.')
+        return out
+    page, point, reply = _mos_rule(q)
+    if not reply:
+        out.update(status='clarify', note='По этому регламенту могу проверить класс участия, '
+                                          'порог проверки второго тура, длительность и апелляцию.')
+        return out
+    if page is None:
+        out.update(status='unknown', note=reply)
+        return out
+    out.update(status='found', note=reply, page=page, point=point,
+               url='%s#page=%d' % (doc['url'], page),
+               evidence='%s, с. %d%s' % (doc['title'], page, ', п. %s' % point if point else ''))
+    return out

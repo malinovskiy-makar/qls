@@ -1515,6 +1515,21 @@ def _neighbour_titles(meta):
     return {'prev_title': titles.get(meta['prev'], ''), 'next_title': titles.get(meta['next'], '')}
 
 
+def _staff_source(user):
+    from .assistant import source_check
+
+    return source_check.enabled(user) and assistant_policy.enabled(user)
+
+
+def _staff_fragment(user, problem):
+    """Схема шага для задачи ('' — шаг проверит помощник) или None, если режим закрыт."""
+    from .assistant import fragment
+
+    if not (fragment.enabled(user) and assistant_policy.enabled(user)):
+        return None
+    return 'step' if fragment.step_for(problem) else 'model'
+
+
 def _problem_context(request, problem):
     """Всё, что рисуют партиалы задачи «Стола» (`stol/_stol_center.html`,
     `stol/_stol_help.html`) — и при прямой ссылке, и в ответе `?pane=1`.
@@ -1633,6 +1648,9 @@ def _problem_context(request, problem):
         'show_how':     show_how,
         'ai_available': ai_available,
         'chat_available': chat_available,
+        # Два режима только для сотрудников за своими флагами (R8/R9, 20.12.2026).
+        'staff_source': _staff_source(request.user),
+        'staff_fragment': _staff_fragment(request.user, problem),
         'ai_placeholder': settings.AI_PLACEHOLDER,
         # Нет согласия на помощника → панель показывает его вместо поля ввода.
         'ai_consent':   not ai_consent_missing(request.user),

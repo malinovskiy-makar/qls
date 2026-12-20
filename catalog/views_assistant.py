@@ -80,6 +80,12 @@ def api_source_check(request):
     if not source_check.enabled(request.user):
         raise Http404
     data = _body(request)
+    question = str(data.get('q') or '')[:300]
+    # Тур проверяем ДО любого обращения к сети: на туре предметный запрос не уходит даже в поиск.
+    if service.tour_active(request.user, question):
+        return JsonResponse({'error': policy.TOUR_TEXT, 'error_kind': 'tour'}, status=423)
+    if question:
+        return JsonResponse(source_check.ask(question, season=str(data.get('season') or '')[:9]))
     out = source_check.check(source_id=str(data.get('source_id') or '')[:40],
                              url=str(data.get('url') or '')[:500],
                              claim=str(data.get('claim') or '')[:1000],
@@ -139,6 +145,17 @@ def api_fragment_check(request):
     problem = context.visible(saved['p'])
     if problem is None:
         return JsonResponse({'error': 'Этой задачи сейчас нет в каталоге.'}, status=404)
+    if context.revision(problem) != saved.get('r'):
+        return JsonResponse({'error': 'Условие изменилось: покажи фрагмент заново.'}, status=409)
+    if not fragment.spend(str(data.get('token'))):
+        return JsonResponse({'error': 'Этот фрагмент уже проверен: покажи его заново.'}, status=409)
+    spec = fragment.step_for(problem)
+    if spec is not None:
+        # Шаг проверяет код: модель не зовём, баллов нет.
+        status, note = fragment.check_step(spec, line, data.get('branch'), True)
+        return JsonResponse({'mode': 'step', 'reply': note, 'step_status': status,
+                             'fragment': {'line': line, 'verdict': verdict,
+                                          'branch': data.get('branch'), 'provider': saved['v']}})
     turn = {'text': 'Проверь один переход в этой строке: %s' % line,
             'explicit_action': 'check', 'thread_id': data.get('thread_id')}
     try:

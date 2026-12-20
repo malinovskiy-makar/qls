@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -1104,3 +1105,9 @@ ASSISTANT_SOURCE_CHECK = os.environ.get('ASSISTANT_SOURCE_CHECK', '0').strip() =
 ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
 ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
 ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()
+# Задачи, у которых шаг фрагмента проверяет код (JSON {"id задачи": "схема"}), схемы —
+# fragment.STEPS. Пусто — шаг проверяет обычный помощник.
+try:
+    ASSISTANT_FRAGMENT_STEPS = json.loads(os.environ.get('ASSISTANT_FRAGMENT_STEPS', '') or '{}')
+except ValueError:
+    ASSISTANT_FRAGMENT_STEPS = {}

@@ -120,7 +120,7 @@ class SourceEndpointTests(_Base):
         self.assertEqual(self.seen, [])  # модель не вызывалась
 
 
-class FragmentTests(_Base):
+class _FragmentBase(_Base):
     def setUp(self):
         super().setUp()
         self.user.is_staff = True
@@ -141,6 +141,9 @@ class FragmentTests(_Base):
             return self.client.post(reverse('catalog:assistant_fragment_check'), json.dumps(data),
                                     content_type='application/json')
 
+
+
+class FragmentTests(_FragmentBase):
     def test_hidden_for_non_staff_and_flag_off(self):
         self.user.is_staff = False
         self.user.save()
@@ -220,3 +223,155 @@ class VisionBenchTests(SimpleTestCase):
         self.assertEqual(summary['rub_total'], 0)
         with self.assertRaises(CommandError):
             call_command('assistant_vision_bench', '--provider', 'glm', '--out', out)
+
+
+class SourceRegistryTests(SimpleTestCase):
+    """Вопрос о правиле сезона → документ реестра. Сеть подменена, хеш — подменного файла."""
+    BODY = b'%PDF-1.7 fake regulation'
+
+    def setUp(self):
+        import hashlib
+
+        doc = dict(source_check.REGISTRY['mos-econ-2026-27'],
+                   sha256=hashlib.sha256(self.BODY).hexdigest())
+        patcher = patch.dict(source_check.REGISTRY, {'mos-econ-2026-27': doc})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.calls = []
+
+    def fetch(self, doc_id):
+        self.calls.append(doc_id)
+        return 'application/pdf', self.BODY
+
+    def ask(self, q, **kw):
+        return source_check.ask(q, fetcher=self.fetch, **kw)
+
+    def test_eight_of_twenty_passes_seven_does_not(self):
+        yes = self.ask('Я набрал 8 из 20 в первом туре финала МОШ 2026/27. Проверят второй тур?')
+        self.assertEqual(yes['status'], 'found')
+        self.assertEqual(yes['page'], 3)
+        self.assertEqual(yes['point'], '3.7.2')
+        self.assertTrue(yes['url'].endswith('#page=3'))
+        self.assertIn('второй тур проверят', yes['note'])
+        self.assertIn('не порог диплома', yes['note'])
+        self.assertTrue(yes['checked_at'])
+        no = self.ask('Я набрал 7 из 20 в первом туре финала МОШ 2026/27. Проверят второй тур?')
+        self.assertIn('проверять не будут', no['note'])
+
+    def test_threshold_is_exactly_forty_percent(self):
+        for n in range(0, 21):
+            out = self.ask('%d из 20 в первом туре МОШ 2026/27, проверят второй?' % n)
+            self.assertEqual('второй тур проверят' in out['note'], 5 * n >= 40, n)
+
+    def test_other_or_missing_season_is_not_answered(self):
+        self.assertEqual(self.ask('8 из 20 в первом туре МОШ, проверят?')['status'], 'clarify')
+        self.assertEqual(self.ask('8 из 20 в первом туре МОШ 2025/26, проверят?')['status'],
+                         'other_year')
+        self.assertEqual(self.calls, [])  # в сеть не ходили
+
+    def test_changed_document_blocks_answer(self):
+        out = source_check.ask('8 из 20 в первом туре МОШ 2026/27, проверят?',
+                               fetcher=lambda d: ('application/pdf', b'other edition'))
+        self.assertEqual(out['status'], 'conflict')
+        self.assertNotIn('проверят', out['note'])
+
+    def test_network_down(self):
+        def down(doc_id):
+            raise OSError('нет сети')
+        out = source_check.ask('8 из 20 в первом туре МОШ 2026/27, проверят?', fetcher=down)
+        self.assertEqual(out['status'], 'offline')
+
+    def test_any_redirect_is_refused(self):
+        handler = source_check._NoRedirect()
+        req = urllib.request.Request(source_check.MOS_URL)
+        with self.assertRaises(source_check.Refused):
+            handler.redirect_request(req, None, 302, 'Found', {}, source_check.MOS_URL + '?x')
+
+    def test_outside_registry_is_closed(self):
+        self.assertEqual(self.ask('когда регион всош 2026/27')['status'], 'unknown')
+
+
+class SourceQuestionEndpointTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self.user.is_staff = True
+        self.user.save()
+
+    def post(self, q):
+        return self.client.post(reverse('catalog:assistant_source_check'), json.dumps({'q': q}),
+                                content_type='application/json')
+
+    @override_settings(ASSISTANT_SOURCE_CHECK=True)
+    def test_tour_blocks_before_any_network(self):
+        from problems.models_platform import ExamAttempt
+
+        work = make_assignment(make_user('teacher_s', role='teacher'), students=[self.user],
+                               problems=[], deadline=None)
+        ExamAttempt.objects.create(assignment=work, student=self.user,
+                                   expires_at=timezone.now() + timezone.timedelta(minutes=30))
+        with patch.object(source_check, 'fetch_document') as net:
+            r = self.post('8 из 20 в первом туре МОШ 2026/27, проверят?')
+        self.assertEqual(r.status_code, 423)
+        net.assert_not_called()
+
+
+class FragmentStepTests(_FragmentBase):
+    """E16: шаг проверяет код, один вопрос о первом пробеле, жетон одноразовый."""
+
+    def setUp(self):
+        super().setUp()
+        over = override_settings(ASSISTANT_FRAGMENT_STEPS={str(self.problem.pk): 'e16'})
+        over.enable()
+        self.addCleanup(over.disable)
+
+    def test_eighty_on_upper_branch_asks_one_question_without_model(self):
+        seen = self.read(png({'ocr': '80'})).json()
+        r = self.check(token=seen['token'], verdict='ok', branch='high').json()
+        self.assertEqual(r['mode'], 'step')
+        self.assertEqual(r['step_status'], 'outside')
+        self.assertEqual(r['reply'].count('?'), 1)
+        self.assertNotIn('125', r['reply'])
+        self.assertEqual(self.seen, [])
+
+    def test_corrected_125_on_lower_branch_is_ok_and_asks_to_label_groups(self):
+        seen = self.read(png({'ocr': '128'})).json()
+        r = self.check(token=seen['token'], verdict='fix', text='125', branch='low').json()
+        self.assertEqual(r['step_status'], 'ok')
+        self.assertIn('подпиши', r['reply'])
+
+    def test_token_is_single_use_and_bound_to_revision(self):
+        seen = self.read(png({'ocr': '80'})).json()
+        self.assertEqual(self.check(token=seen['token'], verdict='ok', branch='high').status_code, 200)
+        self.assertEqual(self.check(token=seen['token'], verdict='ok', branch='high').status_code, 409)
+        seen = self.read(png({'ocr': '80'})).json()
+        self.problem.statement += ' Изменено.'
+        self.problem.save()
+        self.assertEqual(self.check(token=seen['token'], verdict='ok', branch='high').status_code, 409)
+
+    def test_step_never_reveals_equilibrium_before_student_gets_it(self):
+        spec = fragment.STEPS['e16']
+        for branch in ('high', 'low'):
+            for p in range(0, 401):
+                status, note = fragment.check_step(spec, str(p), branch, True)
+                if status != 'ok':
+                    self.assertNotIn('125', note.replace('P = %d' % p, ''), (p, branch))
+                    self.assertLessEqual(note.count('?'), 1)
+        self.assertEqual(fragment.check_step(spec, '125', 'low', True)[0], 'ok')
+        self.assertEqual(fragment.check_step(spec, '125', 'high', True)[0], 'outside')
+        self.assertEqual(fragment.check_step(spec, '125', 'low', False)[0], 'confirm')
+
+
+class StaffToolsPageTests(_Base):
+    def page(self):
+        return self.client.get(reverse('catalog:problem_detail', args=[self.problem.pk])).content
+
+    def test_only_staff_with_flags_sees_the_tools(self):
+        self.assertNotIn(b'data-staff-tools', self.page())
+        with override_settings(ASSISTANT_SOURCE_CHECK=True, ASSISTANT_FRAGMENT=True):
+            self.assertNotIn(b'data-staff-tools', self.page())  # не сотрудник
+            self.user.is_staff = True
+            self.user.save()
+            html = self.page()
+            self.assertIn(b'data-staff-source', html)
+            self.assertIn(b'data-staff-fragment', html)
+        self.assertNotIn(b'data-staff-tools', self.page())  # флаги выключены

@@ -56,12 +56,40 @@ def _jsonl(name):
     return rows
 
 
-def methods_for(text, mode, limit=2, message=''):
+def status(folder=None):
+    """Готовность папки знаний: версия, число записей, пробная выдача (R9, 01-INTEGRATE).
+
+    Пустая или отсутствующая папка — `ready: False`, а не тихий успех без карточек.
+    """
+    import hashlib
+
+    folder = folder if folder is not None else (getattr(settings, 'ASSISTANT_KNOWLEDGE_DIR', '') or '')
+    names = ('methods.jsonl', 'lore.jsonl', 'glossary.tsv')
+    digest, counts = hashlib.sha256(), {}
+    for name in names:
+        path = os.path.join(folder, name) if folder else ''
+        if path and os.path.isfile(path):
+            with open(path, 'rb') as fh:
+                raw = fh.read()
+            digest.update(name.encode() + b'\0' + raw)
+            counts[name] = sum(1 for line in raw.decode('utf-8').splitlines() if line.strip())
+            if name.endswith('.tsv'):
+                counts[name] = max(0, counts[name] - 1)  # шапка
+        else:
+            counts[name] = 0
+    return {'folder': folder, 'retrieval': enabled(), 'counts': counts,
+            'version': digest.hexdigest()[:12] if any(counts.values()) else '',
+            'ready': enabled() and counts['methods.jsonl'] > 0}
+
+
+def methods_for(text, mode, limit=2, message='', tag_ids=()):
     """Карточки приёмов, чьи сигналы встретились в реплике или условии.
 
     Сначала карточки по словам самого ученика: его вопрос указывает на нужный
     приём точнее условия, где упомянуто всё подряд («предельные издержки» есть
-    почти в каждой задаче про монополию). Потом — по условию.
+    почти в каждой задаче про монополию). Потом — по условию. Внутри каждой
+    группы вперёд идут карточки с тегом задачи (`tag_ids`): тег только
+    упорядочивает найденное по сигналам, сам карточку не добавляет (R9).
     """
     by_message, by_text = [], []
     for card in _jsonl('methods.jsonl'):
@@ -75,8 +103,13 @@ def methods_for(text, mode, limit=2, message=''):
                 by_text.append(card)
         except re.error:
             continue
+    tags = {int(t) for t in tag_ids or ()}
+
+    def tagged_first(cards):
+        return sorted(cards, key=lambda c: c.get('tag_id') not in tags) if tags else cards
+
     out = []
-    for card in (by_message + by_text)[:limit]:
+    for card in (tagged_first(by_message) + tagged_first(by_text))[:limit]:
         if mode == 'hint':
             # Намёк: ориентир и граница применимости, а не готовый приём.
             body = {'probe': card.get('probe', ''), 'watch': card.get('error', '')}
@@ -264,6 +297,13 @@ def task_action(problem, label=None):
             'href': reverse('catalog:problem_detail', args=[problem.pk])}
 
 
+def _tag_ids(problem):
+    """Канонические теги задачи: по ним карточки с tag_id идут вперёд."""
+    if problem is None or not getattr(problem, 'pk', None):
+        return ()
+    return tuple(problem.tags.filter(kind='canonical').values_list('pk', flat=True))
+
+
 def gather(mode, text, problem=None, own_task='', user=None, topics=None):
     """Разрешённые модели фрагменты и действия под этот режим и эту реплику."""
     if not enabled():
@@ -271,7 +311,8 @@ def gather(mode, text, problem=None, own_task='', user=None, topics=None):
     subject = ' '.join(x for x in [own_task, getattr(problem, 'statement', '') or ''] if x)
     evidence, actions = [], []
     if mode in ('hint', 'explain', 'solve', 'check', 'dispute', 'plan'):
-        evidence += methods_for(subject, mode, limit=2 if mode == 'hint' else 3, message=text)
+        evidence += methods_for(subject, mode, limit=2 if mode == 'hint' else 3, message=text,
+                                tag_ids=_tag_ids(problem))
     evidence += glossary(text)
     if mode == 'plan':
         from catalog.assistant import finder

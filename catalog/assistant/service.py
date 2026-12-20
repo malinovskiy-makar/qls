@@ -147,15 +147,28 @@ def history(user, thread, before_pk, *, problem_id, revision, mode, key=''):
     return list(reversed(out))
 
 
-def _task(problem, mode, own=''):
-    """Условие для модели. Эталон — ТОЛЬКО в полном разборе по прямой просьбе."""
+#: «Пункт б): …» — так карточка помечает вопрос по одному пункту.
+ASKED_PART = re.compile(r'^\s*пункт\s+([а-яёa-z0-9]{1,3})\s*\)', re.I)
+
+
+def _task(problem, mode, own='', text=''):
+    """Условие для модели. Эталон — ТОЛЬКО в полном разборе по прямой просьбе.
+
+    В намёке по названному пункту соседние пункты не уходят (R9): модель не
+    должна отвечать на вопрос другого пункта или переносить его данные.
+    """
     if own:
         return {'statement': coach.clean(own, 4000), 'own': True, 'parts': []}
     if problem is None:
         return None
+    parts = list(problem.parts.all().order_by('pk'))
+    asked = ASKED_PART.match(text or '') if mode == 'hint' else None
+    if asked:
+        label = asked.group(1).lower()
+        only = [p for p in parts if (p.label or '').strip(' )').lower() == label]
+        parts = only or parts
     task = {'statement': coach.clean(problem.statement, 16000),
-            'parts': [[coach.clean(p.label, 40), coach.clean(p.statement, 4000)]
-                      for p in problem.parts.all().order_by('pk')]}
+            'parts': [[coach.clean(p.label, 40), coach.clean(p.statement, 4000)] for p in parts]}
     if mode == 'solve' and not problem.solution_needs_review and (problem.solution or '').strip():
         task['reference_solution'] = coach.clean(problem.solution, 8000)
     return task
@@ -522,7 +535,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
     payload = {
         'policy': {'mode': mode, 'homework': homework, 'score_allowed': False,
                    'surface': row.surface},
-        'context': _task(problem, mode, own),
+        'context': _task(problem, mode, own, text),
         'history': history(row.user, thread, row.pk, problem_id=row.problem_id,
                            revision=row.revision, mode=mode, key=key_of(problem)),
         'student_message': coach.clean(text, MESSAGE_MAX),

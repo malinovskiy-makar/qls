@@ -147,12 +147,97 @@ class Yandex(_Live):
         return {'kind': kind, 'text': text.strip(), 'confidence': None}
 
 
-PROVIDERS = {'mock': Mock, 'glm': Glm, 'yandex': Yandex}
+class Local:
+    """Локальный распознаватель цифр (RapidOCR, только модуль распознавания строки).
+
+    Работает в процессе, без сети и без денег; пакета нет в requirements: ставится
+    только на стенд (`pip install rapidocr_onnxruntime`). Нет пакета — Refused.
+    Отдаёт только целое число из 1–4 цифр, иначе пусто: человек вводит руками.
+    """
+    name, rub_per_image = 'local', 0.0
+    _engine = None
+
+    def read(self, png, kind):
+        import re
+
+        try:
+            import numpy as np
+            from PIL import Image
+            from rapidocr_onnxruntime import RapidOCR
+        except ImportError as exc:
+            raise Refused('Локальный распознаватель не установлен.') from exc
+        if Local._engine is None:
+            Local._engine = RapidOCR()
+        rgb = np.array(Image.open(io.BytesIO(png)).convert('RGB'))[:, :, ::-1]
+        found = Local._engine.text_recognizer([rgb])[0]
+        text, score = (found[0][0].strip(), float(found[0][1])) if found else ('', 0.0)
+        if not re.fullmatch(r'[0-9]{1,4}', text):
+            return {'kind': kind, 'text': '', 'confidence': 0.0}
+        return {'kind': kind, 'text': text, 'confidence': round(score, 3)}
+
+
+PROVIDERS = {'mock': Mock, 'local': Local, 'glm': Glm, 'yandex': Yandex}
 
 
 def provider(name=''):
     name = name or getattr(settings, 'ASSISTANT_VISION_PROVIDER', 'mock')
     return PROVIDERS.get(name, Mock)()
+
+
+# ─── Детерминированная проверка одного шага (R9, задача E16) ─────────────
+#
+# Для задач из `ASSISTANT_FRAGMENT_STEPS` ({id задачи: имя схемы}) шаг проверяет
+# код, а не модель: выбранная ветвь графика, допустимость цены, равенство спроса
+# и предложения. Ответ — ровно один вопрос о первом незакрытом пробеле.
+
+def _e16_demand(p):
+    return max(400 - p, 0) + max(600 - 3 * p, 0)
+
+
+STEPS = {
+    # Спрос двух групп: max(0; 400 − P) и max(0; 600 − 3P), предложение 4P.
+    'e16': {'branches': {'high': (200, 400), 'low': (0, 200)},
+            'demand': _e16_demand, 'supply': lambda p: 4 * p,
+            'labels': {'high': 'от 200 до 400', 'low': 'от 0 до 200'}},
+}
+
+
+def step_for(problem):
+    table = getattr(settings, 'ASSISTANT_FRAGMENT_STEPS', None) or {}
+    name = table.get(problem.pk) or table.get(str(problem.pk))
+    return STEPS.get(name) if name else None
+
+
+def check_step(spec, value, branch, confirmed):
+    """(статус, текст) проверки одного перехода. Один вопрос, без ответа задачи."""
+    import re
+
+    if confirmed is not True:
+        return 'confirm', 'Сначала подтверди запись или исправь её.'
+    if not re.fullmatch(r'[0-9]{1,4}', str(value or '')):
+        return 'value', 'Оставь в записи только целую неотрицательную цену.'
+    if branch not in spec['branches']:
+        return 'branch', 'Выбери участок графика, на котором ты решал.'
+    p = int(value)
+    lo, hi = spec['branches'][branch]
+    if not lo <= p <= hi:
+        return 'outside', ('Ты получил P = %d. Отметь её на оси. Попадает ли она в промежуток '
+                           '%s, где ты записал свой спрос?' % (p, spec['labels'][branch]))
+    if spec['demand'](p) != spec['supply'](p):
+        return 'unequal', ('Цена %d попадает на участок. Подставь её отдельно в спрос и '
+                           'предложение. Совпали ли количества?' % p)
+    return 'ok', ('На этом участке количества спроса и предложения совпадают. Для жюри '
+                  'подпиши, какое количество относится к каждой группе покупателей.')
+
+
+def spend(token):
+    """Жетон одноразовый: второй раз тот же фрагмент не проверяем."""
+    import hashlib
+
+    from django.core.cache import cache
+
+    key = 'assistant:fragment:used:%s' % hashlib.sha256(token.encode()).hexdigest()[:32]
+    return cache.add(key, 1, TOKEN_AGE)
 
 
 def read(user, problem, raw, kind='line', name=''):
@@ -163,8 +248,10 @@ def read(user, problem, raw, kind='line', name=''):
     started = time.monotonic()
     seen = prov.read(png, kind)
     ms = int((time.monotonic() - started) * 1000)
-    token = signing.dumps({'u': user.pk, 'p': problem.pk, 'k': kind, 't': seen['text'][:600],
-                           'v': prov.name}, salt=SALT)
+    from catalog.assistant import context
+
+    token = signing.dumps({'u': user.pk, 'p': problem.pk, 'r': context.revision(problem),
+                           'k': kind, 't': seen['text'][:600], 'v': prov.name}, salt=SALT)
     return {'kind': kind, 'text': seen['text'], 'confidence': seen.get('confidence'),
             'provider': prov.name, 'ms': ms, 'rub': prov.rub_per_image, 'token': token}
 
