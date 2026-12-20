@@ -97,7 +97,7 @@ VERSION_NOTE = ('У ученика своя версия условия (student
 HISTORY_MODES = policy.MODEL_MODES + ('olympiad',)
 #: Режимы ответа сервера без вызова модели, которые можно повторить и на туре.
 SAFE_REPLAY = ('lore', 'site', 'privacy', 'refuse', 'tour', 'context', 'media_off', 'need_task',
-               'version')
+               'version', 'clarify')
 
 
 class BadRequest(Exception):
@@ -169,16 +169,113 @@ def key_in(reply, number):
                           (reply or '').replace('\u2212', '-')))
 
 
-def history(user, thread, before_pk, *, problem_id, revision, mode, key=''):
-    """Последние удачные пары ЭТОЙ учебной ветки, без спойлеров для намёка."""
+CHAT_RESTORE = re.compile(r'(?:восстанов|верну|найти|потерял|пропал|исчез|делся|делась)\w*'
+                          r'[^.!?]{0,30}(?:чат|разговор|бесед|переписк|диалог)', re.I)
+CHAT_RESTORE_TEXT = ('Разговор на главной хранится в этой вкладке браузера: после перехода в задачу '
+                     'и возврата он на месте, а после закрытия вкладки или «Новый разговор» '
+                     'пропадает. Разговор в карточке задачи сохраняется на сайте: открой ту же '
+                     'задачу, и он будет в ленте помощи. Отдельного списка бесед пока нет.')
+
+#: Явный вопрос о прежнем полном разборе (R10-мост, P12): «в твоём прошлом разборе…»,
+#: «что значила строка там выше», «Значит, спрос второй группы сдвинулся?» сразу после него.
+ABOUT_SOLVE = re.compile(r'(?:прошл|предыдущ|тво[её]|недавн|прежн)\w*\s+(?:полн\w*\s+)?'
+                         r'(?:разбор|решени|объяснени)|'
+                         r'там выше|ты выше|строк\w* (?:там|выше)', re.I)
+# «Почему в решении цена умножается на 2?» — чаще о решении КАРТОЧКИ, а не о разборе в чате:
+# такие слова сюда не входят (экзамен, H11 и K13).
+#: «Значит, …» продолжает прежний вывод, только если прошлая реплика ветки и была разбором.
+CONTINUES = re.compile(r'^\s*(?:значит|то есть|получается)\s*,', re.I)
+#: Условие поменялось: прежний разбор к нему не относится, даже при том же id задачи.
+CHANGED = re.compile(r'\bтеперь\b|\bа если\b|друг\w* верси|измени|вместо|налог с обеих', re.I)
+REVISIT_TEXT = ('Процитируй одну строку, о которой спрашиваешь: так я отвечу именно про неё, '
+                'а не по памяти.')
+PREV_MARK = 'Прежнее объяснение, перепроверь: '
+FRAGMENT_MAX = 600
+
+
+ORDINAL = re.compile(r'\b(перв|втор|трет|четв[её]рт|пят|шест|последн)\w*\s+(?:строк|шаг|предложени)', re.I)
+ORDINALS = (('перв', 0), ('втор', 1), ('трет', 2), ('четв', 3), ('пят', 4), ('шест', 5),
+            ('последн', -1))
+#: Слова вопроса, по которым фрагмент не выбирают: они есть в любом вопросе о разборе.
+STOP_STEMS = {'почем', 'твоем', 'твоём', 'прошл', 'полно', 'разбо', 'решен', 'объяс', 'значи',
+              'потом', 'зачем', 'котор', 'этого', 'этому'}
+
+
+def own_revision(own):
+    """Отпечаток условия, присланного текстом: ветка главной сверяет постановку по нему."""
+    import hashlib
+
+    return 'o' + hashlib.sha256(' '.join(own.split()).encode('utf-8')).hexdigest()[:11]
+
+
+def _fragment(reply, question, key=''):
+    """Короткий кусок прежнего разбора, ближайший к вопросу; без числового ключа."""
+    sentences = []
+    for x in re.split(r'(?<=[.!?])\s+|\n+', reply or ''):
+        x = x.strip()
+        if x and sentences and len(sentences[-1]) < 12:
+            sentences[-1] += ' ' + x  # «Шаг 2.» — заголовок, а не строка
+        elif x:
+            sentences.append(x)
+    nth = ORDINAL.search(question or '')
+    if nth:
+        # «Что значила третья строка?» — та самая строка, если она есть и без ключа.
+        word = nth.group(1).lower()
+        idx = next((v for k, v in ORDINALS if word.startswith(k)), None)
+        if idx is not None and -len(sentences) <= idx < len(sentences):
+            sent = sentences[idx]
+            return '' if key and key_in(sent, key) else coach.clean(sent, FRAGMENT_MAX)
+        return ''
+    stems = {w[:5] for w in re.findall(r'[а-яёa-z]{4,}', (question or '').lower())} - STOP_STEMS
+    scored = []
+    for i, sent in enumerate(sentences):
+        if key and key_in(sent, key):
+            continue
+        hit = len(stems & {w[:5] for w in re.findall(r'[а-яёa-z]{4,}', sent.lower())})
+        scored.append((hit, -i, i, sent))
+    best = sorted(i for hit, _, i, _ in sorted(scored, reverse=True)[:3] if hit > 0)
+    out = ''
+    for i in best:
+        if len(out) + len(sentences[i]) + 1 > FRAGMENT_MAX:
+            break
+        out = (out + ' ' + sentences[i]).strip()
+    return out
+
+
+def last_solve(user, thread, before_pk, problem_id, revision):
+    """Последний полный разбор этой ветки, задачи и версии условия, или None."""
+    from problems.models_platform import ChatTurn
+
+    rows = ChatTurn.objects.filter(user=user, thread=thread, problem_id=problem_id, error='',
+                                   effective_mode='solve', pk__lt=before_pk).exclude(reply='')
+    if revision:
+        rows = rows.filter(revision=revision)
+    return rows.order_by('-pk').first()
+
+
+def history(user, thread, before_pk, *, problem_id, revision, mode, key='', about_solve='',
+            homework=False):
+    """Последние удачные пары ЭТОЙ учебной ветки, без спойлеров для намёка.
+
+    После полного разбора вне режима разбора модель видит только пары ДО него: и сам
+    разбор, и пояснения, которые его пересказывали, в намёк не уходят (R10-мост, P12).
+    Исключение одно: явный вопрос о прежнем разборе (`about_solve` — текст вопроса) в
+    объяснении, в открытой тренировке, той же ветке, задаче и версии условия. Тогда
+    добавляется короткий фрагмент с пометкой «перепроверь».
+    """
     from problems.models_platform import ChatTurn
 
     rows = ChatTurn.objects.filter(user=user, thread=thread, problem_id=problem_id, error='',
                                    effective_mode__in=HISTORY_MODES, pk__lt=before_pk)
     if revision:
         rows = rows.filter(revision=revision)
+    solved = None
     if mode != 'solve':
         # Полный разбор, выданный раньше по просьбе, не становится подсказкой.
+        first = rows.filter(effective_mode='solve').order_by('pk').values_list('pk', flat=True).first()
+        if first:
+            solved = last_solve(user, thread, before_pk, problem_id, revision)
+            rows = rows.filter(pk__lt=first)
         rows = rows.exclude(effective_mode='solve')
     rows = (rows.exclude(reply='').exclude(reply__in=coach.CANNED | {RETRY_TEXT})
             .order_by('-pk').values_list('user_text', 'reply')[:HISTORY_PAIRS * 2])
@@ -189,7 +286,12 @@ def history(user, thread, before_pk, *, problem_id, revision, mode, key=''):
         out.append([coach.clean(msg, 900), coach.clean(rep, 1200)])
         if len(out) >= HISTORY_PAIRS:
             break
-    return list(reversed(out))
+    out = list(reversed(out))
+    if solved is not None and about_solve and mode == 'explain' and not homework:
+        piece = _fragment(solved.reply, about_solve, key)
+        if piece:
+            out.append([coach.clean(solved.user_text, 300), PREV_MARK + coach.clean(piece, FRAGMENT_MAX)])
+    return out
 
 
 #: «Пункт б): …» — так карточка помечает вопрос по одному пункту.
@@ -397,11 +499,19 @@ def turn(user, data, surface, problem=None, attempt=''):
             row.effective_mode, row.reply = 'media_off', MEDIA_TEXT
             return _result(row)
 
+        if CHAT_RESTORE.search(text) and not looks_like_task(text):
+            # «Закрыл приложение, как восстановить чат?» — вопрос об интерфейсе, не о задаче:
+            # честно говорим, где кончается сохранение (R10-мост, KB05).
+            row.effective_mode, row.reply = 'site', CHAT_RESTORE_TEXT
+            return _result(row)
         own = text if problem is None and looks_like_task(text) else ''
         if problem is None and data.get('thread_id') and not new_statement(text):
             # Продолжение ветки главной: условие остаётся тем, что ученик прислал раньше.
             own = _carried_own(user, thread, row.pk) or own
         has_task = problem is not None or bool(own)
+        if own and problem is None:
+            # Своя постановка на главной: версия — отпечаток текста, а не пустой id.
+            row.revision = own_revision(own)
         if not tour and not explicit and VERSION_UNSURE.search(text) and not VERSION_MINE.search(text):
             row.effective_mode, row.reply = 'version', VERSION_ASK
             return _result(row)
@@ -463,6 +573,25 @@ def turn(user, data, surface, problem=None, attempt=''):
             # просьбе этой реплики, что бы ни решили намерение и продолжение ветки.
             decision = policy.decide('hint' if has_task else 'explain', tour_active=tour,
                                      homework=homework, has_task=has_task)
+        about_solve = ''
+        if (not tour and not explicit and not version and not homework
+                and (ABOUT_SOLVE.search(text)
+                     or (has_task and CONTINUES.search(text) and earlier
+                         and earlier[-1][1] == 'solve'))
+                and not CHANGED.search(text)
+                and decision.mode in ('explain', 'check', 'hint', 'solve', 'plan')
+                and not re.search(r'намек|намёк|\bсам\b', text, re.I)):
+            # Явный вопрос о прежнем разборе (R10-мост, P12): короткий фрагмент в объяснении
+            # той же ветки, задачи и версии условия. Нет разбора или нет подходящего куска —
+            # просим процитировать строку, а не отвечаем по памяти.
+            solved = has_task and last_solve(user, thread, row.pk, row.problem_id, row.revision)
+            piece = _fragment(solved.reply, text, key_of(problem)) if solved else ''
+            if not piece:
+                row.effective_mode, row.reply = 'clarify', REVISIT_TEXT
+                return _result(row)
+            decision = policy.decide('explain', tour_active=tour, homework=homework,
+                                     has_task=has_task)
+            about_solve = text
         row.effective_mode = decision.mode
         env['notes'] = list(decision.notes)
         mode = decision.mode
@@ -511,7 +640,7 @@ def turn(user, data, surface, problem=None, attempt=''):
                                provider, model, quote=quote, quote_source=quote_source,
                                topics=_carried_topics(text, earlier),
                                attempt=attempt if decision.mode in ATTEMPT_MODES else '',
-                               version=version)
+                               version=version, about_solve=about_solve, homework_flag=homework)
         # Тур мог начаться, пока модель думала: проверяем ещё раз перед доставкой.
         if tour_active(user):
             row.effective_mode, row.reply = 'tour', policy.TOUR_TEXT
@@ -597,7 +726,8 @@ def _homework(user, problem):
 
 
 def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, model, *,
-               quote='', quote_source='statement', attempt='', topics=None, version=''):
+               quote='', quote_source='statement', attempt='', topics=None, version='',
+               about_solve='', homework_flag=False):
     # Заглушка ИИ (AI_PLACEHOLDER) закрывает и явного поставщика: core.run её не смотрит.
     placeholder = (getattr(settings, 'AI_PLACEHOLDER', False)
                    and not policy.live_despite_placeholder(row.user))
@@ -611,7 +741,8 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
                    'surface': row.surface},
         'context': _task(problem, mode, own, text, version),
         'history': history(row.user, thread, row.pk, problem_id=row.problem_id,
-                           revision=row.revision, mode=mode, key=key_of(problem)),
+                           revision=row.revision, mode=mode, key=key_of(problem),
+                           about_solve=about_solve, homework=homework_flag),
         'student_message': coach.clean(text, MESSAGE_MAX),
         'quote': [quote_source, coach.clean(quote, QUOTE_MAX)] if quote else None,
         'student_attempt': coach.clean(attempt, 2400) if attempt else '',

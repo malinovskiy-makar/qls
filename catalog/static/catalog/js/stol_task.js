@@ -433,6 +433,14 @@
        этой задачи из журнала (ниже), иначе новая (ADR 0182). */
     var urlThread = (location.search.match(/[?&]thread=([0-9a-f-]{36})/i) || [])[1];
     var thread = urlThread || uid();
+    /* Пришли из разговора на главной: ссылка обратно, разговор там восстановит sessionStorage. */
+    var usedEl = document.getElementById('help-used');
+    if (urlThread && usedEl && !document.getElementById('help-back')) {
+      var back = document.createElement('a');
+      back.id = 'help-back'; back.className = 'help-back'; back.href = '/#ask';
+      back.textContent = '← Назад к разговору на главной';
+      usedEl.parentNode.appendChild(back);
+    }
     /* Ссылки действий помощника: только свои адреса, текстом. */
     function actionLinks(box, actions) {
       (actions || []).forEach(function (a) {

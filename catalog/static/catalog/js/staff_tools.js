@@ -32,12 +32,19 @@
     var out = root.querySelector('[data-src-out]');
     var q = root.querySelector('[data-src-q]').value;
     show(out, [el('span', 'Открываю документ…')]);
-    post('/catalog/api/assistant/source-check/', { q: q }).then(function (j) {
+    var box = root.closest('[data-staff-tools]');
+    post('/catalog/api/assistant/source-check/', { q: q, problem_id: box ? box.getAttribute('data-problem') : '' }).then(function (j) {
       if (j.error) return show(out, [el('span', j.error)], true);
       var parts = [el('p', j.note || '')];
       if (j.url && /^https:\/\//.test(j.url)) {
         parts.push(el('a', j.evidence || j.url, { href: j.url, target: '_blank', rel: 'noopener noreferrer' }));
       }
+      (j.links || []).forEach(function (l) {
+        if (l && /^https:\/\//.test(l.url || '')) {
+          parts.push(el('br'));
+          parts.push(el('a', l.title || l.url, { href: l.url, target: '_blank', rel: 'noopener noreferrer' }));
+        }
+      });
       var meta = 'Статус: ' + (STATUS[j.status] || j.status);
       if (j.season) meta += ' · сезон ' + j.season;
       if (j.checked_at) meta += ' · проверено ' + new Date(j.checked_at).toLocaleString('ru-RU');

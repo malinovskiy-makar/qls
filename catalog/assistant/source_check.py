@@ -228,6 +228,28 @@ REGISTRY = {
         'title': 'Регламент МОШ по экономике 2026/27',
         # Редакция, вычитанная для R9 20.12.2026 (lookup.py пакета R9).
         'sha256': '0fc05e5f5fd6d594ed4a51d770549c199dc1f6aabc56d9f8a2559ed5002f7fa7',
+        'checked': '2026-12-20',
+    },
+    # R10-мост (20.12.2026): оба PDF вычитаны человеком, хеши сверены с живыми файлами
+    # 20.12.2026 15:2x UTC (bridge/sources.jsonl). У каждого документа свой обработчик.
+    'vseros-econ-reg10-2024-25': {
+        'url': 'https://vos.olimpiada.ru/upload/files/Arhive_tasks/2024-25/reg/econ/'
+               'anskrit-econ-10-reg-24-25.pdf',
+        'kind': 'application/pdf', 'season': '2024/25', 'grade': 10, 'stage': 'регион',
+        'title': 'ВсОШ · региональный этап · экономика · 10 класс · 2024/25',
+        'sha256': 'd8f6563c5b59443fc6cfd8e3d6cf8e3dae2da7d6590022b03f441f89e346a235',
+        'checked': '2026-12-20',
+    },
+    'vp-rules-20260507': {
+        'url': 'https://olymp.hse.ru/mirror/pubs/share/1177293691.pdf',
+        'kind': 'application/pdf', 'season': '2026/27',
+        'title': 'Высшая проба · положение от 07.05.2026',
+        'sha256': 'ff4b8df712c9ec65ac172b4ada3e6d69701c1e061083f9d3885beb6539d28972',
+        'checked': '2026-12-20',
+        # Страницы организатора рядом с положением: только ссылки, их текст не сверяется.
+        'links': (('Профиль «Анализ данных» (ДАНО)', 'https://olymp.hse.ru/mmo/data'),
+                  ('Регистрация и правила для дипломантов', 'https://olymp.hse.ru/mmo/info'),
+                  ('Официальные документы', 'https://olymp.hse.ru/mmo/official')),
     },
 }
 DOC_MAX_BYTES = 4_000_000
@@ -257,18 +279,43 @@ def fetch_document(doc_id):
     return kind, raw
 
 
+def seasons_in(text):
+    return {'%s/%s' % (a, b) for a, b in SEASON.findall(text or '') if (int(a) + 1) % 100 == int(b)}
+
+
 def season_of(text):
     """«2026/27» из вопроса; два разных сезона в одном вопросе — None (уточнить)."""
-    found = {'%s/%s' % (a, b) for a, b in SEASON.findall(text or '')
-             if (int(a) + 1) % 100 == int(b)}
+    found = seasons_in(text)
     return found.pop() if len(found) == 1 else None
 
 
-def route(question):
-    """Какой документ реестра отвечает на вопрос, или None (справочник закрыт)."""
+GRADE = re.compile(r'\b(\d{1,2})\s*(?:-?\s*(?:й|го|м))?\s*класс|\bкласс\w*\s*(\d{1,2})\b', re.I)
+#: ДАНО — только заглавными и рядом со словом об олимпиаде: «дано две функции» сюда не попадает.
+DANO = re.compile(r'\bДАНО\b')
+DANO_CONTEXT = re.compile(r'диплом|олимпиад|профил|отбор|заключ|финал|\bвп\b|высш\w* проб|регистр',
+                          re.I)
+VP_RULES = re.compile(r'(?:высш\w* проб|\bвп\b).{0,80}(?:диплом|регистр|отбор|заключ|допуск|3\.1[45])|'
+                      r'(?:диплом|регистр|отбор|допуск).{0,80}(?:высш\w* проб|\bвп\b)', re.I)
+ADMISSION = re.compile(r'\bбви\b|льгот|поступ|без вступит|приемн', re.I)
+
+
+def grades_in(text):
+    return {int(a or b) for a, b in GRADE.findall(text or '')}
+
+
+def route(question, original=''):
+    """Какой документ реестра отвечает на вопрос, или None (справочник закрыт).
+
+    `original` — вопрос как есть (с регистром): ДАНО узнаём только заглавными.
+    """
     q = (question or '').lower().replace('ё', 'е')
+    original = original or question or ''
     if re.search(r'\bмош\b|московск\w* олимпиад', q):
         return 'mos-econ-2026-27'
+    if re.search(r'(?<![\d.])4\.3(?![\d])', q) and re.search(r'всош|всерос|регион', q):
+        return 'vseros-econ-reg10-2024-25'
+    if (DANO.search(original) and DANO_CONTEXT.search(original)) or VP_RULES.search(q):
+        return 'vp-rules-20260507'
     return None
 
 
@@ -302,20 +349,98 @@ def _mos_rule(q):
     return None, '', ''
 
 
-def ask(question, season='', fetcher=None):
-    """Вопрос сотрудника о правиле сезона → ответ по живому документу реестра."""
+def _jury43_rule(q):
+    """(страница, пункт, ответ) по схеме проверки задачи 4.3 регионального этапа ВсОШ 2024/25.
+
+    Условие на листе 19 файла, схема проверки и примечание на листе 20 (внизу документа
+    напечатано 18 и 19). Итоговый балл не называем: его ставят по всей работе.
+    """
+    tail = ' Итоговый балл по одному вопросу не называю: первый банк, срок первого вклада, ' \
+           'расчёты и объяснения проверяют отдельно.'
+    if re.search(r'перв\w* год|раньше|кажд\w* момент|на каждом|срок\w* вклада|тоже потол|тот же потол', q):
+        return 20, 'примечание', 'Ограничение в этой задаче проверяют на конец второго года. ' \
+            'Если его поставить раньше, можно исключить выгодный план. В примечании жюри отдельно ' \
+            'просит проверять такие решения по схеме и ставить частичный балл за верные расчёты, ' \
+            'например за выбор срока вклада в Ох-банк.' + tail
+    reply = 'По схеме проверки весь отрезок приводить не нужно: достаточно одного корректного ' \
+            'распределения денег на второй год и объяснения, почему оно подходит, с проверкой ' \
+            'итоговой суммы отдельно в каждом банке (не больше 1,4 млн).'
+    if re.search(r'поровну|поровн|1[,.]18|поплам', q):
+        reply += ' В варианте поровну через год в каждом банке по 1,18 млн, к концу второго года ' \
+                 'по 1,298 млн: обе суммы надо сравнить с ограничением из условия.'
+    return 20, 'схема проверки', reply + tail
+
+
+def _vp_rule(q, original):
+    """(страница, пункт, ответ) по положению «Высшей пробы» от 07.05.2026, пп. 3.14–3.15."""
+    if DANO.search(original):
+        return 7, '3.14', 'ДАНО относится к профилю «Анализ данных». По п. 3.14.2 без отбора на ' \
+            'заключительный этап допускают дипломантов прошлого года по тому же профилю, ' \
+            'продолжающих обучение. По п. 3.14.3 для других олимпиад и конкурсов есть ' \
+            'перечень, его утверждает оргкомитет каждый год. По одному диплому ДАНО отбор по ' \
+            'экономике не пропускать, пока это не подтверждено перечнем этого года. Какой год и ' \
+            'какая номинация в дипломе? Персональные данные не нужны.'
+    return 7, '3.14.2, 3.15', 'Регистрация нужна. По п. 3.14.2 дипломанты прошлого года по тому ' \
+        'же профилю, продолжающие обучение в школе, допускаются к заключительному этапу без ' \
+        'отборочного. По п. 3.15 задания у них для следующего класса по отношению к году ' \
+        'диплома. Порядок регистрации для дипломантов на странице организатора. Это допуск к ' \
+        'олимпиаде, а не льгота при поступлении: у вуза свои правила.'
+
+
+def _requisites(doc, q, original):
+    """Сверка реквизитов вопроса с документом: (статус, пояснение) или None, если сходится."""
+    seasons = seasons_in(q)
+    if len(seasons) > 1:
+        return 'clarify', 'В вопросе два сезона, а у каждого свой документ. Спроси про один.'
+    if 'grade' in doc:  # документ одного класса, этапа и сезона
+        season = seasons.pop() if seasons else ''
+        if season and season != doc['season']:
+            return 'other_year', 'Есть вычитанный документ только за %s. Для %s нужен его ' \
+                'документ, схему 2024/25 не переношу.' % (doc['season'], season)
+        grades = grades_in(original)
+        if grades and grades != {doc['grade']}:
+            return 'clarify', 'Документ только для %d класса. Пришли точное условие и ссылку ' \
+                'на документ своего класса.' % doc['grade']
+        if not season or not grades or not re.search(r'регион', q):
+            return 'clarify', 'Номер 4.3 есть в разных комплектах. Уточни этап, сезон и класс, ' \
+                'например «региональный этап 2024/25, 10 класс».'
+    return None
+
+
+def ask(question, season='', fetcher=None, previous=''):
+    """Вопрос сотрудника о правиле сезона → ответ по живому документу реестра.
+
+    `previous` — предыдущий вопрос о той же задаче: продолжение («а если…») наследует
+    его реквизиты, пока не названа другая олимпиада.
+    """
     import hashlib
 
-    q = (question or '').lower().replace('ё', 'е')
-    doc_id = route(q)
-    season = season or season_of(q) or ''
+    original = question or ''
+    q = original.lower().replace('ё', 'е')
+    doc_id = route(q, original)
+    if doc_id is None and previous:
+        doc_id = route(previous, previous)
+        if doc_id:
+            original = previous + ' ' + original
+            q = original.lower().replace('ё', 'е')
     out = {'document_id': doc_id or '', 'url': '', 'page': None, 'checked_at': None,
-           'season': season, 'status': 'unknown', 'evidence': '', 'point': '',
+           'season': season or season_of(q) or '', 'status': 'unknown', 'evidence': '',
+           'point': '', 'links': [],
            'note': 'Уточни олимпиаду и сезон. Вне реестра документов поиск закрыт.'}
     if doc_id is None:
+        if len(seasons_in(q)) > 1:
+            out.update(status='clarify', note='В вопросе два сезона, а у каждого свой документ. '
+                                              'Спроси про один.')
+        elif ADMISSION.search(q):
+            out.update(status='clarify', note='Льготы при поступлении задаёт вуз, а не регламент '
+                       'олимпиады. Назови вуз, программу, год приёма и точный диплом.')
         return out
     doc = REGISTRY[doc_id]
     out['url'] = doc['url']
+    out['links'] = [{'title': t, 'url': u} for t, u in doc.get('links', ())]
+    if doc_id != 'mos-econ-2026-27':
+        return _ask_doc(doc_id, doc, q, original, out, fetcher)
+    season = out['season']
     if season != doc['season']:
         out.update(status='other_year' if season else 'clarify',
                    note='Есть вычитанная редакция только за %s. %s' % (
@@ -343,4 +468,33 @@ def ask(question, season='', fetcher=None):
     out.update(status='found', note=reply, page=page, point=point,
                url='%s#page=%d' % (doc['url'], page),
                evidence='%s, с. %d%s' % (doc['title'], page, ', п. %s' % point if point else ''))
+    return out
+
+
+def _ask_doc(doc_id, doc, q, original, out, fetcher):
+    """Документы R10-моста: сначала реквизиты, потом живой файл и хеш, потом правило."""
+    import hashlib
+
+    bad = _requisites(doc, q, original)
+    if bad:
+        out.update(status=bad[0], note=bad[1])
+        return out
+    out['season'] = doc['season'] if 'grade' in doc else out['season']
+    try:
+        kind, raw = (fetcher or fetch_document)(doc_id)
+    except (Refused, urllib.error.URLError, OSError, ValueError):
+        # Сети нет: показываем архивную ссылку и дату прежней вычитки, но не подтверждаем.
+        out.update(status='offline', note='Документ сейчас не открылся. Прежняя вычитка %s; '
+                   'по ссылке можно сверить самому, новые сведения не подтверждены.' % doc['checked'])
+        return out
+    out['checked_at'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    if kind != doc['kind'] or hashlib.sha256(raw).hexdigest() != doc['sha256']:
+        out.update(status='conflict', note='Редакция документа изменилась после вычитки. '
+                                           'Ответ закрыт до новой сверки человеком.')
+        return out
+    page, point, reply = (_jury43_rule(q) if doc_id == 'vseros-econ-reg10-2024-25'
+                          else _vp_rule(q, original))
+    out.update(status='found', note=reply, page=page, point=point,
+               url='%s#page=%d' % (doc['url'], page),
+               evidence='%s, лист %d файла, %s' % (doc['title'], page, point))
     return out

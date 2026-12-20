@@ -82,6 +82,11 @@ def status(folder=None):
             'ready': enabled() and counts['methods.jsonl'] > 0}
 
 
+def _span(signals, text):
+    """Самое длинное совпадение сигнала в тексте: мера специфичности карточки."""
+    return max((len(m.group(0)) for m in re.finditer(signals, text, re.I)), default=0)
+
+
 def methods_for(text, mode, limit=2, message='', tag_ids=()):
     """Карточки приёмов, чьи сигналы встретились в реплике или условии.
 
@@ -97,16 +102,21 @@ def methods_for(text, mode, limit=2, message='', tag_ids=()):
         try:
             if not signals:
                 continue
-            if message and re.search(signals, message, re.I):
-                by_message.append(card)
+            hit = re.search(signals, message, re.I) if message else None
+            if hit:
+                by_message.append((card, _span(signals, message)))
             elif re.search(signals, text or '', re.I):
-                by_text.append(card)
+                by_text.append((card, _span(signals, text or '')))
         except re.error:
             continue
     tags = {int(t) for t in tag_ids or ()}
 
-    def tagged_first(cards):
-        return sorted(cards, key=lambda c: c.get('tag_id') not in tags) if tags else cards
+    def tagged_first(found):
+        # Сначала тег задачи, потом специфичность сигнала: длинное совпадение («сдвиг
+        # кривой спроса второй группы») важнее короткого общего слова («почему», «ВВП»).
+        # Последний ключ — id: порядок строк в файле выдачу не решает (R10-мост).
+        return [c for c, _ in sorted(found, key=lambda cs: (
+            bool(tags) and cs[0].get('tag_id') not in tags, -cs[1], str(cs[0].get('id'))))]
 
     out = []
     for card in (tagged_first(by_message) + tagged_first(by_text))[:limit]:

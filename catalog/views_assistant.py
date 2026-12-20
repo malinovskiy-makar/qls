@@ -87,7 +87,16 @@ def api_source_check(request):
     if service.tour_active(request.user):
         return JsonResponse({'error': policy.TOUR_TEXT, 'error_kind': 'tour'}, status=423)
     if question:
-        return JsonResponse(source_check.ask(question, season=str(data.get('season') or '')[:9]))
+        # Продолжение вопроса о той же задаче наследует реквизиты прежнего (R10-мост, P08):
+        # в сессии только последний вопрос, который попал в документ, и номер задачи.
+        problem = str(data.get('problem_id') or '')[:12]
+        prev = request.session.get('source_check_prev') or {}
+        previous = prev.get('q', '') if prev.get('p') == problem else ''
+        out = source_check.ask(question, season=str(data.get('season') or '')[:9], previous=previous)
+        if out.get('document_id'):
+            asked = question if source_check.route(question.lower(), question) else previous
+            request.session['source_check_prev'] = {'p': problem, 'q': asked[:300]}
+        return JsonResponse(out)
     out = source_check.check(source_id=str(data.get('source_id') or '')[:40],
                              url=str(data.get('url') or '')[:500],
                              claim=str(data.get('claim') or '')[:1000],
