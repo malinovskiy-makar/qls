@@ -196,8 +196,11 @@ def home(request):
         'assistant_url':   (reverse('catalog:assistant_turn')
                             if assistant_policy.enabled(request.user)
                             else settings.HOME_ASSISTANT_URL),
-        # Переход в отдельное окно помощника; пусто — ссылки нет (20.12.2026).
-        'assistant_window_url': settings.ASSISTANT_WINDOW_URL,
+        # Переход в отдельное окно помощника (20.12.2026): тем, кого пускает флаг, — своё
+        # окно /assistant/; остальным адрес из настройки, пусто — ссылки нет.
+        'assistant_window_url': (reverse('assistant_window')
+                                 if assistant_policy.enabled(request.user)
+                                 else settings.ASSISTANT_WINDOW_URL),
         'seo_title':       seo.HOME_TITLE,
         'seo_description': seo.HOME_DESCRIPTION,
     }

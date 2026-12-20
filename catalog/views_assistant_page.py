@@ -1,0 +1,86 @@
+"""Окно помощника `/assistant/` (макет А «Рабочий стол», холст 20.12.2026).
+
+Слева история разговоров (сервер, `views_assistant_threads`), в центре
+колонка переписки, справа полка с задачей, когда разговор к ней привязан.
+Реплики идут тем же адресом, что и с главной (`api/assistant/turn/`), поэтому
+лимиты, бюджет, тур и согласие на ИИ проверяет один и тот же сервис.
+
+Доступ как у самого помощника: гость идёт на вход, выключенный флаг
+`WECO_ASSISTANT` для этого человека даёт 404.
+"""
+import random
+import uuid
+
+from django.contrib.auth.views import redirect_to_login
+from django.http import Http404
+from django.shortcuts import render
+from django.urls import reverse
+
+from .assistant import context, policy, quota
+
+# Приветствия с холста (greetings.json). Имя подставляем, только если оно есть
+# в профиле; модель его не видит: это строка страницы, а не запроса.
+GREET_NAMED = ('С чего начнём, {n}?', 'Какую задачу разберём, {n}?',
+               'Привет, {n}! Что решаем?', 'Что не сходится, {n}?')
+GREET = ('Над чем думаем сегодня?', 'Снова за экономику? Поехали',
+         'Какой шаг сегодня не даётся?', 'Разберём что-нибудь трудное?')
+
+# Примеры пустого экрана: три группы по три вопроса.
+EXAMPLES = (
+    ('Найти задачи', (
+        'Подбери пять задач на сложение спроса с возрастающей сложностью',
+        'Дай задачу на монополию с налогом, 10 класс',
+        'Что порешать по эластичности перед регионом?',
+    )),
+    ('Разобраться в решении', (
+        'Почему при потолке цены возникает дефицит?',
+        'Объясни модель Штакельберга на примере',
+        'Как найти излишек потребителя по графику?',
+    )),
+    ('Готовиться к олимпиадам', (
+        'Когда региональный этап ВсОШ по экономике?',
+        'Что даёт диплом Высшей пробы при поступлении?',
+        'Какие есть выездные школы по экономике?',
+    )),
+)
+
+
+def _uuid(value):
+    try:
+        return str(uuid.UUID(str(value)))
+    except (TypeError, ValueError):
+        return ''
+
+
+def assistant_window(request):
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
+    if not policy.enabled(request.user):
+        raise Http404
+    name = (request.user.first_name or '').strip()[:40]
+    pool = list(GREET) + ([g.format(n=name) for g in GREET_NAMED] if name else [])
+    try:
+        pk = int(request.GET.get('problem') or 0)
+    except (TypeError, ValueError):
+        pk = 0
+    problem = context.visible(pk) if pk else None
+    cfg = {
+        'api': {
+            'turn': reverse('catalog:assistant_turn'),
+            'context': reverse('catalog:assistant_context'),
+            'threads': reverse('catalog:assistant_threads'),
+            'read': reverse('catalog:assistant_fragment_read'),
+            'check': reverse('catalog:assistant_fragment_check'),
+        },
+        'who': request.user.pk,
+        'thread': _uuid(request.GET.get('thread')),
+        'problem': ({'id': problem.pk, 'title': problem.title or 'Задача без названия',
+                     'url': reverse('catalog:problem_detail', args=[problem.pk])}
+                    if problem else None),
+        'quota': quota.state(request.user),
+    }
+    return render(request, 'catalog/assistant_window.html', {
+        'greeting': random.choice(pool),  # noqa: S311 — выбор фразы, не криптография
+        'examples': EXAMPLES,
+        'cfg': cfg,
+    })

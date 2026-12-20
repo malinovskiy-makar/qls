@@ -1,0 +1,146 @@
+/* Окно помощника /assistant/ (макет А, холст 20.12.2026). Цвета только токенами
+   templates/_tokens.html: тёмная тема берёт их же. Шапка сайта 48 px. */
+.aw-main{margin:0;padding:0;max-width:none}
+.aw{--aw-side:280px;--aw-shelf:300px;display:flex;height:calc(100dvh - 48px);min-height:420px;background:var(--bg);color:var(--text);font-family:var(--font-ui)}
+.aw svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.aw .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.aw button{font-family:inherit;cursor:pointer}
+.aw :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.aw textarea:focus-visible,.aw-search input:focus-visible{outline:none}
+.aw [hidden]{display:none !important}
+
+/* Левая панель: история */
+.aw-side{width:var(--aw-side);flex:none;background:var(--surface-2);border-right:1px solid var(--border-soft);display:flex;flex-direction:column;gap:12px;padding:16px 12px 14px;box-sizing:border-box;min-height:0}
+.aw-new{height:44px;border-radius:12px;border:1px solid var(--border-soft);background:var(--surface);color:var(--text);display:flex;align-items:center;gap:10px;padding:0 14px;font-weight:600;font-size:14px}
+.aw-new:hover{border-color:var(--accent)}
+.aw-search{display:flex;align-items:center;gap:8px;height:38px;border-radius:10px;background:var(--surface);border:1px solid var(--border-soft);padding:0 12px;color:var(--text3)}
+.aw-search input{border:0;outline:0;background:none;font:inherit;font-size:14px;color:var(--text);width:100%;min-width:0}
+.aw-list-head{display:flex;align-items:center;gap:6px;padding:6px 4px 0 10px;font-weight:600;font-size:13px}
+.aw-sort{margin-left:auto;height:28px;border:0;border-radius:8px;background:none;display:inline-flex;align-items:center;gap:6px;padding:0 8px;font-size:12.5px;color:var(--text2)}
+.aw-sort:hover{background:var(--surface)}
+.aw-sort svg{width:14px;height:14px}
+.aw-list{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:2px}
+.aw-list-empty{margin:4px 10px;font-size:13px;color:var(--text3)}
+.aw-it{position:relative;border-radius:10px}
+.aw-it>a{display:block;padding:8px 10px;border-radius:10px;color:var(--text);text-decoration:none;font-size:14px;line-height:1.3}
+.aw-it>a:hover{background:var(--surface)}
+.aw-it[aria-current="true"]>a{background:var(--surface);box-shadow:inset 3px 0 0 var(--accent)}
+.aw-it .t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aw-it .s{display:block;font-size:12px;color:var(--text3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aw-it .pin{color:var(--accent);margin-right:4px}
+.aw-acts{position:absolute;right:4px;top:6px;display:flex;gap:2px;opacity:0;transition:opacity var(--t,.15s)}
+.aw-it:hover .aw-acts,.aw-it:focus-within .aw-acts{opacity:1}
+.aw-it:hover>a,.aw-it:focus-within>a{padding-right:96px}
+.aw-acts button{width:28px;height:28px;border:0;border-radius:8px;background:none;color:var(--text2);display:grid;place-items:center}
+.aw-acts button:hover{background:var(--surface-2);color:var(--text)}
+.aw-acts svg{width:15px;height:15px}
+.aw-it .aw-ren{display:flex;gap:6px;padding:6px}
+.aw-it .aw-ren input{flex:1;min-width:0;height:32px;border:1px solid var(--accent);border-radius:8px;padding:0 8px;font:inherit;font-size:14px;background:var(--surface);color:var(--text)}
+.aw-it .aw-del{display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:13px;flex-wrap:wrap}
+.aw-it .aw-del button{height:28px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:0 10px;font-size:13px}
+.aw-it .aw-del .yes{border-color:var(--error);color:var(--error-ink)}
+
+/* Центр: переписка */
+.aw-center{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.aw-top{display:none;align-items:center;gap:8px;height:48px;padding:0 12px;border-bottom:1px solid var(--border-soft)}
+.aw-title{font-size:15px;font-weight:600;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aw-burger,.aw-top-new{height:34px;border:1px solid var(--border-soft);border-radius:10px;background:var(--surface);color:var(--text);display:inline-flex;align-items:center;gap:6px;padding:0 10px;font-size:14px}
+.aw-top-new{width:34px;padding:0;justify-content:center}
+.aw-scroll{flex:1;overflow:auto;min-height:0}
+.aw-col{max-width:720px;margin:0 auto;padding:0 24px;box-sizing:border-box}
+.aw-empty{padding:9vh 0 24px}
+.aw-hello{font-family:var(--font-display);font-size:30px;line-height:1.2;font-weight:600;margin:0 0 10px;letter-spacing:-.01em}
+.aw-sub{color:var(--text2);font-size:15px;line-height:1.5;margin:0 0 28px;max-width:560px}
+.aw-ex{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.aw-ex-g{display:flex;flex-direction:column;gap:8px}
+.aw-ex-h{font-size:12.5px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.04em}
+.aw-q{text-align:left;border:1px solid var(--border-soft);border-radius:12px;background:var(--surface);color:var(--text);padding:10px 12px;font-size:14px;line-height:1.35}
+.aw-q:hover{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+.aw-log{display:flex;flex-direction:column;gap:18px;padding:24px 0 28px}
+.aw-log:empty{padding:0}
+.aw-m{font-size:15.5px;line-height:1.55;overflow-wrap:anywhere}
+.aw-m.user{align-self:flex-end;max-width:85%;background:var(--surface-2);border-radius:16px 16px 4px 16px;padding:10px 14px;white-space:pre-wrap}
+.aw-m.user .q{display:block;font-size:13px;color:var(--text2);border-left:2px solid var(--border);padding-left:8px;margin-bottom:6px}
+.aw-m.bot .who{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:6px}
+.aw-m.bot .who i{width:18px;height:18px;border-radius:50%;background:var(--accent);flex:none}
+.aw-m.bot .who span{font-weight:400;color:var(--text3)}
+.aw-m.bot p{margin:0 0 10px}
+.aw-m.bot p:last-child{margin-bottom:0}
+.aw-m.bot ul{margin:0 0 10px;padding-left:20px}
+.aw-m.err .body{color:var(--error-ink);background:var(--error-tint);border-radius:12px;padding:10px 14px}
+.aw-m.limit .body{background:var(--amber-tint);color:var(--amber-ink);border-radius:12px;padding:10px 14px}
+.aw-m.wait .body{color:var(--text3)}
+.aw-dots{display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle}
+.aw-dots i{width:6px;height:6px;border-radius:50%;background:var(--text3);animation:aw-b 1s infinite ease-in-out}
+.aw-dots i:nth-child(2){animation-delay:.15s}.aw-dots i:nth-child(3){animation-delay:.3s}
+@keyframes aw-b{0%,80%,100%{opacity:.25}40%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.aw-dots i{animation:none;opacity:.6}}
+.aw-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.aw-chip{height:32px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text);padding:0 12px;font-size:13.5px;display:inline-flex;align-items:center;text-decoration:none}
+.aw-chip:hover{border-color:var(--accent);color:var(--accent-ink)}
+.aw-chip.go{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.aw-task{display:flex;align-items:center;gap:12px;border:1px solid var(--border-soft);border-radius:12px;padding:10px 12px;background:var(--surface);margin-top:8px}
+.aw-task .n{font-size:13px;color:var(--text3);width:18px;flex:none}
+.aw-task .t{flex:1;min-width:0;font-size:14.5px}
+.aw-task .b{display:flex;gap:6px;flex:none}
+.aw-clar{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--surface-info,var(--surface-2));font-size:14px}
+.aw-diag{margin-top:8px;font-size:12.5px;color:var(--text3)}
+.aw-srcb{margin-top:10px;height:30px;border:1px solid var(--border-soft);border-radius:999px;background:var(--surface);color:var(--text2);display:inline-flex;align-items:center;gap:8px;padding:0 12px;font-size:13px}
+.aw-srcb i{font-style:normal;width:18px;height:18px;border-radius:50%;background:var(--surface-2);display:inline-grid;place-items:center;font-size:11px;margin-left:-4px;border:1px solid var(--surface)}
+.aw-srcs{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.aw-srcs a{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border-soft);border-radius:10px;padding:8px 10px;text-decoration:none;color:var(--text);font-size:13.5px}
+.aw-srcs a:hover{border-color:var(--accent)}
+.aw-srcs .k{font-size:12px;width:18px;height:18px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;flex:none}
+.aw-srcs .h{display:block;font-size:12px;color:var(--text3);margin-top:2px}
+.aw-tools{display:flex;align-items:center;gap:4px;margin-top:8px;color:var(--text3);font-size:12.5px}
+.aw-tools button{width:28px;height:28px;border:0;border-radius:8px;background:none;color:var(--text3);display:grid;place-items:center}
+.aw-tools button:hover{background:var(--surface-2);color:var(--text)}
+.aw-tools svg{width:15px;height:15px}
+.aw-frag{display:grid;grid-template-columns:minmax(0,180px) 1fr;gap:12px;margin-top:8px;align-items:start}
+.aw-frag img{width:100%;border-radius:10px;border:1px solid var(--border-soft)}
+.aw-frag .r{font-size:15px;background:var(--surface-2);border-radius:10px;padding:8px 10px}
+.aw-frag input{width:100%;box-sizing:border-box;height:36px;border:1px solid var(--accent);border-radius:8px;padding:0 10px;font:inherit;background:var(--surface);color:var(--text)}
+
+/* Поле ввода */
+.aw-compose{flex:none;padding:8px 0 12px;background:var(--bg)}
+.aw-box{display:flex;align-items:flex-end;gap:6px;border:1px solid var(--border);border-radius:16px;background:var(--surface);padding:6px 6px 6px 8px}
+.aw-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
+.aw-box textarea{flex:1;border:0;outline:0;resize:none;background:none;color:var(--text);font:inherit;font-size:15.5px;line-height:1.45;padding:8px 4px;max-height:200px;min-height:24px}
+.aw-clip,.aw-send,.aw-stop{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none;border:0}
+.aw-clip{color:var(--text2);cursor:pointer}
+.aw-clip:hover{background:var(--surface-2)}
+.aw-send{background:var(--accent);color:var(--on-accent)}
+.aw-send:disabled{opacity:.45;cursor:default}
+.aw-stop{background:var(--surface-2);color:var(--text)}
+.aw-foot{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--text3);padding:6px 6px 0}
+.aw-attach{display:flex;align-items:center;gap:10px;margin-bottom:8px;border:1px solid var(--border-soft);border-radius:12px;padding:6px 8px;background:var(--surface)}
+.aw-attach img{height:44px;max-width:120px;object-fit:cover;border-radius:8px}
+.aw-attach-l{flex:1;font-size:13px;color:var(--text2)}
+.aw-x{width:28px;height:28px;border:0;border-radius:8px;background:none;color:var(--text2);font-size:18px}
+
+/* Полка задачи */
+.aw-shelf{width:var(--aw-shelf);flex:none;border-left:1px solid var(--border-soft);padding:16px;box-sizing:border-box;background:var(--surface-2);overflow:auto}
+.aw-shelf-h{font-size:12.5px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+.aw-shelf-card{background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.aw-shelf-t{font-size:15px;font-weight:600;line-height:1.35}
+.aw-btn{display:inline-flex;align-items:center;justify-content:center;height:36px;border-radius:10px;background:var(--accent);color:var(--on-accent);text-decoration:none;font-size:14px;font-weight:600}
+.aw-link{border:0;background:none;color:var(--text2);font-size:13px;text-decoration:underline;padding:0;align-self:flex-start}
+.aw-shelf-n{font-size:12.5px;color:var(--text3);line-height:1.45}
+
+/* Планшет: полка уходит, история шторкой */
+@media (max-width:1180px){.aw-shelf{display:none}}
+@media (max-width:900px){
+ .aw-top{display:flex}
+ .aw-side{position:fixed;left:0;top:48px;bottom:0;z-index:40;transform:translateX(-100%);transition:transform var(--t,.2s);box-shadow:var(--shadow-pop)}
+ .aw[data-side="open"] .aw-side{transform:none}
+ .aw-scrim{position:fixed;inset:48px 0 0 0;background:rgba(0,0,0,.28);z-index:39}
+ .aw-ex{grid-template-columns:1fr}
+ .aw-col{padding:0 14px}
+ .aw-empty{padding-top:24px}
+ .aw-hello{font-size:24px}
+ .aw-acts{opacity:1}
+ .aw-it>a{padding-right:96px}
+ /* Кнопка «Telegram» в углу не закрывает «Отправить». */
+ body:has(.aw) .tg-fab{bottom:118px}
+}
+@media (max-width:520px){.aw-foot{flex-direction:column;gap:2px}.aw-frag{grid-template-columns:1fr}}

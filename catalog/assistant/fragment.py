@@ -470,6 +470,10 @@ def read(user, problem, raw, kind='line', name=''):
     usage = seen.get('usage')
     if usage:
         _log(user, prov, usage, ms / 1000)
+    if prov.name != 'mock':
+        # Удачное чтение тратит квоту распознаваний (1 в сутки, 10 в месяц, тяжёлый запрос).
+        from catalog.assistant import quota
+        quota.note(user, provider=prov.name, model=(usage or {}).get('model', ''))
     from catalog.assistant import context
 
     import secrets

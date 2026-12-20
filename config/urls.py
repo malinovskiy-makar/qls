@@ -10,7 +10,7 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 from django.views.generic import RedirectView
 
-from catalog import seo, views as catalog_views
+from catalog import seo, views as catalog_views, views_assistant_page
 from problems import views_parent, views_platform, views_stats
 from config.csp_report import csp_report
 from config.health import health, healthz
@@ -124,6 +124,8 @@ urlpatterns = [
     path('calc2/', include('calc2.urls')),
     # Этап А — Публичный каталог задач.
     path('catalog/', include('catalog.urls')),
+    # Окно единого помощника (макет А, 20.12.2026): за флагом WECO_ASSISTANT, иначе 404.
+    path('assistant/', views_assistant_page.assistant_window, name='assistant_window'),
     # Этап Е — Заглушка календаря.
     path('calendar/', include('calendar_stub.urls')),
     # Игра Econ Rush (публичная, без логина).
