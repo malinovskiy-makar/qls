@@ -187,6 +187,25 @@ class FindReplyTests(_Base):
         self.assertIn('★', r['actions'][0]['label'])
         self.assertEqual(self.seen, [])
 
+    def test_more_does_not_repeat_shown_and_says_when_none(self):
+        # R8, C24 и C37: «ещё посложнее» и «полегче» возвращали те же задачи.
+        topic = make_topic(V2_TOPIC_NAMES[3], is_canonical=True, slug='v2-3y')
+        tasks = {lv: make_problem('Суммарный спрос, вариант %d.' % lv, difficulty=lv, topic=topic)
+                 for lv in (1, 2, 3, 4, 5)}
+        first = self.home('Подбери две задачи на сложение спроса полегче').json()
+        thread = first['thread_id']
+        shown = {a['problem_id'] for a in first['actions'] if a.get('problem_id')}
+        self.assertEqual(shown, {tasks[1].pk, tasks[2].pk})
+        harder = self.home('дай ещё две посложнее', thread_id=thread).json()
+        got = [a['problem_id'] for a in harder['actions'] if a.get('problem_id')]
+        self.assertEqual(len(got), 2)
+        self.assertFalse(shown & set(got))
+        self.assertTrue(all(tasks_lv > 2 for tasks_lv in
+                            [lv for lv, t in tasks.items() if t.pk in got]))
+        easier = self.home('а что-то полегче есть?', thread_id=thread).json()
+        self.assertFalse([a for a in easier['actions'] if a.get('problem_id')])
+        self.assertIn('нет', easier['reply'])
+
     def test_missing_number_offers_catalog_search(self):
         r = self.home('открой задачу 999999').json()
         self.assertIn('нет', r['reply'])

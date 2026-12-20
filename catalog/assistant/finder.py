@@ -97,8 +97,14 @@ PHRASES = (
 )
 
 
+#: Просьба о НОВЫХ задачах сверх показанных.
+OTHER_CUE = re.compile(r'\b(?:ещё|еще|друг\w*|нов\w*|кроме|другую|иные)\b', re.I)
+#: «Ещё две посложнее»: число без слова «задачи» после «ещё».
+MORE_COUNT = re.compile(r'\b(?:ещё|еще)\s+(\d{1,2}|' + '|'.join(NUMBERS) + r')\b', re.I)
+
+
 def _count(text, default=3):
-    m = COUNT.search(text or '')
+    m = COUNT.search(text or '') or MORE_COUNT.search(text or '')
     if not m:
         return default
     raw = m.group(1).lower()
@@ -169,8 +175,13 @@ def _difficulty_key(order, current_level):
     return key
 
 
-def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None):
-    """Задачи под просьбу: (список задач, разбор, заметки о том, что не вышло)."""
+def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None,
+         shown=None):
+    """Задачи под просьбу: (список задач, разбор, заметки о том, что не вышло).
+
+    `shown` — {номер: сложность} задач, уже показанных в этой беседе (R8, C24 и C37):
+    они не повторяются, а «полегче» и «посложнее» считаются от них. Нет других —
+    пустой список и заметка, а не та же выдача в новом порядке."""
     from catalog.filters import base_queryset
 
     req = parse(text)
@@ -181,6 +192,12 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
     qs = base_queryset('catalog')
     if current is not None:
         qs = qs.exclude(pk=current.pk)
+    shown = shown or {}
+    if not (OTHER_CUE.search(text or '') or req['order'] in ('easy', 'hard')):
+        # «А можно сразу три штуки по порядку?» — переформулировка, не просьба о новых.
+        shown = {}
+    if shown:
+        qs = qs.exclude(pk__in=list(shown))
     topic_names = [V2_TOPIC_NAMES[n] for n in req['topics'] if n in V2_TOPIC_NAMES]
     current_topics = []
     similar_ids = []
@@ -241,6 +258,16 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
             base = (current.difficulty if current is not None and current.difficulty else 3)
             score += 2 if level is not None and level > base else -1
         scored.append({'p': p, 'score': score, 'must': has_must, 'solved': p.pk in solved})
+    levels = [lv for lv in shown.values() if lv is not None]
+    if levels and req['order'] in ('easy', 'hard'):
+        # Относительно показанного: строго легче самой лёгкой или сложнее самой сложной.
+        edge = min(levels) if req['order'] == 'easy' else max(levels)
+        scored = [s for s in scored if s['p'].difficulty is not None and
+                  (s['p'].difficulty < edge if req['order'] == 'easy' else s['p'].difficulty > edge)]
+        if not scored:
+            notes.append('%s, чем уже показанные, по этой теме в открытом каталоге нет.'
+                         % ('Задач легче' if req['order'] == 'easy' else 'Задач сложнее'))
+            return [], req, notes
     musts = [s for s in scored if s['must']]
     if req['must'] and not musts:
         notes.append('С «%s» в открытом каталоге ничего не нашлось, показываю ближайшие.'

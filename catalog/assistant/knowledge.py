@@ -222,7 +222,7 @@ def _card(problem):
             'href': reverse('catalog:problem_detail', args=[problem.pk])}
 
 
-def find(message, current=None, limit=3, user=None, topics=None):
+def find(message, current=None, limit=3, user=None, topics=None, shown=None):
     """Задачи из живой выдачи каталога: точный номер или просьба словами.
 
     Номер открывается, только если задача видна в каталоге. Остальное —
@@ -240,7 +240,14 @@ def find(message, current=None, limit=3, user=None, topics=None):
             return {'reply': 'Задача %d открыта в каталоге.' % pk, 'actions': [_card(hit)],
                     'sources': []}
         missing = 'Задачи %d в каталоге сейчас нет: её сняли или номер из старого плана. ' % pk
-    found, req, notes = finder.pick(message, user=user, current=current, topics=topics)
+    found, req, notes = finder.pick(message, user=user, current=current, topics=topics,
+                                    shown=shown)
+    if not found and shown:
+        return {'reply': ' '.join(notes) if notes else
+                'Других задач по этой теме в открытом каталоге нет, кроме уже показанных.',
+                'sources': [], 'actions': [finder.catalog_action(message),
+                                           {'id': 'map', 'label': 'Карта тем',
+                                            'href': reverse('catalog:topic_map')}]}
     if not found:
         ask = 'Назови тему или идею, и я подберу.' if missing else \
             'В каталоге по этим словам ничего не нашёл. Опиши идею иначе или выбери тему на карте.'

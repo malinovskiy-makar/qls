@@ -288,7 +288,9 @@ def gather(mode, text, problem=None, own_task='', user=None, topics=None):
                              'minutes': minutes})
     elif mode == 'olympiad':
         evidence += lore_cards(text, limit=3)
-    elif mode in ('explain', 'solve', 'check'):
+    elif mode in ('explain', 'solve'):
+        # В проверке чужие задачи модели не нужны: в C26 и C33 к проверке равновесия
+        # прикладывались задачи про сложение спроса по слову «спрос» (R8).
         exclude = [problem.pk] if problem is not None else []
         for p, why in bank_tasks(' '.join([text, subject]), exclude=exclude):
             evidence.append(task_card(p, why))

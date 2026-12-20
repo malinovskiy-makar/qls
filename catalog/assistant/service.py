@@ -395,7 +395,8 @@ def turn(user, data, surface, problem=None, attempt=''):
                         found = dict(found, reply='\n'.join(defs + [found['reply']]))
             elif mode == 'find':
                 found = knowledge.find(text, current=problem, user=user,
-                                       topics=_carried_topics(text, earlier))
+                                       topics=_carried_topics(text, earlier),
+                                       shown=_shown(user, thread, row.pk))
             elif mode == 'site':
                 found = site.answer(text)
             else:
@@ -454,6 +455,20 @@ def _earlier(user, thread, before_pk, limit=3):
     rows = (ChatTurn.objects.filter(user=user, thread=thread, pk__lt=before_pk)
             .order_by('-pk').values_list('user_text', 'effective_mode')[:limit])
     return list(reversed(list(rows)))
+
+
+def _shown(user, thread, before_pk):
+    """Задачи, уже показанные в этой беседе: {номер: сложность}. «Ещё» их не повторяет."""
+    from problems.models import Problem
+    from problems.models_platform import ChatTurn
+
+    ids = set()
+    for env in (ChatTurn.objects.filter(user=user, thread=thread, pk__lt=before_pk)
+                .values_list('envelope', flat=True)):
+        for act in (env or {}).get('actions') or []:
+            if isinstance(act, dict) and isinstance(act.get('problem_id'), int):
+                ids.add(act['problem_id'])
+    return dict(Problem.objects.filter(pk__in=ids).values_list('pk', 'difficulty'))
 
 
 def _carried_topics(text, earlier):
