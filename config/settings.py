@@ -347,6 +347,11 @@ AI_PRICES = {
     # множителем от цены входа.
     'glm-5.3-flash': (0.15, 0.50),
     'glm-5.3': (1.40, 4.40),
+    # Чтение фрагмента решения (catalog/assistant/fragment.py). Тариф Z.ai:
+    # docs.z.ai/guides/overview/pricing, сверено 20.12.2026 (копия страницы от
+    # 27.10.2026). GLM-4.6V-Flash бесплатна целиком; GLM-4.6V — запас.
+    'glm-4.6v-flash': (0.0, 0.0, 0.0),
+    'glm-4.6v': (0.30, 0.05, 0.90),
 }
 
 # ─── Суточный денежный потолок на функцию, $ в сутки ─────────────────────
@@ -1129,6 +1134,16 @@ ASSISTANT_WEB_PRICE_USD = os.environ.get('ASSISTANT_WEB_PRICE_USD', '0.01').stri
 ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
 ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
 ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()
+# Модель зрения поставщика glm; цена обязана быть в AI_PRICES, иначе отказ.
+ASSISTANT_VISION_MODEL = os.environ.get('ASSISTANT_VISION_MODEL', 'glm-4.6v-flash').strip()
+# Запасная модель зрения: один вызов, только если основная ответила 429 (бесплатная Flash
+# перегружена: 5 из 6 вызовов пробы 20.12.2026). Пусто — без запасной.
+ASSISTANT_VISION_FALLBACK_MODEL = os.environ.get(
+    'ASSISTANT_VISION_FALLBACK_MODEL', 'glm-4.6v').strip()
+# Простые ходы помощника (hint, explain) на GLM-5.3-Flash вместо GLM-5.3. По умолчанию
+# выключено: решение после замера качества (20.12.2026).
+ASSISTANT_FLASH_SIMPLE = os.environ.get('ASSISTANT_FLASH_SIMPLE', '0').strip() == '1'
+ASSISTANT_SIMPLE_MODEL = os.environ.get('ASSISTANT_SIMPLE_MODEL', 'glm-5.3-flash').strip()
 # Задачи, у которых шаг фрагмента проверяет код (JSON {"id задачи": "схема"}), схемы —
 # fragment.STEPS. Пусто — шаг проверяет обычный помощник.
 try:
