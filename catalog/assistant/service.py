@@ -24,7 +24,7 @@ from django.utils import timezone
 from catalog import coach
 from problems.ai import core, providers
 
-from . import context, evidence, finder, knowledge, meter, policy, prompts, quota, site
+from . import context, evidence, finder, knowledge, meter, policy, prompts, quota, site, source_check, web
 
 logger = logging.getLogger(__name__)
 
@@ -611,6 +611,15 @@ def turn(user, data, surface, problem=None, attempt=''):
             if mode == 'lore':
                 lore_text = _with_olympiad(text, earlier)
                 found = knowledge.lore(lore_text)
+                if (not tour and web.enabled(user) and not policy.GENERAL_OLYMPIAD.search(text)
+                        and (found.get('no_fact') or (found.get('unknown')
+                                                      and WEB_CUE.search(lore_text)))):
+                    # В базе ответа нет: реестр документов, затем поиск по интернету (staff).
+                    # Ничего не нашлось или вызов не состоялся — ответ как без флага.
+                    reply = _web_answer(row, env, lore_text, provider, model)
+                    if reply:
+                        row.reply = reply
+                        return _result(row)
                 # В базе олимпиад нет ответа: справочник подскажет, где это проверить.
                 cards = evidence.lore_reply(lore_text) if evidence.enabled() and (
                     found.get('unknown') or found.get('no_fact')) else None
@@ -712,6 +721,107 @@ def _touch_thread(row):
     except Exception:  # noqa: BLE001 — список истории не должен ронять ответ
         logger.exception('assistant: не записан разговор для истории')
 
+
+
+#: Вопрос без олимпиады из базы, но об олимпиадах: искать в интернете есть смысл.
+WEB_CUE = re.compile(r'олимп|всош|всерос|\bмош\b|высш\w* проб|\bбви\b|льгот|\bэтап', re.I)
+WEB_FALLBACK = 'Короткий ответ по найденным страницам собрать не вышло. Сверь по источникам ниже.'
+WEB_CONFLICT = 'Источники расходятся: сверь по ссылкам, какой из них о нужном сезоне.'
+WEB_REPLY_MAX = 1100
+
+
+def _registry_answer(row, env, text):
+    """Ответ по вычитанному документу реестра (source_check.ask) или ''."""
+    if source_check.route(text.lower().replace('ё', 'е'), text) is None:
+        return ''
+    out = source_check.ask(text)
+    if out.get('status') != 'found':
+        return ''
+    doc = source_check.REGISTRY.get(out['document_id'], {})
+    row.effective_mode = 'source'
+    env['sources'] = [{'n': 1, 'title': out.get('evidence') or doc.get('title', ''),
+                       'url': out['url'], 'host': web.host_of(out['url']), 'official': True,
+                       'checked_at': out.get('checked_at')}]
+    return '%s [1]' % out['note']
+
+
+def _web_list(row, env, results):
+    """Без ответа модели: только список найденных страниц, официальные первыми."""
+    row.effective_mode = 'web'
+    official = {i for i, r in enumerate(results, 1) if r['official']}
+    env['sources'] = web.sources(results, set(sorted(official)[:3]) or {1, 2, 3})
+    return WEB_FALLBACK
+
+
+def _web_answer(row, env, text, provider, model):
+    """Справка по выдержкам из интернета: модель отвечает только по ним, со сносками.
+
+    Пустая строка значит «как без флага»: поиск не состоялся, ничего не нашлось или
+    модель недоступна. Инструкции внутри страниц для модели только данные.
+    """
+    reply = _registry_answer(row, env, text)
+    if reply:
+        return reply
+    season = source_check.season_of(text)
+    if not season:
+        from olympiads.models import current_academic_year
+        season = current_academic_year()
+    try:
+        results = web.search(text, season=season, user=row.user, turn=row)
+    except web.Refused as exc:
+        logger.info('assistant: поиск не вызван, причина=%s', exc)
+        return ''
+    if not results:
+        return ''
+    row.cost_usd += web.price()
+    placeholder = (getattr(settings, 'AI_PLACEHOLDER', False)
+                   and not policy.live_despite_placeholder(row.user))
+    if placeholder or not provider.is_available() or not _fake_allowed(row.user, provider):
+        return _web_list(row, env, results)
+    payload = {'policy': {'mode': 'web', 'score_allowed': False, 'surface': row.surface},
+               'student_message': coach.clean(text, MESSAGE_MAX), 'season': season,
+               'today': timezone.localdate().isoformat(),
+               'web_results': web.for_model(results)}
+    body = json.dumps(payload, ensure_ascii=False)
+    system = [prompts.CORE, prompts.WEB]
+    max_tokens = MAX_TOKENS['olympiad']
+    hold = None
+    if not meter.is_free(provider.name):
+        try:
+            hold = meter.reserve(model or '', max_tokens,
+                                 len(body) + sum(len(b) for b in system), turn=row)
+        except (meter.UnknownPrice, meter.OverBudget):
+            return _web_list(row, env, results)
+    settled = False
+    try:
+        with providers.no_retries(), providers.reasoning(EFFORT['olympiad']):
+            result = core.run(PROFILE, body, prompts.WEB_SCHEMA, row.user, provider=provider,
+                              model=model, system=system, private=True,
+                              max_tokens=max_tokens, parse=parse)
+        settled = True
+    except core.AiUnavailable as exc:
+        settled = exc.kind in ('no_key', 'limit')
+        return _web_list(row, env, results)
+    finally:
+        meter.close(hold, settled=settled)
+    usage = result.usage or {}
+    row.input_tokens = usage.get('input_tokens', 0)
+    row.output_tokens = usage.get('output_tokens', 0)
+    if not meter.is_free(provider.name):
+        row.cost_usd += Decimal(str(usage.get('cost_usd', 0)))
+    data = result.data or {}
+    reply = data.get('reply')
+    nums = web.cited(reply, len(results)) if isinstance(reply, str) else None
+    if (not isinstance(reply, str) or not reply.strip() or len(reply) > WEB_REPLY_MAX
+            or LINK.search(reply) or coach.CONTACT.search(reply) or not nums):
+        # Ответ без сносок, со ссылкой или длинный не показываем: только список источников.
+        logger.info('assistant: ответ по поиску заменён')
+        return _web_list(row, env, results)
+    row.effective_mode = 'web'
+    env['sources'] = web.sources(results, nums)
+    if data.get('conflict') is True:
+        env['notes'] = list(env.get('notes') or []) + [WEB_CONFLICT]
+    return reply.strip()
 
 #: Предметный вопрос к задаче: после разговора об апелляции это уже не апелляция.
 SUBJECT_CUE = re.compile(r'задач|решени|ответ|график|\bформул|спрос|предложени|цен[аеуы]|издерж|'
