@@ -549,7 +549,8 @@ def turn(user, data, surface, problem=None, attempt=''):
         if stop:
             return _result(row)
         tour = base_tour or env.get('tour') == 'held'
-        if data.get('attachment_refs') and not getattr(settings, 'ASSISTANT_MEDIA', False):
+        if data.get('attachment_refs'):
+            # Прежний движок картинок не видит: флаг файлов нового движка его не открывает.
             row.effective_mode, row.reply = 'media_off', MEDIA_TEXT
             return _result(row)
 

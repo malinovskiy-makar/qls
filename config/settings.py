@@ -1086,10 +1086,9 @@ WECO_COACH_V2 = os.environ.get('WECO_COACH_V2', 'off').strip().lower()
 WECO_ASSISTANT = os.environ.get('WECO_ASSISTANT', 'off').strip().lower()
 ASSISTANT_PILOT_USER_IDS = [int(x) for x in os.environ.get(
     'ASSISTANT_PILOT_USER_IDS', '').replace(' ', '').split(',') if x.isdigit()]
-# Независимые переключатели слоёв. Все выключены: поиск по смыслу, фото и
-# листы, оценка по рубрике, оплата учеником.
+# Независимые переключатели слоёв. Все выключены: поиск по смыслу, оценка по
+# рубрике, оплата учеником. Файлы нового движка — ниже, ASSISTANT_MEDIA.
 ASSISTANT_RETRIEVAL = os.environ.get('ASSISTANT_RETRIEVAL', '0').strip() == '1'
-ASSISTANT_MEDIA = os.environ.get('ASSISTANT_MEDIA', '0').strip() == '1'
 ASSISTANT_RUBRIC = os.environ.get('ASSISTANT_RUBRIC', '0').strip() == '1'
 ASSISTANT_BILLING = os.environ.get('ASSISTANT_BILLING', '0').strip() == '1'
 # Модель — та же, что у чата карточки (GLM-5.3), пока слепое сравнение не решит иначе.
