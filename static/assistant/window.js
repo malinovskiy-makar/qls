@@ -285,6 +285,7 @@
     var on = !!state.title;
     input.placeholder = root.classList.contains('has-log') ? (narrow.matches ? 'Спроси дальше' : 'Ответь или спроси дальше')
       : narrow.matches ? 'Твой вопрос' : 'Спроси о\u00a0задаче, теории или олимпиаде';
+    grow();
     titleEl.textContent = state.title || 'Помощник';
     $('aw-pen').hidden = !on; root.classList.toggle('has-title', on);
     $('aw-subt').textContent = state.task ? 'по задаче № ' + state.task.id : on && KIND[state.kind] ? KIND[state.kind].toLowerCase() : '';
