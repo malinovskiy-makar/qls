@@ -345,8 +345,10 @@ AI_PRICES = {
     # (reports/llm_search_eval/orclient.py). Кортеж из двух чисел: цену
     # кэша Z.ai отдельно не объявляет, и `core._cost` выводит её обычным
     # множителем от цены входа.
-    'glm-5.3-flash': (0.15, 0.50),
-    'glm-5.3': (1.40, 4.40),
+    # С 22.12.2026 цена кэша объявлена отдельно: docs.z.ai/guides/overview/pricing.
+    'glm-5.3-flash': (0.15, 0.03, 0.50),
+    'glm-5.3': (1.40, 0.26, 4.40),
+    'glm-5.4': (1.40, 0.26, 4.40),
     # Чтение фрагмента решения (catalog/assistant/fragment.py). Тариф Z.ai:
     # docs.z.ai/guides/overview/pricing, сверено 20.12.2026 (копия страницы от
     # 27.10.2026). GLM-4.6V-Flash бесплатна целиком; GLM-4.6V — запас.
@@ -1093,6 +1095,12 @@ ASSISTANT_BILLING = os.environ.get('ASSISTANT_BILLING', '0').strip() == '1'
 # Модель — та же, что у чата карточки (GLM-5.3), пока слепое сравнение не решит иначе.
 ASSISTANT_PROVIDER = os.environ.get('ASSISTANT_PROVIDER', '').strip() or CATALOG_CHAT_PROVIDER
 ASSISTANT_MODEL = os.environ.get('ASSISTANT_MODEL', '').strip() or CATALOG_CHAT_MODEL
+# Движок помощника (ADR 0184, 22.12.2026): `legacy` — прежний, с регулярками намерений;
+# `agent` — разговор потоком с инструментами. Незнакомое значение = прежний.
+ASSISTANT_ENGINE = os.environ.get('ASSISTANT_ENGINE', 'legacy').strip().lower()
+ASSISTANT_AGENT_MODEL = os.environ.get('ASSISTANT_AGENT_MODEL', 'glm-5.4').strip()
+# Сколько ответов идёт потоком одновременно: каждый держит поток gunicorn (на бою их 32).
+ASSISTANT_STREAMS_MAX = int(os.environ.get('ASSISTANT_STREAMS_MAX', '12') or 12)
 # Месячный потолок пилота в рублях и курс для пересчёта долларового журнала.
 ASSISTANT_MONTH_CAP_RUB = int(os.environ.get('ASSISTANT_MONTH_CAP_RUB', '10000') or 10000)
 ASSISTANT_RUB_PER_USD = float(os.environ.get('ASSISTANT_RUB_PER_USD', '100') or 100)

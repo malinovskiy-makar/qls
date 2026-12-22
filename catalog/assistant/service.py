@@ -424,6 +424,7 @@ def _envelope(row):
     env = row.envelope or {}
     out = {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
                                          ('evidence_ids', []), ('clarify', None),
+                                         ('tasks', []), ('choices', None),
                                          ('demo', False))}
     if env.get('diagnostic') and getattr(row.user, 'is_staff', False):
         # Служебная диагностика заглушки: только сотруднику и только отдельным полем.
@@ -478,6 +479,11 @@ def _fake_allowed(user, provider):
 def turn(user, data, surface, problem=None, attempt=''):
     """Реплика помощника → словарь ответа. Поднимает BadRequest на мусор."""
     from problems.models_platform import ChatTurn
+
+    from . import agent
+
+    if agent.enabled():
+        return agent.turn(user, data, surface, problem=problem, attempt=attempt)
 
     text = str(data.get('text') or '').strip()
     if not text:

@@ -1,0 +1,160 @@
+"""Проверка текста помощника перед показом, по предложениям (22.12.2026).
+
+Поток режется на куски по концам предложений и строк. Чистый кусок уходит на экран байт в байт.
+Что проверяется:
+
+* число из эталона, которого не было ни в условии, ни у ученика, — пока ученик прямо не
+  попросил полный разбор (`closed`). Такой кусок не показываем, ход просит модель продолжить без него;
+* балл за работу: помощник их не ставит никогда;
+* сноска `[n]` без источника и адрес, которого сервер не давал, просто вырезаются.
+
+Длина ответа, число вопросов и нечётный `$` причиной отказа не бывают.
+"""
+import re
+
+#: Знаки, после которых кусок можно отдавать: конец строки или предложения.
+_EDGE = re.compile(r'\n+|(?<=[.!?…])\s+')
+#: Без конца предложения держим не больше стольких знаков, потом режем по пробелу.
+HOLD_MAX = 300
+_TAIL = 40
+
+_NUM = r'\d+(?:[.,]\d+)?(?:/\d+(?:[.,]\d+)?)?'
+_ALONE = re.compile(r'(?<![\d.,/])' + _NUM + r'(?![\d/])(?![.,]\d)')
+#: Одна цифра бывает где угодно («шаг 2», «2 фирмы»), поэтому важно, что рядом слово итога.
+_RESULT = r'(?:=|≈|\\approx|\bответ\w*|\bполуч\w*|\bвыход\w*|\bвыйдет|\bравн\w*|\bсостав\w*|\\boxed)\W{0,12}$'
+_GRADE = re.compile(
+    r'(?:постав\w+(?:\s+бы)?|ставлю|(?:я\s+)?дал\w?\s+бы|\bдам|оцен(?:ю|иваю|ил\s+бы)|(?:ты\s+)?получишь|'
+    r'твоя\s+оценка|заслуживает\w*)\W+(?:(?!не\b)[а-яё]+\W+){0,4}?\d+(?:\W+балл|\W+из\s+\d+|\W*$|\W*[.!,])', re.I)
+_GRADE_MEANS = re.compile(r'балл|оцен|постав|ставлю|\bдам\b', re.I)
+_MATH = re.compile(r'(\$\$[^$]*\$\$|\$[^$\n]*\$)')
+_NOTE = re.compile(r' ?\[(\d{1,2})\](?!\()')
+_MD_LINK = re.compile(r'\[([^\]\n]*)\]\((https?://[^)\s]+)\)')
+_URL = re.compile(r'https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?»"\']')
+
+
+def plain(text):
+    """Числа в одном виде: `{,}`, тонкие пробелы, разряды, `\\frac`, длинный минус."""
+    s = str(text or '').replace('{,}', ',').replace('−', '-').replace('\u00a0', ' ').replace('\u202f', ' ')
+    s = re.sub(r'\\[dt]?frac\s*\{\s*(\d+)\s*\}\s*\{\s*(\d+)\s*\}', r' \1/\2 ', s)
+    s = re.sub(r'(?<=\d)(?:\\[,; ]|\{\s\}|~)(?=\d{3}(?!\d))', '', s)
+    return re.sub(r'(?<![\d.,])(\d{1,3})((?: \d{3})+)(?!\d)', lambda m: m.group(0).replace(' ', ''), s)
+
+
+def _norm(number):
+    def one(x):
+        x = x.replace(',', '.')
+        return x.rstrip('0').rstrip('.') if '.' in x else (x.lstrip('0') or '0')
+    return '/'.join(one(x) for x in number.split('/'))
+
+
+def numbers(text):
+    """Все отдельные числа текста в одном виде: «1\\,200» → «1200», «12,50» → «12.5»."""
+    return {_norm(m.group(0)) for m in _ALONE.finditer(plain(text))}
+
+
+def keys_of(problem):
+    """Числа эталона: общий ответ и ответы пунктов."""
+    if problem is None:
+        return set()
+    out = numbers(getattr(problem, 'answer', '') or '')
+    for part in problem.parts.all():
+        out |= numbers(part.answer or '')
+    return out
+
+
+class Gate:
+    """Ворота одного ответа. `feed` и `flush` отдают куски, которые можно показать."""
+
+    def __init__(self, keys=(), known='', sources=lambda: 0, links=(), closed=True):
+        self.keys, self.closed = set(keys), closed
+        self.known = numbers(known)
+        self.sources, self.links = sources, links
+        self.bad, self.dropped, self.cited = '', '', set()
+        self.shown = ''
+        self._buf = ''
+
+    def allow(self, text):
+        """Текст, который ученик написал или увидел: его числа раскрытием не считаются."""
+        self.known |= numbers(text)
+
+    def feed(self, text):
+        self._buf += text
+        out = []
+        while not self.bad:
+            cut = self._cut()
+            if not cut:
+                break
+            piece, self._buf = self._buf[:cut], self._buf[cut:]
+            self._pass(piece, out)
+        return out
+
+    def flush(self):
+        out = []
+        if self._buf and not self.bad:
+            piece, self._buf = self._buf, ''
+            self._pass(piece, out)
+        return out
+
+    def retry(self):
+        """Снова открыть ворота после повторной попытки: показанное остаётся."""
+        self.bad, self._buf = '', ''
+
+    def _cut(self):
+        last = 0
+        for m in _EDGE.finditer(self._buf):
+            # Пробелы в самом конце ещё могут продолжиться: ждём следующий знак.
+            if m.end() < len(self._buf):
+                last = m.end()
+                break
+        if last:
+            return last
+        if len(self._buf) > HOLD_MAX:
+            return self._buf.rfind(' ', 0, HOLD_MAX) + 1 or HOLD_MAX
+        return 0
+
+    def _pass(self, piece, out):
+        reason = self._reason(piece)
+        if reason:
+            self.bad, self.dropped = reason, piece
+            return
+        piece = self._tidy(piece)
+        self.shown += piece
+        if piece:
+            out.append(piece)
+
+    def _reason(self, piece):
+        if _GRADE.search(piece) and _GRADE_MEANS.search(piece):
+            return 'score'
+        if not self.closed:
+            return ''
+        secret = self.keys - self.known
+        if not secret:
+            return ''
+        text = plain(piece)
+        before = plain(self.shown[-_TAIL:])
+        for m in _ALONE.finditer(text):
+            number = _norm(m.group(0))
+            if number not in secret:
+                continue
+            if len(number) > 1 or re.search(_RESULT, before + text[:m.start()], re.I):
+                return 'key'
+        return ''
+
+    def _tidy(self, piece):
+        parts = _MATH.split(piece)
+        for i in range(0, len(parts), 2):
+            parts[i] = _NOTE.sub(self._note, self._links(parts[i]))
+        return ''.join(parts)
+
+    def _note(self, m):
+        n = int(m.group(1))
+        if 1 <= n <= self.sources():
+            self.cited.add(n)
+            return m.group(0)
+        return ''
+
+    def _links(self, text):
+        if 'http' not in text:
+            return text
+        text = _MD_LINK.sub(lambda m: m.group(0) if m.group(2) in self.links else m.group(1), text)
+        return _URL.sub(lambda m: m.group(0) if m.group(0) in self.links else '', text)

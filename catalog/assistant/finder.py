@@ -198,20 +198,38 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
     `shown` — {номер: сложность} задач, уже показанных в этой беседе (R8, C24 и C37):
     они не повторяются, а «полегче» и «посложнее» считаются от них. Нет других —
     пустой список и заметка, а не та же выдача в новом порядке."""
-    from catalog.filters import base_queryset
-
     req = parse(text)
     if topics:
         req['topics'] = list(topics)
+    if not (OTHER_CUE.search(text or '') or req['order'] in ('easy', 'hard')):
+        # «А можно сразу три штуки по порядку?» — переформулировка, не просьба о новых.
+        shown = {}
+    return select(req, user=user, current=current, count=count, minutes=minutes, shown=shown)
+
+
+def select(req, *, user=None, current=None, count=None, minutes=None, shown=None):
+    """Подбор по разобранной просьбе (поля как у `parse`): (задачи, разбор, заметки).
+
+    Новый помощник зовёт его прямо, без слов ученика: условия называет модель. Необязательные
+    поля: `level` — (от, до) по сложности, `skip_topics` — номера тем, которых быть не должно,
+    `broad` — разрешить подбор без темы и слов («хочу порешать без налогов»).
+    """
+    from catalog.filters import base_queryset
+
     want = count or req['count']
     notes = []
     qs = base_queryset('catalog')
     if current is not None:
         qs = qs.exclude(pk=current.pk)
+    low, high = req.get('level') or (None, None)
+    if low:
+        qs = qs.filter(difficulty__gte=low)
+    if high:
+        qs = qs.filter(difficulty__lte=high)
+    skip = [V2_TOPIC_NAMES[n] for n in req.get('skip_topics') or () if n in V2_TOPIC_NAMES]
+    if skip:
+        qs = qs.exclude(pk__in=qs.filter(topics__name__in=skip).values('pk'))
     shown = shown or {}
-    if not (OTHER_CUE.search(text or '') or req['order'] in ('easy', 'hard')):
-        # «А можно сразу три штуки по порядку?» — переформулировка, не просьба о новых.
-        shown = {}
     if shown:
         qs = qs.exclude(pk__in=list(shown))
     topic_names = [V2_TOPIC_NAMES[n] for n in req['topics'] if n in V2_TOPIC_NAMES]
@@ -233,7 +251,9 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
         for variant in {stem, stem.capitalize(), stem.upper()}:
             cond |= Q(title__icontains=variant) | Q(statement__icontains=variant)
     if not (similar_ids or topic_names or current_topics or terms):
-        return [], req, notes
+        if not req.get('broad'):
+            return [], req, notes
+        cond = Q()
     # Точные условия — в запросе ДО среза (ревью 20.12.2026): иначе order_by(pk)[:400]
     # терял №401 с нужным признаком. Допуск и видимость по-прежнему из base_queryset.
     exact = qs.filter(cond)
@@ -249,7 +269,8 @@ def pick(text, *, user=None, current=None, count=None, minutes=None, topics=None
         hits = hits + Case(When(_text_q(stem), then=Value(1)), default=Value(0),
                            output_field=IntegerField())
     rows = list(exact.distinct().annotate(hits=hits).prefetch_related('topics')
-                .only('pk', 'title', 'statement', 'difficulty').order_by('-hits', 'pk')[:400])
+                .only('pk', 'title', 'statement', 'difficulty')
+                .order_by('-hits', '?' if req.get('broad') and not terms else 'pk')[:400])
     if not rows:
         if req['must'] or req['avoid']:
             notes.append(relax_note(req))

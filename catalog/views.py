@@ -1250,6 +1250,15 @@ def api_board_ask(request):
     return JsonResponse({'reply': reply})
 
 
+def last_attempt_for(user, problem):
+    """Последняя попытка человека по задаче; прежние до «Решить заново» не в счёт."""
+    rows = CatalogAttempt.objects.filter(user=user, problem=problem)
+    since = progress.reset_at(user, problem)
+    if since:
+        rows = rows.filter(created_at__gt=since)
+    return rows.order_by('-created_at').first()
+
+
 @require_POST
 @ai_consent_required
 def api_chat(request):
@@ -1312,12 +1321,7 @@ def api_chat(request):
         thread = uuid.UUID(str(data.get('thread') or ''))
     except ValueError:
         thread = None
-    last_attempt = CatalogAttempt.objects.filter(user=request.user, problem=problem)
-    since = progress.reset_at(request.user, problem)
-    if since:
-        # После «Решить заново» прежняя попытка — не часть нового разговора.
-        last_attempt = last_attempt.filter(created_at__gt=since)
-    last_attempt = last_attempt.order_by('-created_at').first()
+    last_attempt = last_attempt_for(request.user, problem)
     if assistant_policy.enabled(request.user):
         # Единый помощник (ADR 0182): полный конверт — действия, источники,
         # пометки; повтор по `turn_uuid` отдаёт тот же конверт. Справка и поиск
@@ -1423,6 +1427,8 @@ def api_chat_history(request, problem_id):
                      if str(a.get('href') or '').startswith('/')],
          'sources': (t.envelope or {}).get('sources') or [],
          'clarify': (t.envelope or {}).get('clarify'),
+         'tasks': (t.envelope or {}).get('tasks') or [],
+         'choices': (t.envelope or {}).get('choices'),
          'ts': t.created_at.isoformat(),
          'attachments': [{'id': a.pk, 'name': a.name, 'mime': a.mime,
                           'url': reverse('catalog:chat_attachment', args=[a.pk])}

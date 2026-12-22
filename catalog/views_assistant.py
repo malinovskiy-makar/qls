@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST
 
 from legal.guards import ai_consent_required
 
-from .assistant import context, fragment, policy, service, source_check
+from .assistant import agent, context, fragment, policy, service, source_check, stream
 
 
 def _body(request):
@@ -49,6 +49,59 @@ def api_assistant_turn(request):
     if out.get('error'):
         out['error_kind'] = out.pop('error')
     return JsonResponse(out)
+
+
+@require_POST
+@ai_consent_required
+def api_assistant_stream(request):
+    """Одна реплика потоком (SSE): главная, окно и карточка задачи (`problem_id`).
+
+    Ошибки входа отвечают обычным JSON до потока; всё остальное — события `agent.Turn.events`.
+    Прежний движок потока не умеет: адреса нет, клиент идёт на обычный JSON.
+    """
+    from .views import last_attempt_for
+
+    stop = _gate(request)
+    if stop:
+        return stop
+    if not agent.enabled():
+        raise Http404
+    data = _body(request)
+    problem, attempt, surface = None, '', 'home'
+    if data.get('problem_id'):
+        problem = context.visible(int(data['problem_id'])) if str(data['problem_id']).isdigit() else None
+        if problem is None:
+            return JsonResponse({'error': 'Этой задачи сейчас нет в каталоге.'}, status=404)
+        surface = 'card'
+        attempt = getattr(last_attempt_for(request.user, problem), 'text', '') or ''
+    if not data.get('turn_uuid'):
+        return JsonResponse({'error': 'Нет ключа реплики.'}, status=400)
+    try:
+        turn = agent.open_turn(request.user, data, surface, problem=problem, attempt=attempt)
+    except service.KeyConflict as exc:
+        return JsonResponse({'error': str(exc)}, status=409)
+    except service.BadRequest as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    return stream.response(turn)
+
+
+@require_POST
+def api_assistant_stop(request):
+    """«Остановить»: только свой ход, по ключу реплики."""
+    from problems.models_platform import ChatTurn
+
+    stop = _gate(request)
+    if stop:
+        return stop
+    try:
+        key = service._uuid(_body(request).get('turn_uuid'), required=True)
+    except service.BadRequest as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    pk = ChatTurn.objects.filter(user=request.user, client_uuid=key).values_list('pk', flat=True).first()
+    if pk is None:
+        raise Http404
+    stream.stop(pk)
+    return JsonResponse({'ok': True})
 
 
 @require_POST

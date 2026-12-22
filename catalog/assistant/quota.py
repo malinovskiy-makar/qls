@@ -21,7 +21,7 @@ from . import policy
 MSK = ZoneInfo('Europe/Moscow')
 SURFACES = ('home', 'card')
 #: Ответы модели, которые тратят квоту.
-COUNTED = policy.MODEL_MODES + ('olympiad',)
+COUNTED = policy.MODEL_MODES + ('olympiad', 'talk')
 #: Тяжёлые: полный разбор, проверка, спор и распознавание фото.
 HEAVY = ('solve', 'check', 'dispute')
 VISION = 'vision'

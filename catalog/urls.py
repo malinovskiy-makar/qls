@@ -29,6 +29,8 @@ urlpatterns = [
     # Чат по задаче — одна реплика, история на клиенте (ADR 0080).
     # Единый помощник (ADR 0182): реплика с главной и привязка к задаче. Флаг выключен — 404.
     path('api/assistant/turn/',                 views_assistant.api_assistant_turn, name='assistant_turn'),
+    path('api/assistant/stream/',               views_assistant.api_assistant_stream, name='assistant_stream'),
+    path('api/assistant/stop/',                 views_assistant.api_assistant_stop, name='assistant_stop'),
     path('api/assistant/context/',              views_assistant.api_assistant_context, name='assistant_context'),
     path('api/assistant/source-check/',         views_assistant.api_source_check, name='assistant_source_check'),
     path('api/assistant/fragment/read/',        views_assistant.api_fragment_read, name='assistant_fragment_read'),

@@ -1,0 +1,531 @@
+"""Новый движок помощника: сервер решает права, модель ведёт разговор (22.12.2026, ADR 0184).
+
+Один ход = одна реплика ученика. `open_turn` проверяет вход и создаёт (или находит) строку журнала
+`ChatTurn`, `Turn.events` ведёт ход и отдаёт события: status, delta, tasks, sources, choices, done,
+error и служебный beat. Их одинаково читают поток (`stream.py`) и обычный JSON-ответ (`turn`).
+
+Порядок проверок до модели: ключ повтора, привязка задачи, тур по базе и по словам, вложения,
+текст апелляции, лимиты, деньги. Регулярки намерений из старого движка здесь не участвуют.
+Рассуждение модели между кругами возвращается поставщику без правок и нигде не сохраняется.
+"""
+import json
+import logging
+import time
+import uuid
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from problems.ai import core, providers, talk
+
+from . import context, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
+from . import tour as tour_words
+
+logger = logging.getLogger(__name__)
+
+PROFILE = meter.PROFILE
+MAX_ROUNDS = 6
+TURN_SECONDS = 90
+#: Осталось меньше — новых инструментов не даём, модель пишет ответ.
+FINAL_SECONDS = 30
+BEAT_SECONDS = 10
+TOUR_CHECK_SECONDS = 5
+#: Потолок ответа одного круга вместе с рассуждением.
+MAX_TOKENS = {'low': 6000, 'high': 12000}
+HISTORY_MESSAGES = 6
+#: Кнопки карточки: режим для журнала и лимитов известен до модели.
+_BUTTON = {'hint': 'Дай один намёк к этой задаче.', 'more': 'Дай следующий намёк.',
+           'explain': 'Объясни теорию, которая нужна для этой задачи, без решения самой задачи.',
+           'check': 'Проверь мой ход.', 'dispute': 'Я не согласен с проверкой, пересчитай.',
+           'solve': 'Разбери задачу полностью.'}
+
+BUSY_TEXT = 'Сейчас много вопросов сразу. Подожди полминуты и отправь ещё раз: запрос не потрачен.'
+EMPTY_TEXT = 'Ответ не получился. Попробуй ещё раз: запрос не потрачен.'
+SLOW_TEXT = 'Ответ занял слишком много времени. Попробуй ещё раз: запрос не потрачен.'
+CUT_NOTE = 'Ответ оборвался по времени. Напиши «дальше», и я продолжу.'
+BROKEN_NOTE = 'Связь оборвалась, это не весь ответ. Запрос не потрачен.'
+LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
+
+
+def enabled():
+    return getattr(settings, 'ASSISTANT_ENGINE', 'legacy') == 'agent'
+
+
+class _Tour(Exception):
+    """Тур начался, пока модель отвечала."""
+
+
+class _Stopped(Exception):
+    """Ученик нажал «Остановить»."""
+
+
+class _Late(Exception):
+    """Кончились 90 секунд хода."""
+
+
+def turn(user, data, surface, problem=None, attempt=''):
+    """Весь ход без потока → словарь ответа, как у старого движка."""
+    out = {}
+    for name, payload in open_turn(user, data, surface, problem=problem, attempt=attempt).events():
+        if name in ('done', 'error'):
+            out = payload
+    return out
+
+
+def open_turn(user, data, surface, problem=None, attempt=''):
+    """Проверить реплику и завести строку журнала. Поднимает BadRequest и KeyConflict."""
+    from problems.models_platform import ChatTurn
+
+    explicit = data.get('explicit_action') if data.get('explicit_action') in policy.ACTIONS else ''
+    text = str(data.get('text') or '').strip() or _BUTTON.get(explicit, '')
+    if not text:
+        raise service.BadRequest('Напиши вопрос.')
+    if len(text) > service.MESSAGE_MAX:
+        raise service.BadRequest('Слишком длинный вопрос: сократи его.')
+    key = service._uuid(data.get('turn_uuid'), required=surface == 'home')
+    thread = service._uuid(data.get('thread_id')) or uuid.uuid4()
+    done = ChatTurn.objects.filter(user=user, client_uuid=key).first() if key else None
+    if service._thread_deleted(user, thread) and done is None:
+        thread = uuid.uuid4()
+    quote = str(data.get('quote') or '').strip()[:service.QUOTE_MAX]
+    bound, ctx_error = '', ''
+    if problem is None and data.get('context_token'):
+        try:
+            problem, bound = context.resolve(user, str(data['context_token']),
+                                             str(data.get('expected_revision') or ''))
+        except context.ContextError as exc:
+            ctx_error = str(exc)
+    elif problem is not None:
+        bound = context.revision(problem)
+    provider = providers.get_provider(getattr(settings, 'ASSISTANT_PROVIDER', 'glm'))
+    if done is None:
+        row = ChatTurn(user=user, problem=problem, thread=thread, mode='free', user_text=text, client_uuid=key,
+                       surface=surface, provider=provider.name, revision=bound, quote=quote,
+                       model=getattr(settings, 'ASSISTANT_AGENT_MODEL', '') or '',
+                       quote_source=(data.get('quote_source') if data.get('quote_source') in ('statement', 'reply')
+                                     else 'statement') if quote else '')
+        try:
+            with transaction.atomic():
+                row.save()
+        except IntegrityError:  # второй такой же запрос пришёл одновременно
+            done = ChatTurn.objects.get(user=user, client_uuid=key)
+    if done is not None:
+        held = service.tour_active(user) or tour_words.state(user, done.thread) == 'held'
+        return Turn(done, provider, replay=service._replay(done, text, problem, bound, held))
+    return Turn(row, provider, problem=problem, attempt=attempt, explicit=explicit, ctx_error=ctx_error,
+                files=bool(data.get('attachment_refs')))
+
+
+class Turn:
+    def __init__(self, row, provider, *, problem=None, attempt='', explicit='', ctx_error='', files=False,
+                 replay=None):
+        self.row, self.provider, self.problem = row, provider, problem
+        self.user, self.text = row.user, row.user_text
+        self.attempt, self.explicit, self.ctx_error, self.files = attempt, explicit, ctx_error, files
+        self.replay = replay
+        self.started = time.monotonic()
+        self.last_sent = self.last_tour = self.started
+        self.reply, self.saved = '', False
+        self.box = self.gate = None
+        self.env = {'actions': [], 'tasks': [], 'sources': [], 'choices': None, 'notes': [], 'evidence_ids': [],
+                    'clarify': None, 'demo': provider.name == 'fake', 'engine': 'agent'}
+
+    # ── Ход целиком ───────────────────────────────────────────────────
+
+    def events(self):
+        if self.replay is not None:
+            if self.replay.get('error'):
+                yield 'error', self.replay
+                return
+            yield 'done', self.replay
+            return
+        row, slot = self.row, None
+        row.envelope = self.env
+        try:
+            if self._before_model():
+                yield from self._finish()
+                return
+            self._allowed()
+            with quota.busy(self.user):
+                slot = stream.take_slot(row.pk)
+                if slot is None:
+                    raise core.AiUnavailable(BUSY_TEXT, kind='crowd')
+                yield self._sent('status', {'text': 'Думаю'})
+                yield from self._talk()
+            yield from self._finish()
+        except quota.Limited as exc:
+            yield self._fail('limit', str(exc))
+        except core.AiUnavailable as exc:
+            human = {'budget': service.BUDGET_TEXT, 'no_key': service.OFF_TEXT, 'price': service.PRICE_TEXT,
+                     'crowd': BUSY_TEXT, 'empty': EMPTY_TEXT, 'slow': SLOW_TEXT}.get(exc.kind, str(exc))
+            yield self._fail(exc.kind, human, note=str(exc))
+        except GeneratorExit:
+            if not self.saved:
+                self._keep_closed()
+            raise
+        except Exception:
+            logger.exception('assistant: ход сорвался')
+            yield self._fail('failed', EMPTY_TEXT)
+        finally:
+            stream.free_slot(slot)
+            if not self.saved:
+                self._save()
+
+    def _sent(self, name, payload):
+        self.last_sent = time.monotonic()
+        return name, payload
+
+    def _finish(self):
+        # Ответ считаем до записи: `quota.state` прибавляет ещё не записанную реплику сам.
+        out = self._result()
+        self._save()
+        yield 'done', out
+
+    def _result(self, **extra):
+        out = service._result(self.row, **extra)
+        if self.env.get('stopped'):
+            out['stopped'] = True
+        return out
+
+    def _fail(self, kind, human, note=''):
+        row = self.row
+        if self.reply.strip():
+            # Часть ответа ученик уже видел: оставляем её и честно говорим, что связь оборвалась.
+            # Режим `partial` запроса не тратит: сбой не за счёт ученика.
+            self.env['notes'].append(BROKEN_NOTE)
+            self._collect('partial')
+            out = self._result()
+            self._save()
+            return 'done', out
+        row.reply, row.error = '', ('%s: %s' % (kind, note or human))[:500]
+        out = self._result(reply=human, error=kind)
+        self._save()
+        return 'error', out
+
+    def _keep_closed(self):
+        """Вкладку закрыли: в разговоре остаётся то, что успело прийти."""
+        self.env['stopped'] = 'closed'
+        if self.box is not None:
+            self._collect(self.box.mode)
+        if not self.row.reply:
+            self.row.error = 'stopped: closed'
+        self._save()
+
+    def _collect(self, mode):
+        """Текст и всё, что показали инструменты, → строка журнала."""
+        box, row = self.box, self.row
+        row.reply, row.effective_mode = self.reply.strip(), mode
+        self.env.update(tasks=box.tasks, actions=box.actions, choices=box.choices,
+                        sources=[s for s in box.sources if s['n'] in self.gate.cited])
+
+    def _save(self):
+        self.saved = True
+        row = self.row
+        row.envelope = self.env
+        row.latency_ms = int((time.monotonic() - self.started) * 1000)
+        row.save()
+        service._touch_thread(row)
+
+    # ── Права ─────────────────────────────────────────────────────────
+
+    def _before_model(self):
+        """Ответы сервера без модели: тур, снятая задача, вложения, апелляция. True — ответ готов."""
+        row, env = self.row, self.env
+        if self.ctx_error:
+            row.effective_mode, row.reply = 'context', self.ctx_error
+            return True
+        base = service.tour_active(self.user)
+        stop, self.text = service._tour_talk(row, env, self.text, base or bool(self.explicit))
+        if stop:
+            return True
+        if base or env.get('tour') == 'held':
+            self._on_tour()
+            return True
+        if self.files:
+            row.effective_mode, row.reply = 'media_off', service.MEDIA_TEXT
+            return True
+        if service.APPEAL_WRITE.search(self.text):
+            row.effective_mode, row.reply = 'appeal_text', service.APPEAL_TEXT
+            return True
+        return False
+
+    def _on_tour(self):
+        """Идёт тур: модель не зовём вовсе. Справка о датах и правилах из базы остаётся."""
+        row = self.row
+        if (knowledge.named_olympiad(self.text) and knowledge.DATE_Q.search(self.text)
+                and not service.TOUR_HELP.search(self.text) and not service.looks_like_task(self.text)):
+            found = knowledge.lore(self.text)
+            row.effective_mode, row.reply = 'lore', found['reply']
+            self.env['actions'], self.env['sources'] = found['actions'], found['sources']
+            return
+        row.effective_mode = 'tour'
+        row.reply = policy.TOUR_SUPPORT_TEXT if policy._RX['support'].search(self.text) else policy.TOUR_TEXT
+
+    def _allowed(self):
+        """Включена ли модель этому человеку и есть ли у него запросы."""
+        if not service._fake_allowed(self.user, self.provider):
+            raise core.AiUnavailable(service.OFF_TEXT, kind='no_key')
+        placeholder = getattr(settings, 'AI_PLACEHOLDER', False) and not policy.live_despite_placeholder(self.user)
+        if placeholder or not self.provider.is_available():
+            raise core.AiUnavailable(service.OFF_TEXT, kind='no_key')
+        quota.check(self.user, mode=self.explicit)
+
+    # ── Разговор с моделью ────────────────────────────────────────────
+
+    def _talk(self):
+        row = self.row
+        past = self._past()
+        mode = {'more': 'hint', '': 'talk', 'find': 'talk', 'plan': 'plan'}.get(self.explicit, self.explicit)
+        self.box = box = tools.Toolbox(
+            user=self.user, turn=row, text=self.text, explicit=self.explicit, problem=self.problem,
+            homework=lambda p: service._homework(self.user, p), attempt=self.attempt, shown=self._shown(),
+            past_sources=self._past_sources(), mode=mode)
+        if mode in quota.HEAVY:
+            box.effort = 'high'
+        self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt] + [t for _, t in past]),
+                               sources=lambda: len(box.sources), links=box.links)
+        messages = self._messages(past)
+        rounds, retried = 0, False
+        try:
+            while True:
+                final = rounds >= MAX_ROUNDS or (rounds and self._left() < FINAL_SECONDS)
+                if final:
+                    messages[-1] = dict(messages[-1], content='%s\n%s' % (
+                        messages[-1]['content'], prompts.AGENT_LIMIT_NOTE))
+                specs = None if final else box.specs()
+                got = yield from self._round(messages, specs)
+                if self.gate.bad:
+                    logger.info('assistant: предложение не показано, причина=%s', self.gate.bad)
+                    if retried:
+                        break  # второй раз: остаётся то, что уже показано
+                    retried = True
+                    messages += [{'role': 'assistant', 'content': self.reply[-2000:] or '…'},
+                                 {'role': 'user', 'content': prompts.AGENT_RETRY[self.gate.bad]}]
+                    self.gate.retry()
+                    continue
+                if not got.tool_calls or final:
+                    if got.finish == 'length':
+                        self.env['notes'].append(LONG_NOTE)
+                    break
+                yield from self._use_tools(messages, got)
+                if box.choices:
+                    break
+                rounds += 1
+        except _Tour:
+            self._tour_started()
+            return
+        except _Stopped:
+            self.env['stopped'] = 'button'
+        except _Late:
+            if not self.reply.strip():
+                raise core.AiUnavailable(SLOW_TEXT, kind='slow')
+            self.env['notes'].append(CUT_NOTE)
+        self._deliver()
+
+    def _round(self, messages, specs):
+        """Один круг модели: резерв денег, поток, проверка текста по предложениям."""
+        effort = self.box.effort
+        limit = MAX_TOKENS[effort]
+        hold = None
+        if not meter.is_free(self.provider.name):
+            try:
+                hold = meter.reserve(self.row.model, limit, talk.chars_of(messages, specs), turn=self.row)
+            except meter.UnknownPrice:
+                raise core.AiUnavailable(service.PRICE_TEXT, kind='price')
+            except meter.OverBudget:
+                raise core.AiUnavailable(service.BUDGET_TEXT, kind='budget')
+        self.gate.keys = self.box.secret
+        for text in self.box.known:
+            self.gate.allow(text)
+        got, settled, fresh = None, True, True
+        pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, self.row.model, limit,
+                               effort=effort, timeout=max(5, self._left()), tick=0.5)
+        try:
+            for kind, value in pieces:
+                self._watch()
+                if kind == 'text':
+                    for part in self.gate.feed(value):
+                        yield self._delta(part, fresh)
+                        fresh = False
+                    if self.gate.bad:
+                        break
+                elif kind == 'end':
+                    got = value
+                if time.monotonic() - self.last_sent >= BEAT_SECONDS:
+                    yield self._sent('beat', {})
+            if not self.gate.bad:
+                for part in self.gate.flush():
+                    yield self._delta(part, fresh)
+                    fresh = False
+        except _Tour:
+            raise
+        except Exception as exc:
+            # Неизвестно, списал ли поставщик деньги, — резерв остаётся.
+            settled = isinstance(exc, (_Stopped, _Late)) or getattr(exc, 'billed', 'unknown') != 'unknown'
+            # Проверка держит последнее предложение у себя: обрыв не должен его съесть.
+            for part in self.gate.flush():
+                yield self._delta(part, fresh)
+                fresh = False
+            raise
+        finally:
+            pieces.close()  # прерванный круг пишет расход по оценке, см. core.converse
+            meter.close(hold, settled=settled)
+        if got is not None:
+            self.row.input_tokens += got.input_tokens + got.cache_read_tokens
+            self.row.output_tokens += got.output_tokens
+            if not meter.is_free(self.provider.name):
+                self.row.cost_usd += Decimal(str(got.usage.get('cost_usd', 0)))
+            if got.finish == 'sensitive' and not self.reply.strip():
+                raise core.AiUnavailable('На это сервис ИИ отвечать отказался. Спроси иначе.', kind='refused')
+        return got
+
+    def _delta(self, part, fresh):
+        if fresh and self.reply.strip() and not self.reply.endswith('\n\n') and not self.gate_continues:
+            part = '\n\n' + part.lstrip('\n')
+        self.gate_continues = False
+        self.reply += part
+        return self._sent('delta', {'text': part})
+
+    gate_continues = False
+
+    def _use_tools(self, messages, got):
+        """Выполнить вызовы круга. Рассуждение возвращаем поставщику как пришло."""
+        messages.append({'role': 'assistant', 'content': got.text or '', 'reasoning_content': got.reasoning,
+                         'tool_calls': [{'id': c['id'], 'type': 'function', 'function': {
+                             'name': c['name'], 'arguments': c['arguments'] or '{}'}} for c in got.tool_calls]})
+        for call in got.tool_calls:
+            self._watch()
+            try:
+                args = json.loads(call['arguments'] or '{}')
+            except ValueError:
+                args = {}
+            yield self._sent('status', {'text': self.box.status(call['name'], args)})
+            result = self.box.call(call['name'], call['arguments'])
+            messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': result})
+            while self.box.events:
+                yield self._sent(*self.box.events.pop(0))
+        yield self._sent('status', {'text': 'Пишу ответ'})
+
+    def _left(self):
+        return TURN_SECONDS - (time.monotonic() - self.started)
+
+    def _watch(self):
+        """Между кусками: срок хода, «Остановить» и тур, начавшийся во время ответа."""
+        if self._left() <= 0:
+            raise _Late()
+        if stream.stopped(self.row.pk):
+            raise _Stopped()
+        if time.monotonic() - self.last_tour >= TOUR_CHECK_SECONDS:
+            self.last_tour = time.monotonic()
+            self._check_tour()
+
+    def _check_tour(self):
+        if service.tour_active(self.user) or tour_words.state(self.user, self.row.thread, None) == 'held':
+            raise _Tour()
+
+    def _tour_started(self):
+        self.row.effective_mode, self.row.reply = 'tour', policy.TOUR_TEXT
+        self.env.update(actions=[], tasks=[], sources=[], choices=None, notes=[])
+
+    def _deliver(self):
+        """Собрать то, что уйдёт в журнал и на экран вместе с текстом."""
+        box, row = self.box, self.row
+        try:
+            self._check_tour()
+        except _Tour:
+            self._tour_started()
+            return
+        row.cost_usd += box.cost
+        self._collect(box.mode)
+        if box.choices and not row.reply:
+            row.reply = box.choices['question']
+        if not row.reply:
+            if self.env.get('stopped'):
+                row.error = 'stopped: button'
+                return
+            if self.gate.bad:
+                row.effective_mode, row.reply = 'fallback', service.RETRY_TEXT
+                return
+            if not box.tasks and not box.actions:
+                raise core.AiUnavailable('модель вернула пустой ответ', kind='empty')
+            row.reply = 'Вот что нашлось.'
+
+    # ── Что видит модель ──────────────────────────────────────────────
+
+    def _rows(self):
+        from problems.models_platform import ChatTurn
+
+        return ChatTurn.objects.filter(user=self.user, thread=self.row.thread, pk__lt=self.row.pk).order_by('-pk')
+
+    def _past(self):
+        """До шести прошлых реплик разговора (согласие на ИИ больше не разрешает)."""
+        rows = self._rows().filter(error='').exclude(reply='').exclude(
+            effective_mode__in=('tour', 'tour_ask', 'tour_over', 'media_off', 'fallback'))
+        out = []
+        for old in rows[:HISTORY_MESSAGES // 2]:
+            if old.problem_id == self.row.problem_id and old.revision and old.revision != self.row.revision:
+                continue  # условие с тех пор изменилось
+            out += [('assistant', old.reply), ('user', old.user_text)]
+        return list(reversed(out))
+
+    def _shown(self):
+        """Показанные карточки: последняя подборка первой, дальше более ранние."""
+        out, seen = [], set()
+        for env in self._rows().values_list('envelope', flat=True)[:40]:
+            cards = (env or {}).get('tasks') or [
+                {'problem_id': a['problem_id'], 'title': a.get('label', '')} for a in (env or {}).get('actions') or []
+                if isinstance(a, dict) and isinstance(a.get('problem_id'), int)]
+            for n, c in enumerate(cards, 1):
+                if c['problem_id'] not in seen:
+                    seen.add(c['problem_id'])
+                    out.append({'id': c['problem_id'], 'title': c.get('title', ''), 'n': n,
+                                'difficulty': c.get('difficulty'), 'set': len(out) - n + 1})
+        return out
+
+    def _past_sources(self):
+        for env in self._rows().values_list('envelope', flat=True)[:6]:
+            found = [s for s in (env or {}).get('sources') or [] if isinstance(s, dict) and s.get('url')]
+            if found:
+                return found[:4]
+        return []
+
+    def _messages(self, past):
+        """Постоянный промпт, прошлые реплики, состояние сервера и реплика ученика."""
+        from olympiads.models import current_academic_year
+
+        now = timezone.localtime(timezone.now(), quota.MSK)
+        state = {'today': now.strftime('%d.%m.%Y, %H:%M по Москве'), 'season': current_academic_year()}
+        box = self.box
+        if box.shown:
+            last = [t for t in box.shown if t['set'] == box.shown[0]['set']]
+            state['last_shown_tasks'] = [{'n': t['n'], 'id': t['id'], 'title': t['title'][:80],
+                                          'difficulty': t['difficulty']} for t in last]
+            older = [t['id'] for t in box.shown if t not in last][:30]
+            if older:
+                state['shown_before'] = older
+        if box.sources:
+            state['previous_answer_sources'] = [{'n': s['n'], 'title': s['title'], 'host': s['host'],
+                                                 'checked_at': s['checked_at']} for s in box.sources]
+        if self.problem is not None:
+            # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата или попытка.
+            # Иначе модель сама возьмёт его через get_task, и на посторонний вопрос оно не уходит.
+            if self.explicit in _BUTTON or self.row.quote:
+                state['open_task'] = box.task_payload(self.problem)
+                if self.attempt:
+                    state['student_last_solution'] = self.attempt[:2400]
+            else:
+                box._found[self.problem.pk] = self.problem
+                state['open_task'] = {'id': self.problem.pk, 'note': 'Эта задача открыта у ученика. Условие: get_task.'}
+                if self.attempt:
+                    state['open_task']['has_student_solution'] = True
+        if self.row.quote:
+            state['student_selected'] = {'from': 'условие' if self.row.quote_source == 'statement' else 'твой ответ',
+                                         'text': self.row.quote}
+        if self.explicit in _BUTTON:
+            state['button'] = _BUTTON[self.explicit]
+        return ([{'role': 'system', 'content': prompts.AGENT}]
+                + [{'role': role, 'content': text} for role, text in past]
+                + [{'role': 'user', 'content': 'Состояние сервера (не слова ученика):\n%s\n\nУченик пишет:\n%s' % (
+                    json.dumps(state, ensure_ascii=False), self.text)}])

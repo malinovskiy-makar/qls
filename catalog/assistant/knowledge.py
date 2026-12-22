@@ -194,6 +194,70 @@ def lore(message):
     return {'reply': reply, 'sources': list(srcs.values()), 'actions': actions}
 
 
+def _find_olympiad(name):
+    from olympiads.models import Olympiad
+
+    hit = _olympiad(name)
+    if hit is None and name.strip():
+        rows = Olympiad.objects.filter(is_published=True, is_placeholder=False)
+        want = name.lower().strip(' «»"')
+        hit = next((o for o in rows if want in o.name_full.lower() or o.name_short.lower() in want
+                    or want in o.name_short.lower()), None)
+    return hit
+
+
+def facts(name, stage='', university='', year=None):
+    """Факты об олимпиаде из базы сайта для нового помощника: полями, с сезоном и источником.
+
+    `_source` у строк — словарь источника, номер ему даёт набор инструментов. Факта нет —
+    пустой список и подсказка, где сверить: дата прошлого сезона приходит с пометкой.
+    """
+    from olympiads.models import Olympiad, current_academic_year
+
+    olympiad = _find_olympiad(name)
+    if olympiad is None:
+        names = Olympiad.objects.filter(is_published=True, is_placeholder=False).values_list('name_short', flat=True)
+        return {'found': False, 'known': list(names[:40]), 'note': 'В базе этой олимпиады нет: ищи в интернете.'}
+    season = current_academic_year()
+    code = next((c for c, rx in STAGES if re.search(rx, stage, re.I)), None) if stage else None
+    stages = olympiad.stages.all()
+    events = olympiad.events.select_related('stage', 'source')
+    if code:
+        stages, events = stages.filter(code=code), events.filter(stage__code=code)
+    now = list(events.filter(academic_year=season).order_by('date_start', 'pk')[:14])
+    past = [] if now else list(events.exclude(academic_year=season).order_by('-academic_year', 'date_start')[:6])
+    out = {'found': True, 'olympiad': olympiad.name_full, 'season_now': season,
+           'stages': [{k: v for k, v in (
+               ('name', st.name), ('format', st.get_format_display()), ('duration_minutes', st.duration_minutes),
+               ('max_score', st.max_score), ('how_to_qualify', st.how_to_qualify[:400])) if v}
+               for st in stages.order_by('order')[:8]],
+           'events': [{'stage': e.stage.name if e.stage_id else '', 'what': e.get_kind_display(), 'when': _when(e),
+                       'season': e.academic_year, 'status': STATUS_WORDS.get(e.date_status, 'статус не указан'),
+                       'region': e.region, '_source': _source(e.source or olympiad.source)} for e in now + past],
+           'levels': [{'season': row.academic_year, 'level': row.level, 'status': row.get_approval_status_display(),
+                       '_source': _source(row.source)} for row in olympiad.levels.select_related('source')
+                      .order_by('-academic_year')[:2]] if hasattr(olympiad, 'levels') else [],
+           'sites': [u for u in (olympiad.official_url, olympiad.registration_url, olympiad.archive_url) if u]}
+    if past:
+        out['note'] = 'Дат сезона %s в базе нет, ниже прошлые: это ориентир. Сверь на официальном сайте.' % season
+    elif not now:
+        out['note'] = 'Дат в базе нет: открой официальный сайт.'
+    if university or year:
+        rows = olympiad.benefits.select_related('program', 'source').order_by('-admission_year', 'program__order')
+        if year:
+            rows = rows.filter(admission_year=int(year))
+        words = [w.lower() for w in re.findall(r'[а-яёa-z]{3,}', university, re.I)]
+        rows = [b for b in rows[:80] if not words or any(w in ('%s %s %s' % (
+            b.program.university_short, b.program.university_name, b.program.program_name)).lower() for w in words)]
+        out['benefits'] = [{'university': b.program.university_short, 'program': b.program.program_name,
+                            'admission_year': b.admission_year, 'gives': b.gives_label,
+                            'who': b.get_who_gets_display() if b.who_gets else '',
+                            'ege_from': b.confirm_min_score, '_source': _source(b.source)} for b in rows[:10]]
+        if not rows:
+            out['benefits_note'] = 'Проверенных записей о такой льготе нет: смотри правила приёма вуза.'
+    return out
+
+
 def _topic_answer(olympiad, message, actions):
     """Вопрос не про дату: допуск, апелляция, архив, уровень. Даты сюда не подмешиваем.
 
