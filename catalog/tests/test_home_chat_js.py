@@ -24,7 +24,7 @@ class HomeChatGenerationTests(SimpleTestCase):
         if not node:
             raise unittest.SkipTest('нет node')
         run = subprocess.run([node, str(HARNESS), str(HOME_JS)], capture_output=True,
-                             text=True, timeout=60)
+                             text=True, encoding='utf-8', timeout=60)
         if run.returncode:
             raise AssertionError(run.stderr[-2000:])
         cls.out = json.loads(run.stdout)

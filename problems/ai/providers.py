@@ -33,6 +33,9 @@ _NO_RETRIES = contextvars.ContextVar('ai_no_retries', default=False)
 # помощник поднимает его для проверки, спора и олимпиад (решение Макара
 # 20.12.2026). Вне блока всё как было.
 _EFFORT = contextvars.ContextVar('ai_reasoning_effort', default='')
+# Ответ обычным текстом вместо JSON-объекта (22.12.2026): внутри JSON одинарный слэш LaTeX
+# ломается, «\\frac» становится управляющим символом и «rac».
+_PLAIN = contextvars.ContextVar('ai_plain_text', default=False)
 
 
 @contextlib.contextmanager
@@ -53,6 +56,16 @@ def reasoning(effort):
         yield
     finally:
         _EFFORT.reset(token)
+
+
+@contextlib.contextmanager
+def plain_text():
+    """Внутри блока GLM отвечает обычным текстом: без `response_format` и без схемы."""
+    token = _PLAIN.set(True)
+    try:
+        yield
+    finally:
+        _PLAIN.reset(token)
 
 
 def reasoning_effort(settings):
@@ -602,7 +615,9 @@ class GLMProvider(BaseProvider):
         from django.conf import settings
 
         effort = reasoning_effort(settings)
-        instructions = '\n\n'.join(system_blocks) + self._schema_instruction(schema)
+        plain = _PLAIN.get()
+        instructions = '\n\n'.join(system_blocks) + (
+            '' if plain else self._schema_instruction(schema))
 
         # ⚠️ GLM-5.3-Flash ВСЕГДА рассуждает — `thinking.type: disabled`
         # отклоняется API кодом 1210 («This model always engages in
@@ -624,9 +639,9 @@ class GLMProvider(BaseProvider):
                     {'role': 'system', 'content': instructions},
                     {'role': 'user', 'content': self._user_content(user_text, images)},
                 ],
-                response_format={'type': 'json_object'},
                 extra_body=extra_body,
                 timeout=timeout,
+                **({} if plain else {'response_format': {'type': 'json_object'}}),
             )
         except openai.APIConnectionError as error:
             raise self._fail(

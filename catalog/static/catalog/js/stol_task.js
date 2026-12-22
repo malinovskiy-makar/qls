@@ -74,42 +74,12 @@
     return box.content.firstElementChild;
   }
 
-  /* ── Ответ ИИ: лёгкая разметка узлами ─────────────────────────────────
-     Сначала «экранирование» — текст кладётся только через textContent; потом
-     абзацы (пустая строка), списки («- », «* », «1. »), жирный (**…**).
-     Формула «$$…$$» на своей строке остаётся своим абзацем — KaTeX сделает
-     её блочной. Длина не режется: ответ показывается целиком. */
-  function inline(parent, text) {
-    text.split(/(\*\*[^*\n]+\*\*)/).forEach(function (piece) {
-      if (/^\*\*[^*\n]+\*\*$/.test(piece)) {
-        var b = document.createElement('b'); b.textContent = piece.slice(2, -2); parent.appendChild(b);
-      } else if (piece) {
-        parent.appendChild(document.createTextNode(piece));
-      }
-    });
-  }
-  function rich(el, text) {
+  /* ── Ответ ИИ ──────────────────────────────────────────────────────────
+     Рисует общий рендерер `static/assistant/render.js` (окно, карточка, главная):
+     Markdown и LaTeX узлами, без innerHTML. Длина не режется. */
+  function rich(el, text, sources) {
     el.textContent = '';
-    /* Строки блока идут подряд: пункты списка собираются в список, прочие — в
-       абзац; «План:» над пунктами остаётся абзацем над списком. */
-    String(text || '').replace(/\r/g, '').split(/\n{2,}/).forEach(function (block) {
-      var box = null, kind = '';
-      block.split('\n').forEach(function (l) {
-        if (!l.trim()) return;
-        var bullet = /^\s*[-*•]\s+/.test(l), number = /^\s*\d+[.)]\s+/.test(l);
-        var want = bullet ? 'ul' : number ? 'ol' : 'p';
-        if (want !== kind) { box = document.createElement(want); kind = want; el.appendChild(box); }
-        if (want === 'p') {
-          if (box.childNodes.length) box.appendChild(document.createElement('br'));
-          inline(box, l);
-        } else {
-          var li = document.createElement('li');
-          inline(li, l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ''));
-          box.appendChild(li);
-        }
-      });
-    });
-    math(el);
+    window.weco.md.render(el.appendChild(document.createElement('div')), text, { sources: sources });
   }
 
   /* ── Сохранить и скопировать ссылку ─────────────────────────────────── */
@@ -586,6 +556,18 @@
         box.appendChild(document.createElement('br')); box.appendChild(l);
       });
     }
+    /* Уточняющий вопрос и источники под ответом (22.12.2026): раньше карточка их не
+       показывала, и сноски [1] висели без адреса. */
+    function extras(box, d) {
+      if (d.clarify) {
+        var ask = document.createElement('div');
+        ask.className = 'md-ask'; ask.textContent = d.clarify;
+        box.appendChild(ask);
+      }
+      var src = window.weco.md.sources(d.sources);
+      if (src) box.appendChild(src);
+      actionLinks(box, d.actions);
+    }
     var files = [];                          /* [{file, name}] — ещё не загружены */
     var quote = '', quoteSource = 'statement';  /* statement | reply («Ответить») */
     var clip = t.$('ai-clip'), fileIn = t.$('ai-file'), att = t.$('ai-att'), attStatus = t.$('ai-att-status');
@@ -645,7 +627,7 @@
         var body = document.createElement('div'); body.textContent = text; el.appendChild(body);
         if (extra && extra.files && extra.files.length) el.appendChild(fileLinks(extra.files));
       } else if (text) {
-        rich(el, text);
+        rich(el, text, extra && extra.sources);
       }
       return t.feed(el);
     }
@@ -707,8 +689,8 @@
           if (d.error === 'ai_consent_required' && t.consent) { wait.remove(); t.consent.show(); return; }
           t.limit(d.error === 'limit' ? 0 : d.remaining);
           var reply = d.reply || d.message || 'Не получилось ответить, попробуйте ещё раз.';
-          rich(wait, reply);
-          actionLinks(wait, d.actions);
+          rich(wait, reply, d.sources);
+          extras(wait, d);
           if (d.thread_id) thread = d.thread_id;
           threadReal = true;
           paintWin();
@@ -799,8 +781,8 @@
           if (cur !== t || !(d.turns || []).length) return;
           (d.turns || []).forEach(function (turn) {
             bubble(true, turn.message, { files: turn.attachments, quote: turn.quote });
-            var old = bubble(false, turn.reply);
-            if (old) actionLinks(old, turn.actions);
+            var old = bubble(false, turn.reply, { sources: turn.sources });
+            if (old) extras(old, turn);
             if (turn.thread && !urlThread) { thread = turn.thread; threadReal = true; }
             history.push({ role: 'me', text: turn.message }, { role: 'ai', text: turn.reply });
           });

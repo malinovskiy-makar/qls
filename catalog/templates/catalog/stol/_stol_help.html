@@ -122,7 +122,8 @@
     <div class="ai-quote" id="ai-quote" hidden><span class="ai-quote-t"></span><button type="button" class="ai-chip-x" aria-label="Убрать цитату">{% include '_icon.html' with name='close' %}</button></div>
     <div class="ai-att" id="ai-att" hidden><span class="ai-att-status" id="ai-att-status" hidden></span></div>
     <div class="ai-in" id="ai-in">
-      <button class="ai-clip" type="button" id="ai-clip" aria-label="Прикрепить фото или PDF решения">{% include '_icon.html' with name='clip' %}</button>
+      {% comment %}Карточка помощника файлы пока не читает (`service.MEDIA_TEXT`): скрепки, которая ничего не делает, нет (22.12.2026).{% endcomment %}
+      {% if not assistant_card or assistant_files %}<button class="ai-clip" type="button" id="ai-clip" aria-label="Прикрепить фото или PDF решения">{% include '_icon.html' with name='clip' %}</button>{% endif %}
       {% comment %}Список типов, а не `image/*`: звёздочка после косой черты открывает комментарий для сторожа стилей `test_css_comments`. Файл всё равно проверяет сервер.{% endcomment %}
       <input type="file" id="ai-file" multiple hidden accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf">
       <textarea id="ai-text" rows="1" placeholder="Вопрос по задаче или решению" aria-label="Вопрос ИИ или решение на проверку"></textarea>

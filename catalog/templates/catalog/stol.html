@@ -40,9 +40,11 @@
 
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'catalog/css/stol.css' %}">
+<link rel="stylesheet" href="{% static 'assistant/render.css' %}">
 <link rel="stylesheet" href="{% static 'catalog/css/topic_map_preview.css' %}">
 <script defer src="{% static 'catalog/js/topic_map_preview.js' %}"></script>
 <script defer src="{% static 'catalog/js/catalog_filters.js' %}"></script>
+<script defer src="{% static 'assistant/render.js' %}"></script>
 <script defer src="{% static 'catalog/js/stol_task.js' %}"></script>
 <script defer src="{% static 'catalog/js/stol.js' %}"></script>
 {% if is_tutor %}<script defer src="{% static 'catalog/js/stol_basket.js' %}"></script>{% endif %}

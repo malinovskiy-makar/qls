@@ -5,8 +5,8 @@
  * правка POST .../threads/<id>/ {action: rename|pin|unpin|delete}; привязка задачи
  * POST api/assistant/context/ {problem_id}; фото строки: fragment/read (форма) и fragment/check.
  *
- * Безопасность: всё, что пришло от сервера или модели, выводится ТЕКСТОМ (textContent), разметка
- * не исполняется; формулы рисует общий renderMathIn (KaTeX, trust: false). Ссылки действий только
+ * Безопасность: всё, что пришло от сервера или модели, выводится узлами и textContent, HTML не
+ * исполняется; ответ рисует render.js, подписи с формулами — общий renderMathIn (trust: false). Ссылки действий только
  * свои (начинаются с одного «/»), источники только http(s) и открываются с rel="noopener nofollow".
  *
  * Поколение беседы gen: «Новый разговор», открытие другого разговора и «Остановить» его меняют,
@@ -67,21 +67,9 @@
   function down() { scroller.scrollTop = scroller.scrollHeight; }
   function showLog() { empty.hidden = true; }
 
-  // Текст ответа: абзацы по пустой строке, строки «- …» списком, остальное как есть.
-  function paint(node, text) {
-    String(text || '').split(/\n{2,}/).forEach(function (block) {
-      var lines = block.split('\n');
-      if (lines.every(function (l) { return /^\s*([-•*]|\d+[.)])\s+/.test(l); })) {
-        var ul = el('ul');
-        lines.forEach(function (l) { ul.appendChild(el('li', '', l.replace(/^\s*([-•*]|\d+[.)])\s+/, ''))); });
-        node.appendChild(ul);
-        return;
-      }
-      var p = el('p');
-      lines.forEach(function (l, i) { if (i) p.appendChild(document.createElement('br')); p.appendChild(document.createTextNode(l)); });
-      node.appendChild(p);
-    });
-    math(node);
+  // Текст ответа рисует общий рендерер (static/assistant/render.js): Markdown, формулы, сноски.
+  function paint(node, text, sources) {
+    window.weco.md.render(node.appendChild(el('div')), text, {sources: sources});
   }
 
   function userMsg(text, quote, img) {
@@ -112,7 +100,7 @@
     var note = MODE_NOTE[d.mode] || '';
     if (srcs.length && (d.mode === 'web' || d.mode === 'source')) note = 'проверил ' + srcs.length + ' ' + (srcs.length === 1 ? 'источник' : srcs.length < 5 ? 'источника' : 'источников');
     var b = botShell(note, kind);
-    paint(b.body, d.reply || '');
+    paint(b.body, d.reply || '', srcs);
     var acts = (d.actions || []).filter(function (x) { return own(x.href) || x.problem_id; });
     if (acts.length) {
       var wrap = el('div');
@@ -138,24 +126,7 @@
     }
     if (d.clarify) b.body.appendChild(el('div', 'aw-clar', typeof d.clarify === 'string' ? d.clarify : (d.clarify.text || '')));
     if (d.diagnostic) b.body.appendChild(el('div', 'aw-diag', 'Для сотрудника: ' + d.diagnostic));
-    if (srcs.length) {
-      var btn = el('button', 'aw-srcb'); btn.type = 'button'; btn.setAttribute('aria-expanded', 'false');
-      var dots = el('span');
-      srcs.slice(0, 3).forEach(function (s, i) { dots.appendChild(el('i', '', String(s.n || i + 1))); });
-      btn.appendChild(dots); btn.appendChild(document.createTextNode('Источники ' + srcs.length));
-      var ul = el('ul', 'aw-srcs'); ul.hidden = true;
-      srcs.forEach(function (s, i) {
-        var li = el('li'), a = el('a');
-        a.href = s.url; a.target = '_blank'; a.rel = 'noopener nofollow';
-        a.appendChild(el('span', 'k', String(s.n || i + 1)));
-        var t = el('span'); t.appendChild(document.createTextNode(s.title || s.host || s.url));
-        var meta = [s.host || '', s.official ? 'официальный сайт' : '', s.checked_at ? 'проверено ' + String(s.checked_at).slice(0, 10).split('-').reverse().join('.') : '', s.status || ''].filter(Boolean).join(', ');
-        if (meta) t.appendChild(el('span', 'h', meta));
-        a.appendChild(t); li.appendChild(a); ul.appendChild(li);
-      });
-      btn.addEventListener('click', function () { ul.hidden = !ul.hidden; btn.setAttribute('aria-expanded', String(!ul.hidden)); });
-      b.body.appendChild(btn); b.body.appendChild(ul);
-    }
+    if (srcs.length) b.body.appendChild(window.weco.md.sources(srcs));
     if (d.reply && !kind && d.mode) {
       var tools = el('div', 'aw-tools');
       var c = el('button'); c.type = 'button'; c.setAttribute('aria-label', 'Копировать ответ'); c.appendChild(icon(ICON.copy));

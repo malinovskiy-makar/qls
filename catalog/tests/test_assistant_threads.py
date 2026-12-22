@@ -200,7 +200,8 @@ class QuotaTests(_Api):
     def test_month_limit(self, _now):
         self.spend(100, at=datetime(2026, 12, 5, 9, 0, tzinfo=dt_tz.utc))
         state = quota.state(self.user)
-        self.assertEqual((state['day_left'], state['month_left']), (10, 0))
+        # Число на экране одно: месяц кончился — сегодня тоже ноль, а не «10» (22.12.2026).
+        self.assertEqual((state['day_left'], state['month_left']), (0, 0))
         out = self.ask()
         self.assertEqual((out['error_kind'], out['reply']), ('limit', quota.MONTH_TEXT))
         self.assertEqual(self.seen, [])

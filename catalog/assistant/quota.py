@@ -109,6 +109,11 @@ def state(user, pending=None, now=None):
         got['vision_day'] += 1 if vision else 0
         got['vision_month'] += 1 if vision else 0
     left = {k: max(0, lim[k] - got[k]) for k in lim}
+    # Число на экране одно (22.12.2026): сколько ещё ответов человек получит сегодня. Общий
+    # суточный предел сайта на ИИ и месяц могут кончиться раньше дневного лимита помощника.
+    from problems.ai import core
+
+    left['day'] = min(left['day'], left['month'], core.remaining_today(user))
     return {'day_left': left['day'], 'day_limit': lim['day'],
             'month_left': left['month'], 'month_limit': lim['month'],
             'heavy_left': left['heavy'], 'heavy_limit': lim['heavy'],

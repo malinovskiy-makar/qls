@@ -20,7 +20,7 @@ from problems import email_codes, problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
-from .assistant import policy as assistant_policy
+from .assistant import policy as assistant_policy, quota as assistant_quota
 from . import attachments, attempts, calc2_link, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
@@ -1332,7 +1332,8 @@ def api_chat(request):
             return JsonResponse({'error': 'conflict', 'reply': str(exc)}, status=409)
         except assistant_service.BadRequest as exc:
             return JsonResponse({'error': 'bad_request', 'reply': str(exc)}, status=400)
-        out['remaining'] = ai.remaining_today(request.user)
+        # Счётчик помощника один: тот же, что в окне и на главной.
+        out['remaining'] = out['quota_state']['day_left']
         return JsonResponse(out)
     if not chat.is_available():
         return JsonResponse({'error': 'no_key', 'reply': 'Помощник сейчас выключен.'})
@@ -1420,6 +1421,8 @@ def api_chat_history(request, problem_id):
          'thread': str(t.thread) if t.thread else None,
          'actions': [a for a in (t.envelope or {}).get('actions', [])
                      if str(a.get('href') or '').startswith('/')],
+         'sources': (t.envelope or {}).get('sources') or [],
+         'clarify': (t.envelope or {}).get('clarify'),
          'ts': t.created_at.isoformat(),
          'attachments': [{'id': a.pk, 'name': a.name, 'mime': a.mime,
                           'url': reverse('catalog:chat_attachment', args=[a.pk])}
@@ -1624,6 +1627,7 @@ def _problem_context(request, problem):
     assistant_card = assistant_policy.enabled(request.user)
     if assistant_card:
         cfg['assistantCard'] = True
+        remaining = assistant_quota.state(request.user)['day_left']
         cfg['assistantWindowUrl'] = '/assistant/'
 
     # Лента «Похожие» рисуется сервером — прямая ссылка работает без скрипта.

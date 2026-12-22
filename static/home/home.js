@@ -33,8 +33,8 @@
  // explicit_action}, заголовок X-CSRFToken. «Разобрать здесь» начинает новую учебную ветку (thread),
  // ссылка на задачу уносит ветку в карточку (?thread=). Историю хранит сервер, браузер её не шлёт. Ответ 200 JSON
  // {reply, actions:[{label, href, problem_id}], sources:[{title, url, status}], thread_id}; при ошибке —
- // любой код и, если есть, JSON {error: "текст для человека"}. Всё выводится ТЕКСТОМ (textContent),
- // разметка не исполняется; ссылки только свои (с «/») и источники только http(s).
+ // любой код и, если есть, JSON {error: "текст для человека"}. Ответ рисует общий рендерер
+ // static/assistant/render.js (узлы и textContent, HTML не исполняется); ссылки только свои (с «/») и источники только http(s).
  (function(){
   var f=document.getElementById('askf'),a=document.getElementById('ask'),log=document.getElementById('asklog'),nw=document.getElementById('asknew');
   document.querySelectorAll('#askchips button').forEach(function(b){b.addEventListener('click',function(){a.value=b.dataset.q;if(f.dataset.endpoint)f.requestSubmit();else a.focus()})});
@@ -52,7 +52,8 @@
   // Чей разговор: после выхода и входа другим аккаунтом в той же вкладке чужая лента не всплывает.
   var who=f.dataset.who||'';
   function save(){if(restoring)return;st.who=who;st.thread=thread;st.ctx=ctx;st.turns=st.turns.slice(-60);try{sessionStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
-  function say(role,text){var m=document.createElement('div');m.className='msg '+role;m.textContent=text;log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');log.scrollTop=log.scrollHeight;if(role.indexOf('wait')<0&&!restoring){st.turns.push({r:role,t:text});save()}return m}
+  function say(role,text,src){var m=document.createElement('div'),md=window.weco&&window.weco.md;m.className='msg '+role;
+   if(md&&role.indexOf('assistant')===0&&role.indexOf('wait')<0)md.render(m.appendChild(document.createElement('div')),text,{sources:src});else m.textContent=text;log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');log.scrollTop=log.scrollHeight;if(role.indexOf('wait')<0&&!restoring){st.turns.push({r:role,t:text});save()}return m}
   function extras(m,d){
    if(!restoring&&st.turns.length){st.turns[st.turns.length-1].d={actions:d.actions,sources:d.sources,clarify:d.clarify,diagnostic:d.diagnostic};save()}
    (d.actions||[]).forEach(function(x){
@@ -62,7 +63,7 @@
    if(d.clarify){var c=document.createElement('div');c.className='ask-clarify';c.textContent=d.clarify;m.appendChild(c)}
    // Диагностика заглушки приходит отдельным полем и только сотруднику (сервер её ученику не шлёт).
    if(d.diagnostic){var g=document.createElement('div');g.className='ask-clarify';g.textContent='Для сотрудника: '+d.diagnostic;m.appendChild(g)}
-   (d.sources||[]).forEach(function(s){if(!/^https?:\/\//.test(s.url||''))return;var l=document.createElement('a');l.href=s.url;l.rel='noopener nofollow';l.target='_blank';l.textContent='Источник: '+s.title+(s.status?' ('+s.status+')':'');m.appendChild(document.createElement('br'));m.appendChild(l)});
+   var box=window.weco&&window.weco.md&&window.weco.md.sources(d.sources);if(box)m.appendChild(box);
   }
   // «Разобрать здесь»: пока сервер не подтвердил задачу, вопрос не уходит (иначе он ушёл бы со старой
   // задачей или без неё). Из двух быстрых выборов действует последний. Текст в поле не стираем.
@@ -83,7 +84,7 @@
     .then(function(x){wait.remove();if(g!==gen)return;
      if(x.ok&&x.d.delivery_status==='in_progress'){retryT=setTimeout(function(){if(g===gen)ask(q,action,key)},(x.d.retry_after||3)*1000);return 'wait'}
      // Ветку меняет только ответ той же ветки: пока ждали, могли выбрать другую задачу.
-     if(x.ok&&x.d.reply){if(x.d.thread_id&&thread===t0)thread=x.d.thread_id;extras(say('assistant'+(x.d.error_kind?' err':''),x.d.reply),x.d)}
+     if(x.ok&&x.d.reply){if(x.d.thread_id&&thread===t0)thread=x.d.thread_id;extras(say('assistant'+(x.d.error_kind?' err':''),x.d.reply,x.d.sources),x.d)}
      else say('assistant err',x.d.error||'Помощник сейчас не ответил. Попробуй ещё раз.')})
     .catch(function(){wait.remove();if(g!==gen)return;say('assistant err','Нет связи с помощником. Проверь интернет и попробуй ещё раз.')})
     .then(function(r){if(g!==gen||r==='wait')return;busy=false;a.focus();flush()});
@@ -95,7 +96,7 @@
   });
   try{var sv=JSON.parse(sessionStorage.getItem(KEY)||'null');if(sv&&(sv.who||'')!==who){sessionStorage.removeItem(KEY);sv=null}
    if(sv&&sv.turns&&sv.turns.length){restoring=true;st=sv;thread=sv.thread||'';ctx=sv.ctx||'';
-   sv.turns.forEach(function(x){var m=say(x.r,x.t);if(x.d)extras(m,x.d)});restoring=false;if(location.hash==='#ask')f.scrollIntoView({block:'start'})}}catch(e){restoring=false}
+   sv.turns.forEach(function(x){var m=say(x.r,x.t,x.d&&x.d.sources);if(x.d)extras(m,x.d)});restoring=false;if(location.hash==='#ask')f.scrollIntoView({block:'start'})}}catch(e){restoring=false}
   nw.addEventListener('click',function(){gen++;clearTimeout(retryT);busy=false;binding=false;queued=false;st={turns:[]};try{sessionStorage.removeItem(KEY)}catch(e){}thread='';ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
  })();
 

@@ -12,7 +12,7 @@
 {% block title %}Помощник{% endblock %}
 {% block main_class %}aw-main{% endblock %}
 {% block body_attrs %} data-bg-pattern="off"{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'assistant/window.css' %}">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'assistant/render.css' %}"><link rel="stylesheet" href="{% static 'assistant/window.css' %}">{% endblock %}
 
 {% block content %}
 {{ cfg|json_script:"aw-cfg" }}
@@ -84,4 +84,4 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'assistant/window.js' %}" defer></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'assistant/render.js' %}" defer></script><script src="{% static 'assistant/window.js' %}" defer></script>{% endblock %}
