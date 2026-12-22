@@ -12,7 +12,10 @@
 .md li{margin:.2em 0;padding-left:.15em}
 .md li>ul,.md li>ol{margin:.2em 0}
 .md li>p:last-child{margin-bottom:0}
-.md blockquote{margin:0 0 .65em;padding:2px 0 2px 12px;border-left:2px solid var(--border);color:var(--text2)}
+.md-step{display:flex;gap:10px;align-items:center}
+.md h3.md-step{font-family:var(--font-display);font-size:1.06em}
+.md-n{display:grid;flex:none;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--btn-bg);color:var(--on-btn);font:600 12px/1 var(--font-display)}
+.md blockquote{margin:0 0 .8em;padding:14px 18px;border-radius:14px;background:var(--surface-2)}
 .md blockquote>:last-child{margin-bottom:0}
 .md hr{height:1px;margin:.9em 0;border:0;background:var(--border)}
 .md a{color:var(--accent-ink);text-decoration:underline;text-underline-offset:2px}
@@ -23,7 +26,7 @@
 .md-math--block .katex-display{margin:0}
 .md-math:not(.md-math--block) .katex{white-space:normal}
 .md-table{max-width:100%;margin:0 0 .8em;overflow-x:auto}
-.md-table table{width:auto;min-width:min(100%,320px);border-collapse:collapse;font-size:.95em}
+.md-table table{width:100%;border-collapse:collapse;font-size:.95em}
 .md-table th,.md-table td{padding:7px 12px 7px 0;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;overflow-wrap:normal}
 .md-table th{font-weight:600;color:var(--text2)}
 .md-table tbody tr:last-child td{border-bottom:0}
@@ -32,18 +35,29 @@
 .md-ref{display:inline-block;min-width:1.35em;margin:0 0 0 2px;padding:0 .3em;border-radius:999px;background:var(--surface-2);color:var(--accent-ink);font-size:.72em;font-weight:600;line-height:1.5;text-align:center;text-decoration:none!important;vertical-align:.25em}
 .md-ref:hover{background:var(--accent-tint)}
 .md-math--block:focus-visible,.md-table:focus-visible,.md pre:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-/* «Источники, N» под ответом */
-.md-src{margin-top:10px}
-.md-srcb{padding:5px 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text2);font:500 13px/1.4 var(--font-ui,inherit);cursor:pointer}
-.md-srcb:hover,.md-srcb[aria-expanded=true]{border-color:var(--accent);color:var(--text)}
+/* «Источники N» под ответом */
+.md-src{margin-top:12px}
+.md-srcb{display:inline-flex;gap:8px;align-items:center;min-height:36px;padding:0 14px 0 6px;border:1px solid var(--border-soft);border-radius:999px;background:var(--surface);color:var(--text);font:600 14px/1 var(--font-ui,inherit);cursor:pointer}
+.md-srcb::after{width:7px;height:7px;margin:-3px 2px 0 4px;border:solid var(--text3);border-width:0 2px 2px 0;content:"";transform:rotate(45deg)}
+.md-srcb[aria-expanded=true]::after{margin-top:4px;transform:rotate(225deg)}
+.md-srcb:hover,.md-srcb[aria-expanded=true]{border-color:var(--accent)}
 .md-srcb:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.md-src .md-srcs{margin:8px 0 0;padding:0;list-style:none}
+.md-dots{display:inline-flex}
+.md-dots i{display:grid;place-items:center;width:20px;height:20px;border:2px solid var(--surface);border-radius:50%;background:var(--surface-2);color:var(--accent-ink);font:600 10px/1 var(--font-display)}
+.md-dots i+i{margin-left:-7px}
+.md-dots i.other{color:var(--amber-ink)}
+.md-src .md-srcs{display:flex;flex-direction:column;gap:8px;margin:8px 0 0;padding:0;list-style:none}
 .md-srcs li{margin:0;padding:0}
-.md-srcs a{display:flex;gap:8px;align-items:baseline;padding:6px 0;color:var(--text);font-size:14px;line-height:1.4;text-decoration:none}
-.md-srcs a:hover .t{text-decoration:underline}
-.md-srcs .h{display:block;color:var(--text2);font-size:12.5px}
+.md-srcs a{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 14px;border:1px solid var(--border-soft);border-radius:12px;color:var(--text);font-size:14px;line-height:1.4;text-decoration:none}
+.md-srcs a:hover{border-color:var(--accent)}
+.md-srcs .other a{border-color:var(--amber-border)}
+.md-srcs .n{flex:none;min-width:16px;color:var(--accent-ink);font:600 12px/1.4 var(--font-display)}
+.md-srcs .t{flex:1 1 200px;min-width:0;font-weight:600}
+.md-srcs .h{display:block;color:var(--text2);font-size:13px;font-weight:400}
+.md-srcs .c{padding:3px 10px;border-radius:999px;background:var(--green-tint);color:var(--green-ink);font-size:12px;white-space:nowrap}
+.md-srcs .other .c{background:var(--amber-tint);color:var(--amber-ink)}
 .md-ask{margin-top:8px;color:var(--text2)}
-@media (pointer:coarse){.md-srcb{min-height:44px;padding:0 16px}}
+@media (pointer:coarse){.md-srcb{min-height:44px;padding:0 16px 0 10px}}
 /* Живой ответ (static/assistant/talk.js): статус, карточки задач, варианты, пометки */
 .tk-status{display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--text2);font-size:14px}
 .tk-dots{display:inline-flex;gap:4px}
@@ -52,20 +66,44 @@
 .tk-dots i:nth-child(3){animation-delay:.3s}
 @keyframes tk-b{0%,60%,100%{opacity:.25}30%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.tk-dots i{animation:none;opacity:.6}}
-.tk-tasks{margin:10px 0 0;padding:0;list-style:none;border-top:1px solid var(--border)}
-.tk-task{display:flex;gap:8px 16px;align-items:center;margin:0;padding:12px 0;border-bottom:1px solid var(--border)}
-.tk-main{display:flex;flex:1 1 240px;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
-.tk-from{color:var(--text2);font-size:12.5px}
-.tk-title{color:var(--text);font-weight:600;line-height:1.4}
-.tk-why{color:var(--text2);font-size:14px;line-height:1.45}
-.tk-side{display:flex;flex:none;flex-wrap:wrap;gap:8px;align-items:center}
-.tk-stars{color:var(--text2);font-size:12.5px;letter-spacing:1px;white-space:nowrap}
-.tk-go,.tk-here,.tk-choice{display:inline-flex;align-items:center;min-height:34px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text);font:500 14px/1.3 var(--font-ui,inherit);text-align:left;text-decoration:none;cursor:pointer}
-.tk-go:hover,.tk-here:hover,.tk-choice:hover:not(:disabled){border-color:var(--accent)}
+.tk-steps{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none;color:var(--text2);font-size:15px}
+.tk-steps li{display:flex;gap:10px}
+.tk-steps li::before{color:var(--green);content:"✓";font-weight:600}
+.tk-steps:empty{display:none}
+.tk-tasks{display:flex;flex-direction:column;gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.tk-task{display:flex;gap:10px 16px;align-items:center;margin:0;padding:14px 16px;border:1px solid var(--border-soft);border-radius:16px;background:var(--surface)}
+.tk-task:hover{border-color:var(--accent)}
+.tk-n{display:grid;flex:none;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--surface-2);color:var(--text2);font:600 13px/1 var(--font-display)}
+.tk-main{display:flex;flex:1 1 200px;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere}
+.tk-from{color:var(--text3);font-size:12px;line-height:1.4}
+.tk-title{color:var(--text);font:600 15px/1.35 var(--font-display)}
+.tk-why{color:var(--text2);font-size:13px;line-height:1.45}
+.tk-side{display:flex;flex:none;gap:16px;align-items:center}
+.tk-stars{color:var(--amber);font-size:15px;letter-spacing:1px;white-space:nowrap}
+.tk-stars .off{color:var(--text3)}
+.tk-go{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:12px;background:var(--brand-amber);color:var(--brand-amber-ink);font:600 14px/1 var(--font-display);text-decoration:none}
+.tk-go:hover{background:var(--brand-amber-hover)}
+.tk-here,.tk-choice{display:inline-flex;align-items:center;min-height:36px;padding:4px 14px;border:1px solid var(--border-soft);border-radius:999px;background:var(--surface);color:var(--text);font:400 14px/1.3 var(--font-ui,inherit);text-align:left;cursor:pointer}
+.tk-here:hover,.tk-choice:hover:not(:disabled){border-color:var(--accent)}
 .tk-go:focus-visible,.tk-here:focus-visible,.tk-choice:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .tk-choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .tk-choice:disabled{color:var(--text2);cursor:default}
 .tk-note{margin:8px 0 0;color:var(--text2);font-size:13.5px}
 .tk-err{margin-top:8px}
-@media (max-width:560px){.tk-task{flex-wrap:wrap}}
-@media (pointer:coarse){.tk-go,.tk-here,.tk-choice{min-height:44px;padding:0 16px}}
+/* Как прочитан лист: вырезка, строки, «Верно» или «Исправить» */
+.rd{margin-top:12px;overflow:hidden;border:1px solid var(--border-soft);border-radius:16px;background:var(--surface)}
+.rd-cut{position:relative;display:block;max-height:320px;overflow:hidden;border-bottom:1px solid var(--border-soft);background:var(--surface-2)}
+.rd-cut img{position:absolute;left:0;width:100%;height:auto}
+.rd-cut span{position:absolute;top:8px;right:8px;padding:2px 8px;border-radius:999px;background:var(--surface);color:var(--text2);font-size:12px}
+.rd-b{display:flex;flex-direction:column;gap:10px;padding:14px 18px}
+.rd-k{color:var(--text3);font-size:13px}
+.rd-t{font-size:17px;line-height:1.6;white-space:pre-wrap}
+.rd-e{width:100%;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;line-height:1.5;resize:vertical}
+.rd-act{display:flex;flex-wrap:wrap;gap:8px}
+.rd-ok,.rd-fix{min-height:40px;padding:0 18px;border:1px solid var(--border-soft);border-radius:12px;background:var(--surface);color:var(--text);font:600 14px/1.2 var(--font-ui,inherit);cursor:pointer}
+.rd-ok{border-color:var(--btn-bg);background:var(--btn-bg);color:var(--on-btn)}
+.rd-ok:hover{background:var(--btn-bg-hover)}
+.rd-fix:hover{border-color:var(--accent)}
+.rd-ok:focus-visible,.rd-fix:focus-visible,.rd-e:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:560px){.tk-task{flex-wrap:wrap}.tk-side{width:100%;justify-content:space-between}}
+@media (pointer:coarse){.tk-go,.tk-here,.tk-choice,.rd-ok,.rd-fix{min-height:44px;padding:4px 16px}}

@@ -103,14 +103,15 @@
 
   // ── Карточки задач и варианты ───────────────────────────────────────────
   function stars(n) {
-    var s = el('span', 'tk-stars', '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n));
+    var s = el('span', 'tk-stars', '★★★★★'.slice(0, n)); s.appendChild(el('span', 'off', '☆☆☆☆☆'.slice(0, 5 - n)));
     s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'Сложность ' + n + ' из 5');
     return s;
   }
   function tasks(list, opts) {
     var box = el('ol', 'tk-tasks');
-    (list || []).forEach(function (x) {
+    (list || []).forEach(function (x, i) {
       var li = el('li', 'tk-task'), main = el('div', 'tk-main');
+      li.appendChild(el('span', 'tk-n', String(i + 1)));
       main.appendChild(el('span', 'tk-from', ['№ ' + x.problem_id, x.source].filter(Boolean).join(', ')));
       var title = el('span', 'tk-title', x.title || 'Задача');
       main.appendChild(title);
@@ -147,6 +148,38 @@
     return box;
   }
 
+  // Как помощник прочитал лист: вырезка страницы, строки и «Верно» или «Исправить».
+  // opts.read(текст, исправлено) → false, если сейчас нельзя.
+  function reading(d, opts) {
+    var box = el('div', 'rd'), file = d.file || {}, right = el('div', 'rd-b'), text = el('div', 'rd-t', d.text);
+    if (own(file.url)) {
+      var cut = el('a', 'rd-cut'), im = el('img'), part = Math.max(5, d.bottom - d.top) / 100;
+      cut.href = file.url; cut.target = '_blank'; im.alt = 'Место на странице ' + d.page + ' твоего решения';
+      im.addEventListener('load', function () {
+        cut.style.aspectRatio = im.naturalWidth + ' / ' + im.naturalHeight * part;
+        im.style.top = -d.top / part + '%';
+        if (opts.moved) opts.moved();
+      });
+      im.src = file.url;
+      cut.appendChild(im); cut.appendChild(el('span', '', 'стр. ' + d.page)); box.appendChild(cut);
+    }
+    right.appendChild(el('span', 'rd-k', 'Распознано')); right.appendChild(text);
+    if (typeof window.renderMathIn === 'function') { try { window.renderMathIn(text); } catch (e) { /* останется текстом */ } }
+    if (opts.read) {
+      var row = el('div', 'rd-act'), ok = el('button', 'rd-ok', 'Верно, ищи ошибку'), fix = el('button', 'rd-fix', 'Исправить'), area = null;
+      ok.type = fix.type = 'button';
+      ok.addEventListener('click', function () { opts.read(area ? area.value.trim() || d.text : d.text, !!area); });
+      fix.addEventListener('click', function () {
+        area = el('textarea', 'rd-e'); area.value = d.text.replace(/\$/g, ''); area.rows = d.text.split('\n').length + 1; area.maxLength = 1200;
+        area.setAttribute('aria-label', 'Исправить распознанное');
+        right.replaceChild(area, text); fix.remove(); ok.textContent = 'Проверить исправленное'; area.focus();
+      });
+      row.appendChild(ok); row.appendChild(fix); right.appendChild(row);
+    }
+    box.appendChild(right);
+    return box;
+  }
+
   // ── Живой ответ ─────────────────────────────────────────────────────────
   // opts: bind(задача), link(href) → href, pick(вариант) → false, если сейчас нельзя; moved() — выросло.
   function view(node, opts) {
@@ -155,7 +188,8 @@
     var dots = el('span', 'tk-dots'); for (var i = 0; i < 3; i++) dots.appendChild(el('i'));
     wait.appendChild(waitText); wait.appendChild(dots); wait.setAttribute('role', 'status');
     var body = el('div'), extra = el('div'), text = '', src = [], frame = 0, over = false;
-    node.appendChild(body); node.appendChild(extra); node.appendChild(wait);
+    var steps = el('ul', 'tk-steps'), now = '';
+    node.appendChild(steps); node.appendChild(body); node.appendChild(extra); node.appendChild(wait);
     function moved() { if (opts.moved) opts.moved(); }
     function paint() { frame = 0; if (!over) { weco.md.render(body, text, {streaming: true, sources: src}); moved(); } }
     var cards = null;
@@ -165,19 +199,26 @@
       cards = fresh;
     }
     var api = {
-      status: function (d) { waitText.textContent = d.text || 'Думаю'; moved(); },
+      // Сделанное остаётся строками с галочкой, пока не пошёл текст ответа.
+      status: function (d) {
+        var next = d.text || 'Думаю';
+        if (now && now !== next && !text) steps.appendChild(el('li', '', now));
+        now = next; waitText.textContent = next; moved();
+      },
       delta: function (d) {
-        text += d.text || '';
+        text += d.text || ''; steps.remove();
         if (!frame) frame = (window.requestAnimationFrame || setTimeout)(paint);
       },
       tasks: function (d) { showTasks(d.tasks); moved(); },
       sources: function (d) { src = d.sources || []; },
+      reading: function () { steps.remove(); },
       text: function () { return text; },
       // Итог: текст, карточки и источники из конверта. Он главнее того, что пришло кусками.
       done: function (d) {
-        over = true; wait.remove(); src = d.sources || [];
+        over = true; wait.remove(); steps.remove(); src = d.sources || [];
         weco.md.render(body, d.reply || text, {sources: src});
         if ((d.tasks || []).length) showTasks(d.tasks); else if (cards) { cards.remove(); cards = null; }
+        if (d.reading) extra.appendChild(reading(d.reading, opts));
         if (d.choices) extra.appendChild(choices(d.choices, opts));
         (d.notes || []).forEach(function (n) { extra.appendChild(el('p', 'tk-note', n)); });
         if (d.stopped) extra.appendChild(el('p', 'tk-note', 'Ответ остановлен.'));
@@ -186,7 +227,7 @@
         moved();
       },
       // Связь пропала: показанное остаётся, хвост дорисовываем.
-      cut: function () { over = true; wait.remove(); if (text) weco.md.render(body, text, {sources: src}); return !!text; }
+      cut: function () { over = true; wait.remove(); steps.remove(); if (text) weco.md.render(body, text, {sources: src}); return !!text; }
     };
     return api;
   }

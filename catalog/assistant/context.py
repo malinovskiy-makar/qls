@@ -35,6 +35,35 @@ def issue(user, problem):
     return {'context_token': token, 'problem_id': problem.pk, 'bound_revision': rev}
 
 
+def source_of(problem):
+    """Откуда задача, одной строкой: «МОШ, заключительный, 2024, 10 класс». Нет источника — ''."""
+    ref = problem.source_references.select_related('source').first()
+    if ref is None:
+        return ''
+    return ', '.join(str(x) for x in (ref.source.name, ref.stage, ref.year,
+                                      ref.grade and '%s класс' % ref.grade) if x)[:120]
+
+
+def shelf(problem):
+    """Задача для полки окна: то, что и так видно в каталоге, без ответа и решения."""
+    from django.urls import reverse
+
+    from catalog import calc2_link
+
+    from . import finder
+
+    topics = list(problem.topics.all())
+    more = [{'label': 'Графики: ' + x['name'], 'href': x['url']}
+            for x in calc2_link.links_for(problem.pk, list(problem.tags.all()), topics)[:2]]
+    if topics:
+        more.append({'label': 'Ещё задачи по теме',
+                     'href': '%s?topic=%d' % (reverse('catalog:problem_list'), topics[0].pk)})
+    return {'id': problem.pk, 'title': finder.title(problem), 'source': source_of(problem),
+            'topic': topics[0].name if topics else '', 'difficulty': problem.difficulty,
+            'intro': (problem.statement or '').strip()[:4000],
+            'url': reverse('catalog:problem_detail', args=[problem.pk]), 'more': more}
+
+
 def visible(pk):
     """Задача видна в каталоге сейчас (тот же шлюз, что у страницы задачи)."""
     from catalog.filters import base_queryset

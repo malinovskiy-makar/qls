@@ -225,13 +225,12 @@ class Toolbox:
         return problem
 
     def _brief(self, p):
-        ref = p.source_references.select_related('source').first() if hasattr(p, 'source_references') else None
-        out = {'id': p.pk, 'title': finder.label(p).split(', ★')[0].rstrip(' ★'), 'difficulty': p.difficulty,
+        out = {'id': p.pk, 'title': finder.title(p), 'difficulty': p.difficulty,
                'topics': [t.name for t in p.topics.all()][:3],
                'start': ' '.join((p.statement or '').split())[:220]}
-        if ref:
-            out['source'] = ', '.join(str(x) for x in (ref.source.name, ref.stage, ref.year,
-                                                       ref.grade and '%s класс' % ref.grade) if x)[:120]
+        source = context.source_of(p)
+        if source:
+            out['source'] = source
         return out
 
     def _search_tasks(self, a):

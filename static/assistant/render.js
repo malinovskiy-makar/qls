@@ -331,7 +331,10 @@
       var p = el('p'); inline(p, text, ctx); parent.appendChild(p);
     } else if (b.kind === 'head') {
       var h = HEAD.exec(b.lines[0]), n = Math.min(6, Math.max(3, h[1].length + 1));
-      var hn = el('h' + n, 'md-h'); inline(hn, h[2], ctx); parent.appendChild(hn);
+      var hn = el('h' + n, 'md-h'), step = /^(?:шаг\s+)?(\d{1,2})[.):]\s+(?=\S)/i.exec(h[2]);
+      // «### 2. Выбор лидера» — номер шага кружком.
+      if (step) { hn.className += ' md-step'; hn.appendChild(el('span', 'md-n', step[1])); }
+      inline(step ? hn.appendChild(el('span')) : hn, step ? h[2].slice(step[0].length) : h[2], ctx); parent.appendChild(hn);
     } else if (b.kind === 'rule') parent.appendChild(el('hr'));
     else if (b.kind === 'code') { var pre = el('pre'); pre.tabIndex = 0; pre.appendChild(el('code', '', b.lines.join('\n'))); parent.appendChild(pre); }
     else if (b.kind === 'math') {
@@ -409,18 +412,23 @@
   function sources(list) {
     var good = (list || []).filter(function (s) { return s && /^https?:\/\//.test(s.url || ''); });
     if (!good.length) return null;
-    var box = el('div', 'md-src'), btn = el('button', 'md-srcb', 'Источники, ' + good.length), ul = el('ul', 'md-srcs');
+    var box = el('div', 'md-src'), btn = el('button', 'md-srcb'), ul = el('ul', 'md-srcs');
+    var dots = el('span', 'md-dots');
+    good.slice(0, 3).forEach(function (s, i) { dots.appendChild(el('i', s.official ? '' : 'other', String(s.n || i + 1))); });
+    btn.appendChild(dots); btn.appendChild(document.createTextNode('Источники ' + good.length));
     btn.type = 'button'; btn.setAttribute('aria-expanded', 'false'); ul.hidden = true;
     btn.setAttribute('aria-label', 'Показать ' + good.length + ' ' + many(good.length, 'источник', 'источника', 'источников'));
     good.forEach(function (s, i) {
       var li = el('li'), a = el('a');
       a.href = s.url; a.target = '_blank'; a.rel = 'noopener nofollow';
-      a.appendChild(el('span', 'md-ref', String(s.n || i + 1)));
+      a.appendChild(el('span', 'n', String(s.n || i + 1)));
+      if (!s.official) li.className = 'other';
       var t = el('span', 't', s.title || s.host || s.url);
-      var meta = [s.host || '', s.official ? 'официальный сайт' : '', s.season || '',
-        s.checked_at ? 'проверено ' + String(s.checked_at).slice(0, 10).split('-').reverse().join('.') : '', s.status || ''].filter(Boolean).join(', ');
+      var meta = [s.host || '', s.official ? 'официальный сайт' : '', s.season || '', s.status || ''].filter(Boolean).join(', ');
       if (meta) t.appendChild(el('span', 'h', meta));
-      a.appendChild(t); li.appendChild(a); ul.appendChild(li);
+      a.appendChild(t);
+      if (s.checked_at) a.appendChild(el('span', 'c', 'проверено ' + String(s.checked_at).slice(0, 10).split('-').reverse().join('.')));
+      li.appendChild(a); ul.appendChild(li);
     });
     btn.addEventListener('click', function () { ul.hidden = !ul.hidden; btn.setAttribute('aria-expanded', String(!ul.hidden)); });
     box.appendChild(btn); box.appendChild(ul);

@@ -123,7 +123,7 @@ def api_assistant_context(request):
     problem = context.visible(pk) if pk else None
     if problem is None:
         return JsonResponse({'error': 'Этой задачи сейчас нет в каталоге.'}, status=404)
-    return JsonResponse(context.issue(request.user, problem))
+    return JsonResponse({**context.issue(request.user, problem), 'task': context.shelf(problem)})
 
 
 # ─── Режимы только для сотрудников (R8, 20.12.2026) ──────────────────────

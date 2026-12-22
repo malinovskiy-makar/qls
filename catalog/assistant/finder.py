@@ -426,7 +426,8 @@ def _fit(items, minutes):
     return out
 
 
-def label(problem):
+def title(problem):
+    """Название для карточки, без звёзд сложности."""
     title = (problem.title or '').strip()
     if re.fullmatch(r'\(.*\)', title):
         # «(Рэм Бахарев)» в поле названия — автор, а не название: берём начало условия.
@@ -439,15 +440,20 @@ def label(problem):
         # Обрезок условия — по границе слова, с многоточием, а не посреди слова.
         text = ' '.join((problem.statement or '').split())
         title = text if len(text) <= 64 else text[:64].rsplit(' ', 1)[0].rstrip(',.:;') + '…'
+    return title
+
+
+def label(problem):
+    text = title(problem)
     if problem.difficulty:
         # Перед звёздами без точки: «изломами., ★★★» читалось как опечатка.
-        if title.endswith('...'):
-            title = title[:-3].rstrip() + '…'
-        elif title.endswith('.'):
-            title = title[:-1]
+        if text.endswith('...'):
+            text = text[:-3].rstrip() + '…'
+        elif text.endswith('.'):
+            text = text[:-1]
         # После «?», «!» и многоточия запятая лишняя: «Страховая асимметрия? ★★★★★».
-        title += (' ' if title.endswith(('?', '!', '…')) else ', ') + '★' * problem.difficulty
-    return title
+        text += (' ' if text.endswith(('?', '!', '…')) else ', ') + '★' * problem.difficulty
+    return text
 
 
 def action(problem):

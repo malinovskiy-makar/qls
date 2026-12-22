@@ -34,7 +34,7 @@ class AssistantWindowTests(TestCase):
         html = r.content.decode()
         self.assertIn('id="aw"', html)
         self.assertIn('assistant/window.js', html)
-        self.assertIn('ИИ может ошибаться. Проверяй важное.', html)
+        self.assertIn('Помощник может ошибаться.', html)
         cfg = json.loads(re.search(r'<script id="aw-cfg" type="application/json">(.*?)</script>',
                                    html, re.S).group(1))
         self.assertEqual(cfg['thread'], '')        # мусор вместо uuid не проходит

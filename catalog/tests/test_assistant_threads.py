@@ -91,6 +91,15 @@ class ThreadTests(_Api):
         body = self.client.get(self.thread_url(out['thread_id'])).json()
         self.assertEqual(body['problem_id'], self.problem.pk)
         self.assertIn('context_token', body)
+        # Полка «В этом разговоре»: всё нужное приходит вместе с разговором и при привязке.
+        bound = self.client.post(reverse('catalog:assistant_context'), json.dumps({'problem_id': self.problem.pk}),
+                                 content_type='application/json').json()
+        for task in (body['task'], bound['task']):
+            self.assertEqual(task['id'], self.problem.pk)
+            self.assertEqual(task['url'], reverse('catalog:problem_detail', args=[self.problem.pk]))
+            self.assertTrue(task['intro'] and task['title'])
+            self.assertNotIn('★', task['title'])
+            self.assertTrue(all(x['href'].startswith('/') and x['label'] for x in task['more']))
 
     def test_isolation_between_accounts(self):
         mine = self.make_thread(title='Мой')

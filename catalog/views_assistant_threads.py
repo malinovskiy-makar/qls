@@ -110,6 +110,7 @@ def api_thread(request, thread_id):
     out = _card(t, titles)
     problem = context.visible(t.problem_id) if t.problem_id in titles else None
     out['context_token'] = context.issue(request.user, problem)['context_token'] if problem else None
+    out['task'] = context.shelf(problem) if problem else None
     out['turns'] = [_turn(r) for r in rows]
     seen = {f['id']: f for t in out['turns'] for f in t['files']}
     out['files'] = list(seen.values())

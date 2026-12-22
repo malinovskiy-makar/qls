@@ -13,7 +13,7 @@ from datetime import timezone as dt_timezone
 from unittest import mock
 
 from django.conf import settings
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from problems.models import User
@@ -100,6 +100,16 @@ class MenuByRoleTests(TestCase):
             self._labels(user),
             ['Ученики', 'Каталог', 'Учебник', 'Олимпиады', 'Тренажёр ВП',
              'Графики', 'Wecon Rush'])
+
+    def test_assistant_item_is_only_for_those_who_can_open_it(self):
+        staff = User.objects.create_user(username='nav_as', password=PASSWORD, role='teacher', is_staff=True)
+        student = User.objects.create_user(username='nav_no', password=PASSWORD, role='student')
+        with override_settings(WECO_ASSISTANT='staff'):
+            self.assertEqual(self._labels(staff).count('Помощник'), 1)
+            self.assertEqual(set(active_labels(self.client.get('/assistant/').content.decode())), {'Помощник'})
+            self.assertNotIn('Помощник', self._labels(student))
+        with override_settings(WECO_ASSISTANT='off'):
+            self.assertNotIn('Помощник', self._labels(staff))
 
     def test_staff_gets_admin_item(self):
         user = User.objects.create_user(username='nav_ad', password=PASSWORD,
