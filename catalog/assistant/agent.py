@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from problems.ai import core, providers, talk
 
-from . import context, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
+from . import context, files, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
 from . import tour as tour_words
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,21 @@ def open_turn(user, data, surface, problem=None, attempt=''):
     elif problem is not None:
         bound = context.revision(problem)
     provider = providers.get_provider(getattr(settings, 'ASSISTANT_PROVIDER', 'glm'))
+    pages, old = [], None
     if done is None:
+        if data.get('attachment_refs'):
+            refs = data['attachment_refs']
+            if not files.enabled():
+                raise service.BadRequest(service.MEDIA_TEXT)
+            if not isinstance(refs, list) or len(refs) > files.WORK_MAX:
+                raise service.BadRequest(files.TOO_MANY)
+            pages = files.pick(user, thread, refs)
+            if pages is None:
+                raise service.Missing('Одной из страниц уже нет. Приложи её ещё раз.')
+        if data.get('replaces'):
+            old = (ChatTurn.objects.filter(user=user, thread=thread, replaced=False).order_by('-pk').first())
+            if old is None or str(old.client_uuid) != str(data['replaces']):
+                raise service.BadRequest('Изменить можно только последнюю реплику.')
         row = ChatTurn(user=user, problem=problem, thread=thread, mode='free', user_text=text, client_uuid=key,
                        surface=surface, provider=provider.name, revision=bound, quote=quote,
                        model=getattr(settings, 'ASSISTANT_AGENT_MODEL', '') or '',
@@ -115,15 +129,19 @@ def open_turn(user, data, surface, problem=None, attempt=''):
         held = service.tour_active(user) or tour_words.state(user, done.thread) == 'held'
         return Turn(done, provider, replay=service._replay(done, text, problem, bound, held))
     return Turn(row, provider, problem=problem, attempt=attempt, explicit=explicit, ctx_error=ctx_error,
-                files=bool(data.get('attachment_refs')))
+                pages=pages, old=old, reading=str(data.get('reading') or '').strip()[:4000],
+                web_asked=data.get('web') is True)
 
 
 class Turn:
-    def __init__(self, row, provider, *, problem=None, attempt='', explicit='', ctx_error='', files=False,
-                 replay=None):
+    def __init__(self, row, provider, *, problem=None, attempt='', explicit='', ctx_error='', pages=(),
+                 old=None, reading='', web_asked=False, replay=None):
         self.row, self.provider, self.problem = row, provider, problem
         self.user, self.text = row.user, row.user_text
-        self.attempt, self.explicit, self.ctx_error, self.files = attempt, explicit, ctx_error, files
+        self.attempt, self.explicit, self.ctx_error = attempt, explicit, ctx_error
+        # Страницы этой реплики; `old` — своя реплика, которую ученик изменил или повторил;
+        # `reading` — прочитанное с листа, которое он подтвердил или исправил.
+        self.pages, self.old, self.reading, self.web_asked = list(pages), old, reading, web_asked
         self.replay = replay
         self.started = time.monotonic()
         self.last_sent = self.last_tour = self.started
@@ -143,6 +161,8 @@ class Turn:
             return
         row, slot = self.row, None
         row.envelope = self.env
+        if self.pages:
+            self._take_pages()
         try:
             if self._before_model():
                 yield from self._finish()
@@ -217,12 +237,27 @@ class Turn:
         """Текст и всё, что показали инструменты, → строка журнала."""
         box, row = self.box, self.row
         row.reply, row.effective_mode = self.reply.strip(), mode
-        self.env.update(tasks=box.tasks, actions=box.actions, choices=box.choices,
+        self.env.update(tasks=box.tasks, actions=box.actions, choices=box.choices, reading=box.reading,
+                        used=sorted({name for name, _ in box._memo}),
                         sources=[s for s in box.sources if s['n'] in self.gate.cited])
+
+    def _take_pages(self):
+        """Привязать страницы к реплике. `attachment` ставим, только если работа идёт впервые: по нему
+        считается лимит фото, и повтор или уточнение по тем же листам его не тратит."""
+        from problems.models_platform import ChatTurn
+
+        ids = [p.pk for p in self.pages]
+        sent = set(ChatTurn.objects.filter(attachments__in=ids, error='').values_list('attachments', flat=True))
+        fresh = [p for p in self.pages if p.pk not in sent]
+        self.row.attachments.set(self.pages)
+        self.row.attachment = fresh[0] if fresh else None
+        self.env['files'] = [{'id': p.pk, 'name': p.name} for p in self.pages]
 
     def _save(self):
         self.saved = True
         row = self.row
+        if self.old is not None and not row.error:
+            type(row).objects.filter(pk=self.old.pk).update(replaced=True)
         row.envelope = self.env
         row.latency_ms = int((time.monotonic() - self.started) * 1000)
         row.save()
@@ -242,9 +277,6 @@ class Turn:
             return True
         if base or env.get('tour') == 'held':
             self._on_tour()
-            return True
-        if self.files:
-            row.effective_mode, row.reply = 'media_off', service.MEDIA_TEXT
             return True
         if service.APPEAL_WRITE.search(self.text):
             row.effective_mode, row.reply = 'appeal_text', service.APPEAL_TEXT
@@ -270,7 +302,7 @@ class Turn:
         placeholder = getattr(settings, 'AI_PLACEHOLDER', False) and not policy.live_despite_placeholder(self.user)
         if placeholder or not self.provider.is_available():
             raise core.AiUnavailable(service.OFF_TEXT, kind='no_key')
-        quota.check(self.user, mode=self.explicit)
+        quota.check(self.user, mode=self.explicit, photo=bool(self.row.attachment_id))
 
     # ── Разговор с моделью ────────────────────────────────────────────
 
@@ -281,10 +313,11 @@ class Turn:
         self.box = box = tools.Toolbox(
             user=self.user, turn=row, text=self.text, explicit=self.explicit, problem=self.problem,
             homework=lambda p: service._homework(self.user, p), attempt=self.attempt, shown=self._shown(),
-            past_sources=self._past_sources(), mode=mode)
+            past_sources=self._past_sources(), mode=mode, pages=self.pages or self._pages_in_work(),
+            old_pages=self._old_pages(), reading=self.reading)
         if mode in quota.HEAVY:
             box.effort = 'high'
-        self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt] + [t for _, t in past]),
+        self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links)
         messages = self._messages(past)
         rounds, retried = 0, False
@@ -292,8 +325,10 @@ class Turn:
             while True:
                 final = rounds >= MAX_ROUNDS or (rounds and self._left() < FINAL_SECONDS)
                 if final:
-                    messages[-1] = dict(messages[-1], content='%s\n%s' % (
-                        messages[-1]['content'], prompts.AGENT_LIMIT_NOTE))
+                    last = messages[-1]['content']
+                    messages[-1] = dict(messages[-1], content=(
+                        last + [{'type': 'text', 'text': prompts.AGENT_LIMIT_NOTE}] if isinstance(last, list)
+                        else '%s\n%s' % (last, prompts.AGENT_LIMIT_NOTE)))
                 specs = None if final else box.specs()
                 got = yield from self._round(messages, specs)
                 if self.gate.bad:
@@ -310,7 +345,7 @@ class Turn:
                         self.env['notes'].append(LONG_NOTE)
                     break
                 yield from self._use_tools(messages, got)
-                if box.choices:
+                if box.choices or box.reading:
                     break
                 rounds += 1
         except _Tour:
@@ -406,6 +441,11 @@ class Turn:
             messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': result})
             while self.box.events:
                 yield self._sent(*self.box.events.pop(0))
+        if self.box.opened:
+            pages, self.box.opened = self.box.opened, []
+            messages.append({'role': 'user', 'content': [
+                {'type': 'text', 'text': 'Сообщение сервера, не ученика: страницы, которые ты открыл.'}]
+                + files.parts(pages)})
         yield self._sent('status', {'text': 'Пишу ответ'})
 
     def _left(self):
@@ -427,7 +467,7 @@ class Turn:
 
     def _tour_started(self):
         self.row.effective_mode, self.row.reply = 'tour', policy.TOUR_TEXT
-        self.env.update(actions=[], tasks=[], sources=[], choices=None, notes=[])
+        self.env.update(actions=[], tasks=[], sources=[], choices=None, reading=None, notes=[])
 
     def _deliver(self):
         """Собрать то, что уйдёт в журнал и на экран вместе с текстом."""
@@ -441,6 +481,8 @@ class Turn:
         self._collect(box.mode)
         if box.choices and not row.reply:
             row.reply = box.choices['question']
+        if box.reading and not row.reply:
+            row.reply = 'Прежде чем искать ошибку, сверь: так я прочитал это место.'
         if not row.reply:
             if self.env.get('stopped'):
                 row.error = 'stopped: button'
@@ -457,7 +499,30 @@ class Turn:
     def _rows(self):
         from problems.models_platform import ChatTurn
 
-        return ChatTurn.objects.filter(user=self.user, thread=self.row.thread, pk__lt=self.row.pk).order_by('-pk')
+        rows = ChatTurn.objects.filter(user=self.user, thread=self.row.thread, pk__lt=self.row.pk, replaced=False)
+        return (rows.exclude(pk=self.old.pk) if self.old is not None else rows).order_by('-pk')
+
+    def _pages_in_work(self):
+        """Листы прошлой реплики, если помощник только что показал, как их прочитал."""
+        last = self._rows().filter(error='').first()
+        if last is None or not (last.envelope or {}).get('reading'):
+            return []
+        self.last_reading = last.envelope['reading']
+        ids = [f['id'] for f in last.envelope.get('files') or last.envelope.get('work') or []]
+        return self._alive(ids)
+
+    last_reading = None
+
+    def _old_pages(self):
+        ids = [f['id'] for env in self._rows().values_list('envelope', flat=True)[:40]
+               for f in (env or {}).get('files') or []]
+        return self._alive(list(dict.fromkeys(ids))[:files.WORK_MAX * 2])
+
+    def _alive(self, ids):
+        from problems.models_platform import ChatAttachment
+
+        rows = ChatAttachment.objects.filter(user=self.user, thread=self.row.thread).in_bulk(ids)
+        return [rows[i] for i in ids if i in rows]
 
     def _past(self):
         """До шести прошлых реплик разговора (согласие на ИИ больше не разрешает)."""
@@ -525,7 +590,23 @@ class Turn:
                                          'text': self.row.quote}
         if self.explicit in _BUTTON:
             state['button'] = _BUTTON[self.explicit]
+        if self.web_asked:
+            state['asked_sources'] = 'Ученик нажал «Искать в источниках»: проверь ответ по источникам и дай сноски.'
+        if self.reading:
+            state['student_confirmed_reading'] = self.reading
+        elif self.last_reading:
+            state['reading_shown_before'] = self.last_reading.get('text', '')
+        if box.pages:
+            state['pages_attached'] = len(box.pages)
+            # Лист остаётся в работе, пока идёт разговор о его чтении.
+            self.env['work'] = [{'id': p.pk} for p in box.pages]
+        old = [p for p in box.old_pages if p not in box.pages]
+        if old:
+            state['earlier_pages'] = [{'id': p.pk, 'sent': timezone.localtime(p.created_at, quota.MSK).strftime('%d.%m %H:%M')}
+                                      for p in old]
+        words = 'Состояние сервера (не слова ученика):\n%s\n\nУченик пишет:\n%s' % (
+            json.dumps(state, ensure_ascii=False), self.text)
+        last = [{'type': 'text', 'text': words}] + files.parts(box.pages) if box.pages else words
         return ([{'role': 'system', 'content': prompts.AGENT}]
                 + [{'role': role, 'content': text} for role, text in past]
-                + [{'role': 'user', 'content': 'Состояние сервера (не слова ученика):\n%s\n\nУченик пишет:\n%s' % (
-                    json.dumps(state, ensure_ascii=False), self.text)}])
+                + [{'role': 'user', 'content': last}])

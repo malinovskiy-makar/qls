@@ -81,6 +81,8 @@ def api_assistant_stream(request):
         return JsonResponse({'error': 'Нет ключа реплики.'}, status=400)
     try:
         turn = agent.open_turn(request.user, data, surface, problem=problem, attempt=attempt)
+    except service.Missing as exc:
+        return JsonResponse({'error': str(exc)}, status=404)
     except service.KeyConflict as exc:
         return JsonResponse({'error': str(exc)}, status=409)
     except service.BadRequest as exc:

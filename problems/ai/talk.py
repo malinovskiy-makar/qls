@@ -17,6 +17,9 @@ import threading
 
 #: Сколько токенов даёт один знак в худшем случае (кириллица, формулы), как в meter.py.
 TOKENS_PER_CHAR = 0.6
+#: Верхняя оценка одной картинки до 1600 px, в знаках: 1600×1600 точек кусочками 28×28 это
+#: 3 265 токенов. Точной формулы для GLM-5.4 в документации нет, сверить на живом замере.
+IMAGE_CHARS = 5500
 
 
 class Collector(object):
@@ -49,11 +52,12 @@ class Collector(object):
 
 
 def chars_of(messages, tools=None):
-    """Длина запроса в знаках: сообщения и описания инструментов, картинки не считаются."""
+    """Длина запроса в знаках: сообщения, описания инструментов и картинки по верхней оценке."""
     total = len(json.dumps(tools, ensure_ascii=False)) if tools else 0
     for m in messages:
         content = m.get('content')
         if isinstance(content, list):
+            total += IMAGE_CHARS * sum(part.get('type') == 'image_url' for part in content)
             content = ' '.join(part.get('text') or '' for part in content)
         total += len(content or '') + len(m.get('reasoning_content') or '')
         if m.get('tool_calls'):

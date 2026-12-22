@@ -108,6 +108,10 @@ SAFE_REPLAY = ('lore', 'site', 'privacy', 'refuse', 'tour', 'tour_ask', 'tour_ov
                'version', 'clarify')
 
 
+class Missing(Exception):
+    """Файла в этом разговоре нет: чужой и несуществующий неразличимы."""
+
+
 class BadRequest(Exception):
     pass
 
@@ -424,7 +428,7 @@ def _envelope(row):
     env = row.envelope or {}
     out = {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
                                          ('evidence_ids', []), ('clarify', None),
-                                         ('tasks', []), ('choices', None),
+                                         ('tasks', []), ('choices', None), ('files', []), ('reading', None),
                                          ('demo', False), ('engine', ''))}
     if env.get('diagnostic') and getattr(row.user, 'is_staff', False):
         # Служебная диагностика заглушки: только сотруднику и только отдельным полем.
@@ -772,6 +776,20 @@ def auto_title(text):
     return cut.rstrip(' ,.;:-') + '\u2026'
 
 
+def row_kind(row):
+    """О чём была реплика, для подписи разговора: работа, подборка, олимпиады, теория или ''."""
+    env, mode = row.envelope or {}, row.effective_mode
+    if env.get('files'):
+        return 'work'
+    if env.get('tasks') or mode == 'find':
+        return 'tasks'
+    if mode in ('lore', 'olympiad', 'source', 'web') or 'olympiad_facts' in (env.get('used') or []):
+        return 'olymp'
+    if mode in ('explain', 'theory') or 'search_knowledge' in (env.get('used') or []):
+        return 'theory'
+    return ''
+
+
 def _touch_thread(row):
     """Строка разговора для списка истории: создать или освежить после каждой реплики."""
     from problems.models_platform import AssistantThread
@@ -783,10 +801,12 @@ def _touch_thread(row):
         obj, created = AssistantThread.objects.get_or_create(
             user=row.user, thread=row.thread,
             defaults={'title': auto_title(row.user_text), 'surface': row.surface,
-                      'problem_id': row.problem_id, 'updated_at': now})
+                      'problem_id': row.problem_id, 'kind': row_kind(row), 'updated_at': now})
         if created:
             return
         fields = {'updated_at': now}
+        if row_kind(row) and not obj.kind:
+            fields['kind'] = row_kind(row)
         if row.problem_id:
             fields['problem_id'] = row.problem_id
         if obj.title_auto and not obj.title:

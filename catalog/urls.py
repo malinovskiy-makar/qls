@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import chat_files, views, views_assistant, views_assistant_threads
+from . import chat_files, views, views_assistant, views_assistant_files, views_assistant_threads
 
 app_name = 'catalog'
 
@@ -37,6 +37,10 @@ urlpatterns = [
     path('api/assistant/fragment/check/',       views_assistant.api_fragment_check, name='assistant_fragment_check'),
     path('api/assistant/threads/',              views_assistant_threads.api_threads, name='assistant_threads'),
     path('api/assistant/threads/<str:thread_id>/', views_assistant_threads.api_thread, name='assistant_thread'),
+    path('api/assistant/files/',                views_assistant_files.api_files, name='assistant_files'),
+    path('api/assistant/files/link/',           views_assistant_files.api_photo_link, name='assistant_photo_link'),
+    path('api/assistant/files/<int:pk>/delete/', views_assistant_files.api_file_delete, name='assistant_file_delete'),
+    path('api/assistant/rate/',                 views_assistant_files.api_rate, name='assistant_rate'),
     path('api/assistant/quota/',                views_assistant_threads.api_quota, name='assistant_quota'),
     path('api/chat/',                           views.api_chat,           name='api_chat'),
     # Фото или PDF решения к реплике чата: только вход, 10 файлов в сутки.

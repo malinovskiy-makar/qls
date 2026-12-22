@@ -1411,7 +1411,7 @@ def api_chat_history(request, problem_id):
 
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'login'}, status=401)
-    turns = (ChatTurn.objects.filter(user=request.user, problem_id=problem_id, error='')
+    turns = (ChatTurn.objects.filter(user=request.user, problem_id=problem_id, error='', replaced=False)
              .exclude(reply='').prefetch_related('attachments'))
     since = (ProblemProgress.objects.filter(user=request.user, problem_id=problem_id)
              .values_list('reset_at', flat=True).first())

@@ -74,7 +74,9 @@ class _Agent(_Base):
                 for m in self.rounds[n][0] if m['role'] == 'tool']
 
     def state(self, n=-1):
-        text = [m['content'] for m in self.rounds[n][0] if m['role'] == 'user' and 'Ученик пишет' in m['content']][-1]
+        said = [m['content'] for m in self.rounds[n][0] if m['role'] == 'user']
+        said = [c[0]['text'] if isinstance(c, list) else c for c in said]   # с картинками текст идёт первым
+        text = [c for c in said if 'Ученик пишет' in c][-1]
         return json.loads(text.split('\n', 1)[1].split('\n\nУченик пишет')[0])
 
 

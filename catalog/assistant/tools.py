@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import calc, context, finder, guard, knowledge, library, policy, quota, site, web
+from . import calc, context, files, finder, guard, knowledge, library, policy, quota, site, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 4
@@ -87,6 +87,15 @@ SPECS = {s['function']['name']: s for s in (
         'question': _s('Вопрос'), 'options': _l('2–4 коротких варианта ответа ученика')}, ['question', 'options']),
     _fn('think_harder', 'Вызови до ответа, если проверяешь ход ученика, разбираешь спор или решаешь задачу целиком.', {
         'kind': _s('Что делаешь', enum=['check', 'dispute', 'solve'])}, ['kind']),
+    _fn('confirm_reading', 'Показать ученику, как ты прочитал главное или спорное место его листа, с кнопками «Верно» '
+        'и «Исправить». Обязательно до поиска ошибки в рукописи. После него ход заканчивается.', {
+            'page': _i('Номер страницы, с единицы'),
+            'top': _i('Где начинается место: процент высоты страницы сверху'),
+            'bottom': _i('Где оно кончается: процент высоты страницы'),
+            'text': _s('Две–четыре строки дословно, как написано, с ошибками. Формулы в $...$, каждая строка отдельно')},
+        ['page', 'top', 'bottom', 'text']),
+    _fn('open_files', 'Снова посмотреть страницы, которые ученик присылал раньше в этом разговоре.', {
+        'ids': _l('Номера из earlier_pages', 'integer')}, ['ids']),
 )}
 
 #: Человеческий статус, пока инструмент работает.
@@ -94,7 +103,8 @@ STATUS = {'search_tasks': 'Ищу задачи', 'get_task': 'Читаю усл�
           'search_knowledge': 'Смотрю в базе знаний', 'olympiad_facts': 'Сверяюсь с календарём олимпиад',
           'web_search': 'Ищу в интернете', 'calculate': 'Считаю', 'site_links': 'Ищу раздел сайта',
           'task_solution': 'Открываю авторское решение', 'ask_choice': 'Уточняю',
-          'think_harder': 'Разбираю внимательно'}
+          'think_harder': 'Разбираю внимательно', 'confirm_reading': 'Читаю страницу',
+          'open_files': 'Открываю твои страницы'}
 
 _CLOSED = ('Закрыто от ученика: сверяйся с этими числами сам, но не называй их и не намекай, что они у тебя есть. '
            'Не согласен с ними: скажи, в каком шаге расхождение, эталон не переписывай.')
@@ -125,7 +135,7 @@ class Toolbox:
     """Инструменты одного хода: права, память вызовов и всё, что пойдёт на экран."""
 
     def __init__(self, *, user, turn, text, explicit='', problem=None, homework=lambda p: False,
-                 attempt='', shown=(), past_sources=(), mode='talk'):
+                 attempt='', shown=(), past_sources=(), mode='talk', pages=(), old_pages=(), reading=''):
         self.user, self.turn, self.text = user, turn, text
         self.problem, self.homework, self.attempt = problem, homework, attempt
         self.solve_asked = full_asked(text, explicit)
@@ -139,6 +149,9 @@ class Toolbox:
         self.searches = self.reads = 0
         self.cost = Decimal('0')
         self._memo, self._found = {}, {}
+        # Листы перед моделью, прежние листы разговора, открытые сейчас и показанное чтение.
+        self.pages, self.old_pages, self.opened = list(pages), list(old_pages), []
+        self.read_ok, self.reading = bool(reading), None
         for s in past_sources:
             self._source(s['title'], s['url'], s.get('status', ''), s.get('checked_at'), old=True)
 
@@ -162,6 +175,10 @@ class Toolbox:
             off.add('search_knowledge')
         if not self.solve_asked:
             off.add('task_solution')
+        if not self.pages:
+            off.add('confirm_reading')
+        if not [p for p in self.old_pages if p not in self.pages]:
+            off.add('open_files')
         return [spec for name, spec in SPECS.items() if name not in off]
 
     def status(self, name, args):
@@ -425,8 +442,31 @@ class Toolbox:
         self.events.append(('choices', self.choices))
         return {'asked': True}
 
+    def _confirm_reading(self, a):
+        text = '\n'.join(line.strip() for line in str(a['text']).splitlines() if line.strip())[:1200]
+        page = int(a['page'])
+        if not text or not 1 <= page <= len(self.pages):
+            raise Denied('Нужны прочитанные строки и номер страницы от 1 до %d.' % len(self.pages))
+        top, bottom = (max(0, min(100, int(a[k]))) for k in ('top', 'bottom'))
+        if bottom - top < 5:            # место названо неточно: показываем страницу целиком
+            top, bottom = 0, 100
+        self.reading = {'text': text, 'page': page, 'top': top, 'bottom': bottom,
+                        'file': files.card(self.pages[page - 1])}
+        self.events.append(('reading', self.reading))
+        return {'asked': True}
+
+    def _open_files(self, a):
+        known = {p.pk: p for p in self.old_pages}
+        found = [known[int(i)] for i in a['ids'][:files.WORK_MAX] if int(i) in known]
+        if not found:
+            raise Denied('Таких страниц в этом разговоре нет.')
+        self.opened = found
+        return {'opened': len(found), 'note': 'Страницы придут следующим сообщением.'}
+
     def _think_harder(self, a):
         kind = a['kind'] if a['kind'] in quota.HEAVY else 'check'
+        if kind == 'check' and self.pages and not self.read_ok:
+            raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
 

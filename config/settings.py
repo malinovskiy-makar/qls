@@ -1139,6 +1139,9 @@ ASSISTANT_SOURCE_CHECK = os.environ.get('ASSISTANT_SOURCE_CHECK', '0').strip() =
 # (сверено 20.12.2026). Пусто или 0 — цена неизвестна, поиск не вызывается.
 ASSISTANT_WEB = os.environ.get('ASSISTANT_WEB', '0').strip() == '1'
 ASSISTANT_WEB_PRICE_USD = os.environ.get('ASSISTANT_WEB_PRICE_USD', '0.01').strip()
+# Фото, скриншоты и PDF ученика в новом движке (catalog/assistant/files.py). Работает только при
+# ASSISTANT_ENGINE=agent; 0 — скрепки на экране нет, загрузка отвечает 404.
+ASSISTANT_MEDIA = os.environ.get('ASSISTANT_MEDIA', '1').strip() == '1'
 ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
 ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
 ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()

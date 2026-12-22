@@ -1,0 +1,19 @@
+/* Страница съёмки с телефона (assistant_photo.html). Цвета из templates/_tokens.html. */
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 var(--font-ui)}
+[hidden]{display:none!important}
+.ph{max-width:480px;margin:0 auto;padding:28px 18px calc(28px + env(safe-area-inset-bottom))}
+.ph h1{margin:0 0 10px;font:700 24px/1.25 var(--font-display)}
+.ph p{margin:0 0 18px;color:var(--text2)}
+.ph-list{display:flex;flex-direction:column;gap:10px;margin:0 0 12px;padding:0;list-style:none}
+.ph-list:empty{margin:0}
+.ph-list li{display:flex;gap:14px;align-items:center;padding:10px;border:1px solid var(--border-soft);border-radius:16px;background:var(--surface)}
+.ph-list img{width:64px;height:84px;object-fit:cover;border:1px solid var(--border-soft);border-radius:8px}
+.ph-list span{flex:1;font-weight:600}
+.ph-list button{width:44px;height:44px;border:0;border-radius:12px;background:none;color:var(--text2);font:24px/1 var(--font-ui)}
+.ph-add{display:flex;align-items:center;justify-content:center;min-height:52px;margin-bottom:12px;border:1px dashed var(--border);border-radius:14px;font-weight:600;cursor:pointer}
+.ph-add input{position:absolute;width:1px;height:1px;opacity:0}
+.ph-add:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.ph .ph-err{margin:0 0 12px;padding:10px 14px;border-radius:12px;background:var(--error-tint);color:var(--error-ink)}
+.ph button[type=submit]{width:100%;min-height:52px;border:0;border-radius:14px;background:var(--brand-amber);color:var(--brand-amber-ink);font:700 16px/1.2 var(--font-display)}
+.ph button[type=submit]:disabled{opacity:.5}

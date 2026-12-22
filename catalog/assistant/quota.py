@@ -5,7 +5,8 @@
 отказы, тур и технический сбой квоту не тратят. Сутки и месяц по Москве.
 
 Распознавание фото (`kind='vision'`) отмечает `note()`: строка журнала с режимом
-`vision`, она идёт в свои лимиты фото и в тяжёлые.
+`vision`, она идёт в свои лимиты фото и в тяжёлые. В новом движке фото это реплика, с которой
+впервые ушли страницы (`ChatTurn.attachment`): одна работа до десяти страниц — одно фото.
 """
 from contextlib import contextmanager
 from datetime import timedelta
@@ -36,6 +37,9 @@ HEAVY_TEXT = ('Полные разборы и проверки на сегодн
 VISION_DAY_TEXT = ('Фото на сегодня уже распознано, следующее можно прислать после 00:00 по '
                    'Москве. Перепиши строку текстом.')
 VISION_MONTH_TEXT = 'Распознавание фото на этот месяц закончилось. Перепиши строку текстом.'
+PHOTO_DAY_TEXT = ('Работа с фото на сегодня уже была, следующую можно прислать после 00:00 по Москве. '
+                  'Вопросы текстом работают.')
+PHOTO_MONTH_TEXT = 'Работы с фото на этот месяц закончились. Вопросы текстом работают.'
 MINUTE_TEXT = 'Слишком много вопросов подряд. Подожди минуту и спроси снова.'
 BUSY_TEXT = 'Ещё готовлю ответ на прошлый вопрос. Дождись его и спроси снова.'
 
@@ -88,12 +92,13 @@ def used(user, now=None):
                                     effective_mode__in=COUNTED + (VISION,))
             .exclude(provider='fake').filter(created_at__gte=min(month, now - timedelta(minutes=1))))
     text = Q(effective_mode__in=COUNTED)
+    photo = Q(effective_mode=VISION) | Q(attachment__isnull=False)
     return rows.aggregate(
         day=Count('pk', filter=text & Q(created_at__gte=day)),
         month=Count('pk', filter=text & Q(created_at__gte=month)),
         heavy=Count('pk', filter=Q(effective_mode__in=HEAVY + (VISION,), created_at__gte=day)),
-        vision_day=Count('pk', filter=Q(effective_mode=VISION, created_at__gte=day)),
-        vision_month=Count('pk', filter=Q(effective_mode=VISION, created_at__gte=month)),
+        vision_day=Count('pk', filter=photo & Q(created_at__gte=day)),
+        vision_month=Count('pk', filter=photo & Q(created_at__gte=month)),
         minute=Count('pk', filter=Q(created_at__gte=now - timedelta(minutes=1))))
 
 
@@ -106,8 +111,9 @@ def state(user, pending=None, now=None):
         got['day'] += 0 if vision else 1
         got['month'] += 0 if vision else 1
         got['heavy'] += 1 if (vision or pending.effective_mode in HEAVY) else 0
-        got['vision_day'] += 1 if vision else 0
-        got['vision_month'] += 1 if vision else 0
+        photo = 1 if vision or pending.attachment_id else 0
+        got['vision_day'] += photo
+        got['vision_month'] += photo
     left = {k: max(0, lim[k] - got[k]) for k in lim}
     # Число на экране одно (22.12.2026): сколько ещё ответов человек получит сегодня. Общий
     # суточный предел сайта на ИИ и месяц могут кончиться раньше дневного лимита помощника.
@@ -120,8 +126,11 @@ def state(user, pending=None, now=None):
             'vision_day_left': left['vision_day'], 'vision_month_left': left['vision_month']}
 
 
-def check(user, kind='text', mode=''):
-    """Можно ли звать модель сейчас. Нет — `Limited` с текстом для ученика."""
+def check(user, kind='text', mode='', photo=False):
+    """Можно ли звать модель сейчас. Нет — `Limited` с текстом для ученика.
+
+    `photo` — с репликой впервые идут страницы (новый движок).
+    """
     lim = limits()
     got = used(user)
     if got['minute'] >= lim['minute']:
@@ -140,6 +149,10 @@ def check(user, kind='text', mode=''):
         raise Limited(DAY_TEXT, 'day')
     if mode in HEAVY and got['heavy'] >= lim['heavy']:
         raise Limited(HEAVY_TEXT, 'heavy')
+    if photo and got['vision_month'] >= lim['vision_month']:
+        raise Limited(PHOTO_MONTH_TEXT, 'vision_month')
+    if photo and got['vision_day'] >= lim['vision_day']:
+        raise Limited(PHOTO_DAY_TEXT, 'vision_day')
 
 
 def note(user, kind=VISION, provider='', model='', error=''):
