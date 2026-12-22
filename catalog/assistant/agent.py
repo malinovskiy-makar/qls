@@ -49,6 +49,7 @@ EMPTY_TEXT = 'Ответ не получился. Попробуй ещё раз
 SLOW_TEXT = 'Ответ занял слишком много времени. Попробуй ещё раз: запрос не потрачен.'
 CUT_NOTE = 'Ответ оборвался по времени. Напиши «дальше», и я продолжу.'
 BROKEN_NOTE = 'Связь оборвалась, это не весь ответ. Запрос не потрачен.'
+OWN_NOTE = 'Решаем по твоему условию, не по карточке. Напиши «вернёмся к карточке», и перейдём к ней.'
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
 
 
@@ -243,6 +244,10 @@ class Turn:
         self.env.update(tasks=box.tasks, actions=box.actions, choices=box.choices, reading=box.reading,
                         used=sorted({name for name, _ in box._memo}),
                         sources=[s for s in box.sources if s['n'] in self.gate.cited])
+        if self.problem is not None and (box.own or 'own_condition' in self.env['used']):
+            self.env['own'] = box.own
+            if box.own:
+                self.env['notes'].append(OWN_NOTE)
 
     def _take_pages(self):
         """Привязать страницы к реплике. `attachment` ставим, только если работа идёт впервые: по нему
@@ -317,7 +322,8 @@ class Turn:
             user=self.user, turn=row, text=self.text, explicit=self.explicit, problem=self.problem,
             homework=lambda p: service._homework(self.user, p), attempt=self.attempt, shown=self._shown(),
             past_sources=self._past_sources(), mode=mode, pages=self.pages or self._pages_in_work(),
-            old_pages=self._old_pages(), reading=self.reading)
+            old_pages=self._old_pages(), reading=self.reading, own=self._own(),
+            said='. '.join(self._rows().values_list('user_text', flat=True)[:200]))
         if mode in quota.HEAVY:
             box.effort = 'high'
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
@@ -538,6 +544,16 @@ class Turn:
             out += [('assistant', old.reply), ('user', old.user_text)]
         return list(reversed(out))
 
+    def _own(self):
+        """Решает ли ученик эту задачу по своему условию. Храним только отметку, без его слов: старше
+        шести сообщений они в модель не уходят, тогда она просит прислать условие ещё раз."""
+        if self.problem is None:
+            return False
+        for env in self._rows().filter(problem=self.problem).values_list('envelope', flat=True)[:40]:
+            if 'own' in (env or {}):
+                return bool(env['own'])
+        return False
+
     def _shown(self):
         """Показанные карточки: последняя подборка первой, дальше более ранние."""
         out, seen = [], set()
@@ -573,6 +589,8 @@ class Turn:
             older = [t['id'] for t in box.shown if t not in last][:30]
             if older:
                 state['shown_before'] = older
+        if box.own:
+            state['own_condition'] = tools._OWN
         if box.sources:
             state['previous_answer_sources'] = [{'n': s['n'], 'title': s['title'], 'host': s['host'],
                                                  'checked_at': s['checked_at']} for s in box.sources]

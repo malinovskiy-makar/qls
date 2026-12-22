@@ -232,6 +232,13 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
     shown = shown or {}
     if shown:
         qs = qs.exclude(pk__in=list(shown))
+    levels = [lv for lv in shown.values() if lv is not None]
+    edge = None
+    if levels and req['order'] in ('easy', 'hard'):
+        # Относительно показанного: строго легче самой лёгкой или сложнее самой сложной. Условие стоит
+        # в запросе, до среза: единственная пятёрка под номером 402 иначе не находилась.
+        edge = min(levels) if req['order'] == 'easy' else max(levels)
+        wider, qs = qs, qs.filter(**{'difficulty__lt' if req['order'] == 'easy' else 'difficulty__gt': edge})
     topic_names = [V2_TOPIC_NAMES[n] for n in req['topics'] if n in V2_TOPIC_NAMES]
     current_topics = []
     similar_ids = []
@@ -253,7 +260,7 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
     if not (similar_ids or topic_names or current_topics or terms):
         if not req.get('broad'):
             return [], req, notes
-        cond = Q()
+        cond = ~Q(topics__name=V2_TOPIC_NAMES[29])       # «Другое» без просьбы не предлагаем
     # Точные условия — в запросе ДО среза (ревью 20.12.2026): иначе order_by(pk)[:400]
     # терял №401 с нужным признаком. Допуск и видимость по-прежнему из base_queryset.
     exact = qs.filter(cond)
@@ -268,9 +275,25 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
     for stem in terms:
         hits = hits + Case(When(_text_q(stem), then=Value(1)), default=Value(0),
                            output_field=IntegerField())
-    rows = list(exact.distinct().annotate(hits=hits).prefetch_related('topics')
-                .only('pk', 'title', 'statement', 'difficulty')
-                .order_by('-hits', '?' if req.get('broad') and not terms else 'pk')[:400])
+    marked = _marked(req)
+    if req.get('broad') and marked is not None and exact.filter(pk__in=marked.values('problem')).exists():
+        # Отметка есть хотя бы у одной: берём только такие, остальные под видом нужного этапа не идут.
+        exact = exact.filter(pk__in=marked.values('problem'))
+        if exact.distinct().count() < want:
+            notes.append('С такой отметкой об олимпиаде, этапе или классе в каталоге больше нет.')
+    ranked = (exact.distinct().annotate(hits=hits).prefetch_related('topics')
+              .only('pk', 'title', 'statement', 'difficulty')
+              .order_by('-hits', '?' if req.get('broad') and not terms else 'pk'))
+    if req['order'] == 'ladder':
+        # Лесенке нужен каждый уровень: общий срез занимали одни лёгкие.
+        rows = [p for level in (1, 2, 3, 4, 5, None) for p in
+                (ranked.filter(difficulty=level) if level else ranked.filter(difficulty__isnull=True))[:80]]
+    else:
+        rows = list(ranked[:400])
+    if not rows and edge is not None and wider.filter(cond).exists():
+        notes.append('%s, чем уже показанные, по этой теме в открытом каталоге нет.'
+                     % ('Задач легче' if req['order'] == 'easy' else 'Задач сложнее'))
+        return [], req, notes
     if not rows:
         if req['must'] or req['avoid']:
             notes.append(relax_note(req))
@@ -282,18 +305,8 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
             user=user, problem__in=[r.pk for r in rows],
             status__in=('solved_self', 'solved_hint')).values_list('problem_id', flat=True))
     source_hit = set()
-    if req['grade'] or req['stage'] or req['olympiad']:
-        from problems.models import SourceReference
-        refs = SourceReference.objects.filter(problem__in=[r.pk for r in rows])
-        if req['grade']:
-            refs = refs.filter(grade__contains=req['grade'])
-        if req['stage']:
-            refs = refs.filter(Q(stage__icontains=req['stage']) |
-                               Q(stage__icontains=req['stage'].capitalize()))
-        if req['olympiad']:
-            refs = refs.filter(Q(source__name__icontains=req['olympiad']) |
-                               Q(source__name__icontains=req['olympiad'].lower()))
-        source_hit = set(refs.values_list('problem_id', flat=True))
+    if marked is not None:
+        source_hit = set(marked.filter(problem__in=[r.pk for r in rows]).values_list('problem_id', flat=True))
     scored = []
     for p in rows:
         body = ((p.title or '') + ' ' + (p.statement or '')).lower()
@@ -312,16 +325,6 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
             base = (current.difficulty if current is not None and current.difficulty else 3)
             score += 2 if level is not None and level > base else -1
         scored.append({'p': p, 'score': score, 'must': has_must, 'solved': p.pk in solved})
-    levels = [lv for lv in shown.values() if lv is not None]
-    if levels and req['order'] in ('easy', 'hard'):
-        # Относительно показанного: строго легче самой лёгкой или сложнее самой сложной.
-        edge = min(levels) if req['order'] == 'easy' else max(levels)
-        scored = [s for s in scored if s['p'].difficulty is not None and
-                  (s['p'].difficulty < edge if req['order'] == 'easy' else s['p'].difficulty > edge)]
-        if not scored:
-            notes.append('%s, чем уже показанные, по этой теме в открытом каталоге нет.'
-                         % ('Задач легче' if req['order'] == 'easy' else 'Задач сложнее'))
-            return [], req, notes
     if req['must'] or req['avoid']:
         # Ближайшее под видом точного не выдаём: нет совпадений — так и говорим.
         scored = [s for s in scored if s['must']]
@@ -341,11 +344,14 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
             cut -= 1
         # Решённые по-прежнему в конце: порог считается по всем, порядок пула не меняется.
         pool = [s for s in pool if s['score'] >= cut]
-    chosen = pool[:max(want * 3, want)]
-    if req['order']:
-        chosen = sorted(chosen, key=_difficulty_key(req['order'], None))
-        if req['order'] == 'ladder':
-            chosen = _spread(chosen, want)
+    if req['order'] == 'ladder':
+        # По лучшей задаче каждого уровня, решённые только для добора.
+        chosen = _spread([s for s in pool if not s['solved']], want)
+        chosen += _spread([s for s in pool if s['solved']], want - len(chosen))
+    else:
+        chosen = pool[:max(want * 3, want)]
+        if req['order']:
+            chosen = sorted(chosen, key=_difficulty_key(req['order'], None))
     chosen = chosen[:want]
     if minutes:
         chosen = _fit(chosen, minutes)
@@ -362,6 +368,23 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
         if len(chosen) - unknown < 2:
             req = dict(req, order='')
     return [c['p'] for c in chosen], req, notes
+
+
+def _marked(req):
+    """Привязки, где названные олимпиада, этап и класс стоят вместе, или None, если их не называли."""
+    from problems.models import SourceReference
+
+    if not (req['grade'] or req['stage'] or req['olympiad']):
+        return None
+    refs = SourceReference.objects.all()
+    if req['grade']:
+        refs = refs.filter(grade__contains=req['grade'])
+    if req['stage']:
+        refs = refs.filter(Q(stage__icontains=req['stage']) | Q(stage__icontains=req['stage'].capitalize()))
+    if req['olympiad']:
+        refs = refs.filter(Q(source__name__icontains=req['olympiad']) |
+                           Q(source__name__icontains=req['olympiad'].lower()))
+    return refs
 
 
 def _text_q(stem):

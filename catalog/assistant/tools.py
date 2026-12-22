@@ -82,7 +82,11 @@ SPECS = {s['function']['name']: s for s in (
             '%s — %s' % (key, note) for key, _, _, _, note in site.SECTIONS),
             'items': {'type': 'string', 'enum': [row[0] for row in site.SECTIONS]}}}, ['keys']),
     _fn('task_solution', 'Авторское решение и ответ задачи. Только когда ученик прямо просит полный разбор.', {
-        'id': _i('Номер задачи')}, ['id']),
+        'id': _i('Номер задачи'),
+        'part': _s('Метка пункта, если просят разобрать один пункт: а, б, 2')}, ['id']),
+    _fn('own_condition', 'Ученик решает по своему листку или поправил условие открытой задачи: вызови сразу, до ответа. '
+        'Вернулся к условию карточки: вызови с on=false.', {
+            'on': {'type': 'boolean', 'description': 'true: решаем по условию ученика'}}, ['on']),
     _fn('ask_choice', 'Задать один уточняющий вопрос с вариантами-кнопками. После него ход заканчивается.', {
         'question': _s('Вопрос'), 'options': _l('2–4 коротких варианта ответа ученика')}, ['question', 'options']),
     _fn('think_harder', 'Вызови до ответа, если проверяешь ход ученика, разбираешь спор или решаешь задачу целиком.', {
@@ -104,15 +108,43 @@ STATUS = {'search_tasks': 'Ищу задачи', 'get_task': 'Читаю усл�
           'web_search': 'Ищу в интернете', 'calculate': 'Считаю', 'site_links': 'Ищу раздел сайта',
           'task_solution': 'Открываю авторское решение', 'ask_choice': 'Уточняю',
           'think_harder': 'Разбираю внимательно', 'confirm_reading': 'Читаю страницу',
-          'open_files': 'Открываю твои страницы'}
+          'open_files': 'Открываю твои страницы', 'own_condition': 'Сверяю условие'}
 
 _CLOSED = ('Закрыто от ученика: сверяйся с этими числами сам, но не называй их и не намекай, что они у тебя есть. '
            'Не согласен с ними: скажи, в каком шаге расхождение, эталон не переписывай.')
+_OWN = ('Ученик решает по своему условию: авторский ответ и решение карточки к нему не относятся, бери числа и формулы '
+        'только из слов ученика и решай сам. Его условия в сообщениях выше уже нет: попроси прислать ещё раз, из карточки не бери.')
 _REFUSED = {'host': 'Этот адрес открывать нельзя: только страницы из выдачи, официальные сайты и ссылка ученика.',
             'scheme': 'Открываю только https.', 'private': 'Этот адрес открывать нельзя.',
             'type': 'Это не страница и не PDF.', 'size': 'Страница слишком большая.',
             'budget': 'Деньги на поиск в этом месяце закончились.', 'timeout': 'Сайт не ответил вовремя.'}
 
+
+# Право на авторский разбор читаем по частям фразы: в одной и той же части должны стоять просьба и
+# слово о целом решении, а упоминание («разбор у меня уже есть», «почему ты дал решение») права не даёт.
+_ASK = re.compile(r'\b(?:да(?:й|йте|вай|вайте)|покажи\w*|показ(?:ать|ывай)|кинь|скинь|пришли|напиши\w*|реши(?:те)?|решил|решать|разбери\w*|'
+                  r'разобрать|распиши\w*|объясни\w*|можешь|можно|хочу|хотел\w*|нуж(?:ен|на|но|ны)|открой\w*|сдаюсь)\b', re.I)
+_WHOLE = re.compile(r'\bполн\w+\s+(?:\w+\s+)?(?:решени|разбор|ход)|\b(?:решени|разбор)\w*\s+(?:\w+\s+){0,2}?(?:полностью|целиком|вс(?:ей|его)\b|от\s)|'
+                    r'\bвс[её]\s+решени|(?:\bреш|разбер|разобр|распи[сш]|покаж|напиш|объясни)\w*[^.!?]{0,40}?(?:полностью|целиком|до конца|от начала)|'
+                    r'(?:полностью|целиком|до конца)[^.!?]{0,30}?(?:реш|разобр|разбер)', re.I)
+_MENTION = re.compile(
+    r'^\W*(?:а\s+)?(?:почему|зачем|когда|за что|сколько|что\s+(?:делает|будет|значит)|(?:нужно|надо|обязательно)\s+ли)\b|'
+    r'\bесли\b|\bпотом\s+попрошу|\bзначит\b|\bпочему\b[^.!?]{0,12}\bты\b|\bэто\s+(?:\w+\s+)?(?:кнопк|надпис|сообщени|цитат)|'
+    r'\bу\s+меня\b[^.!?]{0,30}?\b(?:есть|разбор|решени)|\b(?:есть|видел\w*|знаю|прочитал\w*|написал\w*|показал\w*)\s+(?:\w+\s+){0,3}?(?:решени|разбор)|'
+    r'\b(?:решени|разбор)\w*\s+(?:\w+\s+){0,2}?(?:есть|видел\w*|знаю|прочитал\w*)|'
+    r'\b(?:решени|разбор)\w*[^.!?]{0,25}?\bне\s+(?:нуж|над|присыла|показыва)|\bне\s+(?:надо|нужно|показывай|решай|разбирай|расписывай|присылай|хочу)\b|'
+    r'\bбез\s+(?:\w+\s+)?(?:решени|разбор)|\bтолько\b(?!\s+(?:полн|вс|ответ|пункт|част|[а-е]\b|\d))|'
+    r'\bсамостоятельн|(?<!пробовал )(?<!пробовала )(?<!пытался )(?<!решал )\bсам[аи]?\b(?!\s+(?:\w+\s+)?не\b)|\bя\s+(?:\w+\s+)?(?:решаю|разбираю|расписываю|дорешаю)', re.I)
+#: «Полное решение» само по себе — предмет разговора, а не просьба: просьбой его делает глагол рядом
+#: или то, что больше в этой части фразы ничего нет.
+_NOUN = re.compile(r'\b(?:полн|готов|эталонн|образцов|пошагов)\w*\s+(?:решени|разбор)\w*|\bрешени\w*\s+(?:полностью|целиком)|\bот начала до конца\b', re.I)
+_ONLY_NOUN = re.compile(r'^\W*(?:(?:а|ну|и|теперь|уже|тогда|вс[её][- ]?таки|мне|ладно|можно)\W+)*(?:полн|готов)\w*\s+(?:решени|разбор)\w*'
+                        r'(?:\W+(?:пожалуйста|плиз|целиком|задачи|пункта(?:\W+[а-я\d])?|этой|вс(?:ей|его)|перв\w+|втор\w+|треть\w+))*\W*$', re.I)
+_GIVE = re.compile(r'\b(?:решени|разбор)\w*\s+(?:дай|покажи|скинь)\b|\b(?:давай|показывай|показать|кинь|покажи|дай|открывай)\s+(?:мне\s+|уже\s+)?(?:решени|разбор|ответ\b)\w*(?!\s+(?:провер|обсуд|посмотр|сравн))', re.I)
+_LABEL = re.compile(r'\bэто\s+(?:\w+\s+)?(?:кнопк|надпис|сообщени|цитат)', re.I)
+_MINE = re.compile(r'\bмо(?:[йюеё]|ём|ей|его)\b|\bпровер\w*\s+(?:\w+\s+){0,2}?(?:решени|разбор)', re.I)
+_DIRECT = re.compile(r'\b(?:дай|покажи|реши|разбери|распиши|напиши)\s+(?:\w+\s+){0,2}?(?:полн|целиком|вс[её]\b|от начала)', re.I)
+_BIT = re.compile(r'\b(?:распиши|объясни|разбери)\w*\s*,?\s+(?:мне\s+)?(?:смысл|обозначени|термин|что\b|(?:перв\w*\s+)?(?:переход|строк|шаг|действи|формул))', re.I)
 
 #: «Разбери вторую», «теперь полностью» — тоже прямая просьба о полном разборе. «Разбери мой ход» — нет.
 _FULL = re.compile(r'\bразбери(?:те)?\b(?!\s+(?:\w+\s+)?(?:мо[йюеё]\w*|ошибк\w*|ход\b|шаг\w*|услови\w*))|'
@@ -121,10 +153,29 @@ _FULL = re.compile(r'\bразбери(?:те)?\b(?!\s+(?:\w+\s+)?(?:мо[йюе�
 
 def full_asked(text, explicit=''):
     """Ученик прямо просит полный разбор. Это правило прав: оно открывает авторское решение."""
-    if policy.solve_allowed(text, explicit):
-        return True
-    return bool(_FULL.search(text or '') and not policy.NO_SOLUTION_ASK.search(text)
-                and not policy.NEGATION.search(text) and not explicit)
+    if explicit:
+        return explicit == 'solve'
+    text = text or ''
+    # Слова в кавычках ученик называет, а не просит; фраза целиком в кавычках остаётся просьбой.
+    bare = re.sub(r'«[^»]*»|"[^"]*"', ' ', text)
+    text = bare if re.search(r'\w', bare) else text
+    asked = False
+    for part in re.split(r'[.!?;\n]+|\s—\s', text):
+        if _BIT.search(part) or (_MINE.search(part) and not _DIRECT.search(part)):
+            continue
+        said = (policy.solve_allowed(_NOUN.sub(' ', part)) or (_ASK.search(part) and _WHOLE.search(part))
+                or _ONLY_NOUN.search(part) or _GIVE.search(part)
+                or (_FULL.search(part) and not policy.NO_SOLUTION_ASK.search(part)))
+        if _MENTION.search(part) or policy.NEGATION.search(part):
+            if said or _WHOLE.search(part) or _LABEL.search(part):
+                asked = False        # «Реши полностью» — это надпись на кнопке; «…, разбор не нужен»
+            continue
+        asked = asked or bool(said)
+    return asked
+
+
+def _label(value):
+    return re.sub(r'[\W_]+', '', str(value or '').lower()).removeprefix('пункт')
 
 
 class Denied(Exception):
@@ -135,11 +186,15 @@ class Toolbox:
     """Инструменты одного хода: права, память вызовов и всё, что пойдёт на экран."""
 
     def __init__(self, *, user, turn, text, explicit='', problem=None, homework=lambda p: False,
-                 attempt='', shown=(), past_sources=(), mode='talk', pages=(), old_pages=(), reading=''):
+                 attempt='', shown=(), past_sources=(), mode='talk', pages=(), old_pages=(), reading='', own=False, said=''):
         self.user, self.turn, self.text = user, turn, text
         self.problem, self.homework, self.attempt = problem, homework, attempt
+        # Все слова ученика в разговоре: только для сверки, не ушло ли его имя в поисковый запрос.
+        self.said = '%s. %s' % (text, said)
         self.solve_asked = full_asked(text, explicit)
         self.mode, self.effort = mode, 'low'
+        # Ученик решает по своему условию: эталон карточки к нему не относится.
+        self.own = own
         self.shown = list(shown)                 # [{'id','title','difficulty'}] в порядке показа
         self._keys, self.known = {}, []          # числа эталонов по задачам и тексты условий
         self._homework_ids = set()
@@ -279,7 +334,9 @@ class Toolbox:
             self._homework_ids.add(problem.pk)
             out['homework'] = 'Задача из домашки: учитель разрешил только наводящие подсказки, решение не давай.'
         answers = [x for x in [problem.answer] + ['%s) %s' % (p.label, p.answer) for p in parts if p.answer] if x]
-        if answers:
+        if self._is_own(problem):
+            out['own_condition'] = _OWN
+        elif answers:
             self._keys[problem.pk] = guard.keys_of(problem)
             out['closed_numbers'] = {'rule': _CLOSED, 'answer': '\n'.join(answers)[:1500]}
         return out
@@ -291,14 +348,34 @@ class Toolbox:
         problem = self._task(a['id'])
         if self.homework(problem):
             raise Denied('Задача из домашки: полный разбор закрыт, помоги намёком.')
+        if self._is_own(problem):
+            raise Denied(_OWN)
+        rows, one = list(problem.parts.all().order_by('pk')), _label(a.get('part'))
+        if one:
+            named = [p for p in rows if _label(p.label) == one]
+            if not named:
+                raise Denied('Пункта «%s» в задаче нет. %s' % (one, 'Есть пункты: %s. Уточни, какой нужен.' % ', '.join(
+                    p.label for p in rows) if rows else 'Она без пунктов: вызови без part.'))
+            rows = named
         self._heavy('solve')
         self._found[problem.pk] = problem
-        parts = [{'label': p.label, 'answer': p.answer, 'solution': (p.solution or '')[:4000]}
-                 for p in problem.parts.all().order_by('pk')]
+        parts = [{'label': p.label, 'answer': p.answer, 'solution': (p.solution or '')[:4000]} for p in rows]
         checked = not problem.solution_needs_review
+        if one:
+            return {'id': problem.pk, 'parts': parts if checked else [dict(p, solution='') for p in parts],
+                    'note': 'Разбери только этот пункт. Другие пункты ученик не просил: их ответов не называй.'}
         return {'id': problem.pk, 'answer': (problem.answer or '')[:1500], 'parts': parts,
                 'solution': (problem.solution or '')[:8000] if checked else '',
                 'note': '' if checked and problem.solution else 'Проверенного авторского решения нет: реши сам и сверь ответ.'}
+
+    def _own_condition(self, a):
+        if self.problem is None:
+            raise Denied('Задача к разговору не привязана: и так решай по словам ученика.')
+        self.own = a['on'] is True
+        return {'own_condition': self.own, 'note': _OWN if self.own else 'Снова решаем по условию карточки.'}
+
+    def _is_own(self, problem):
+        return self.own and self.problem is not None and problem.pk == self.problem.pk
 
     def _show_tasks(self, a):
         known = set(self._found) | {t['id'] for t in self.shown}
@@ -379,7 +456,7 @@ class Toolbox:
 
     def _web_search(self, a):
         query = str(a['query'])
-        if web.personal(query, said=self.text, own=(self.user.first_name, self.user.last_name, self.user.username)):
+        if web.personal(query, said=self.said, own=(self.user.first_name, self.user.last_name, self.user.username)):
             raise Denied('В запросе личные данные: в интернет они не уходят. Убери их или объясни это ученику.')
         if self._copies_statement(query):
             raise Denied('В запросе текст условия: в интернет он не уходит. Ищи по теме.')

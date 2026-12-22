@@ -88,7 +88,10 @@ def search(query, about='subject'):
     out = [{'kind': 'термин', 'term': g['term'], 'meaning': g['meaning'], 'note': g['note'],
             'trust': 'словарь сайта'} for g in evidence.glossary(query)]
     if about == 'olympiad':
-        for _, c in rank(query, 'lore', 3):
+        asked = evidence._seasons(query)
+        fit = [c for _, c in rank(query, 'lore', 8)
+               if not (asked and (own := evidence._seasons('%s %s' % (c.get('title'), c.get('tags')))) and not asked & own)]
+        for c in fit[:3]:
             out.append({'kind': 'справочник', 'title': c.get('title', ''), 'claim': c.get('claim', ''),
                         'url': c.get('url', ''), 'season': c.get('season') or 'не указан',
                         'checked': c.get('checked'),

@@ -445,6 +445,12 @@ class WebToolTests(_Agent):
         self.web('найди мои результаты', [call('web_search', query='Башмачкин результаты')], ['Не ищу.'])
         self.assertEqual(self.search.call_count, 0)
 
+    def test_name_from_an_earlier_message_does_not_leave(self):
+        first = self.ask('Меня зовут Акакий Башмачкин, помоги с монополией', ['Привет.'])
+        self.web('найди мои результаты', [call('web_search', query='Башмачкин результаты')], ['Не ищу.'],
+                 thread_id=self.done(first)['thread_id'])
+        self.assertEqual(self.search.call_count, 0)
+
     def test_condition_text_does_not_leave(self):
         self.web('найди решение', [call('get_task', id=self.problem.pk)],
                  [call('web_search', query='Монополист продаёт двум группам. Найди цену')], ['Нет.'])
