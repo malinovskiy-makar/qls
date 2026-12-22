@@ -32,7 +32,7 @@ from django.db.models import Sum
 from django.test import Client, override_settings
 
 from catalog.assistant import agent, meter, prompts, tools
-from problems.ai import talk
+from problems.ai import core, talk
 
 from .assistant_live_ab import Ledger as _Ledger
 from .assistant_live_ab import StopBudget, sha_of
@@ -90,7 +90,8 @@ class Command(BaseCommand):
         if not self.live:
             flags.update(ASSISTANT_FAKE_FOR='all')
         try:
-            with override_settings(**flags), mock.patch.object(meter, 'hold', self._hold(meter.hold)), transaction.atomic():
+            with override_settings(**flags), mock.patch.object(meter, 'hold', self._hold(meter.hold)), \
+                    mock.patch.object(core, 'converse', self._timed(core.converse)), transaction.atomic():
                 for row in rows:
                     done += self._talk(row)
                     if self.stopped:
@@ -111,6 +112,26 @@ class Command(BaseCommand):
                 raise meter.OverBudget()
             return original(amount, turn=turn)
         return hold
+
+    def _timed(self, original):
+        """Круги реплики: когда пришёл первый текст, сколько длился круг, сколько в нём рассуждения."""
+        def converse(*args, **kwargs):
+            started, cell = time.monotonic(), {'text': None, 'calls': [], 'think': 0, 'out': 0, 'in': 0, 'cached': 0}
+            self._rounds.append(cell)
+            pieces = original(*args, **kwargs)
+            try:
+                for kind, value in pieces:
+                    if kind == 'text' and cell['text'] is None:
+                        cell['text'] = round(time.monotonic() - started, 2)
+                    if kind == 'end':
+                        cell.update(calls=[[c['name'], c['arguments'][:300]] for c in value.tool_calls or []],
+                                    think=value.reasoning_tokens, out=value.output_tokens, cached=value.cache_read_tokens,
+                                    **{'in': value.input_tokens})
+                    yield kind, value
+            finally:
+                cell['seconds'] = round(time.monotonic() - started, 2)
+                pieces.close()
+        return converse
 
     def _settle(self, before):
         """Настоящая цена реплики по журналу расхода. Обрыв без ответа поставщика остаётся по оценке сверху."""
@@ -157,13 +178,13 @@ class Command(BaseCommand):
         client.force_login(user)
         thread, out = str(uuid.uuid4()), []
         for n, text in enumerate(row['turns'], 1):
-            self._id, self._n, self._open = row['id'], n, []
+            self._id, self._n, self._open, self._rounds = row['id'], n, [], []
             before, started = self._logged(), time.monotonic()
             refs = [self._upload(client, thread, path) for path in (row.get('files') or [])] if n == 1 else []
             got = self._say(client, {'text': text, 'thread_id': thread, 'turn_uuid': str(uuid.uuid4()),
                                      **({'attachment_refs': refs} if refs else {})}, started)
             got.update(id=row['id'], group=row['group'], n=n, text=text, expect=row.get('expect', ''),
-                       rub=str(self._settle(before)))
+                       rub=str(self._settle(before)), rounds=self._rounds)
             out.append(got)
             if self.stopped:
                 break
