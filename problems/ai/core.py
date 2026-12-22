@@ -27,7 +27,7 @@ from django.core.cache import cache
 from django.db import models
 from django.utils import timezone
 
-from . import providers
+from . import providers, talk
 from .prompts import PROFILES, system_blocks
 
 logger = logging.getLogger(__name__)
@@ -66,6 +66,9 @@ class AiUnavailable(Exception):
     def __init__(self, message, kind='other'):
         super(AiUnavailable, self).__init__(message)
         self.kind = kind
+        # Чем кончились деньги у `converse`: 'none' — вызова не было или его отвергли,
+        # 'logged' — расход оценён и записан, 'unknown' — исход неизвестен, резерв держим.
+        self.billed = 'none'
 
 
 class AiResult(object):
@@ -324,6 +327,60 @@ def run(profile, user_text, schema, user, max_tokens=None,
                   cache_seconds if cache_seconds is not None
                   else _setting('AI_CACHE_SECONDS', DEFAULT_CACHE_SECONDS))
     return result
+
+
+def converse(profile, messages, tools, user, provider, model, max_tokens, effort='low',
+             timeout=None, tick=1.0):
+    """Один круг разговора потоком: генератор кусков (`problems/ai/talk.py`) и тиков.
+
+    Второй вход в тот же слой, рядом с `run`: те же журнал расхода и суточный денежный потолок.
+    Строка журнала пишется всегда: по расходу поставщика, а если круг прервали (закрыли
+    генератор, связь оборвалась) — по верхней оценке, чтобы предел денег не пробивался
+    незаметно. Лимит обращений на человека считает вызывающий: у него один ход это
+    несколько кругов.
+    """
+    if not provider.is_available():
+        raise AiUnavailable(provider.unavailable_reason(), kind='no_key')
+    if budget_exceeded(profile):
+        raise AiUnavailable('На сегодня исчерпан суточный бюджет этой функции.', kind='budget')
+    started = time.monotonic()
+    seen = {'chars': 0, 'any': False, 'done': False}
+
+    def estimate(note):
+        reply = providers.Reply('', input_tokens=talk.tokens(talk.chars_of(messages, tools)),
+                                output_tokens=talk.tokens(max(seen['chars'], 200)))
+        _log(user, profile, provider.name, model, reply, time.monotonic() - started,
+             ok=False, note=('оценка: %s' % note)[:290])
+
+    pieces = talk.pump(lambda opened: provider.converse(
+        messages, tools, model, max_tokens, effort=effort, timeout=timeout, opened=opened), tick)
+    try:
+        for kind, value in pieces:
+            if kind == 'end':
+                seen['done'] = True
+                value.usage = _log(user, profile, provider.name, model, value,
+                                   time.monotonic() - started,
+                                   note='оценка: расход не назван' if value.estimated else '')
+            elif kind != 'tick':
+                seen['any'] = True
+                seen['chars'] += len(value or '') or 8
+            yield kind, value
+    except providers.ProviderError as error:
+        failure = AiUnavailable(str(error), kind=getattr(error, 'kind', 'other'))
+        if seen['any']:
+            estimate(str(error))
+            failure.billed = 'logged'
+        else:
+            _log(user, profile, provider.name, model, None, time.monotonic() - started,
+                 ok=False, note=str(error)[:290])
+            failure.billed = 'none' if failure.kind in ('limit', 'no_key', 'refused') else 'unknown'
+        raise failure
+    except GeneratorExit:
+        if not seen['done']:
+            estimate('поток остановлен')
+        raise
+    finally:
+        pieces.close()
 
 
 def _cost(model, reply):

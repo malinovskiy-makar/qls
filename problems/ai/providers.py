@@ -24,6 +24,8 @@ import logging
 import os
 import time
 
+from . import talk
+
 # Повторы SDK (anthropic, openai) по умолчанию до 2 раз на вызов: каждый
 # повтор оплачивается, а резерв денег считает ОДИН вызов. Помощник и платный
 # эксперимент включают `no_retries()`; остальные функции ИИ пока как были
@@ -130,6 +132,12 @@ class Reply(object):
         self.cache_read_tokens = cache_read_tokens
         self.reasoning_tokens = reasoning_tokens
         self.cost_usd = cost_usd
+        # Только у разговора потоком (`converse`): вызовы инструментов, рассуждение для
+        # следующего круга, причина конца и признак «расход оценён, а не назван».
+        self.tool_calls = []
+        self.reasoning = ''
+        self.finish = ''
+        self.estimated = False
 
 
 logger = logging.getLogger(__name__)
@@ -193,6 +201,11 @@ class BaseProvider(object):
                  timeout=None, images=None):
         raise NotImplementedError
 
+
+    def converse(self, messages, tools, model, max_tokens, effort='low', timeout=None,
+                 opened=None):
+        """Разговор потоком с инструментами. Куски описаны в `problems/ai/talk.py`."""
+        raise ProviderError('Этот поставщик не умеет отвечать потоком.')
 
     def _fail(self, error, text, kind='other'):
         """Записать причину в журнал и вернуть человеческий отказ.
@@ -531,6 +544,15 @@ def _output_text(response):
     return ''.join(parts)
 
 
+class _Usage(object):
+    """Обёртка, чтобы `GLMProvider._reply_from` прочитал расход из куска потока."""
+
+    choices = ()
+
+    def __init__(self, usage):
+        self.usage = usage
+
+
 class GLMProvider(BaseProvider):
     """GLM (Z.AI) через OpenAI-совместимый `chat.completions` эндпоинт.
 
@@ -667,6 +689,64 @@ class GLMProvider(BaseProvider):
                 'вручную.')
 
         return self._reply_from(response)
+
+    def converse(self, messages, tools, model, max_tokens, effort='low', timeout=None,
+                 opened=None):
+        """Поток с инструментами. Контракт Z.AI проверен по документации 22.12.2026.
+
+        `tool_choice` бывает только auto, рассуждение не выключается, аргументы инструментов
+        приходят кусками и склеиваются по `index`. В каком куске придёт `usage`, документация
+        не говорит: берём из любого, а если его нет вовсе, оцениваем по длине и помечаем.
+        """
+        import openai
+
+        extra = {'thinking': {'type': 'enabled'},
+                 'reasoning_effort': effort if effort in ('low', 'high', 'max') else 'low'}
+        params = {}
+        if tools:
+            extra['tool_stream'] = True
+            params['tools'] = tools
+        # Без повторов SDK: резерв денег рассчитан ровно на один вызов.
+        client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL, max_retries=0)
+        got, usage = talk.Collector(), None
+        try:
+            stream = client.chat.completions.create(
+                model=model, max_tokens=max_tokens, messages=messages, stream=True,
+                extra_body=extra, timeout=timeout, **params)
+            if opened is not None:
+                opened(stream)
+            for part in stream:
+                usage = getattr(part, 'usage', None) or usage
+                for choice in (getattr(part, 'choices', None) or [])[:1]:
+                    got.finish = getattr(choice, 'finish_reason', None) or got.finish
+                    delta = getattr(choice, 'delta', None)
+                    thought = getattr(delta, 'reasoning_content', None)
+                    if thought:
+                        got.reasoning.append(thought)
+                        yield ('think', None)
+                    for call in getattr(delta, 'tool_calls', None) or []:
+                        fn = getattr(call, 'function', None)
+                        got.call(getattr(call, 'index', 0) or 0, getattr(call, 'id', None),
+                                 getattr(fn, 'name', None), getattr(fn, 'arguments', None))
+                    text = getattr(delta, 'content', None)
+                    if text:
+                        got.text.append(text)
+                        yield ('text', text)
+        except openai.RateLimitError as error:
+            raise self._fail(error, 'Сервис ИИ сейчас перегружен. Попробуй через минуту.', kind='limit')
+        except openai.APIStatusError as error:
+            raise self._fail(error, 'Сервис ИИ вернул ошибку (%s).' % error.status_code,
+                             kind='no_key' if error.status_code in (401, 403) else 'refused')
+        except Exception as error:  # сеть, таймаут, закрытое соединение
+            raise self._fail(error, 'Связь с сервисом ИИ оборвалась.')
+        if got.finish == 'network_error':
+            raise ProviderError('Связь с сервисом ИИ оборвалась.')
+        reply = self._reply_from(_Usage(usage))
+        if usage is None:
+            reply.estimated = True
+            reply.input_tokens = talk.tokens(talk.chars_of(messages, tools))
+            reply.output_tokens = talk.tokens(got.chars())
+        yield ('end', got.fill(reply))
 
     def _reply_from(self, response):
         """Разбор ответа: `prompt_tokens_details.cached_tokens` — то же
@@ -1003,6 +1083,38 @@ class FakeProvider(BaseProvider):
         return Reply(text=text,
                      input_tokens=len(' '.join(system_blocks)) // 4,
                      output_tokens=len(text) // 4)
+
+    def converse(self, messages, tools, model, max_tokens, effort='low', timeout=None,
+                 opened=None):
+        """Поток по сценарию `AI_FAKE_SCRIPT(messages, tools)` — без сети и денег.
+
+        Сценарий возвращает куски круга: строка — текст, `{'tool': имя, 'args': {...}}` —
+        вызов инструмента, `{'think': строка}` — рассуждение, исключение — сбой, функция —
+        просто вызывается (пауза, действие посреди ответа).
+        """
+        from django.conf import settings
+
+        script = getattr(settings, 'AI_FAKE_SCRIPT', None)
+        got = talk.Collector()
+        for n, piece in enumerate(script(messages, tools) if script else ['[Заглушка, не ответ ИИ]']):
+            if callable(piece):
+                piece()
+            elif isinstance(piece, Exception):
+                raise piece
+            elif isinstance(piece, str):
+                got.text.append(piece)
+                yield ('text', piece)
+            elif 'think' in piece:
+                got.reasoning.append(piece['think'])
+                yield ('think', None)
+            else:
+                args = piece.get('args', {})
+                got.call(n, 'call_%d' % n, piece['tool'],
+                         args if isinstance(args, str) else json.dumps(args, ensure_ascii=False))
+        calls = got.calls()
+        got.finish = 'tool_calls' if calls else 'stop'
+        yield ('end', got.fill(Reply('', input_tokens=talk.tokens(talk.chars_of(messages, tools)),
+                                     output_tokens=talk.tokens(got.chars()))))
 
 
 PROVIDERS = {
