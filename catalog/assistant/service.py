@@ -504,7 +504,7 @@ def turn(user, data, surface, problem=None, attempt=''):
         data = dict(data, thread_id='')
     quote = str(data.get('quote') or '').strip()[:QUOTE_MAX]
     quote_source = data.get('quote_source') if data.get('quote_source') in (
-        'statement', 'reply') else 'statement'
+        'statement', 'reply', 'solution') else 'statement'
 
     bound, ctx_error = '', ''
     if problem is None and data.get('context_token'):

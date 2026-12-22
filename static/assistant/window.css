@@ -1,7 +1,10 @@
 /* Окно помощника /assistant/ (прототип Win.dc.html, 22.12.2026). Цвета только токенами
    templates/_tokens.html: тёмная тема берёт их же. Шапка сайта 48 px. */
 .aw-main{margin:0;padding:0;max-width:none}
-.aw{display:flex;height:calc(100dvh - 48px);min-height:300px;background:var(--surface);color:var(--text);font-family:var(--font-ui)}
+.aw{display:flex;min-height:300px;background:var(--surface);color:var(--text);font-family:var(--font-ui)}
+.aw{height:calc(100dvh - 48px - var(--aw-ck,0px))}
+/* Плашка про cookie прижата к низу и закрывала бы поле ввода: окно становится ниже на её высоту. */
+html:has(.ck-bar:not([hidden])){--aw-ck:var(--ck-h,64px)}
 .aw svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .aw .aw-w{fill:var(--accent);stroke:none}
 .aw button{font-family:inherit;cursor:pointer}
@@ -154,9 +157,9 @@
 /* Поле ввода: карточка в два ряда */
 .aw-compose{flex:none;padding:0 0 18px;background:var(--surface)}
 .aw-compose>.aw-col{display:flex;flex-direction:column;gap:8px}
-.aw-box{display:grid;grid-template:"c c" "t t" "a s" / minmax(0,1fr) auto;gap:8px 4px;padding:12px 12px 10px 16px;border:1px solid var(--border-soft);border-radius:20px;background:var(--surface);box-shadow:0 12px 36px rgba(20,20,31,.08)}
+.aw-box{display:grid;grid-template:"c c" "t t" "a s" / minmax(0,1fr) auto;column-gap:4px;padding:12px 12px 10px 16px;border:1px solid var(--border-soft);border-radius:20px;background:var(--surface);box-shadow:0 12px 36px rgba(20,20,31,.08)}
 .aw-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring)}
-.aw-chips{display:flex;grid-area:c;flex-wrap:wrap;gap:8px 12px;align-items:center;min-width:0}
+.aw-chips{margin-bottom:8px;display:flex;grid-area:c;flex-wrap:wrap;gap:8px 12px;align-items:center;min-width:0}
 .aw-tchip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-width:0;max-width:100%}
 .aw-tchip .c{display:flex;gap:10px;min-width:0;padding:4px 10px;border-radius:999px;background:var(--accent-tint);color:var(--accent-ink);font-size:13px;font-weight:600;white-space:nowrap}
 .aw-tchip .t{overflow:hidden;text-overflow:ellipsis}
@@ -169,7 +172,7 @@
 .aw-fchip .t b{overflow:hidden;color:var(--text);font-size:13px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
 .aw-fchip.is-load{padding:16px;color:var(--text2)}
 .aw-ferr{margin:0;color:var(--error-ink);font-size:13px}
-.aw-box textarea{grid-area:t;box-sizing:border-box;width:100%;min-height:32px;max-height:200px;padding:3px 0;border:0;outline:0;background:none;color:var(--text);font:inherit;font-size:16px;line-height:1.6;resize:none}
+.aw-box textarea{margin-bottom:8px;grid-area:t;box-sizing:border-box;width:100%;min-height:32px;max-height:200px;padding:3px 0;border:0;outline:0;background:none;color:var(--text);font:inherit;font-size:16px;line-height:1.6;resize:none}
 .aw-box textarea::placeholder{color:var(--text3);opacity:1}
 .aw-acts{display:flex;grid-area:a;flex-wrap:wrap;gap:4px;align-items:center;margin-left:-6px}
 .aw-clip{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:10px;background:none;color:var(--text2)}
@@ -258,8 +261,8 @@
  .aw-top-new{grid-column:3}
  .aw-col{padding:0 16px}
  .aw-empty{padding-top:32px}
- .aw-box{grid-template:"c c c" "a t s" / auto minmax(0,1fr) auto;gap:8px;align-items:end;padding:8px}
- .aw-box textarea{min-height:44px;padding:9px 0}
+ .aw-box{grid-template:"c c c" "a t s" / auto minmax(0,1fr) auto;column-gap:8px;align-items:end;padding:8px}
+ .aw-box textarea{margin:0;min-height:44px;padding:9px 0}
  .aw-acts{flex-wrap:nowrap;margin:0}
  .aw-clip,.aw-pill,.aw-send{width:44px;height:44px;padding:0}
  .aw-pill{justify-content:center;border-color:transparent}
@@ -279,7 +282,8 @@
  .aw-mine,.aw-tools button,.aw-x{width:44px;height:44px}
  .aw-fchip{max-width:min(280px,100%)}
  .aw-tools{margin-left:-14px}
- .aw-mine{position:static;margin:0 0 -8px}
+ .aw-m.user{max-width:min(560px,calc(100% - 44px))}
+ .aw-mine{bottom:2px;margin:0}
  .aw-edit{width:calc(100vw - 32px)}
  .aw-m.user:has(.aw-edit){max-width:100%}
  /* Кружок Telegram закрывал бы «Отправить»: на узком экране его здесь нет. */
@@ -288,7 +292,7 @@
 @media (max-width:560px){
  /* Шапки сайта на телефоне нет: её место занимает строка помощника, знак ведёт на главную. */
  body:has(.aw) nav.site-nav{display:none}
- .aw{height:100dvh}
+ .aw{height:calc(100dvh - var(--aw-ck,0px))}
  .aw-side{top:0}
  .aw-scrim{inset:0}
  .aw-top,.has-title .aw-top{height:56px;padding:0 8px}
@@ -308,6 +312,8 @@
  .aw-empty .aw-hello{font-size:26px}
  .aw-empty .aw-sub{font-size:16px}
  .aw-ex{grid-template-columns:1fr;gap:16px}
+ .aw-q+.aw-q{display:none}
+ .aw-tools span{flex-basis:100%;margin-left:14px}
  .aw-log{gap:18px;padding-top:20px}
  .aw-amber{width:100%;box-sizing:border-box}
 }

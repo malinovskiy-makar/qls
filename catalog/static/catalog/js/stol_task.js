@@ -169,7 +169,7 @@
       panel.setAttribute('data-tab', name);
       /* Вкладка подсказок без единой подсказки показывает лестницу: иначе она пустая. */
       var ladder = t.$('help-ladder'), feed = t.$('help-feed');
-      if (name === 'hints' && ladder && feed && !feed.querySelector('.feed-hint')) ladder.hidden = false;
+      if (name === 'hints' && ladder && feed && !feed.querySelector('.feed-hint')) ladder.hidden = !ladder.querySelector('.step:not([data-step="ai"])');
       var body = t.$('help-body');
       if (body && body.getAttribute('role') === 'tabpanel') body.setAttribute('aria-labelledby', 'seg-' + name);
       tabs.forEach(function (b) {
@@ -273,7 +273,7 @@
       if (t.hintsOpened) parts.push('подсказок ' + t.hintsOpened + ' из ' + total);
       if (t.solutionShown) parts.push('решение');
       var segN = t.$('seg-hints-n');
-      if (segN) segN.textContent = t.hintsOpened + '/' + total;
+      if (segN && total) segN.textContent = t.hintsOpened + '/' + total;
       /* С заглавной (24.09.2026): «Подсказок 4 из 4 · решение», «Решение». */
       var line = parts.length ? parts.join(', ') : 'пока ничем не пользовались';
       used.textContent = line.charAt(0).toUpperCase() + line.slice(1);
@@ -366,7 +366,7 @@
       });
     }
     function shownSolution(sol) {
-      if (solFeed) { solFeed.appendChild(sol); math(sol); if (solBtn) solBtn.hidden = true; }
+      if (solFeed) { solFeed.appendChild(sol); stepify(t); math(sol); if (solBtn) solBtn.hidden = true; }
       else math(t.feed(sol));
       t.solutionShown = true;
       t.solutionViewedBefore = !t.submitted;
@@ -569,10 +569,37 @@
       actionLinks(box, d.actions);
     }
     var files = [];                          /* [{file, name}] — ещё не загружены */
-    var quote = '', quoteSource = 'statement';  /* statement | reply («Ответить») */
+    var quote = '', quoteSource = 'statement';  /* statement | reply («Ответить») | solution (шаг решения) */
     var clip = t.$('ai-clip'), fileIn = t.$('ai-file'), att = t.$('ai-att'), attStatus = t.$('ai-att-status');
     var quoteBox = t.$('ai-quote');
 
+    /* Страницы работы (движок agent): уходят на сервер сразу, как в окне, и живут в разговоре.
+       Тогда `files` — строки сервера {id, name, url}; иначе файлы ждут отправки в браузере. */
+    var PAGES = t.cfg.filesUrl || '', loading = 0;
+    var FILES_MAX = PAGES ? 10 : FILES_PER_TURN;
+    function addPages(picked) {
+      picked = Array.prototype.slice.call(picked || []);
+      if (!picked.length) return;
+      if (picked.length + files.length > FILES_MAX) { showFiles('За раз можно до 10 страниц.'); return; }
+      loading++; showFiles('Загружаю');
+      ready.then(function () {
+        var form = new FormData();
+        form.append('thread_id', thread);
+        picked.forEach(function (f) { form.append('file', f); });
+        return upload(PAGES, form);
+      }).then(function (d) {
+        loading--;
+        if (d.error === 'ai_consent_required' && t.consent) t.consent.show();
+        if (d.error) { showFiles(d.message || d.error); return; }
+        d.files.forEach(function (f) { if (!files.some(function (x) { return x.id === f.id; })) files.push(f); });
+        showFiles();
+      }).catch(function () { loading--; showFiles('Файл не загрузился. Попробуй ещё раз.'); });
+    }
+    function dropFile(i) {
+      var f = files.splice(i, 1)[0];
+      showFiles();
+      if (PAGES) post(PAGES + f.id + '/delete/', {}).catch(function () { /* останется неотправленной */ });
+    }
     function showFiles(label) {
       if (!att) return;
       att.querySelectorAll('.ai-chip').forEach(function (c) { c.remove(); });
@@ -582,17 +609,25 @@
         var name = document.createElement('span'); name.className = 'ai-chip-name'; name.textContent = f.name;
         var x = document.createElement('button');
         x.type = 'button'; x.className = 'ai-chip-x'; x.setAttribute('aria-label', 'Убрать файл'); x.textContent = '×';
-        x.addEventListener('click', function () { files.splice(i, 1); showFiles(); });
-        chip.appendChild(name); chip.appendChild(x);
+        x.addEventListener('click', function () { dropFile(i); });
+        chip.appendChild(name);
+        if (PAGES && i) {
+          var up = document.createElement('button');
+          up.type = 'button'; up.className = 'ai-chip-x'; up.textContent = '‹';
+          up.setAttribute('aria-label', 'Поставить страницу ' + (i + 1) + ' раньше');
+          up.addEventListener('click', function () { files.splice(i - 1, 0, files.splice(i, 1)[0]); showFiles(); });
+          chip.appendChild(up);
+        }
+        chip.appendChild(x);
         att.appendChild(chip);
       });
       if (attStatus) { attStatus.textContent = label || ''; attStatus.hidden = !label; }
       att.hidden = !(files.length || label);
-      if (clip) clip.disabled = files.length >= FILES_PER_TURN;
+      if (clip) clip.disabled = files.length >= FILES_MAX;
     }
     function setQuote(text, source) {
       quote = String(text || '').replace(/\s+/g, ' ').trim().slice(0, QUOTE_MAX);
-      quoteSource = source === 'reply' ? 'reply' : 'statement';
+      quoteSource = source === 'reply' || source === 'solution' ? source : 'statement';
       if (!quoteBox) return;
       quoteBox.querySelector('.ai-quote-t').textContent = quote ? '«' + quote + '»' : '';
       quoteBox.hidden = !quote;
@@ -605,7 +640,7 @@
       list.forEach(function (file) {
         var a = document.createElement('a');
         a.href = file.url; a.target = '_blank'; a.rel = 'noopener';
-        if (/^image\//.test(file.mime || '')) {
+        if (PAGES || /^image\//.test(file.mime || '')) {
           var img = document.createElement('img');
           img.className = 'ai-thumb'; img.src = file.url; img.alt = file.name;
           a.appendChild(img);
@@ -669,21 +704,46 @@
 
     /* Ответ потоком (static/assistant/talk.js, движок agent). Пока он идёт, кнопка
        отправки останавливает его, а новая реплика ждёт: сервер отвечает по одной. */
-    var live = null;
+    var live = null, firstNew = null;
+    /* Разговор этой задачи известен, только когда пришла история: до этого реплика ждёт. */
+    var ready = Promise.resolve();
+    /* Чтение листа подтверждают один раз, у последнего ответа. */
+    function viewOpts() {
+      return {
+        pick: function (x) { if (live) return false; streamed(x, 'free'); },
+        read: function (text, fixed) {
+          if (live) return false;
+          streamed(fixed ? 'Исправил, теперь ищи ошибку' : 'Верно, ищи ошибку', 'free', null, text);
+        }
+      };
+    }
     function sendButton(stop) {
       aiSend.classList.toggle('is-stop', stop);
       aiSend.setAttribute('aria-label', stop ? 'Остановить ответ' : 'Отправить');
     }
-    function streamed(text, mode, again) {
+    function streamed(text, mode, again, reading) {
       if (live) return;
-      var q = again ? again.quote : quote, qs = again ? again.quote_source : quoteSource;
-      if (!again) { bubble(true, text, { quote: q }); setQuote(''); aiText.value = ''; sync(); }
-      var body = again || { problem_id: t.cfg.problemId, text: text, mode: mode, thread_id: thread, turn_uuid: uid(),
-                            quote: q, quote_source: qs };
-      var box = bubble(false, ''), view = window.weco.talk.view(box, { pick: function (x) { if (live) return false; streamed(x, 'free'); } });
-      if (window.weco.track && !again) weco.track('chat_send', { problem_id: t.cfg.problemId, mode: mode, has_file: false, files: 0, quote: !!q });
-      live = window.weco.talk.run({ url: t.cfg.chatStreamUrl, stopUrl: t.cfg.chatStopUrl, token: csrf, body: body, view: view });
+      if (loading) { showFiles('Страницы ещё загружаются. Отправь через пару секунд.'); return; }
+      var q = again ? again.quote : quote, qs = again ? again.quote_source : quoteSource, own = again || reading ? [] : files.slice();
+      t.root.querySelectorAll('#help-feed .rd-act').forEach(function (n) { n.remove(); });
+      if (!again) {
+        var mine = bubble(true, text, { quote: q, files: own });
+        firstNew = firstNew || mine;
+        setQuote('');
+        if (!reading) { files = []; showFiles(); aiText.value = ''; sync(); }
+      }
+      var body = again || { problem_id: t.cfg.problemId, text: text, mode: mode, turn_uuid: uid(), quote: q, quote_source: qs,
+                            reading: reading || '', attachment_refs: own.map(function (f) { return f.id; }) };
+      var box = bubble(false, ''), view = window.weco.talk.view(box, viewOpts()), stopped = false;
+      if (window.weco.track && !again) weco.track('chat_send', { problem_id: t.cfg.problemId, mode: mode, has_file: own.length > 0, files: own.length, quote: !!q });
+      live = { stop: function () { stopped = true; } };
       sendButton(true);
+      ready.then(function () {
+        body.thread_id = body.thread_id || thread;
+        live = window.weco.talk.run({ url: t.cfg.chatStreamUrl, stopUrl: t.cfg.chatStopUrl, token: csrf, body: body, view: view });
+        if (stopped) live.stop();
+        answered();
+      });
       function over() { live = null; sendButton(false); }
       function retry(message) {
         var line = document.createElement('p'), b = document.createElement('button');
@@ -692,7 +752,7 @@
         b.addEventListener('click', function () { if (live) return; box.remove(); streamed(text, mode, body); });
         box.appendChild(line); box.appendChild(b);
       }
-      live.done.then(function (x) {
+      function answered() { live.done.then(function (x) {
         over();
         if (cur !== t) return;
         var d = x.d;
@@ -708,7 +768,7 @@
         if (cur !== t) return;
         view.cut();
         retry('Связь оборвалась. «Повторить» вернёт готовый ответ без новой траты.');
-      });
+      }); }
     }
 
     function chat(text, mode) {
@@ -788,9 +848,9 @@
 
     function send(mode, fallback) {
       var text = aiText.value.trim();
-      if (mode === 'check' && t.cfg.attemptUrl) { attempt(text); return; }
+      if (mode === 'check' && t.cfg.attemptUrl && !PAGES) { attempt(text); return; }
       if (mode === 'check' && !text && !files.length) { bubble(false, t.cfg.chatCheckEmpty); return; }
-      text = text || fallback || '';
+      text = text || fallback || (PAGES && files.length ? 'Посмотри моё решение и найди первую ошибку' : '');
       if (!text) return;
       chat(text, mode);
     }
@@ -820,16 +880,21 @@
     /* Разговор переживает перезагрузку и смену задачи: свои реплики по этой
        задаче из журнала `ChatTurn` — в ленту до новых карточек. */
     if (t.cfg.chatHistoryUrl) {
-      fetch(t.cfg.chatHistoryUrl, { credentials: 'same-origin' })
+      ready = fetch(t.cfg.chatHistoryUrl, { credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.json() : { turns: [] }; })
         .then(function (d) {
           if (cur !== t || !(d.turns || []).length) return;
-          (d.turns || []).forEach(function (turn) {
-            bubble(true, turn.message, { files: turn.attachments, quote: turn.quote });
+          (d.turns || []).forEach(function (turn, i) {
+            var asked = bubble(true, turn.message, { files: turn.attachments, quote: turn.quote });
             var old = bubble(false, turn.reply, { sources: turn.sources });
+            /* Спросили раньше, чем пришла история: старые реплики встают выше новой. */
+            if (firstNew) [asked, old].forEach(function (n) { if (n) firstNew.parentNode.insertBefore(n, firstNew); });
             if (old) {
-              if ((turn.tasks || []).length || turn.choices) { old.textContent = ''; window.weco.talk.view(old, {}).done(turn); actionLinks(old, turn.actions); }
-              else extras(old, turn);
+              if ((turn.tasks || []).length || turn.choices || turn.reading) {
+                old.textContent = '';
+                window.weco.talk.view(old, i === d.turns.length - 1 && !firstNew ? viewOpts() : {}).done(turn);
+                actionLinks(old, turn.actions);
+              } else extras(old, turn);
             }
             if (turn.thread && !urlThread) { thread = turn.thread; threadReal = true; }
             history.push({ role: 'me', text: turn.message }, { role: 'ai', text: turn.reply });
@@ -852,6 +917,7 @@
       fileIn.addEventListener('change', function () {
         var picked = Array.prototype.slice.call(fileIn.files || []);
         fileIn.value = '';
+        if (PAGES) { addPages(picked); return; }
         var room = FILES_PER_TURN - files.length;
         if (picked.length > room) {
           bubble(false, 'Не больше трёх файлов к одной реплике.');
@@ -861,7 +927,77 @@
         showFiles();
       });
     }
+    if (PAGES) {
+      var panel = t.root.querySelector('.help-panel');
+      aiText.addEventListener('paste', function (e) {
+        var got = (e.clipboardData && e.clipboardData.files) || [];
+        if (got.length) { e.preventDefault(); addPages(got); }
+      });
+      if (once(panel)) {
+        panel.addEventListener('dragover', function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault(); });
+        panel.addEventListener('drop', function (e) {
+          if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+          e.preventDefault();
+          if (blocked()) return;
+          addPages(e.dataTransfer.files);
+        });
+      }
+    }
+    stepify(t);
     sync();
+  }
+
+  /* «Спросить ИИ про этот шаг» (22.12.2026): решение в карточке помощника делится на шаги.
+     Шаг — абзац, пункт списка или кусок между пустыми строками; в банке отдельных шагов нет.
+     Кнопка ставит текст шага цитатой в поле, вопрос пишет ученик. */
+  var STEP_MIN = 25;
+  function stepify(t) {
+    var zone = t.$('sol-feed');
+    if (!zone || !t.chat) return;
+    zone.querySelectorAll('.sol-body .math-content').forEach(function (box) {
+      if (!once(box)) return;
+      var blank = box.querySelector('br + br') !== null, groups = [], run = [];
+      function flush() { if (run.length) groups.push(run); run = []; }
+      function walk(parent) {
+        Array.prototype.slice.call(parent.childNodes).forEach(function (n, i, all) {
+          if (n.nodeType === 1 && /^(OL|UL)$/.test(n.tagName)) { flush(); Array.prototype.forEach.call(n.children, function (li) { groups.push(li); }); return; }
+          if (n.nodeType === 1 && /^(P|DIV|TABLE|FIGURE|BLOCKQUOTE|PRE|H[1-6])$/.test(n.tagName)) { flush(); groups.push(n); return; }
+          if (n.nodeName === 'BR') {
+            var next = all.slice(i + 1).filter(function (x) { return x.nodeType !== 3 || x.data.trim(); })[0];
+            if (!blank || (next && next.nodeName === 'BR')) { flush(); return; }
+            if (!run.length) return;
+          }
+          run.push(n);
+        });
+      }
+      walk(box); flush();
+      groups.forEach(function (g) {
+        var node = g;
+        if (Array.isArray(g)) {
+          node = document.createElement('div');
+          g[0].parentNode.insertBefore(node, g[0]);
+          g.forEach(function (n) { node.appendChild(n); });
+        }
+        if (plainText(node).length < STEP_MIN || node.tagName === 'TABLE' || node.tagName === 'FIGURE') return;
+        node.classList.add('sol-step');
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'sol-ask'; b.textContent = 'Спросить ИИ про этот шаг';
+        b.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var copy = node.cloneNode(true); copy.querySelector('.sol-ask').remove();
+          if (window.weco.stol && weco.stol.openPanel) weco.stol.openPanel('help');
+          t.chat.prefill('', plainText(copy), 'solution');
+        });
+        node.appendChild(b);
+        /* Без мыши кнопка появляется по нажатию на шаг. */
+        node.addEventListener('click', function () {
+          zone.querySelectorAll('.sol-step.is-on').forEach(function (x) { if (x !== node) x.classList.remove('is-on'); });
+          node.classList.toggle('is-on');
+        });
+      });
+      /* Пустые строки между шагами заменяет отступ. */
+      if (blank) Array.prototype.forEach.call(box.querySelectorAll('br'), function (br) { if (br.parentNode === box) br.remove(); });
+    });
   }
 
   /* ── Тест как игра (этап 7, README §5): выбор, всё-или-ничего, разбор ─── */

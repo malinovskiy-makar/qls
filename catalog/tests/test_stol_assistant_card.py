@@ -127,12 +127,14 @@ class AssistantCardTests(TestCase):
             self.assertNotIn(marker, html)
         self.assertIn('data-step="sol"', _help(html))
 
-    def test_tabs_need_both_hints_and_chat(self):
+    def test_problem_without_hints_keeps_tabs(self):
+        # 572 задачи каталога без подсказок: раньше вкладок помощи у них не было вовсе.
         Hint.objects.filter(problem=self.problem).delete()
         panel = _help(self._page(self.staff))
-        # Без подсказок вкладок нет (правило нуля), ссылка на окно и ручка остаются.
-        self.assertNotIn('role="tablist"', panel)
-        self.assertNotIn('data-tab=', panel)
+        self.assertIn('role="tablist"', panel)
+        self.assertIn('data-tab="ai"', panel)
+        self.assertNotIn('seg-hints-n', panel)
+        self.assertIn('К этой задаче подсказок пока нет', panel)
         self.assertIn('win-link', panel)
         self.assertIn('class="grip"', panel)
 

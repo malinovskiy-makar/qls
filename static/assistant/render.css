@@ -13,7 +13,7 @@
 .md li>ul,.md li>ol{margin:.2em 0}
 .md li>p:last-child{margin-bottom:0}
 .md-step{display:flex;gap:10px;align-items:center}
-.md h3.md-step{font-family:var(--font-display);font-size:1.06em}
+.md .md-step{font-family:var(--font-display);font-size:1.06em}
 .md-n{display:grid;flex:none;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--btn-bg);color:var(--on-btn);font:600 12px/1 var(--font-display)}
 .md blockquote{margin:0 0 .8em;padding:14px 18px;border-radius:14px;background:var(--surface-2)}
 .md blockquote>:last-child{margin-bottom:0}

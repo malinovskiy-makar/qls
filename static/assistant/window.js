@@ -22,6 +22,7 @@
   var input = $('aw-in'), form = $('aw-form'), sendB = $('aw-send'), stopB = $('aw-stop');
   var list = $('aw-list'), listEmpty = $('aw-list-empty'), q = $('aw-q'), sortB = $('aw-sort');
   var titleEl = $('aw-title'), clip = $('aw-clip'), webB = $('aw-web');
+  var narrow = window.matchMedia('(max-width:900px)');
   var tok = (document.querySelector('[name=csrfmiddlewaretoken]') || {}).value || '';
   var weco = window.weco;
   var PAGES_MAX = 10;
@@ -77,7 +78,7 @@
   // Лента едет вниз сама, только пока человек и так внизу: перечитывать выше не мешаем.
   var follow = true;
   scroller.addEventListener('scroll', function () { follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80; }, {passive: true});
-  function down(force) { if (force) follow = true; if (follow) scroller.scrollTop = scroller.scrollHeight; }
+  function down(force) { if (!empty.hidden) return; if (force) follow = true; if (follow) scroller.scrollTop = scroller.scrollHeight; }
 
   // ── Реплика ученика ─────────────────────────────────────────────────────
   // Кнопки прежнего ответа (варианты, «Верно») относятся к прошлому шагу: с новой репликой гаснут.
@@ -282,6 +283,8 @@
   var KIND = {work: 'Проверка работы', tasks: 'Подборка', olymp: 'Олимпиады', theory: 'Теория'};
   function drawTop() {
     var on = !!state.title;
+    input.placeholder = root.classList.contains('has-log') ? (narrow.matches ? 'Спроси дальше' : 'Ответь или спроси дальше')
+      : narrow.matches ? 'Твой вопрос' : 'Спроси о\u00a0задаче, теории или олимпиаде';
     titleEl.textContent = state.title || 'Помощник';
     $('aw-pen').hidden = !on; root.classList.toggle('has-title', on);
     $('aw-subt').textContent = state.task ? 'по задаче № ' + state.task.id : on && KIND[state.kind] ? KIND[state.kind].toLowerCase() : '';
@@ -321,7 +324,7 @@
   }
   function reset() {
     leave();
-    empty.hidden = false; root.classList.remove('has-log');
+    empty.hidden = false; root.classList.remove('has-log'); drawTop();
     history.replaceState(null, '', location.pathname);
     markCurrent();
   }
@@ -683,9 +686,9 @@
     }).catch(function () { if (g === state.gen) { $('aw-qr-b').hidden = false; fileError('Нет связи. Попробуй ещё раз.'); } });
   }
   if (clip) {
-    var fileIn = $('aw-file'), touch = window.matchMedia('(max-width:900px)'), drag = 0;
+    var fileIn = $('aw-file'), drag = 0;
     // На телефоне камера и так под рукой: сразу системный выбор, без панели и кода.
-    clip.addEventListener('click', function () { if (touch.matches) fileIn.click(); else toggleDrop($('aw-drop').hidden); });
+    clip.addEventListener('click', function () { if (narrow.matches) fileIn.click(); else toggleDrop($('aw-drop').hidden); });
     $('aw-drop-a').addEventListener('click', function () { fileIn.click(); });
     $('aw-drop-x').addEventListener('click', function () { toggleDrop(false); clip.focus(); });
     $('aw-qr-b').addEventListener('click', phone);
@@ -725,7 +728,7 @@
   q.addEventListener('input', function () { clearTimeout(listTimer); listTimer = setTimeout(loadList, 250); });
 
   // Планшет и телефон: история шторкой; пока закрыта, с клавиатуры в неё не попасть.
-  var burger = $('aw-burger'), side = $('aw-side'), narrow = window.matchMedia('(max-width:900px)');
+  var burger = $('aw-burger'), side = $('aw-side');
   function sideState() { side.inert = narrow.matches && root.dataset.side !== 'open'; }
   function closeSide() {
     if (root.dataset.side !== 'open') return;
@@ -736,14 +739,15 @@
   });
   $('aw-scrim').addEventListener('click', closeSide);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSide(); });
-  narrow.addEventListener('change', sideState); sideState();
+  narrow.addEventListener('change', function () { sideState(); drawTop(); }); sideState();
 
   // Клавиатура телефона сжимает видимую часть, а не страницу: окно держим ровно по ней.
   var vv = window.visualViewport;
   function fit() {
     if (!vv || !narrow.matches) { root.style.height = ''; return; }
     var top = root.getBoundingClientRect().top + window.scrollY;
-    root.style.height = vv.scale > 1.05 ? '' : Math.round(vv.height - top) + 'px';
+    // Клавиатуры нет — высоту держит CSS (он знает и про плашку cookie).
+    root.style.height = vv.scale > 1.05 || window.innerHeight - vv.height < 80 ? '' : Math.round(vv.height - top) + 'px';
     if (vv.scale <= 1.05 && window.scrollY) window.scrollTo(0, 0);
     down();
   }

@@ -41,6 +41,9 @@ _BUTTON = {'hint': 'Дай один намёк к этой задаче.', 'more
            'check': 'Проверь мой ход.', 'dispute': 'Я не согласен с проверкой, пересчитай.',
            'solve': 'Разбери задачу полностью.'}
 
+#: Откуда ученик взял выделенный кусок.
+_QUOTE = {'statement': 'условие', 'reply': 'твой ответ', 'solution': 'авторское решение, ученик его уже открыл'}
+
 BUSY_TEXT = 'Сейчас много вопросов сразу. Подожди полминуты и отправь ещё раз: запрос не потрачен.'
 EMPTY_TEXT = 'Ответ не получился. Попробуй ещё раз: запрос не потрачен.'
 SLOW_TEXT = 'Ответ занял слишком много времени. Попробуй ещё раз: запрос не потрачен.'
@@ -118,7 +121,7 @@ def open_turn(user, data, surface, problem=None, attempt=''):
         row = ChatTurn(user=user, problem=problem, thread=thread, mode='free', user_text=text, client_uuid=key,
                        surface=surface, provider=provider.name, revision=bound, quote=quote,
                        model=getattr(settings, 'ASSISTANT_AGENT_MODEL', '') or '',
-                       quote_source=(data.get('quote_source') if data.get('quote_source') in ('statement', 'reply')
+                       quote_source=(data.get('quote_source') if data.get('quote_source') in _QUOTE
                                      else 'statement') if quote else '')
         try:
             with transaction.atomic():
@@ -586,7 +589,7 @@ class Turn:
                 if self.attempt:
                     state['open_task']['has_student_solution'] = True
         if self.row.quote:
-            state['student_selected'] = {'from': 'условие' if self.row.quote_source == 'statement' else 'твой ответ',
+            state['student_selected'] = {'from': _QUOTE.get(self.row.quote_source, 'условие'),
                                          'text': self.row.quote}
         if self.explicit in _BUTTON:
             state['button'] = _BUTTON[self.explicit]

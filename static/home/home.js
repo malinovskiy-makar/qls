@@ -51,6 +51,14 @@
   var KEY='weco.ask.v1',st={turns:[]},restoring=false;
   // Чей разговор: после выхода и входа другим аккаунтом в той же вкладке чужая лента не всплывает.
   var who=f.dataset.who||'';
+  // «Дублировать вкладку» копирует и sessionStorage: две вкладки писали бы в одну ветку вперемешку.
+  // Ветку держит замок вкладки (Web Locks); занят — эта вкладка копия и продолжает своей веткой.
+  // own — обещание, пока замок спрашиваем; потом null, а copy говорит, копия ли это.
+  var drop=null,own=null,copy=false,locks=(window.navigator||{}).locks;
+  function claim(){var t0=thread;if(drop){drop();drop=null}copy=false;own=null;if(!thread||!locks)return;
+   own=new Promise(function(res){function got(ok){if(t0===thread){copy=!ok;own=null}res()}
+    locks.request('weco.ask.'+t0,{ifAvailable:true},function(l){got(!!l);return l&&t0===thread?new Promise(function(r){drop=r}):null}).catch(function(){got(true)})})}
+  function setThread(v){if(v===thread)return;thread=v;claim()}
   function save(){if(restoring)return;st.who=who;st.thread=thread;st.ctx=ctx;st.turns=st.turns.slice(-60);try{sessionStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
   function say(role,text,src){var m=document.createElement('div'),md=window.weco&&window.weco.md;m.className='msg '+role;
    if(md&&role.indexOf('assistant')===0&&role.indexOf('wait')<0)md.render(m.appendChild(document.createElement('div')),text,{sources:src});else m.textContent=text;log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');log.scrollTop=log.scrollHeight;if(role.indexOf('wait')<0&&!restoring){st.turns.push({r:role,t:text});save()}return m}
@@ -77,13 +85,15 @@
    var g=gen,n=++bindN;binding=true;
    function fail(msg){if(g!==gen||n!==bindN)return;binding=false;queued=false;say('assistant err',msg+' Нажми «Разобрать здесь» ещё раз: набранный текст остался в поле.')}
    post(ctxUrl,{problem_id:pk}).then(function(x){if(g!==gen||n!==bindN)return;
-     if(x.ok&&x.d.context_token){binding=false;ctx=x.d.context_token;thread=uid();say('assistant','Работаем с задачей: '+label+'. Покажи свой ход или спроси, с чего начать.');flush()}
+     if(x.ok&&x.d.context_token){binding=false;ctx=x.d.context_token;setThread(uid());say('assistant','Работаем с задачей: '+label+'. Покажи свой ход или спроси, с чего начать.');flush()}
      else fail(x.d.error||'Не удалось открыть задачу.')})
     .catch(function(){fail('Нет связи с помощником.')});
   }
   // Отложенный вопрос уходит ровно один раз и с подтверждённой задачей.
   function flush(){if(!queued||binding||busy)return;queued=false;var q=a.value.trim();if(q)send(q)}
-  function send(q){a.value='';say('user',q);ask(q,'',uid())}
+  function send(q){a.value='';if(own){busy=true;own.then(function(){send(q)});return}
+    if(copy){setThread(uid());ctx='';say('assistant','Это копия вкладки. Дальше здесь новый разговор, прежний продолжается в первой вкладке.')}
+    say('user',q);ask(q,'',uid())}
   function ask(q,action,key){
    if(f.dataset.stream&&window.weco&&weco.talk)return stream(q,action,key);
    var g=gen,t0=thread;busy=true;var wait=say('assistant wait','Думаю…');
@@ -91,7 +101,7 @@
     .then(function(x){wait.remove();if(g!==gen)return;
      if(x.ok&&x.d.delivery_status==='in_progress'){retryT=setTimeout(function(){if(g===gen)ask(q,action,key)},(x.d.retry_after||3)*1000);return 'wait'}
      // Ветку меняет только ответ той же ветки: пока ждали, могли выбрать другую задачу.
-     if(x.ok&&x.d.reply){if(x.d.thread_id&&thread===t0)thread=x.d.thread_id;extras(say('assistant'+(x.d.error_kind?' err':''),x.d.reply,x.d.sources),x.d)}
+     if(x.ok&&x.d.reply){if(x.d.thread_id&&thread===t0)setThread(x.d.thread_id);extras(say('assistant'+(x.d.error_kind?' err':''),x.d.reply,x.d.sources),x.d)}
      else say('assistant err',x.d.error||'Помощник сейчас не ответил. Попробуй ещё раз.')})
     .catch(function(){wait.remove();if(g!==gen)return;say('assistant err','Нет связи с помощником. Проверь интернет и попробуй ещё раз.')})
     .then(function(r){if(g!==gen||r==='wait')return;busy=false;a.focus();flush()});
@@ -110,7 +120,7 @@
     b.addEventListener('click',function(){if(busy)return;e.remove();ask(q,action,key)});e.appendChild(document.createElement('br'));e.appendChild(b)}
    function over(){run=null;busy=false;stopping(false);a.focus();flush()}
    run.done.then(function(x){if(g!==gen)return;m.remove();var d=x.d;
-     if(x.ok&&(d.reply||d.stopped)){if(d.thread_id&&thread===t0)thread=d.thread_id;extras(say('assistant'+(d.error_kind?' err':''),d.reply||'Ответ остановлен.',d.sources),d)}
+     if(x.ok&&(d.reply||d.stopped)){if(d.thread_id&&thread===t0)setThread(d.thread_id);extras(say('assistant'+(d.error_kind?' err':''),d.reply||'Ответ остановлен.',d.sources),d)}
      else again(d.message||d.error||'Помощник сейчас не ответил. Попробуй ещё раз.');over()})
     .catch(function(){if(g!==gen)return;if(!live.cut())m.remove();again('Связь оборвалась. «Повторить» вернёт готовый ответ без новой траты.');over()});
   }
@@ -122,8 +132,8 @@
   });
   try{var sv=JSON.parse(sessionStorage.getItem(KEY)||'null');if(sv&&(sv.who||'')!==who){sessionStorage.removeItem(KEY);sv=null}
    if(sv&&sv.turns&&sv.turns.length){restoring=true;st=sv;thread=sv.thread||'';ctx=sv.ctx||'';
-   sv.turns.forEach(function(x){var m=say(x.r,x.t,x.d&&x.d.sources);if(x.d)extras(m,x.d)});restoring=false;if(location.hash==='#ask')f.scrollIntoView({block:'start'})}}catch(e){restoring=false}
-  nw.addEventListener('click',function(){gen++;clearTimeout(retryT);if(run){run.abort();run=null;stopping(false)}busy=false;binding=false;queued=false;st={turns:[]};try{sessionStorage.removeItem(KEY)}catch(e){}thread='';ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
+   sv.turns.forEach(function(x){var m=say(x.r,x.t,x.d&&x.d.sources);if(x.d)extras(m,x.d)});restoring=false;claim();if(location.hash==='#ask')f.scrollIntoView({block:'start'})}}catch(e){restoring=false}
+  nw.addEventListener('click',function(){gen++;clearTimeout(retryT);if(run){run.abort();run=null;stopping(false)}busy=false;binding=false;queued=false;st={turns:[]};try{sessionStorage.removeItem(KEY)}catch(e){}setThread('');ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
  })();
 
  // ── рынок с налогом — рисунок повторяет calc2 (модель «Налоги и субсидии»): цвета, шрифты, ручка t ──

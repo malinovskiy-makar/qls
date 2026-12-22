@@ -20,7 +20,7 @@ from problems import email_codes, problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
-from .assistant import agent as assistant_agent, policy as assistant_policy, quota as assistant_quota
+from .assistant import agent as assistant_agent, files as assistant_files, policy as assistant_policy, quota as assistant_quota
 from . import attachments, attempts, calc2_link, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
@@ -1430,6 +1430,7 @@ def api_chat_history(request, problem_id):
          'clarify': (t.envelope or {}).get('clarify'),
          'tasks': (t.envelope or {}).get('tasks') or [],
          'choices': (t.envelope or {}).get('choices'),
+         'reading': (t.envelope or {}).get('reading'),
          'ts': t.created_at.isoformat(),
          'attachments': [{'id': a.pk, 'name': a.name, 'mime': a.mime,
                           'url': reverse('catalog:chat_attachment', args=[a.pk])}
@@ -1639,6 +1640,8 @@ def _problem_context(request, problem):
         if assistant_agent.enabled():
             cfg['chatStreamUrl'] = reverse('catalog:assistant_stream')
             cfg['chatStopUrl'] = reverse('catalog:assistant_stop')
+        if assistant_files.enabled() and request.user.is_authenticated:
+            cfg['filesUrl'] = reverse('catalog:assistant_files')
 
     # Лента «Похожие» рисуется сервером — прямая ссылка работает без скрипта.
     similar_rows = list(_visible(problem.similar_problems.all())
@@ -1717,11 +1720,12 @@ def _problem_context(request, problem):
         'help_used':    bool(opened or (my_progress and my_progress.solution_viewed) or last_attempt
                              or _has_chat(request.user, problem, since)),
         # Вкладки помощи «Подсказки | Спросить ИИ» — только в карточке помощника
-        # и только когда есть обе стороны (правило нуля). Открыта по умолчанию
-        # вкладка ИИ, если разговор уже идёт, а подсказок не открывали.
+        # Нет подсказок — вкладки всё равно есть (572 задачи оставались без них),
+        # открыта ИИ. Она же открыта, если разговор идёт, а подсказок не открывали.
         'assistant_card': assistant_card,
-        'help_seg':     assistant_card and bool(hint_total) and chat_available and not game,
-        'help_tab':     'ai' if (has_chat and not opened) else 'hints',
+        'help_seg':     assistant_card and chat_available and not game,
+        'help_tab':     'ai' if ((has_chat or not hint_total) and not opened) else 'hints',
+        'assistant_files': 'filesUrl' in cfg,
         'teacher_assignments': _teacher_assignments(request), 'is_tutor': _is_tutor(request.user),
         # Как эту задачу решают в игре (строка под условием и в тесте).
         'game_stat':    _game_stat(problem.pk),
