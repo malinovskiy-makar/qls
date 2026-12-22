@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import time
+from unittest import mock
 
 from django.conf import settings
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
@@ -14,6 +15,7 @@ from django.core.cache import cache
 from django.test import override_settings, tag
 from django.urls import reverse
 
+from catalog.assistant import finder
 from problems.models_platform import ChatTurn
 from problems.tests.factories import make_problem, make_user
 
@@ -24,6 +26,13 @@ RUNNER = os.path.join(os.path.dirname(__file__), 'assistant_stream_runner.mjs')
 
 def pause(seconds):
     return lambda: time.sleep(seconds)
+
+
+def slow_select(*args, _real=finder.select, **kw):
+    """Поиск на почти пустом банке занимает миллисекунды: «Ищу задачи» и следующий статус приходили одной
+    порцией, и на медленной машине наблюдатель видел только последний."""
+    time.sleep(0.7)
+    return _real(*args, **kw)
 
 
 # ⚠️ ПРИЧИНА МЕТКИ `serial`: живой сервер и Chromium отдельным процессом node —
@@ -59,7 +68,8 @@ class AssistantStreamBrowserTest(StaticLiveServerTestCase):
         self.client.force_login(user)
         env = dict(os.environ, S_BASE=self.live_server_url, S_SESSION=self.client.cookies['sessionid'].value,
                    S_CARD=reverse('catalog:problem_detail', args=[self.problem.pk]))
-        with override_settings(**AGENT, ASSISTANT_PILOT_USER_IDS=[user.pk], AI_FAKE_SCRIPT=self.script):
+        with override_settings(**AGENT, ASSISTANT_PILOT_USER_IDS=[user.pk], AI_FAKE_SCRIPT=self.script), \
+                mock.patch.object(finder, 'select', slow_select):
             res = subprocess.run([node, RUNNER], env=env, cwd=str(settings.BASE_DIR), capture_output=True,
                                  text=True, encoding='utf-8', errors='replace', timeout=240)
         out = (res.stdout or '') + (res.stderr or '')
