@@ -44,3 +44,28 @@
 .md-srcs .h{display:block;color:var(--text2);font-size:12.5px}
 .md-ask{margin-top:8px;color:var(--text2)}
 @media (pointer:coarse){.md-srcb{min-height:44px;padding:0 16px}}
+/* Живой ответ (static/assistant/talk.js): статус, карточки задач, варианты, пометки */
+.tk-status{display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--text2);font-size:14px}
+.tk-dots{display:inline-flex;gap:4px}
+.tk-dots i{width:5px;height:5px;border-radius:50%;background:currentColor;animation:tk-b 1.1s infinite ease-in-out}
+.tk-dots i:nth-child(2){animation-delay:.15s}
+.tk-dots i:nth-child(3){animation-delay:.3s}
+@keyframes tk-b{0%,60%,100%{opacity:.25}30%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.tk-dots i{animation:none;opacity:.6}}
+.tk-tasks{margin:10px 0 0;padding:0;list-style:none;border-top:1px solid var(--border)}
+.tk-task{display:flex;gap:8px 16px;align-items:center;margin:0;padding:12px 0;border-bottom:1px solid var(--border)}
+.tk-main{display:flex;flex:1 1 240px;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.tk-from{color:var(--text2);font-size:12.5px}
+.tk-title{color:var(--text);font-weight:600;line-height:1.4}
+.tk-why{color:var(--text2);font-size:14px;line-height:1.45}
+.tk-side{display:flex;flex:none;flex-wrap:wrap;gap:8px;align-items:center}
+.tk-stars{color:var(--text2);font-size:12.5px;letter-spacing:1px;white-space:nowrap}
+.tk-go,.tk-here,.tk-choice{display:inline-flex;align-items:center;min-height:34px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text);font:500 14px/1.3 var(--font-ui,inherit);text-align:left;text-decoration:none;cursor:pointer}
+.tk-go:hover,.tk-here:hover,.tk-choice:hover:not(:disabled){border-color:var(--accent)}
+.tk-go:focus-visible,.tk-here:focus-visible,.tk-choice:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tk-choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tk-choice:disabled{color:var(--text2);cursor:default}
+.tk-note{margin:8px 0 0;color:var(--text2);font-size:13.5px}
+.tk-err{margin-top:8px}
+@media (max-width:560px){.tk-task{flex-wrap:wrap}}
+@media (pointer:coarse){.tk-go,.tk-here,.tk-choice{min-height:44px;padding:0 16px}}

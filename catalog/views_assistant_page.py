@@ -16,7 +16,7 @@ from django.http import Http404
 from django.shortcuts import render
 from django.urls import reverse
 
-from .assistant import context, policy, quota
+from .assistant import agent, context, policy, quota
 
 # Приветствия с холста (greetings.json). Имя подставляем, только если оно есть
 # в профиле; модель его не видит: это строка страницы, а не запроса.
@@ -79,6 +79,8 @@ def assistant_window(request):
                     if problem else None),
         'quota': quota.state(request.user),
     }
+    if agent.enabled():
+        cfg['api'].update(stream=reverse('catalog:assistant_stream'), stop=reverse('catalog:assistant_stop'))
     return render(request, 'catalog/assistant_window.html', {
         'greeting': random.choice(pool),  # noqa: S311 — выбор фразы, не криптография
         'examples': EXAMPLES,

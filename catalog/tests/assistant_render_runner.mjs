@@ -60,7 +60,7 @@ async function talk(page, input, send, sel) {
   }
   return page.$$eval(sel, look);
 }
-const WIN = '.aw-m.bot:not(.wait) .body', HOME = '#asklog .msg.assistant:not(.wait)', AI = '#help-feed .ai-msg--ai:not(:has(.typing))';
+const WIN = '.aw-m.bot:not(.wait) .body:not(:has(.tk-status))', HOME = '#asklog .msg.assistant:not(.wait)', AI = '#help-feed .ai-msg--ai:not(:has(.typing))';
 await surface('window', async p => { await p.goto(BASE + '/assistant/', { waitUntil: 'load' }); return talk(p, '#aw-in', '#aw-send', WIN); });
 await surface('window_history', async p => { await p.goto(BASE + '/assistant/?thread=' + THREAD, { waitUntil: 'load' });
   await p.waitForFunction(([s, n]) => document.querySelectorAll(s).length === n, [WIN, answers.length]); return p.$$eval(WIN, look); });

@@ -622,6 +622,10 @@ span.pp--src:active { transform: none; }
 .ai-send { width: 32px; height: 32px; border-radius: var(--r-pill); border: 0; background: var(--surface); color: var(--text3); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; transition: background var(--t), color var(--t); }
 .ai-send svg { width: 16px; height: 16px; }
 .ai-in.has-text .ai-send { background: var(--accent); color: var(--act-ink-solid); }
+/* Ответ идёт потоком: кнопка останавливает его (22.12.2026). */
+.ai-send.is-stop { background: var(--accent); color: var(--act-ink-solid); }
+.ai-send.is-stop svg { display: none; }
+.ai-send.is-stop::before { content: ''; width: 11px; height: 11px; border-radius: 2px; background: currentColor; }
 /* Режимы — над полем и не исчезают: режим — свойство реплики (решение 15.09.2026). */
 .ai-foot .ai-sug { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
 .ai-foot .ai-sug button { padding: 6px 10px; }

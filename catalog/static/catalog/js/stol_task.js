@@ -667,8 +667,53 @@
       }, Promise.resolve()).then(function () { return done; });
     }
 
+    /* Ответ потоком (static/assistant/talk.js, движок agent). Пока он идёт, кнопка
+       отправки останавливает его, а новая реплика ждёт: сервер отвечает по одной. */
+    var live = null;
+    function sendButton(stop) {
+      aiSend.classList.toggle('is-stop', stop);
+      aiSend.setAttribute('aria-label', stop ? 'Остановить ответ' : 'Отправить');
+    }
+    function streamed(text, mode, again) {
+      if (live) return;
+      var q = again ? again.quote : quote, qs = again ? again.quote_source : quoteSource;
+      if (!again) { bubble(true, text, { quote: q }); setQuote(''); aiText.value = ''; sync(); }
+      var body = again || { problem_id: t.cfg.problemId, text: text, mode: mode, thread_id: thread, turn_uuid: uid(),
+                            quote: q, quote_source: qs };
+      var box = bubble(false, ''), view = window.weco.talk.view(box, { pick: function (x) { if (live) return false; streamed(x, 'free'); } });
+      if (window.weco.track && !again) weco.track('chat_send', { problem_id: t.cfg.problemId, mode: mode, has_file: false, files: 0, quote: !!q });
+      live = window.weco.talk.run({ url: t.cfg.chatStreamUrl, stopUrl: t.cfg.chatStopUrl, token: csrf, body: body, view: view });
+      sendButton(true);
+      function over() { live = null; sendButton(false); }
+      function retry(message) {
+        var line = document.createElement('p'), b = document.createElement('button');
+        line.className = 'tk-note'; line.textContent = message;
+        b.type = 'button'; b.className = 'tk-choice'; b.textContent = 'Повторить';
+        b.addEventListener('click', function () { if (live) return; box.remove(); streamed(text, mode, body); });
+        box.appendChild(line); box.appendChild(b);
+      }
+      live.done.then(function (x) {
+        over();
+        if (cur !== t) return;
+        var d = x.d;
+        if (d.error === 'ai_consent_required' && t.consent) { box.remove(); t.consent.show(); return; }
+        if (d.quota_state) t.limit(d.quota_state.day_left);
+        if (!x.ok) { view.cut(); retry(d.message || d.error || 'Помощник сейчас не ответил.'); return; }
+        view.done(d);
+        actionLinks(box, d.actions);
+        if (d.thread_id) { thread = d.thread_id; threadReal = true; paintWin(); }
+        t.reveal(box);
+      }).catch(function () {
+        over();
+        if (cur !== t) return;
+        view.cut();
+        retry('Связь оборвалась. «Повторить» вернёт готовый ответ без новой траты.');
+      });
+    }
+
     function chat(text, mode) {
       if (!t.cfg.chatUrl) return;
+      if (t.cfg.chatStreamUrl && window.weco.talk) { streamed(text, mode); return; }
       var own = files.slice(), q = quote, qs = quoteSource;
       showFiles(own.length ? 'Загружаем файл…' : '');
       var upl = own.length && t.cfg.chatUploadUrl
@@ -782,7 +827,10 @@
           (d.turns || []).forEach(function (turn) {
             bubble(true, turn.message, { files: turn.attachments, quote: turn.quote });
             var old = bubble(false, turn.reply, { sources: turn.sources });
-            if (old) extras(old, turn);
+            if (old) {
+              if ((turn.tasks || []).length || turn.choices) { old.textContent = ''; window.weco.talk.view(old, {}).done(turn); actionLinks(old, turn.actions); }
+              else extras(old, turn);
+            }
             if (turn.thread && !urlThread) { thread = turn.thread; threadReal = true; }
             history.push({ role: 'me', text: turn.message }, { role: 'ai', text: turn.reply });
           });
@@ -794,7 +842,7 @@
     aiText.addEventListener('input', sync);
     aiText.addEventListener('focus', sync);
     aiText.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send('free'); } });
-    aiSend.addEventListener('click', function () { send('free'); });
+    aiSend.addEventListener('click', function () { if (live) live.stop(); else send('free'); });
     var sug = t.$('ai-sug');
     if (sug) sug.querySelectorAll('[data-mode]').forEach(function (b) {
       b.addEventListener('click', function () { send(b.getAttribute('data-mode'), b.getAttribute('data-prompt')); });

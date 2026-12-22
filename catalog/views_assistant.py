@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from legal.guards import ai_consent_required
 
+from . import chat
 from .assistant import agent, context, fragment, policy, service, source_check, stream
 
 
@@ -74,6 +75,8 @@ def api_assistant_stream(request):
             return JsonResponse({'error': 'Этой задачи сейчас нет в каталоге.'}, status=404)
         surface = 'card'
         attempt = getattr(last_attempt_for(request.user, problem), 'text', '') or ''
+        # Кнопки карточки называют режим по-старому: «теория», «как подступиться», «проверь».
+        data.setdefault('explicit_action', chat.CARD_ACTION.get(data.get('mode'), ''))
     if not data.get('turn_uuid'):
         return JsonResponse({'error': 'Нет ключа реплики.'}, status=400)
     try:

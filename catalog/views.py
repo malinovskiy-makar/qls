@@ -20,7 +20,7 @@ from problems import email_codes, problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
-from .assistant import policy as assistant_policy, quota as assistant_quota
+from .assistant import agent as assistant_agent, policy as assistant_policy, quota as assistant_quota
 from . import attachments, attempts, calc2_link, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
@@ -196,6 +196,7 @@ def home(request):
         'assistant_url':   (reverse('catalog:assistant_turn')
                             if assistant_policy.enabled(request.user)
                             else settings.HOME_ASSISTANT_URL),
+        'assistant_stream': assistant_policy.enabled(request.user) and assistant_agent.enabled(),
         # Переход в отдельное окно помощника (20.12.2026): тем, кого пускает флаг, — своё
         # окно /assistant/; остальным адрес из настройки, пусто — ссылки нет.
         'assistant_window_url': (reverse('assistant_window')
@@ -1635,6 +1636,9 @@ def _problem_context(request, problem):
         cfg['assistantCard'] = True
         remaining = assistant_quota.state(request.user)['day_left']
         cfg['assistantWindowUrl'] = '/assistant/'
+        if assistant_agent.enabled():
+            cfg['chatStreamUrl'] = reverse('catalog:assistant_stream')
+            cfg['chatStopUrl'] = reverse('catalog:assistant_stop')
 
     # Лента «Похожие» рисуется сервером — прямая ссылка работает без скрипта.
     similar_rows = list(_visible(problem.similar_problems.all())

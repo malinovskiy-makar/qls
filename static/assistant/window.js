@@ -1,6 +1,6 @@
 /* Окно помощника /assistant/ (макет А, 20.12.2026).
  *
- * Договор с сервером: реплика POST api/assistant/turn/ {text, turn_uuid, thread_id, context_token,
+ * Договор с сервером: реплика POST api/assistant/stream/ (поток, static/assistant/talk.js; у прежнего движка turn/) {text, turn_uuid, thread_id, context_token,
  * explicit_action}; история GET api/assistant/threads/?q=&sort=, разговор GET .../threads/<id>/,
  * правка POST .../threads/<id>/ {action: rename|pin|unpin|delete}; привязка задачи
  * POST api/assistant/context/ {problem_id}; фото строки: fragment/read (форма) и fragment/check.
@@ -23,7 +23,7 @@
   var shelf = $('aw-shelf'), quotaEl = $('aw-quota'), titleEl = $('aw-title');
   var tok = (document.querySelector('[name=csrfmiddlewaretoken]') || {}).value || '';
 
-  var state = {thread: '', ctx: '', problem: null, gen: 0, busy: false, ctrl: null, timer: 0,
+  var state = {thread: '', ctx: '', problem: null, gen: 0, busy: false, run: null,
                img: null, sort: 'recent', threads: []};
 
   function uid() {
@@ -100,7 +100,10 @@
     var note = MODE_NOTE[d.mode] || '';
     if (srcs.length && (d.mode === 'web' || d.mode === 'source')) note = 'проверил ' + srcs.length + ' ' + (srcs.length === 1 ? 'источник' : srcs.length < 5 ? 'источника' : 'источников');
     var b = botShell(note, kind);
-    paint(b.body, d.reply || '', srcs);
+    if ((d.tasks || []).length || d.choices || (d.notes || []).length || d.stopped) {
+      window.weco.talk.view(b.body, viewOpts()).done(d);
+      srcs = [];
+    } else paint(b.body, d.reply || '', srcs);
     var acts = (d.actions || []).filter(function (x) { return own(x.href) || x.problem_id; });
     if (acts.length) {
       var wrap = el('div');
@@ -159,8 +162,8 @@
 
   function stopWaiting() {
     state.busy = false; sendB.hidden = false; stopB.hidden = true;
-    if (state.ctrl) { try { state.ctrl.abort(); } catch (e) { /* уже закрыт */ } }
-    state.ctrl = null; clearTimeout(state.timer);
+    if (state.run) state.run.abort();
+    state.run = null;
   }
 
   function reset() {
@@ -261,7 +264,8 @@
         var env = t.envelope || {};
         botMsg({reply: t.reply || (t.failed ? 'Ответ на этот вопрос не пришёл.' : ''), mode: t.mode,
                 error_kind: t.failed ? 'failed' : '', actions: env.actions, sources: env.sources,
-                clarify: env.clarify, diagnostic: env.diagnostic});
+                clarify: env.clarify, diagnostic: env.diagnostic, tasks: env.tasks, choices: env.choices,
+                notes: env.engine ? env.notes : []});
       });
       history.replaceState(null, '', '?thread=' + d.id);
       markCurrent(); down(); input.focus();
@@ -289,43 +293,52 @@
     b.body.appendChild(document.createTextNode('Думаю'));
     var dots = el('span', 'aw-dots'); dots.appendChild(el('i')); dots.appendChild(el('i')); dots.appendChild(el('i'));
     b.body.appendChild(dots);
-    state.busy = true; sendB.hidden = true; stopB.hidden = false;
+    working();
     return b.m;
   }
+  function working() { state.busy = true; sendB.hidden = true; stopB.hidden = false; }
+  function withThread(href) { return state.thread ? href + (href.indexOf('?') < 0 ? '?' : '&') + 'thread=' + state.thread : href; }
+  function viewOpts() {
+    return {
+      bind: function (x) { bind({id: x.problem_id, title: x.title || 'Задача', url: own(x.href) ? x.href : ''}, true); },
+      link: withThread,
+      pick: function (text) { if (state.busy || state.binding) return false; userMsg(text); ask(text, uid(), ''); },
+      moved: down
+    };
+  }
+  // Ответ потоком: статус, текст по мере готовности, карточки. Прежний движок отвечает целиком.
   function ask(text, key, action) {
     var g = state.gen;
     if (!state.thread) state.thread = uid();
-    var wait = waiting();
-    state.ctrl = window.AbortController ? new AbortController() : null;
-    req(API.turn, {method: 'POST', signal: state.ctrl && state.ctrl.signal,
-                   json: {text: text, message: text, turn_uuid: key, thread_id: state.thread,
-                          context_token: state.ctx, explicit_action: action || ''}})
-      .then(function (x) {
-        if (g !== state.gen) return;
-        if (x.ok && x.d.delivery_status === 'in_progress') {
-          wait.remove();
-          state.timer = setTimeout(function () { if (g === state.gen) ask(text, key, action); }, (x.d.retry_after || 3) * 1000);
-          return;
-        }
-        wait.remove(); stopWaiting();
-        if (x.d.quota_state) setQuota(x.d.quota_state);
-        if (x.ok && x.d.reply) {
-          if (x.d.thread_id) state.thread = x.d.thread_id;
-          botMsg(x.d);
-          history.replaceState(null, '', '?thread=' + state.thread);
-          if (state.problem) setProblem(state.problem);
-          loadList();
-        } else {
-          failed(x.d.error || (x.status === 403 ? 'Нужно согласие на работу с ИИ или вход в аккаунт. Обнови страницу.' : 'Помощник сейчас не ответил.'), text, key, action);
-        }
-        input.focus();
-      })
-      .catch(function (e) {
-        if (g !== state.gen) return;
-        wait.remove(); stopWaiting();
-        if (e && e.name === 'AbortError') return;
-        failed('Нет связи с помощником. Проверь интернет.', text, key, action);
-      });
+    var b = botShell(''), live = window.weco.talk.view(b.body, viewOpts());
+    working();
+    var run = window.weco.talk.run({
+      url: API.stream || API.turn, stopUrl: API.stop, token: tok, view: live,
+      body: {text: text, message: text, turn_uuid: key, thread_id: state.thread, context_token: state.ctx,
+             explicit_action: action || ''}});
+    state.run = run;
+    run.done.then(function (x) {
+      if (g !== state.gen) return;
+      stopWaiting();
+      if (x.d.quota_state) setQuota(x.d.quota_state);
+      if (x.ok && (x.d.reply || x.d.stopped)) {
+        if (x.d.thread_id) state.thread = x.d.thread_id;
+        b.m.remove();
+        botMsg(x.d);
+        history.replaceState(null, '', '?thread=' + state.thread);
+        if (state.problem) setProblem(state.problem);
+        loadList();
+      } else {
+        b.m.remove();
+        failed(x.d.message || x.d.error || (x.status === 403 ? 'Нужно согласие на работу с ИИ или вход в аккаунт. Обнови страницу.' : 'Помощник сейчас не ответил.'), text, key, action);
+      }
+      input.focus();
+    }).catch(function () {
+      if (g !== state.gen) return;
+      stopWaiting();
+      if (!live.cut()) b.m.remove();
+      failed('Связь оборвалась. Нажми «Повторить»: готовый ответ придёт без новой траты.', text, key, action);
+    });
   }
   function failed(msg, text, key, action) {
     var b = botMsg({reply: msg, error_kind: 'err'});
@@ -408,6 +421,7 @@
   $('aw-file').addEventListener('change', function () { if (this.files[0]) setImg(this.files[0]); });
   $('aw-attach-x').addEventListener('click', clearImg);
   stopB.addEventListener('click', function () {
+    if (state.run && API.stream) { state.run.stop(); return; }
     state.gen++; stopWaiting();
     Array.prototype.forEach.call(log.querySelectorAll('.aw-m.wait'), function (w) { w.remove(); });
     botMsg({reply: 'Ответ остановлен. Можно спросить иначе.', error_kind: 'stop'});

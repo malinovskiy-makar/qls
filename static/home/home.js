@@ -54,8 +54,14 @@
   function save(){if(restoring)return;st.who=who;st.thread=thread;st.ctx=ctx;st.turns=st.turns.slice(-60);try{sessionStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
   function say(role,text,src){var m=document.createElement('div'),md=window.weco&&window.weco.md;m.className='msg '+role;
    if(md&&role.indexOf('assistant')===0&&role.indexOf('wait')<0)md.render(m.appendChild(document.createElement('div')),text,{sources:src});else m.textContent=text;log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');log.scrollTop=log.scrollHeight;if(role.indexOf('wait')<0&&!restoring){st.turns.push({r:role,t:text});save()}return m}
+  // Карточки задач, варианты ответа и пометки нового движка — общим модулем.
+  function cards(node,d){weco.talk.view(node,{
+   bind:function(x){bind(x.problem_id,x.title||'Задача')},
+   link:function(h){return thread?h+(h.indexOf('?')<0?'?':'&')+'thread='+thread:h},
+   pick:function(q){if(busy||binding)return false;send(q)}}).done({reply:'',tasks:d.tasks,choices:d.choices,notes:d.notes,stopped:d.stopped})}
   function extras(m,d){
-   if(!restoring&&st.turns.length){st.turns[st.turns.length-1].d={actions:d.actions,sources:d.sources,clarify:d.clarify,diagnostic:d.diagnostic};save()}
+   if(!restoring&&st.turns.length){st.turns[st.turns.length-1].d={actions:d.actions,sources:d.sources,clarify:d.clarify,diagnostic:d.diagnostic,tasks:d.tasks,choices:d.choices,notes:d.engine?d.notes:[],stopped:d.stopped};save()}
+   if((d.tasks||[]).length||d.choices||d.stopped||(d.engine&&(d.notes||[]).length)){var tv=document.createElement('div');m.appendChild(tv);cards(tv,d)}
    (d.actions||[]).forEach(function(x){
     if(x.href&&/^\/(?!\/)/.test(x.href)){var l=document.createElement('a');l.href=x.href;if(x.problem_id)l.addEventListener('click',function(){if(thread)l.href=x.href+(x.href.indexOf('?')<0?'?':'&')+'thread='+thread});l.textContent=x.label;l.className='ask-act';m.appendChild(document.createElement('br'));m.appendChild(l)}
     if(x.problem_id){var b=document.createElement('button');b.type='button';b.className='ask-act';b.textContent='Разобрать здесь';b.addEventListener('click',function(){bind(x.problem_id,x.label)});m.appendChild(document.createTextNode(' '));m.appendChild(b)}
@@ -79,6 +85,7 @@
   function flush(){if(!queued||binding||busy)return;queued=false;var q=a.value.trim();if(q)send(q)}
   function send(q){a.value='';say('user',q);ask(q,'',uid())}
   function ask(q,action,key){
+   if(f.dataset.stream&&window.weco&&weco.talk)return stream(q,action,key);
    var g=gen,t0=thread;busy=true;var wait=say('assistant wait','Думаю…');
    post(url,{text:q,message:q,turn_uuid:key,thread_id:thread,context_token:ctx,explicit_action:action||''})
     .then(function(x){wait.remove();if(g!==gen)return;
@@ -89,6 +96,25 @@
     .catch(function(){wait.remove();if(g!==gen)return;say('assistant err','Нет связи с помощником. Проверь интернет и попробуй ещё раз.')})
     .then(function(r){if(g!==gen||r==='wait')return;busy=false;a.focus();flush()});
   }
+  // Ответ потоком (static/assistant/talk.js, движок agent). Живая лента рисуется в пустой реплике,
+  // готовый ответ — обычной репликой: она попадает и в sessionStorage.
+  var run=null,sb=f.querySelector('button[type=submit]'),sl=sb?sb.textContent:'';
+  function stopping(on){if(sb)sb.textContent=on?'Стоп':sl}
+  function stream(q,action,key){
+   var g=gen,t0=thread;busy=true;stopping(true);
+   var m=document.createElement('div');m.className='msg assistant live';log.appendChild(m);log.hidden=false;nw.hidden=false;f.classList.add('talk');
+   var live=weco.talk.view(m,{moved:function(){log.scrollTop=log.scrollHeight}});
+   run=weco.talk.run({url:f.dataset.stream,stopUrl:f.dataset.stop,token:tok,view:live,
+    body:{text:q,message:q,turn_uuid:key,thread_id:thread,context_token:ctx,explicit_action:action||''}});
+   function again(msg){var e=say('assistant err',msg),b=document.createElement('button');b.type='button';b.className='ask-act';b.textContent='Повторить';
+    b.addEventListener('click',function(){if(busy)return;e.remove();ask(q,action,key)});e.appendChild(document.createElement('br'));e.appendChild(b)}
+   function over(){run=null;busy=false;stopping(false);a.focus();flush()}
+   run.done.then(function(x){if(g!==gen)return;m.remove();var d=x.d;
+     if(x.ok&&(d.reply||d.stopped)){if(d.thread_id&&thread===t0)thread=d.thread_id;extras(say('assistant'+(d.error_kind?' err':''),d.reply||'Ответ остановлен.',d.sources),d)}
+     else again(d.message||d.error||'Помощник сейчас не ответил. Попробуй ещё раз.');over()})
+    .catch(function(){if(g!==gen)return;if(!live.cut())m.remove();again('Связь оборвалась. «Повторить» вернёт готовый ответ без новой траты.');over()});
+  }
+  if(sb)sb.addEventListener('click',function(e){if(run){e.preventDefault();run.stop()}});
   f.addEventListener('submit',function(e){
    e.preventDefault();var q=a.value.trim();if(!q)return;
    if(binding){queued=true;return}
@@ -97,7 +123,7 @@
   try{var sv=JSON.parse(sessionStorage.getItem(KEY)||'null');if(sv&&(sv.who||'')!==who){sessionStorage.removeItem(KEY);sv=null}
    if(sv&&sv.turns&&sv.turns.length){restoring=true;st=sv;thread=sv.thread||'';ctx=sv.ctx||'';
    sv.turns.forEach(function(x){var m=say(x.r,x.t,x.d&&x.d.sources);if(x.d)extras(m,x.d)});restoring=false;if(location.hash==='#ask')f.scrollIntoView({block:'start'})}}catch(e){restoring=false}
-  nw.addEventListener('click',function(){gen++;clearTimeout(retryT);busy=false;binding=false;queued=false;st={turns:[]};try{sessionStorage.removeItem(KEY)}catch(e){}thread='';ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
+  nw.addEventListener('click',function(){gen++;clearTimeout(retryT);if(run){run.abort();run=null;stopping(false)}busy=false;binding=false;queued=false;st={turns:[]};try{sessionStorage.removeItem(KEY)}catch(e){}thread='';ctx='';log.textContent='';log.hidden=true;nw.hidden=true;f.classList.remove('talk');a.focus()});
  })();
 
  // ── рынок с налогом — рисунок повторяет calc2 (модель «Налоги и субсидии»): цвета, шрифты, ручка t ──

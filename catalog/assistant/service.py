@@ -425,7 +425,7 @@ def _envelope(row):
     out = {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
                                          ('evidence_ids', []), ('clarify', None),
                                          ('tasks', []), ('choices', None),
-                                         ('demo', False))}
+                                         ('demo', False), ('engine', ''))}
     if env.get('diagnostic') and getattr(row.user, 'is_staff', False):
         # Служебная диагностика заглушки: только сотруднику и только отдельным полем.
         out['diagnostic'] = env['diagnostic']
