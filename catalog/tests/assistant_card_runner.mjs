@@ -40,6 +40,15 @@ await check('step', async ({ page, sent }) => {
   const look = await p.$eval('#help-feed .ai-msg--ai', n => { const s = getComputedStyle(n); return [s.backgroundColor, s.borderTopWidth]; });
   must(look[0] === 'rgba(0, 0, 0, 0)' && look[1] === '0px', 'ответ в рамке: ' + look);
 });
+/* Планшет: низ панели с полем и остатком запросов виден целиком. */
+await check('tablet', async ({ page }) => {
+  const p = await page(CARD);
+  await p.setViewportSize({ width: 820, height: 1180 });
+  if (!(await p.isVisible('#seg-ai'))) await p.click('[data-help-open="ai"]');
+  await ai(p);
+  const low = await p.$eval('.help-panel', n => n.getBoundingClientRect().bottom);
+  must(low <= 1180, 'низ панели за краем экрана: ' + low);
+});
 /* Страницы работы прямо из карточки: порядок, показ прочитанного, исправление, первая ошибка. */
 await check('pages', async ({ page, sent }) => {
   const p = await page(CARD); await ai(p);

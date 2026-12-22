@@ -894,7 +894,7 @@ body.stol-is-focus .desk { --rail-col: 0px; --help-col: 0px; --top: 0px; }
   .desk[data-rail="open"] .stol-strip--rail, .desk[data-help="open"] .stol-strip--help { display: flex; }
   .desk[data-rail="open"] .stol-rail { display: flex; position: fixed; left: 0; top: var(--top); bottom: 0; width: 316px;
                                         z-index: 120; background: var(--surface); box-shadow: var(--shadow-pop); }
-  .desk[data-help="open"] .help-panel { display: flex; position: fixed; right: 0; top: var(--top); bottom: 0; width: 392px;
+  .desk[data-help="open"] .help-panel { display: flex; position: fixed; right: 0; top: var(--top); bottom: 0; height: auto; width: 392px;
                                          max-width: 100vw; z-index: 120; background: var(--surface); box-shadow: var(--shadow-pop); }
 }
 
@@ -1378,12 +1378,12 @@ body.stol-resizing { cursor: col-resize; user-select: none; }
 .sol-step { position: relative; margin-bottom: .8em; }
 .sol-step:last-child { margin-bottom: 0; }
 .sol-step:hover, .sol-step.is-on, .sol-step:focus-within { border-radius: 8px; background: var(--surface-2); box-shadow: 0 0 0 8px var(--surface-2); }
-.sol-ask { position: absolute; right: 0; top: -14px; height: 30px; padding: 0 12px; border: 1px solid var(--accent); border-radius: var(--r-pill);
+.sol-ask { position: absolute; z-index: 1; right: 0; bottom: -14px; height: 30px; padding: 0 12px; border: 1px solid var(--accent); border-radius: var(--r-pill);
            background: var(--surface); color: var(--accent-ink); font: 600 12.5px/1 var(--font-ui); cursor: pointer; opacity: 0; pointer-events: none; }
 .sol-step:hover > .sol-ask, .sol-step.is-on > .sol-ask, .sol-ask:focus-visible { opacity: 1; pointer-events: auto; }
 .sol-ask:hover { background: var(--accent-tint); }
 .sol-ask:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-@media (hover: none) { .sol-ask { height: 44px; top: -30px; } }
+@media (hover: none) { .sol-ask { height: 44px; bottom: -22px; } }
 
 /* «Открыть в окне помощника» — первой строкой вкладки ИИ. */
 .win-link { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; border-radius: 10px;
