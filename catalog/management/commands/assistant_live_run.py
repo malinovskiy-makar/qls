@@ -210,6 +210,8 @@ class Command(BaseCommand):
                 name = lines.get('event')
                 if not name:
                     continue
+                if name == 'retract':
+                    first.pop('delta', None)     # забранный текст ответом не считаем
                 first.setdefault(name, round(time.monotonic() - started, 2))
                 data = json.loads(lines['data'])
                 if name == 'status':

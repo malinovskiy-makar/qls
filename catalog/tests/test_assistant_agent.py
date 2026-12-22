@@ -429,15 +429,16 @@ class WebToolTests(_Agent):
         self.assertIn('[1]', out['reply'])
         self.assertNotIn('[7]', out['reply'])
 
-    def test_search_without_reading_gives_no_source(self):
-        out = self.done(self.web('ставка?', [call('web_search', query='ключевая ставка')], ['Ставка 15 % [1].']))
+    def test_result_that_was_not_opened_is_no_source(self):
+        self.hits = [dict(self.hits[0], url='https://news.example/%d' % n) for n in range(3)]
+        out = self.done(self.web('ставка?', [call('web_search', query='ключевая ставка')], ['Ставка 15 % [3].']))
         self.assertEqual(out['sources'], [])
-        self.assertNotIn('[1]', out['reply'])
+        self.assertNotIn('[3]', out['reply'])
 
     def test_limits_per_turn(self):
         self.web('ставка?', [call('web_search', query='ставка %d' % n) for n in range(5)]
                  + [call('web_read', url='https://news.example/%d' % n, find='x') for n in range(6)], ['Ок.'])
-        self.assertEqual((self.search.call_count, self.read.call_count), (3, 4))
+        self.assertEqual((self.search.call_count, self.read.call_count), (3, tools.MAX_WEB_READ))
 
     def test_private_query_does_not_leave(self):
         self.user.last_name = 'Башмачкин'
@@ -525,7 +526,7 @@ class MoneyTests(_Agent):
 
 
 class ConverseContractTests(_Agent):
-    def test_effort_rises_for_deep_work(self):
+    def test_deep_work_changes_the_mode_not_the_effort(self):
         seen = []
         real = core.converse
 
@@ -534,4 +535,4 @@ class ConverseContractTests(_Agent):
             return real(*a, **k)
         with mock.patch.object(core, 'converse', side_effect=spy):
             out = self.done(self.ask('проверь мой ход', [call('think_harder', kind='check')], ['Верно.']))
-        self.assertEqual((seen, out['mode']), (['low', 'high'], 'check'))
+        self.assertEqual((seen, out['mode']), (['high', 'high'], 'check'))

@@ -238,10 +238,10 @@ def facts(name, stage='', university='', year=None):
                        '_source': _source(row.source)} for row in olympiad.levels.select_related('source')
                       .order_by('-academic_year')[:2]] if hasattr(olympiad, 'levels') else [],
            'sites': [u for u in (olympiad.official_url, olympiad.registration_url, olympiad.archive_url) if u]}
-    if past:
-        out['note'] = 'Дат сезона %s в базе нет, ниже прошлые: это ориентир. Сверь на официальном сайте.' % season
-    elif not now:
-        out['note'] = 'Дат в базе нет: открой официальный сайт.'
+    if not any(e.date_start for e in now):
+        out['note'] = ('Точных дат сезона %s в базе сайта нет, но их могли уже объявить: не пиши, что приказа или графика '
+                       'ещё нет. Найди их через web_search. Поиска нет: скажи, что на сайте даты пока нет, и назови '
+                       'официальный сайт.%s' % (season, ' Даты прошлых сезонов ниже это только ориентир.' if past else ''))
     if university or year:
         rows = olympiad.benefits.select_related('program', 'source').order_by('-admission_year', 'program__order')
         if year:

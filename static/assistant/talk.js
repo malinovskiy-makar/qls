@@ -209,6 +209,11 @@
         text += d.text || ''; steps.remove();
         if (!frame) frame = (window.requestAnimationFrame || setTimeout)(paint);
       },
+      // Сказанное перед инструментом («сейчас поищу») сервер забирает обратно.
+      retract: function (d) {
+        text = d.text || ''; if (!text) node.insertBefore(steps, body);
+        if (!frame) frame = (window.requestAnimationFrame || setTimeout)(paint);
+      },
       tasks: function (d) { showTasks(d.tasks); moved(); },
       sources: function (d) { src = d.sources || []; },
       reading: function () { steps.remove(); },

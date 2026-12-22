@@ -6,6 +6,8 @@
 * число из эталона, которого не было ни в условии, ни у ученика, — пока ученик прямо не
   попросил полный разбор (`closed`). Такой кусок не показываем, ход просит модель продолжить без него;
 * балл за работу: помощник их не ставит никогда;
+* иероглифы и английское слово посреди русской фразы: один раз просим модель сказать иначе, дальше
+  иероглифы вырезаем, а остальное показываем, чтобы не обрывать ответ;
 * сноска `[n]` без источника и адрес, которого сервер не давал, просто вырезаются.
 
 Длина ответа, число вопросов и нечётный `$` причиной отказа не бывают.
@@ -27,6 +29,11 @@ _GRADE = re.compile(
     r'твоя\s+оценка|заслуживает\w*)\W+(?:(?!не\b)[а-яё]+\W+){0,4}?\d+(?:\W+балл|\W+из\s+\d+|\W*$|\W*[.!,])', re.I)
 _GRADE_MEANS = re.compile(r'балл|оцен|постав|ставлю|\bдам\b', re.I)
 _MATH = re.compile(r'(\$\$[^$]*\$\$|\$[^$\n]*\$)')
+_GLYPH = r'[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]'
+_GLYPHS = re.compile(_GLYPH + '+')
+# Английское слово среди русских: строчное, без скобок, кавычек, курсива, точки адреса и дефиса рядом.
+_FOREIGN = re.compile(r"[a-zA-Z]{2,}['’]?[а-яё]+\b|\b[А-Яа-яЁё]+[a-zA-Z]{2,}|[А-Яа-яЁё]{2}[a-zA-Z](?:[А-Яа-яЁё]|\b)|(?<=[а-яё] )[a-z]{4,}(?=[ ,.;:!?](?:[а-яё]|\s|$))", re.M)
+_QUOTED = re.compile(r'`[^`]*`|\([^()]*\)|«[^»]*»|"[^"]*"|(?<!\*)\*[^*\n]+\*(?!\*)|https?://\S+|\\[a-zA-Z]+')
 _NOTE = re.compile(r' ?\[(\d{1,2})\](?!\()')
 _MD_LINK = re.compile(r'\[([^\]\n]*)\]\((https?://[^)\s]+)\)')
 _URL = re.compile(r'https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?»"\']')
@@ -68,6 +75,9 @@ class Gate:
     def __init__(self, keys=(), known='', sources=lambda: 0, links=(), closed=True):
         self.keys, self.closed = set(keys), closed
         self.known = numbers(known)
+        # Язык проверяем один раз за ответ и не проверяем, если ученик сам пишет иероглифами.
+        self.language = not _GLYPHS.search(known)
+        self.own_glyphs = not self.language
         self.sources, self.links = sources, links
         self.bad, self.dropped, self.cited = '', '', set()
         self.shown = ''
@@ -97,6 +107,8 @@ class Gate:
 
     def retry(self):
         """Снова открыть ворота после повторной попытки: показанное остаётся."""
+        if self.bad == 'language':
+            self.language = False
         self.bad, self._buf = '', ''
 
     def _cut(self):
@@ -125,6 +137,8 @@ class Gate:
     def _reason(self, piece):
         if _GRADE.search(piece) and _GRADE_MEANS.search(piece):
             return 'score'
+        if self.language and self._foreign(piece):
+            return 'language'
         if not self.closed:
             return ''
         secret = self.keys - self.known
@@ -140,7 +154,16 @@ class Gate:
                 return 'key'
         return ''
 
+    @staticmethod
+    def _foreign(piece):
+        if _GLYPHS.search(piece):
+            return True
+        text = ''.join(_MATH.split(piece)[::2])
+        return bool(_FOREIGN.search(_QUOTED.sub(' ', text)))
+
     def _tidy(self, piece):
+        if not self.own_glyphs:
+            piece = _GLYPHS.sub('', piece)
         parts = _MATH.split(piece)
         for i in range(0, len(parts), 2):
             parts[i] = _NOTE.sub(self._note, self._links(parts[i]))

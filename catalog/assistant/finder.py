@@ -16,6 +16,7 @@
 Что из просьбы выполнить не удалось, ответ говорит прямо.
 """
 import re
+from collections import Counter
 
 from django.db.models import Case, IntegerField, Q, Value, When
 from django.urls import reverse
@@ -290,6 +291,9 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
                 (ranked.filter(difficulty=level) if level else ranked.filter(difficulty__isnull=True))[:80]]
     else:
         rows = list(ranked[:400])
+    if req.get('broad'):
+        # Сколько таких задач каждого уровня среди отобранных: без этого модель уверяла, что «проще нет».
+        req['by_level'] = {str(k): n for k, n in sorted(Counter(p.difficulty for p in rows if p.difficulty).items())}
     if not rows and edge is not None and wider.filter(cond).exists():
         notes.append('%s, чем уже показанные, по этой теме в открытом каталоге нет.'
                      % ('Задач легче' if req['order'] == 'easy' else 'Задач сложнее'))

@@ -32,8 +32,11 @@ TURN_SECONDS = 90
 FINAL_SECONDS = 30
 BEAT_SECONDS = 10
 TOUR_CHECK_SECONDS = 5
-#: Потолок ответа одного круга вместе с рассуждением.
-MAX_TOKENS = {'low': 6000, 'high': 12000}
+#: Рассуждение и потолок ответа одного круга вместе с ним. На low glm-5.4 почти не рассуждает: живой замер
+#: 22.12.2026 нашёл ошибки в теории (кто платит налог, Бертран, Хикс), на high их нет, а текст начинается так же быстро.
+EFFORT, MAX_TOKENS = 'high', 12000
+#: Перед уточняющим вопросом оставляем только содержательный текст, а не «условие неполное, спрошу».
+SAID_MIN = 200
 HISTORY_MESSAGES = 6
 #: Кнопки карточки: режим для журнала и лимитов известен до модели.
 _BUTTON = {'hint': 'Дай один намёк к этой задаче.', 'more': 'Дай следующий намёк.',
@@ -323,9 +326,7 @@ class Turn:
             homework=lambda p: service._homework(self.user, p), attempt=self.attempt, shown=self._shown(),
             past_sources=self._past_sources(), mode=mode, pages=self.pages or self._pages_in_work(),
             old_pages=self._old_pages(), reading=self.reading, own=self._own(),
-            said='. '.join(self._rows().values_list('user_text', flat=True)[:200]))
-        if mode in quota.HEAVY:
-            box.effort = 'high'
+            said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked())
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links)
         messages = self._messages(past)
@@ -338,13 +339,13 @@ class Turn:
                     messages[-1] = dict(messages[-1], content=(
                         last + [{'type': 'text', 'text': prompts.AGENT_LIMIT_NOTE}] if isinstance(last, list)
                         else '%s\n%s' % (last, prompts.AGENT_LIMIT_NOTE)))
-                specs = None if final else box.specs()
+                specs, mark = None if final else box.specs(), len(self.reply)
                 got = yield from self._round(messages, specs)
                 if self.gate.bad:
                     logger.info('assistant: предложение не показано, причина=%s', self.gate.bad)
                     if retried:
                         break  # второй раз: остаётся то, что уже показано
-                    retried = True
+                    retried = self.gate.bad != 'language'   # чужое слово ворота и сами останавливают один раз
                     messages += [{'role': 'assistant', 'content': self.reply[-2000:] or '…'},
                                  {'role': 'user', 'content': prompts.AGENT_RETRY[self.gate.bad]}]
                     self.gate.retry()
@@ -353,9 +354,17 @@ class Turn:
                     if got.finish == 'length':
                         self.env['notes'].append(LONG_NOTE)
                     break
+                names, said = {c['name'] for c in got.tool_calls}, self.reply[mark:].strip()
+                closing = names <= tools.CLOSING
+                if said and not closing and not (names & tools.ASKING and len(said) >= SAID_MIN):
+                    yield self._retract(mark)   # «сейчас поищу» это не ответ
                 yield from self._use_tools(messages, got)
                 if box.choices or box.reading:
                     break
+                if said and closing:
+                    if box.tasks or box.actions:
+                        break
+                    yield self._retract(mark)   # показать не вышло: модель скажет заново
                 rounds += 1
         except _Tour:
             self._tour_started()
@@ -370,9 +379,7 @@ class Turn:
 
     def _round(self, messages, specs):
         """Один круг модели: резерв денег, поток, проверка текста по предложениям."""
-        effort = self.box.effort
-        limit = MAX_TOKENS[effort]
-        hold = None
+        limit, hold = MAX_TOKENS, None
         if not meter.is_free(self.provider.name):
             try:
                 hold = meter.reserve(self.row.model, limit, talk.chars_of(messages, specs), turn=self.row)
@@ -385,7 +392,7 @@ class Turn:
             self.gate.allow(text)
         got, settled, fresh = None, True, True
         pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, self.row.model, limit,
-                               effort=effort, timeout=max(5, self._left()), tick=0.5)
+                               effort=EFFORT, timeout=max(5, self._left()), tick=0.5)
         try:
             for kind, value in pieces:
                 self._watch()
@@ -434,17 +441,27 @@ class Turn:
 
     gate_continues = False
 
+    def _retract(self, mark):
+        """Забрать показанное с места `mark`: экран перерисует ответ из `text`."""
+        self.reply = self.gate.shown = self.reply[:mark]
+        self.gate.cited = {n for n in self.gate.cited if '[%d]' % n in self.reply}
+        return self._sent('retract', {'text': self.reply})
+
     def _use_tools(self, messages, got):
         """Выполнить вызовы круга. Рассуждение возвращаем поставщику как пришло."""
         messages.append({'role': 'assistant', 'content': got.text or '', 'reasoning_content': got.reasoning,
                          'tool_calls': [{'id': c['id'], 'type': 'function', 'function': {
                              'name': c['name'], 'arguments': c['arguments'] or '{}'}} for c in got.tool_calls]})
+        calls = []
         for call in got.tool_calls:
-            self._watch()
             try:
                 args = json.loads(call['arguments'] or '{}')
             except ValueError:
                 args = {}
+            calls.append((call, args if isinstance(args, dict) else {}))
+        self.box.open_ahead([str(args['url']) for call, args in calls if call['name'] == 'web_read' and args.get('url')])
+        for call, args in calls:
+            self._watch()
             yield self._sent('status', {'text': self.box.status(call['name'], args)})
             result = self.box.call(call['name'], call['arguments'])
             messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': result})
@@ -543,6 +560,11 @@ class Turn:
                 continue  # условие с тех пор изменилось
             out += [('assistant', old.reply), ('user', old.user_text)]
         return list(reversed(out))
+
+    def _asked(self):
+        """Прошлый ответ уже был вопросом с вариантами: второй подряд ученик читает как «не хочу помогать»."""
+        last = self._rows().filter(error='').values_list('envelope', flat=True).first()
+        return bool((last or {}).get('choices'))
 
     def _own(self):
         """Решает ли ученик эту задачу по своему условию. Храним только отметку, без его слов: старше
