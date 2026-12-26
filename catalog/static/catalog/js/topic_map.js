@@ -2538,6 +2538,7 @@ var HOWTO = '<ul class="tmap-howto">' +
 
 /* Заголовок блока живёт вместе с его содержимым. */
 var hoverHead = document.getElementById('tmap-hover-head');
+var hoverBlock = document.getElementById('tmap-hover-block');
 
 function setHoverHead(text) {
   if (hoverHead) { hoverHead.textContent = text; hoverHead.hidden = !text; }
@@ -2557,15 +2558,19 @@ function renderHover(n) {
       for (var k in picked) { if (picked[k]) { last = byId[k]; break; } }
     }
     if (last) { renderHover(last); return; }
-    if (EMBED && EMBED.howto) {
-      hoverBox.innerHTML = '<p class="tmap-rest">' + esc(EMBED.howto) + '</p>';
+    if (EMBED) {
+      /* «Стол»: пояснение под картой снято (решение владельца 26.12.2026),
+         без наведения и выбора блока нет вовсе. */
+      hoverBox.innerHTML = '';
       setHoverHead('');
+      if (hoverBlock) hoverBlock.hidden = true;
     } else {
       hoverBox.innerHTML = HOWTO;
       setHoverHead('Как пользоваться');
     }
     return;
   }
+  if (hoverBlock) hoverBlock.hidden = false;
   setHoverHead('Под курсором');
   var html = '';
   if (n.k === 'theme') {

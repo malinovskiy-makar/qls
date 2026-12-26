@@ -50,10 +50,6 @@
     pitch: -0.40,
     offsetX: function () { return window.innerWidth >= 1100 ? -140 : 0; },
     themeLabels: true,
-    howto: 'Крупный узел – тема, мелкий – тег. ' +
-           (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches
-             ? 'Ведите пальцем по карте, чтобы повернуть корпус. ' : 'Тяните мышью, чтобы повернуть корпус. ') +
-           'Нажмите на тему или тег: выбор сразу становится фильтром каталога.',
     selected: selected(),
     onPick: onPick,
     onReady: function () { if (engine) engine(); }

@@ -1106,7 +1106,7 @@ body:has(.stol-app[data-view="map"]) #corner-stack { display: none; }
 .tmap-sec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gc); flex: none; }
 .stol-map .tmap-sec-name { color: var(--text); font-weight: 600; }
 .stol-map .tmap-sec-cnt { margin-left: auto; }
-.tmap-rest { font-size: 13px; line-height: 1.5; color: var(--text2); margin: 0; }
+.stol-map #tmap-hover-block[hidden] { display: none; }
 
 .stol-map .tmap-zoom { left: 24px; bottom: 100px; z-index: 2; }
 .stol-map .tmap-zoom button { display: inline-flex; align-items: center; justify-content: center; }
