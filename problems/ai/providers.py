@@ -715,7 +715,9 @@ class GLMProvider(BaseProvider):
                 extra_body=extra, timeout=timeout, **params)
             if opened is not None:
                 opened(stream)
-            for part in stream:
+            for n, part in enumerate(stream):
+                if not n:
+                    yield ('first', None)   # поставщик начал отвечать: по этому меряем ожидание
                 usage = getattr(part, 'usage', None) or usage
                 for choice in (getattr(part, 'choices', None) or [])[:1]:
                     got.finish = getattr(choice, 'finish_reason', None) or got.finish

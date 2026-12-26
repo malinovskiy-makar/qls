@@ -1,0 +1,205 @@
+"""Скорость помощника (26.12.2026): меньше кругов модели и никаких ожиданий по очереди. Сети и денег нет.
+
+Замер 22.12.2026: круг модели 5,5 с, один поиск со страницами 8,9 с, два в одном круге 12 с, у подборки
+третий круг уходил только на две фразы к карточкам.
+"""
+import datetime
+import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
+
+from django.test import TestCase, override_settings
+
+from catalog.assistant import knowledge, tools, web
+from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
+from problems.models import AiUsageLog, AssistantReservation
+from problems.models_platform import ChatTurn
+
+from .test_assistant_agent import _Agent, begun, call
+from .test_assistant_web import QUESTION, WEB_ON, Transport
+
+
+def hit(url, official=False):
+    return {'url': url, 'title': 'Страница', 'snippet': 'Текст', 'official': official, 'published': '',
+            'host': web.host_of(url)}
+
+
+def page(url, **_):
+    return {'url': url, 'host': web.host_of(url), 'official': web.is_official(web.host_of(url)), 'title': 'Страница',
+            'text': 'Ставка 15 %.'}
+
+
+class _Staff(_Agent):
+    def setUp(self):
+        super().setUp()
+        self.user.is_staff = True
+        self.user.save()
+
+
+class SearchTogetherTests(_Staff):
+    def test_searches_of_one_round_go_together(self):
+        meet = threading.Barrier(2, timeout=5)      # по очереди второй сюда не придёт, и барьер сломается
+        with begun(lambda q: [hit('https://news.example/%s' % q)], slow=lambda q: meet.wait()), \
+                mock.patch.object(web, 'read_url', side_effect=page):
+            self.done(self.ask('ставка?', [call('web_search', query='a'), call('web_search', query='b')], ['Готово.']))
+        got = self.result()
+        self.assertEqual([g['results'][0]['url'] for g in got], ['https://news.example/a', 'https://news.example/b'])
+        self.assertEqual([len(g['opened']) for g in got], [1, 1])
+
+    def test_one_refusal_does_not_spoil_the_other(self):
+        def hits(query):
+            if query == 'a':
+                raise web.Refused('network_URLError')
+            return [hit('https://news.example/b')]
+        with begun(hits), mock.patch.object(web, 'read_url', side_effect=page):
+            self.done(self.ask('ставка?', [call('web_search', query='a'), call('web_search', query='b')], ['Готово.']))
+        self.assertIn('error', self.result()[0])
+        self.assertEqual(len(self.result()[1]['opened']), 1)
+
+    def test_query_is_compared_with_a_condition_read_in_the_same_round(self):
+        with begun([]) as begin:
+            self.ask('найди решение', [call('get_task', id=self.problem.pk),
+                                       call('web_search', query='Монополист продаёт двум группам. Найди цену')], ['Нет.'])
+        begin.assert_not_called()
+
+    def test_pupil_searches_nothing(self):
+        self.user.is_staff = False
+        self.user.save()
+        with begun([]) as begin:
+            self.ask('ставка?', [call('web_search', query='a')], ['Нет.'])
+        begin.assert_not_called()
+
+
+class SlowPageTests(TestCase):
+    """Медленный сайт не держит ответ, если нужная страница уже открыта."""
+
+    def opened(self, first, second, slow):
+        box = tools.Toolbox(user=None, turn=None, text='ставка?')
+        free = threading.Event()
+
+        def read(url):
+            if url == slow:
+                free.wait(5)
+            return page(url)
+        pool = ThreadPoolExecutor(2)
+        box._pages = {url: pool.submit(read, url) for url in (first, second)}
+        started = time.monotonic()
+        try:
+            with mock.patch.object(tools, 'OPEN_GRACE', 0.05):
+                got = box._opened([first, second], time.monotonic() + 1)
+        finally:
+            free.set()
+            pool.shutdown()
+        return [p['url'] for p in got], time.monotonic() - started
+
+    def test_official_page_is_enough(self):
+        good, slow = 'https://vos.olimpiada.ru/1', 'https://news.example/1'
+        got, seconds = self.opened(good, slow, slow)
+        self.assertEqual(got, [good])
+        self.assertLess(seconds, 0.9)
+
+    def test_official_page_is_waited_for(self):
+        fast, slow = 'https://news.example/1', 'https://vos.olimpiada.ru/1'
+        got, seconds = self.opened(slow, fast, slow)
+        self.assertEqual(got, [fast])
+        self.assertGreater(seconds, 0.9)
+
+
+@override_settings(**WEB_ON)
+class MoneyOfSearchTests(TestCase):
+    def setUp(self):
+        env = mock.patch.dict('os.environ', {'GLM_API_KEY': 'test-key-not-real'})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_search_in_its_own_thread_is_paid_once(self):
+        with ThreadPoolExecutor(1) as pool:
+            started = web.begin(QUESTION, transport=Transport(), pool=pool)
+            self.assertEqual(AssistantReservation.objects.filter(closed=False).count(), 1)
+            self.assertTrue(started.result())
+            started.drop()
+        self.assertFalse(AssistantReservation.objects.filter(closed=False).exists())
+        self.assertEqual(AiUsageLog.objects.filter(kind='assistant_web', ok=True).count(), 1)
+
+    def test_abandoned_search_leaves_no_open_reserve(self):
+        with ThreadPoolExecutor(1) as pool:
+            web.begin(QUESTION, transport=Transport(), pool=pool).drop()
+        self.assertFalse(AssistantReservation.objects.filter(closed=False).exists())
+        row = AiUsageLog.objects.get(kind='assistant_web')
+        self.assertEqual((str(row.cost_usd.normalize()), row.ok), ('0.01', False))
+
+
+class FewerRoundsTests(_Staff):
+    def show(self, intro, *after):
+        items = [{'id': self.problem.pk, 'why': 'Разминка'}]
+        return self.done(self.ask('дай задачу', [call('get_task', id=self.problem.pk)],
+                                  [call('show_tasks', intro=intro, items=items)], *after))
+
+    def test_words_to_the_cards_need_no_third_round(self):
+        out = self.show('Начни с этой: тут чистая монополия.', ['Лишний круг.'])
+        self.assertEqual(out['reply'], 'Начни с этой: тут чистая монополия.')
+        self.assertEqual([t['problem_id'] for t in out['tasks']], [self.problem.pk])
+        self.assertEqual(len(self.rounds), 2)
+
+    def test_words_that_leak_the_answer_are_not_shown(self):
+        out = self.show('Цена тут выйдет 917.', ['Вот задача.'])
+        self.assertEqual(out['reply'], 'Вот задача.')
+
+    def test_no_words_no_change(self):
+        self.assertEqual(self.show('', ['Вот задача.'])['reply'], 'Вот задача.')
+
+    def names(self, n):
+        return {s['function']['name'] for s in self.rounds[n][1]}
+
+    def test_buttons_cost_no_round_after_the_internet(self):
+        with begun([]):
+            self.ask('какая сейчас ставка?', [call('web_search', query='ставка')], ['15 %.'])
+        self.assertIn('site_links', self.names(0))
+        self.assertNotIn('site_links', self.names(1))
+
+    def test_buttons_stay_when_asked_where(self):
+        with begun([]):
+            self.ask('где на сайте календарь и какая ставка?', [call('web_search', query='ставка')], ['Вот.'])
+        self.assertIn('site_links', self.names(-1))
+
+
+class FactsAheadTests(_Agent):
+    def setUp(self):
+        super().setUp()
+        olympiad = Olympiad.objects.filter(slug='vsosh').first() or Olympiad.objects.create(
+            slug='vsosh', name_full='ВсОШ по экономике', name_short='ВсОШ', is_published=True)
+        Olympiad.objects.filter(pk=olympiad.pk).update(is_published=True, is_placeholder=False)
+        stage = olympiad.stages.filter(code='reg').first() or OlympiadStage.objects.create(
+            olympiad=olympiad, code='reg', name='Региональный этап', order=3)
+        olympiad.events.all().delete()
+        OlympiadEvent.objects.create(olympiad=olympiad, stage=stage, kind='stage', academic_year=current_academic_year(),
+                                     date_status='confirmed', date_start=datetime.date(2027, 1, 26))
+
+    def test_dates_are_already_before_the_model(self):
+        self.ask('когда регион по ВсОШ?', ['26 января [1].'])
+        self.assertIn('26.01.2027', json.dumps(self.state()['olympiad_facts'], ensure_ascii=False))
+
+    def test_same_call_is_not_repeated(self):
+        self.ask('когда регион по ВсОШ?', [call('olympiad_facts', olympiad='ВсОШ')], ['26 января [1].'])
+        self.assertIn('уже был', self.result()[0]['note'])
+
+    def test_other_questions_get_no_facts(self):
+        for text in ('что такое эластичность?', 'дай задачу с ВсОШ на налоги'):
+            self.ask(text, ['Ответ.'])
+            self.assertNotIn('olympiad_facts', self.state(), text)
+
+    def test_benefit_question_asks_for_the_coming_year(self):
+        with mock.patch.object(knowledge, 'facts', return_value={'found': True}) as facts:
+            self.ask('что даёт диплом ВсОШ при поступлении?', ['БВИ.'])
+        self.assertGreaterEqual(facts.call_args.kwargs['year'], datetime.date.today().year)
+
+
+class TimingTests(_Agent):
+    def test_seconds_of_every_round_are_kept_and_not_sent(self):
+        events = self.ask('2+2?', [{'think': 'тайная мысль'}, call('calculate', expression='2+2')], ['Четыре.'])
+        first, last = ChatTurn.objects.get().envelope['timing']
+        self.assertEqual(set(first), {'first', 'think', 'all', 'tools'})
+        self.assertEqual(set(last), {'first', 'text', 'all'})
+        self.assertNotIn('timing', self.done(events))

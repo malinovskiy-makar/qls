@@ -155,7 +155,7 @@ class Turn:
         self.reply, self.saved = '', False
         self.box = self.gate = None
         self.env = {'actions': [], 'tasks': [], 'sources': [], 'choices': None, 'notes': [], 'evidence_ids': [],
-                    'clarify': None, 'demo': provider.name == 'fake', 'engine': 'agent'}
+                    'timing': [], 'clarify': None, 'demo': provider.name == 'fake', 'engine': 'agent'}
 
     # ── Ход целиком ───────────────────────────────────────────────────
 
@@ -361,6 +361,10 @@ class Turn:
                 yield from self._use_tools(messages, got)
                 if box.choices or box.reading:
                     break
+                if closing and not said and box.tasks and box.intro:
+                    yield from self._introduce(box.intro)
+                    if self.reply[mark:].strip():
+                        break
                 if said and closing:
                     if box.tasks or box.actions:
                         break
@@ -375,6 +379,8 @@ class Turn:
             if not self.reply.strip():
                 raise core.AiUnavailable(SLOW_TEXT, kind='slow')
             self.env['notes'].append(CUT_NOTE)
+        finally:
+            box.close()
         self._deliver()
 
     def _round(self, messages, specs):
@@ -391,11 +397,21 @@ class Turn:
         for text in self.box.known:
             self.gate.allow(text)
         got, settled, fresh = None, True, True
+        # Секунды круга для разбора скорости: первый байт, конец рассуждения, первый текст, весь круг. Слов здесь нет.
+        began, cell = time.monotonic(), {}
+        self.env['timing'].append(cell)
         pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, self.row.model, limit,
                                effort=EFFORT, timeout=max(5, self._left()), tick=0.5)
         try:
             for kind, value in pieces:
                 self._watch()
+                if kind != 'tick':
+                    now = round(time.monotonic() - began, 2)
+                    cell.setdefault('first', now)
+                    if kind == 'think':
+                        cell['think'] = now
+                    if kind == 'text':
+                        cell.setdefault('text', now)
                 if kind == 'text':
                     for part in self.gate.feed(value):
                         yield self._delta(part, fresh)
@@ -421,6 +437,7 @@ class Turn:
                 fresh = False
             raise
         finally:
+            cell['all'] = round(time.monotonic() - began, 2)
             pieces.close()  # прерванный круг пишет расход по оценке, см. core.converse
             meter.close(hold, settled=settled)
         if got is not None:
@@ -441,6 +458,16 @@ class Turn:
 
     gate_continues = False
 
+    def _introduce(self, text):
+        """Слова к подборке из самого вызова: ради них не нужен ещё один круг. Проверка та же, что у текста."""
+        mark, fresh = len(self.reply), True
+        for part in self.gate.feed(text) + self.gate.flush():
+            yield self._delta(part, fresh)
+            fresh = False
+        if self.gate.bad:
+            self.gate.bad = self.gate._buf = ''    # не прошли: модель скажет сама следующим кругом
+            yield self._retract(mark)
+
     def _retract(self, mark):
         """Забрать показанное с места `mark`: экран перерисует ответ из `text`."""
         self.reply = self.gate.shown = self.reply[:mark]
@@ -459,6 +486,8 @@ class Turn:
             except ValueError:
                 args = {}
             calls.append((call, args if isinstance(args, dict) else {}))
+        started, self.box.intro = time.monotonic(), ''
+        self.box.search_ahead([(call['name'], args) for call, args in calls])
         self.box.open_ahead([str(args['url']) for call, args in calls if call['name'] == 'web_read' and args.get('url')])
         for call, args in calls:
             self._watch()
@@ -467,6 +496,7 @@ class Turn:
             messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': result})
             while self.box.events:
                 yield self._sent(*self.box.events.pop(0))
+        self.env['timing'][-1]['tools'] = round(time.monotonic() - started, 2)
         if self.box.opened:
             pages, self.box.opened = self.box.opened, []
             messages.append({'role': 'user', 'content': [
@@ -628,6 +658,10 @@ class Turn:
                 state['open_task'] = {'id': self.problem.pk, 'note': 'Эта задача открыта у ученика. Условие: get_task.'}
                 if self.attempt:
                     state['open_task']['has_student_solution'] = True
+        if not self.explicit:
+            facts = box.facts_ahead()
+            if facts:
+                state['olympiad_facts'] = facts
         if self.row.quote:
             state['student_selected'] = {'from': _QUOTE.get(self.row.quote_source, 'условие'),
                                          'text': self.row.quote}
