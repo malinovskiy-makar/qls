@@ -6,17 +6,18 @@
 лимиты, бюджет, тур и согласие на ИИ проверяет один и тот же сервис.
 
 Доступ как у самого помощника: гость идёт на вход, выключенный флаг
-`WECO_ASSISTANT` для этого человека даёт 404.
+`WECO_ASSISTANT` даёт 404 (выключен для всех — и гостю).
 """
 import random
 import uuid
 
+from django.conf import settings
 from django.contrib.auth.views import redirect_to_login
 from django.http import Http404
 from django.shortcuts import render
 from django.urls import reverse
 
-from .assistant import context, policy, quota
+from .assistant import agent, context, files, policy, quota, web
 
 # Приветствия с холста (greetings.json). Имя подставляем, только если оно есть
 # в профиле; модель его не видит: это строка страницы, а не запроса.
@@ -27,12 +28,12 @@ GREET = ('Над чем думаем сегодня?', 'Снова за экон
 
 # Примеры пустого экрана: три группы по три вопроса.
 EXAMPLES = (
-    ('Найти задачи', (
+    ('Решать', (
         'Подбери пять задач на сложение спроса с возрастающей сложностью',
         'Дай задачу на монополию с налогом, 10 класс',
         'Что порешать по эластичности перед регионом?',
     )),
-    ('Разобраться в решении', (
+    ('Разбираться', (
         'Почему при потолке цены возникает дефицит?',
         'Объясни модель Штакельберга на примере',
         'Как найти излишек потребителя по графику?',
@@ -53,6 +54,9 @@ def _uuid(value):
 
 
 def assistant_window(request):
+    # Помощник выключен для всех — окна нет ни для кого: гостя не зовём войти ради 404.
+    if getattr(settings, 'WECO_ASSISTANT', 'off') not in ('staff', 'pilot'):
+        raise Http404
     if not request.user.is_authenticated:
         return redirect_to_login(request.get_full_path())
     if not policy.enabled(request.user):
@@ -69,16 +73,19 @@ def assistant_window(request):
             'turn': reverse('catalog:assistant_turn'),
             'context': reverse('catalog:assistant_context'),
             'threads': reverse('catalog:assistant_threads'),
-            'read': reverse('catalog:assistant_fragment_read'),
-            'check': reverse('catalog:assistant_fragment_check'),
+            'search': reverse('catalog:api_board_search'),
         },
         'who': request.user.pk,
         'thread': _uuid(request.GET.get('thread')),
-        'problem': ({'id': problem.pk, 'title': problem.title or 'Задача без названия',
-                     'url': reverse('catalog:problem_detail', args=[problem.pk])}
-                    if problem else None),
+        'problem': context.shelf(problem) if problem else None,
         'quota': quota.state(request.user),
     }
+    if agent.enabled():
+        cfg['api'].update(stream=reverse('catalog:assistant_stream'), stop=reverse('catalog:assistant_stop'),
+                          rate=reverse('catalog:assistant_rate'))
+        if files.enabled():
+            cfg['api'].update(files=reverse('catalog:assistant_files'), link=reverse('catalog:assistant_photo_link'))
+        cfg['web'] = web.enabled(request.user)
     return render(request, 'catalog/assistant_window.html', {
         'greeting': random.choice(pool),  # noqa: S311 — выбор фразы, не криптография
         'examples': EXAMPLES,

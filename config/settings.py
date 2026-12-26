@@ -345,8 +345,10 @@ AI_PRICES = {
     # (reports/llm_search_eval/orclient.py). Кортеж из двух чисел: цену
     # кэша Z.ai отдельно не объявляет, и `core._cost` выводит её обычным
     # множителем от цены входа.
-    'glm-5.3-flash': (0.15, 0.50),
-    'glm-5.3': (1.40, 4.40),
+    # С 22.12.2026 цена кэша объявлена отдельно: docs.z.ai/guides/overview/pricing.
+    'glm-5.3-flash': (0.15, 0.03, 0.50),
+    'glm-5.3': (1.40, 0.26, 4.40),
+    'glm-5.4': (1.40, 0.26, 4.40),
     # Чтение фрагмента решения (catalog/assistant/fragment.py). Тариф Z.ai:
     # docs.z.ai/guides/overview/pricing, сверено 20.12.2026 (копия страницы от
     # 27.10.2026). GLM-4.6V-Flash бесплатна целиком; GLM-4.6V — запас.
@@ -1084,15 +1086,20 @@ WECO_COACH_V2 = os.environ.get('WECO_COACH_V2', 'off').strip().lower()
 WECO_ASSISTANT = os.environ.get('WECO_ASSISTANT', 'off').strip().lower()
 ASSISTANT_PILOT_USER_IDS = [int(x) for x in os.environ.get(
     'ASSISTANT_PILOT_USER_IDS', '').replace(' ', '').split(',') if x.isdigit()]
-# Независимые переключатели слоёв. Все выключены: поиск по смыслу, фото и
-# листы, оценка по рубрике, оплата учеником.
+# Независимые переключатели слоёв. Все выключены: поиск по смыслу, оценка по
+# рубрике, оплата учеником. Файлы нового движка — ниже, ASSISTANT_MEDIA.
 ASSISTANT_RETRIEVAL = os.environ.get('ASSISTANT_RETRIEVAL', '0').strip() == '1'
-ASSISTANT_MEDIA = os.environ.get('ASSISTANT_MEDIA', '0').strip() == '1'
 ASSISTANT_RUBRIC = os.environ.get('ASSISTANT_RUBRIC', '0').strip() == '1'
 ASSISTANT_BILLING = os.environ.get('ASSISTANT_BILLING', '0').strip() == '1'
 # Модель — та же, что у чата карточки (GLM-5.3), пока слепое сравнение не решит иначе.
 ASSISTANT_PROVIDER = os.environ.get('ASSISTANT_PROVIDER', '').strip() or CATALOG_CHAT_PROVIDER
 ASSISTANT_MODEL = os.environ.get('ASSISTANT_MODEL', '').strip() or CATALOG_CHAT_MODEL
+# Движок помощника (ADR 0184, 22.12.2026): `legacy` — прежний, с регулярками намерений;
+# `agent` — разговор потоком с инструментами. Незнакомое значение = прежний.
+ASSISTANT_ENGINE = os.environ.get('ASSISTANT_ENGINE', 'legacy').strip().lower()
+ASSISTANT_AGENT_MODEL = os.environ.get('ASSISTANT_AGENT_MODEL', 'glm-5.4').strip()
+# Сколько ответов идёт потоком одновременно: каждый держит поток gunicorn (на бою их 32).
+ASSISTANT_STREAMS_MAX = int(os.environ.get('ASSISTANT_STREAMS_MAX', '12') or 12)
 # Месячный потолок пилота в рублях и курс для пересчёта долларового журнала.
 ASSISTANT_MONTH_CAP_RUB = int(os.environ.get('ASSISTANT_MONTH_CAP_RUB', '10000') or 10000)
 ASSISTANT_RUB_PER_USD = float(os.environ.get('ASSISTANT_RUB_PER_USD', '100') or 100)
@@ -1131,6 +1138,9 @@ ASSISTANT_SOURCE_CHECK = os.environ.get('ASSISTANT_SOURCE_CHECK', '0').strip() =
 # (сверено 20.12.2026). Пусто или 0 — цена неизвестна, поиск не вызывается.
 ASSISTANT_WEB = os.environ.get('ASSISTANT_WEB', '0').strip() == '1'
 ASSISTANT_WEB_PRICE_USD = os.environ.get('ASSISTANT_WEB_PRICE_USD', '0.01').strip()
+# Фото, скриншоты и PDF ученика в новом движке (catalog/assistant/files.py). Работает только при
+# ASSISTANT_ENGINE=agent; 0 — скрепки на экране нет, загрузка отвечает 404.
+ASSISTANT_MEDIA = os.environ.get('ASSISTANT_MEDIA', '1').strip() == '1'
 ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
 ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
 ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()

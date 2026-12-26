@@ -1,0 +1,137 @@
+"""Поток и инструменты в слое ИИ: `core.converse` и `GLMProvider.converse` (22.12.2026).
+
+Сети нет: у GLM подменяется клиент openai, у остального — подменный поставщик со сценарием
+(`AI_FAKE_SCRIPT`).
+"""
+import threading
+import time
+from types import SimpleNamespace as NS
+from unittest import mock
+
+from django.test import TestCase, override_settings
+
+from problems.ai import core, providers
+from problems.models import AiUsageLog
+
+PRICES = {'glm-5.4': (1.40, 0.26, 4.40)}
+
+
+def chunk(content=None, reasoning=None, tools=None, finish=None, usage=None):
+    delta = NS(content=content, reasoning_content=reasoning, tool_calls=tools)
+    return NS(choices=[NS(delta=delta, finish_reason=finish)], usage=usage)
+
+
+def tool(index, id=None, name=None, args=None):
+    return NS(index=index, id=id, function=NS(name=name, arguments=args))
+
+
+USAGE = NS(prompt_tokens=1000, completion_tokens=200,
+           prompt_tokens_details=NS(cached_tokens=600), completion_tokens_details=NS(reasoning_tokens=50))
+
+
+class FakeStream(list):
+    closed = False
+
+    def close(self):
+        self.closed = True
+
+
+class GlmStreamTests(TestCase):
+    def talk(self, chunks, **extra):
+        stream = FakeStream(chunks)
+        client = mock.Mock()
+        client.chat.completions.create.return_value = stream
+        with mock.patch('openai.OpenAI', return_value=client) as made, \
+                mock.patch.object(providers.GLMProvider, 'api_key', return_value='k'):
+            out = list(providers.GLMProvider().converse(
+                [{'role': 'user', 'content': 'х'}], extra.pop('tools', None), 'glm-5.4', 500, **extra))
+        self.kwargs = client.chat.completions.create.call_args.kwargs
+        self.client_kwargs = made.call_args.kwargs
+        return out
+
+    def test_text_goes_out_byte_for_byte(self):
+        parts = ['Пусть $\\be', 'ta = \\frac{1}', '{2}$, а $\\nu$', '\n\n| Q | \\text{P} |']
+        out = self.talk([chunk(content=p) for p in parts] + [chunk(finish='stop', usage=USAGE)])
+        self.assertEqual([v for k, v in out if k == 'text'], parts)
+        reply = out[-1][1]
+        self.assertEqual(reply.text, ''.join(parts))
+        self.assertEqual((reply.input_tokens, reply.cache_read_tokens, reply.output_tokens), (400, 600, 200))
+        self.assertEqual(reply.finish, 'stop')
+
+    def test_tool_call_is_glued_from_pieces_and_reasoning_is_kept_whole(self):
+        out = self.talk([chunk(reasoning='думаю '), chunk(reasoning='дальше'),
+                         chunk(tools=[tool(0, 'c1', 'search_tasks', '{"cou')]),
+                         chunk(tools=[tool(0, None, None, 'nt": 3}')]),
+                         chunk(tools=[tool(1, 'c2', 'calculate', '{}')]),
+                         chunk(finish='tool_calls', usage=USAGE)], tools=[{'type': 'function'}])
+        reply = out[-1][1]
+        self.assertEqual(reply.tool_calls, [{'id': 'c1', 'name': 'search_tasks', 'arguments': '{"count": 3}'},
+                                            {'id': 'c2', 'name': 'calculate', 'arguments': '{}'}])
+        self.assertEqual(reply.reasoning, 'думаю дальше')
+        # Рассуждение наружу не идёт: видно только, что модель думает.
+        self.assertNotIn('думаю', str([p for p in out[:-1]]))
+
+    def test_request_follows_the_documented_contract(self):
+        self.talk([chunk(content='а', finish='stop')], tools=[{'type': 'function'}], effort='high', timeout=9)
+        self.assertTrue(self.kwargs['stream'])
+        self.assertEqual(self.kwargs['timeout'], 9)
+        self.assertEqual(self.kwargs['extra_body'], {'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high',
+                                                     'tool_stream': True})
+        self.assertEqual(self.client_kwargs['max_retries'], 0)
+
+    def test_missing_usage_is_estimated_not_zero(self):
+        reply = self.talk([chunk(content='ответ ' * 50, finish='stop')])[-1][1]
+        self.assertTrue(reply.estimated)
+        self.assertGreater(reply.output_tokens, 100)
+
+    def test_network_error_finish_is_a_failure(self):
+        with self.assertRaises(providers.ProviderError):
+            self.talk([chunk(content='нач'), chunk(finish='network_error')])
+
+
+@override_settings(AI_PRICES=PRICES, AI_DAILY_COST_CAPS={})
+class ConverseTests(TestCase):
+    def talk(self, script, **extra):
+        with override_settings(AI_FAKE_SCRIPT=script):
+            yield from core.converse('assistant', [{'role': 'user', 'content': 'вопрос'}], None, None,
+                                     provider=providers.FakeProvider(), model='glm-5.4', max_tokens=100, **extra)
+
+    def test_usage_is_logged_once_per_round(self):
+        out = list(self.talk(lambda m, t: ['Привет, ', 'мир']))
+        self.assertEqual([v for k, v in out if k == 'text'], ['Привет, ', 'мир'])
+        self.assertEqual(out[-1][0], 'end')
+        self.assertEqual(AiUsageLog.objects.filter(kind='assistant', ok=True).count(), 1)
+
+    def test_silence_gives_ticks(self):
+        """Пока модель молчит, вызывающий получает тики: сердцебиение и срок хода идут по ним."""
+        out = list(self.talk(lambda m, t: [lambda: time.sleep(0.25), 'готово'], tick=0.05))
+        self.assertGreaterEqual(sum(k == 'tick' for k, _ in out), 2)
+
+    def test_stopping_logs_an_estimate_and_ends_the_worker(self):
+        talk = self.talk(lambda m, t: ['слово '] * 5000, tick=0.05)
+        next(p for p in talk if p[0] == 'text')
+        talk.close()
+        row = AiUsageLog.objects.get(kind='assistant')
+        self.assertFalse(row.ok)
+        self.assertGreater(row.cost_usd, 0)
+        self.assertIn('оценка', row.note)
+        time.sleep(0.2)
+        self.assertFalse([t for t in threading.enumerate() if t.name == 'ai-stream'])
+
+    def test_failure_before_the_first_byte(self):
+        with self.assertRaises(core.AiUnavailable) as got:
+            list(self.talk(lambda m, t: [providers.ProviderError('Сервис перегружен', kind='limit')]))
+        self.assertEqual(got.exception.billed, 'none')
+
+    def test_break_in_the_middle_is_paid_by_estimate(self):
+        with self.assertRaises(core.AiUnavailable) as got:
+            list(self.talk(lambda m, t: ['начало ответа', providers.ProviderError('обрыв')]))
+        self.assertEqual(got.exception.billed, 'logged')
+        self.assertGreater(AiUsageLog.objects.get(kind='assistant').cost_usd, 0)
+
+    @override_settings(AI_DAILY_COST_CAPS={'assistant': 0})
+    def test_daily_cap_blocks_before_the_call(self):
+        seen = []
+        with self.assertRaises(core.AiUnavailable) as got:
+            list(self.talk(lambda m, t: seen.append(1) or ['а']))
+        self.assertEqual((got.exception.kind, seen), ('budget', []))

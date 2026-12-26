@@ -13,7 +13,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from catalog.assistant import context, meter, policy, prompts, service
+from catalog.assistant import context, meter, policy, prompts, service, tour
 from problems.models import AssistantReservation
 from problems.models_platform import ChatTurn
 from problems.tests.factories import make_assignment, make_problem, make_user
@@ -135,8 +135,8 @@ class RouterTests(TestCase):
         self.assertEqual((d.mode, d.call_model), ('explain', True))
 
     def test_tour_words_present_tense_only(self):
-        self.assertTrue(policy.TOUR_WORDS.search('Я сейчас пишу тур, реши пункт б'))
-        self.assertFalse(policy.TOUR_WORDS.search('решал на олимпиаде в прошлом году'))
+        self.assertTrue(tour.said('Я сейчас пишу тур, реши пункт б'))
+        self.assertFalse(tour.said('решал на олимпиаде в прошлом году'))
 
 
 class ModeTests(_Base):

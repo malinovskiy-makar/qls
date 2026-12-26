@@ -229,7 +229,7 @@ sniffio==1.3.1
     # via
     #   anthropic
     #   openai
-sqlparse==0.6.0
+sqlparse==0.6.1
     # via
     #   -r requirements/base.in
     #   django
@@ -280,7 +280,7 @@ typing-inspection==0.4.4
     # via pydantic
 tzdata==2026.3
     # via -r requirements/base.in
-ujson==5.13.0
+ujson==6.1.0
     # via autobahn
 urllib3==2.7.0
     # via requests

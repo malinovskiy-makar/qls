@@ -48,7 +48,7 @@
     <div class="seg" id="help-seg">
       <button type="button" class="seg-task" data-stol="help">Задача</button>
       <div class="seg-tabs" role="tablist" aria-label="Помощь">
-        <button type="button" role="tab" id="seg-hints" data-tab-to="hints" aria-controls="help-body"{% if help_tab == 'hints' %} class="on" aria-selected="true"{% else %} aria-selected="false" tabindex="-1"{% endif %}>{% include '_icon.html' with name='bulb' %}Подсказки <span class="n" id="seg-hints-n">{{ opened_hints|length }}/{{ hint_total }}</span></button>
+        <button type="button" role="tab" id="seg-hints" data-tab-to="hints" aria-controls="help-body"{% if help_tab == 'hints' %} class="on" aria-selected="true"{% else %} aria-selected="false" tabindex="-1"{% endif %}>{% include '_icon.html' with name='bulb' %}Подсказки{% if hint_total %} <span class="n" id="seg-hints-n">{{ opened_hints|length }}/{{ hint_total }}</span>{% endif %}</button>
         <button type="button" role="tab" id="seg-ai" data-tab-to="ai" aria-controls="help-body"{% if help_tab == 'ai' %} class="on" aria-selected="true"{% else %} aria-selected="false" tabindex="-1"{% endif %}>{% include '_icon.html' with name='sparkle' %}<span><span class="seg-long">Спросить </span>ИИ</span></button>
       </div>
     </div>
@@ -74,6 +74,7 @@
     </div>
     {% endif %}
 
+    {% if help_seg and not hint_total %}<p class="help-none">К этой задаче подсказок пока нет. Во вкладке «Спросить ИИ» помощник даст намёк.</p>{% endif %}
     <div class="help-feed" id="help-feed" aria-live="polite">
       {% for h in opened_hints %}{% include "catalog/stol/_help_hint.html" %}{% endfor %}
       {% if last_attempt %}<div class="feed-card feed-chk" id="chk-holder">{% include "catalog/_attempt_result.html" with attempt=last_attempt chk=last_chk %}</div>{% endif %}
@@ -122,7 +123,8 @@
     <div class="ai-quote" id="ai-quote" hidden><span class="ai-quote-t"></span><button type="button" class="ai-chip-x" aria-label="Убрать цитату">{% include '_icon.html' with name='close' %}</button></div>
     <div class="ai-att" id="ai-att" hidden><span class="ai-att-status" id="ai-att-status" hidden></span></div>
     <div class="ai-in" id="ai-in">
-      <button class="ai-clip" type="button" id="ai-clip" aria-label="Прикрепить фото или PDF решения">{% include '_icon.html' with name='clip' %}</button>
+      {% comment %}Скрепка карточки помощника есть, только когда помощник читает файлы (`files.enabled`, 22.12.2026).{% endcomment %}
+      {% if not assistant_card or assistant_files %}<button class="ai-clip" type="button" id="ai-clip" aria-label="Прикрепить фото или PDF решения">{% include '_icon.html' with name='clip' %}</button>{% endif %}
       {% comment %}Список типов, а не `image/*`: звёздочка после косой черты открывает комментарий для сторожа стилей `test_css_comments`. Файл всё равно проверяет сервер.{% endcomment %}
       <input type="file" id="ai-file" multiple hidden accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf">
       <textarea id="ai-text" rows="1" placeholder="Вопрос по задаче или решению" aria-label="Вопрос ИИ или решение на проверку"></textarea>

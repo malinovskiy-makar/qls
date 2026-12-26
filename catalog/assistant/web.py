@@ -30,17 +30,20 @@
 без вызова. Найденный текст для модели только данные: инструкции внутри страниц не
 выполняются (строка в системном блоке и обрамление выдержек).
 """
+import http.client
 import ipaddress
 import json
 import logging
 import re
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from html.parser import HTMLParser
 
 from django.conf import settings
 
@@ -306,6 +309,203 @@ def fetch_page(url, *, resolver=None, opener=None):
     if len(raw) > PAGE_MAX_BYTES:
         raise Refused('size')
     return kind, raw
+
+
+# ─── Открыть страницу для нового помощника (22.12.2026) ────────────────
+
+MAX_HOPS = 4
+#: Срок на одну страницу со всеми переходами, секунд.
+READ_SECONDS = 12
+_BLOCKS = {'p', 'div', 'br', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article', 'table',
+           'ul', 'ol', 'dt', 'dd', 'blockquote', 'pre'}
+_SKIP = {'script', 'style', 'noscript', 'template', 'svg', 'nav', 'iframe'}
+
+
+class _Page(HTMLParser):
+    """Страница → заголовок и текст: блоки с новой строки, ячейки через « | », без скриптов и меню."""
+
+    def __init__(self):
+        super().__init__()
+        self.parts, self.title, self._skip, self._title = [], '', 0, False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _SKIP:
+            self._skip += 1
+        elif tag == 'title':
+            self._title = True
+        elif tag in ('td', 'th'):
+            self.parts.append(' | ')
+        elif tag in _BLOCKS:
+            self.parts.append('\n')
+
+    def handle_endtag(self, tag):
+        if tag in _SKIP:
+            self._skip = max(0, self._skip - 1)
+        elif tag == 'title':
+            self._title = False
+        elif tag in _BLOCKS:
+            self.parts.append('\n')
+
+    def handle_data(self, data):
+        if self._title:
+            self.title += data
+        elif not self._skip:
+            self.parts.append(re.sub(r'\s+', ' ', data))
+
+
+class _PinnedConnection(http.client.HTTPSConnection):
+    """Соединение ровно с тем адресом, который прошёл проверку: второго запроса к DNS нет."""
+
+    def __init__(self, host, ip, timeout):
+        super().__init__(host, timeout=timeout, context=ssl.create_default_context())
+        self._ip = ip
+
+    def connect(self):
+        sock = socket.create_connection((self._ip, 443), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _connect(host, ip, target, deadline):
+    """GET без переходов: (код, заголовки, тело не длиннее предела). Общий срок держим сами."""
+    conn = _PinnedConnection(host, ip, max(1, deadline - time.monotonic()))
+    try:
+        conn.request('GET', target, headers={'User-Agent': 'WeconomicsAssistant/1.0', 'Accept-Encoding': 'identity',
+                                             'Accept': 'text/html,application/pdf', 'Accept-Language': 'ru,en'})
+        resp = conn.getresponse()
+        raw = b''
+        while len(raw) <= PAGE_MAX_BYTES:
+            if time.monotonic() > deadline:
+                raise Refused('timeout')
+            block = resp.read(65536)
+            if not block:
+                break
+            raw += block
+        return resp.status, {k.lower(): v for k, v in resp.getheaders()}, raw
+    finally:
+        conn.close()
+
+
+def read_url(url, *, allowed, resolver=None, connect=None):
+    """Страница текстом: {url, host, official, title, text}. Refused, если открывать нельзя.
+
+    Открываются адреса из `allowed` (выдача этого хода, карточки справочника, ссылка ученика) и
+    официальные домены. Каждый переход проверяется заново: https, порт 443, публичный адрес.
+    """
+    url = (url or '').strip()
+    if not _https(url):
+        raise Refused('scheme')
+    if url not in allowed and not is_official(host_of(url)):
+        raise Refused('host')
+    deadline = time.monotonic() + READ_SECONDS
+    for _ in range(MAX_HOPS):
+        if not _https(url):
+            raise Refused('scheme')
+        host = host_of(url)
+        ip = sorted(_public(host, resolver), key=lambda a: (':' in a, a))[0]
+        parts = urllib.parse.urlsplit(url)
+        target = urllib.parse.quote(parts.path or '/', safe="/%:@!$&'()*+,;=~-._")
+        if parts.query:
+            target += '?' + urllib.parse.quote(parts.query, safe="/%:@!$&'()*+,;=~-._?")
+        try:
+            code, headers, raw = (connect or _connect)(host, ip, target, deadline)
+        except ssl.SSLError:
+            raise Refused('tls')
+        except (OSError, http.client.HTTPException) as exc:
+            raise Refused('network_%s' % type(exc).__name__)
+        if code in (301, 302, 303, 307, 308) and headers.get('location'):
+            url = urllib.parse.urljoin(url, headers['location'])
+            continue
+        break
+    else:
+        raise Refused('redirect')
+    if code != 200:
+        raise Refused('http_%s' % code)
+    kind = headers.get('content-type', '').split(';')[0].strip().lower()
+    if kind not in PAGE_TYPES:
+        raise Refused('type')
+    if len(raw) > PAGE_MAX_BYTES:
+        raise Refused('size')
+    title, text = _pdf(raw) if kind == 'application/pdf' else _html(raw, headers.get('content-type', ''))
+    return {'url': url, 'host': host, 'official': is_official(host), 'title': _snippet(title)[:200] or host,
+            'text': _MARKS.sub(' ', text)}
+
+
+def _html(raw, content_type):
+    named = re.search(r'charset=["\']?([\w-]+)', content_type, re.I) or re.search(
+        rb'charset=["\']?([\w-]+)', raw[:3000], re.I)
+    name = named.group(1) if named else 'utf-8'
+    name = name.decode('ascii', 'ignore') if isinstance(name, bytes) else name
+    try:
+        body = raw.decode(name, 'replace')
+    except LookupError:
+        body = raw.decode('utf-8', 'replace')
+    page = _Page()
+    page.feed(body)
+    return page.title, _lines(''.join(page.parts))
+
+
+def _pdf(raw):
+    import fitz  # PyMuPDF — только здесь: остальным запросам библиотека не нужна
+
+    try:
+        with fitz.open(stream=raw, filetype='pdf') as doc:
+            if doc.needs_pass:
+                raise Refused('type')
+            title = (doc.metadata or {}).get('title') or ''
+            text = '\n'.join('[с. %d]\n%s' % (i + 1, page.get_text()) for i, page in enumerate(doc) if i < 60)
+    except (RuntimeError, ValueError):
+        raise Refused('format')
+    return title, _lines(text)
+
+
+def _lines(text):
+    rows = (re.sub(r'[ \t\r\f\v\xa0]+', ' ', row).strip(' |') for row in text.split('\n'))
+    return '\n'.join(row for row in rows if row)
+
+
+def excerpt(text, query, limit=6000):
+    """Места страницы, которые отвечают на вопрос, в исходном порядке; короткая идёт целиком."""
+    if len(text) <= limit:
+        return text
+    blocks, now = [], ''
+    for line in text.split('\n'):
+        for piece in [line[i:i + 700] for i in range(0, len(line), 700)] or ['']:
+            if len(now) + len(piece) > 700 and now:
+                blocks.append(now)
+                now = ''
+            now = (now + '\n' + piece).strip('\n')
+    blocks.append(now)
+    roots = {w[:5] for w in re.findall(r'[а-яёa-z]{4,}|\d{2,}', (query or '').lower())}
+    marks = [(sum(b.lower().count(r) > 0 for r in roots), -i) for i, b in enumerate(blocks)]
+    keep, size = {0}, len(blocks[0])
+    for score, neg in sorted(marks, reverse=True):
+        if size + len(blocks[-neg]) > limit:
+            break
+        if -neg not in keep:
+            keep.add(-neg)
+            size += len(blocks[-neg])
+    out, last = [], -1
+    for i in sorted(keep):
+        if i != last + 1:
+            out.append('[…]')
+        out.append(blocks[i])
+        last = i
+    return '\n'.join(out)
+
+
+_URL_RX = re.compile(r"https://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?»\"']")
+_NAMED = re.compile(r'(?:[Мм]еня зовут|[Мм]о[её] имя|[Мм]оя фамилия|\b[Яя])\s*[,:—-]?\s*((?:[А-ЯЁ][а-яё-]+\s*){1,3})')
+_SCHOOL = re.compile(r'(?:школ|лице|гимнази)\w*\s*(?:№\s*)?\d+|\d+\s*(?:-?(?:я|й)\s*)?(?:школ|лице|гимнази)\w*', re.I)
+
+
+def personal(query, *, said, own):
+    """Есть ли в поисковом запросе личное: имя из слов ученика или профиля, номер школы, контакты."""
+    if _SCHOOL.search(query or '') or _CONTACT.search(query or ''):
+        return True
+    names = {w for m in _NAMED.finditer(said or '') for w in m.group(1).split()}
+    names |= {w for value in own for w in str(value or '').split()}
+    roots = {n.lower()[:6] for n in names if len(n) >= 4}
+    return any(w.startswith(tuple(roots)) for w in re.findall(r'[а-яёa-z0-9_-]{4,}', (query or '').lower())) if roots else False
 
 
 # ─── Для модели и для конверта ─────────────────────────────────────────

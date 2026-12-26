@@ -24,6 +24,7 @@ class AssistantWindowTests(TestCase):
 
     @override_settings(WECO_ASSISTANT='off')
     def test_flag_off_is_404_even_for_staff(self):
+        self.assertEqual(self.client.get('/assistant/').status_code, 404)  # гость
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get('/assistant/').status_code, 404)
 
@@ -34,7 +35,7 @@ class AssistantWindowTests(TestCase):
         html = r.content.decode()
         self.assertIn('id="aw"', html)
         self.assertIn('assistant/window.js', html)
-        self.assertIn('ИИ может ошибаться. Проверяй важное.', html)
+        self.assertIn('Помощник может ошибаться.', html)
         cfg = json.loads(re.search(r'<script id="aw-cfg" type="application/json">(.*?)</script>',
                                    html, re.S).group(1))
         self.assertEqual(cfg['thread'], '')        # мусор вместо uuid не проходит

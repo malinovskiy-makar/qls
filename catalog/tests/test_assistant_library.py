@@ -1,0 +1,70 @@
+"""Факты олимпиад полями и поиск по базе знаний для нового помощника (22.12.2026)."""
+import json
+import tempfile
+from datetime import date
+from pathlib import Path
+
+from django.test import SimpleTestCase, TestCase, override_settings
+
+from catalog.assistant import knowledge, library
+from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
+
+
+class FactsTests(TestCase):
+    def setUp(self):
+        self.olymp = Olympiad.objects.create(name_full='Пробная олимпиада по экономике', name_short='ПробОлимп',
+                                             slug='prob', is_published=True, is_placeholder=False,
+                                             official_url='https://olymp.hse.ru/prob/')
+        self.stage = OlympiadStage.objects.create(olympiad=self.olymp, name='Финал', order=1, duration_minutes=180)
+
+    def event(self, year):
+        return OlympiadEvent.objects.create(olympiad=self.olymp, stage=self.stage, kind='stage', academic_year=year,
+                                            date_start=date(2020, 3, 1), date_status='confirmed')
+
+    def test_current_season_goes_without_past(self):
+        self.event(current_academic_year())
+        self.event('2019/20')
+        got = knowledge.facts('ПробОлимп')
+        self.assertEqual([e['season'] for e in got['events']], [current_academic_year()])
+        self.assertEqual(got['stages'][0]['duration_minutes'], 180)
+        self.assertNotIn('note', got)
+
+    def test_past_season_is_marked(self):
+        self.event('2019/20')
+        got = knowledge.facts('пробная олимпиада')
+        self.assertEqual([e['season'] for e in got['events']], ['2019/20'])
+        self.assertIn('ориентир', got['note'])
+
+    def test_unknown_olympiad_and_no_dates(self):
+        self.assertFalse(knowledge.facts('Турнир ежей')['found'])
+        self.assertIn('в базе сайта нет', knowledge.facts('ПробОлимп')['note'])
+
+
+class LibraryTests(SimpleTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        rows = [{'id': 'A', 'title': 'Склейка спроса', 'method': 'Складывай количества по участкам цены', 'status': 'draft'},
+                {'id': 'B', 'title': 'Налог на продавца', 'method': 'Сдвинь предложение вверх на ставку', 'status': 'draft'}]
+        lore = [{'id': 'L', 'title': 'Регламент', 'claim': 'Старые правила', 'tags': 'апелляция', 'url': 'https://a.example/',
+                 'mode': 'historical', 'checked': '2026-12-20'},
+                {'id': 'D', 'title': 'Регламент', 'claim': 'x', 'tags': 'апелляция', 'url': 'https://b.example/', 'mode': 'disabled'}]
+        for name, data in (('methods', rows), ('lore', lore), ('rules', [])):
+            Path(folder.name, name + '.jsonl').write_text('\n'.join(json.dumps(r, ensure_ascii=False) for r in data), 'utf-8')
+        over = override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder.name)
+        over.enable()
+        self.addCleanup(over.disable)
+
+    def test_step_in_other_words_finds_the_method(self):
+        got = library.search('ученик сложил цены вместо количеств на участке')
+        self.assertEqual(got[0]['title'], 'Склейка спроса')
+        self.assertIn('не критерий жюри', got[0]['trust'])
+
+    def test_olympiad_card_carries_season_and_disabled_is_hidden(self):
+        got = library.search('апелляция', 'olympiad')
+        self.assertEqual([(g['url'], g['trust']) for g in got if g['kind'] == 'справочник'],
+                         [('https://a.example/', 'прошлый сезон')])
+
+    def test_without_folder_nothing(self):
+        with override_settings(ASSISTANT_RETRIEVAL=False):
+            self.assertEqual(library.search('склейка'), [])

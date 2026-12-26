@@ -526,6 +526,16 @@ class EveryRootTemplateTests(SimpleTestCase):
     из статистики — как на бою 06.09.2026 выпадало меню без `site_meta`.
     """
 
+    #: Без счётчика намеренно. Съёмка с телефона: в адресе одноразовый код доступа к разговору,
+    #: а Метрика отправляет адрес страницы наружу.
+    WITHOUT_COUNTER = {'catalog/templates/catalog/assistant_photo.html'}
+
+    def test_page_with_a_code_in_the_address_has_no_counter(self):
+        for name in self.WITHOUT_COUNTER:
+            text = (Path(settings.BASE_DIR) / name).read_text(encoding='utf-8')
+            self.assertNotIn('_metrika', text)
+            self.assertIn('name="referrer" content="no-referrer"', text)
+
     def test_each_document_template_has_the_counter(self):
         base = Path(settings.BASE_DIR)
         paths = list(base.glob('templates/**/*.html')) + list(base.glob('*/templates/**/*.html'))
@@ -533,10 +543,10 @@ class EveryRootTemplateTests(SimpleTestCase):
                  if not p.relative_to(base).parts[0].startswith(('venv', 'node_modules'))
                  and re.search(r'<!doctype html', p.read_text(encoding='utf-8'), re.I)]
         self.assertGreaterEqual(len(roots), 12, 'корневые шаблоны не найдены — маска сломана')
-        missing = [str(p.relative_to(base)) for p in roots
+        missing = [p.relative_to(base).as_posix() for p in roots
                    if "{% include '_metrika.html'" not in p.read_text(encoding='utf-8')
                    or "{% include '_metrika_noscript.html' %}" not in p.read_text(encoding='utf-8')]
-        self.assertEqual(missing, [])
+        self.assertEqual(set(missing) - self.WITHOUT_COUNTER, set())
 
 
 class CspTests(TestCase):

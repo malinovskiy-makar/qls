@@ -1,7 +1,8 @@
 """Безопасный калькулятор помощника: без eval, точные дроби (fractions.Fraction).
 
 Что умеет: числа (целые, десятичные через точку или запятую), дроби, + - * / ^,
-скобки, проценты (`20%` = 1/5), неявное умножение (`2P`, `3(x+1)`); проверка
+скобки, корень (`√9`, `sqrt(9)`, только точный), проценты (`20%` = 1/5), неявное умножение
+(`2P`, `3(x+1)`), простой LaTeX (`\\frac{1}{2}`, `\\sqrt{9}`, `\\cdot`); проверка
 равенства `a = b`; линейное и квадратное уравнение от одной переменной.
 
 Границы: выражение до 200 знаков, степень по модулю до 10, числа и промежуточные
@@ -20,21 +21,35 @@ MAX_POWER = 10
 MAX_ABS = 10 ** 12
 MAX_DEPTH = 20
 MAX_FACTS = 6
-FUNCS = {'max', 'min', 'sqrt', 'ln', 'log', 'exp', 'abs', 'sin', 'cos'}
+FUNCS = {'max', 'min', 'ln', 'log', 'exp', 'abs', 'sin', 'cos'}
 
 _NORM = str.maketrans({'−': '-', '–': '-', '—': '-', '×': '*', '·': '*', '⋅': '*', '∙': '*',
                        '÷': '/', ':': '/', '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
                        '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9', '²': '^2', '³': '^3'})
 _TOKEN = re.compile(r'\s*(?:(?P<num>\d+(?:[.,]\d+)?)|(?P<id>[A-Za-z](?:_?[A-Za-z0-9]){0,3})|'
-                    r'(?P<op>[-+*/^()%]))')
+                    r'(?P<op>[-+*/^()%√]))')
 
 
 class CalcError(ValueError):
     """Не выражение, вне границ или не поддержано."""
 
 
+_LATEX = ((re.compile(r'\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}'), r'((\1)/(\2))'),
+          (re.compile(r'\\sqrt\s*\{([^{}]*)\}'), r'√(\1)'))
+_LATEX_WORDS = ((re.compile(r'\\(?:cdot|times)\b'), '*'), (re.compile(r'\\(?:left|right)\b'), ''),
+                (re.compile(r'\{,\}'), '.'), (re.compile(r'\\[,;! ]'), ''),
+                (re.compile(r'\^\{([^{}]*)\}'), r'^(\1)'), (re.compile(r'\bsqrt\b', re.I), '√'))
+
+
 def _norm(text):
-    return str(text or '').translate(_NORM).strip()
+    text = str(text or '').translate(_NORM)
+    if '\\' in text or '{' in text or 'sqrt' in text.lower():
+        for _ in range(4):  # вложенные дроби и корни разворачиваются изнутри наружу
+            for rx, to in _LATEX:
+                text = rx.sub(to, text)
+        for rx, to in _LATEX_WORDS:
+            text = rx.sub(to, text)
+    return text.strip()
 
 
 def _check(value):
@@ -103,7 +118,7 @@ class _Parser:
             if tok in (('op', '*'), ('op', '/')):
                 self.take()
                 node = ('mul' if tok[1] == '*' else 'div', node, self.unary())
-            elif tok[0] in ('id', 'num') or tok == ('op', '('):
+            elif tok[0] in ('id', 'num') or tok in (('op', '('), ('op', '√')):
                 node = ('mul', node, self.power())  # неявное умножение: 2P, 3(x+1)
             else:
                 return node
@@ -133,6 +148,13 @@ class _Parser:
         kind, val = self.take()
         if kind in ('num', 'id'):
             return (kind, val)
+        if val == '√':
+            self.depth += 1
+            if self.depth > MAX_DEPTH:
+                raise CalcError('Слишком глубокие скобки.')
+            node = ('root', self.atom())
+            self.depth -= 1
+            return node
         if val == '(':
             self.depth += 1
             if self.depth > MAX_DEPTH:
@@ -187,6 +209,14 @@ def evaluate_poly(node, env=None):
     if kind == 'neg':
         p = evaluate_poly(node[1], env)
         return _poly({k: -v for k, v in p[1].items()}, p[0])
+    if kind == 'root':
+        value = _const(evaluate_poly(node[1], env))
+        if value is None:
+            raise CalcError('Корень из неизвестной не поддерживаю.')
+        exact = _sqrt(value) if value >= 0 else None
+        if exact is None:
+            raise CalcError('Точного корня нет.')
+        return _poly({0: exact})
     a = evaluate_poly(node[1], env)
     b = evaluate_poly(node[2], env)
     var = _join(a, b)
@@ -320,7 +350,7 @@ def fmt(value):
 _SPLIT = re.compile(r'[;\n]|,\s|=>|⇒|→|->|\bзначит\b|\bтогда\b|\bследовательно\b|\bоткуда\b',
                     re.I)
 #: Кусок, похожий на математическую запись (латинские буквы, цифры, знаки).
-_MATHY = re.compile(r'[0-9A-Za-z_()+\-−–*/×·⋅:÷^%.,=\s₀-₉²³]+')
+_MATHY = re.compile(r'[0-9A-Za-z_()√+\-−–*/×·⋅:÷^%.,=\s₀-₉²³]+')
 _PLAIN = re.compile(r'\s*-?\d+(?:[.,]\d+)?\s*$')
 _NAME = re.compile(r'\s*[A-Za-z](?:_?[A-Za-z0-9]){0,3}\s*$')
 

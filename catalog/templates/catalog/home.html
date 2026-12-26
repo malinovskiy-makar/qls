@@ -4,8 +4,9 @@
 
 {% comment %}
 НОВАЯ ГЛАВНАЯ (19.12.2026, тред «Редизайн главной»; макет redesign/home6 в общей папке проекта).
-Первый экран: лозунг и окно помощника (адрес — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос
-уходит в поиск каталога; строку «Помощник ещё учится» под окном сняли 20.12.2026 по решению владельца). Три главы по лозунгу: «Решай» (умный поиск, числа, карта тем, Wecon Rush),
+Первый экран: лозунг и «Умный поиск задач» (решение владельца 26.12.2026: пока помощник выключен, на главной
+его нет ни в каком виде). Помощник включён (`assistant_url` в views.home) — на том же месте его окно, а умный
+поиск стоит ниже, в «Решай». Три главы по лозунгу: «Решай» (умный поиск, числа, карта тем, Wecon Rush),
 «Разбирайся» (подсказки, помощник, решение; тесты без таймера; «Графики»), «Побеждай» (олимпиады
 и «Что нового»). Ниже — соцсети. Раздел «Кто делает Weconomics» снят 19.12.2026 до хороших фото
 (решение владельца в треде «Редизайн главной»); данные команды ждут в catalog/home_data.py.
@@ -24,6 +25,7 @@
 <link rel="preload" href="{% static 'fonts/unbounded-cyr.woff2' %}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{% static 'fonts/golos-cyr.woff2' %}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{% static 'home/home.css' %}">
+{% if assistant_url %}<link rel="stylesheet" href="{% static 'assistant/render.css' %}">{% endif %}
 <link rel="stylesheet" href="{% static 'catalog/css/topic_map_preview.css' %}">
 {% endblock %}
 
@@ -51,12 +53,11 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
  <h1 class="say" aria-label="Решай. Разбирайся. Побеждай. Олимпиады по экономике">
   <span><b>Решай<em>.</em></b></span><span><b>Разбирайся<em>.</em></b></span><span><b>Побеждай<em>.</em></b></span>
  </h1>
- {% comment %}Окно помощника. Адрес эндпоинта — settings.HOME_ASSISTANT_URL; пока он пуст, вопрос уходит
-    в поиск каталога (пометка «в разработке» у названия окна). Договор — home.js.{% endcomment %}
  <div class="under">
-  <form class="ask" id="askf" action="/catalog/" method="get"{% if assistant_url %} data-endpoint="{{ assistant_url }}" data-who="{{ user.pk|default:'' }}"{% endif %}>
-   {% if assistant_url %}{% csrf_token %}{% endif %}
-   <div class="ask-top"><span class="ask-k" id="ask-k"><i aria-hidden="true"></i>Помощник Weconomics</span>{% if not assistant_url %}<span class="ask-s">в&nbsp;разработке</span>{% endif %}<button type="button" class="ask-new" id="asknew" hidden>Новый разговор</button>{% if assistant_window_url %}<a class="ask-win" href="{{ assistant_window_url }}">Открыть отдельным окном<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>{% endif %}</div>
+  {% if assistant_url %}{% comment %}Окно помощника. Договор с эндпоинтом — home.js.{% endcomment %}
+  <form class="ask" id="askf" action="/catalog/" method="get" data-endpoint="{{ assistant_url }}" data-who="{{ user.pk|default:'' }}"{% if assistant_stream %} data-stream="{% url 'catalog:assistant_stream' %}" data-stop="{% url 'catalog:assistant_stop' %}"{% endif %}>
+   {% csrf_token %}
+   <div class="ask-top"><span class="ask-k" id="ask-k"><i aria-hidden="true"></i>Помощник Weconomics</span><button type="button" class="ask-new" id="asknew" hidden>Новый разговор</button>{% if assistant_window_url %}<a class="ask-win" href="{{ assistant_window_url }}">Открыть отдельным окном<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>{% endif %}</div>
    <div class="ask-log" id="asklog" aria-live="polite" hidden></div>
    <div class="ask-row"><input name="q" type="text" id="ask" placeholder="Спроси о&nbsp;задачах или подготовке" aria-labelledby="ask-k" autocomplete="off" autofocus><button type="submit">Спросить</button></div>
    <div class="ask-chips" id="askchips" role="group" aria-label="Примеры вопросов">
@@ -66,6 +67,13 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
     <button type="button" data-q="Я в 9 классе. С чего начать подготовку?">Я в&nbsp;9 классе, с&nbsp;чего начать?</button>
    </div>
   </form>
+  {% else %}
+  <form class="ask" id="hero-search" action="/catalog/" method="get" role="search">
+   <div class="ask-top"><label class="ask-k" for="q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>Умный поиск задач</label></div>
+   <div class="ask-row"><input name="q" type="search" id="q" placeholder="{{ home_phrases.0.text }}" aria-describedby="hero-search-note" autocomplete="off"><button type="submit">Найти</button></div>
+   <p class="ask-hint" id="hero-search-note">Ищет только задачи из&nbsp;каталога: по&nbsp;теме, условию или своими словами. На&nbsp;вопросы не&nbsp;отвечает.</p>
+  </form>
+  {% endif %}
  </div>
  <a class="cue" href="#ch1" aria-label="Дальше: что есть на сайте"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5 12 19l6.5-6.5"/></svg></a>
 </section>
@@ -74,10 +82,10 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
 <section class="ch wrap" id="ch1" aria-labelledby="ch1-t">
  <h2 class="ch-w" id="ch1-t">Решай<em>.</em></h2>
  <p class="ch-l">Олимпиадные задачи по&nbsp;экономике собраны в&nbsp;одном месте. Ищи как удобно: по&nbsp;смыслу или по&nbsp;словам, по&nbsp;описанию или по&nbsp;темам.</p>
- <form class="search" action="/catalog/" method="get" role="search">
+ {% if assistant_url %}<form class="search" action="/catalog/" method="get" role="search">
   <label class="search-k" for="q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>Умный поиск<span>по&nbsp;смыслу, а&nbsp;не&nbsp;только по&nbsp;словам</span></label>
   <div class="search-row"><input name="q" type="search" id="q" placeholder="{{ home_phrases.0.text }}" autocomplete="off"><button type="submit">Найти</button></div>
- </form>
+ </form>{% endif %}
  <div class="nums">
   <a href="/catalog/"><b>{{ problems_count }}</b><span>{{ problems_n|plural_ru:"задача,задачи,задач" }} в&nbsp;каталоге</span></a>
   {% if solutions_n %}<a href="/catalog/?has_solution=1"><b>{{ solutions_count }}</b><span>с&nbsp;разобранным решением</span></a>{% endif %}
@@ -126,7 +134,7 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
  <p class="ch-l">Застрял? Weconomics не&nbsp;выдаст ответ сразу, а&nbsp;подведёт к&nbsp;нему по&nbsp;шагам.</p>
  <ol class="whales" id="whales">
   <li><i>1</i><h3>Подсказки</h3><p>Сначала намёк, а&nbsp;не&nbsp;ответ. Подсказки открываются по&nbsp;одной, сколько нужно, столько и&nbsp;берёшь.</p></li>
-  <li><i>2</i><h3>ИИ-помощник</h3><p>Спроси прямо в&nbsp;задаче. Помощник видит условие и&nbsp;объясняет непонятный шаг, а&nbsp;не&nbsp;решает за&nbsp;тебя.</p></li>
+  {% if assistant_url %}<li><i>2</i><h3>ИИ-помощник</h3><p>Спроси прямо в&nbsp;задаче. Помощник видит условие и&nbsp;объясняет непонятный шаг, а&nbsp;не&nbsp;решает за&nbsp;тебя.</p></li>{% else %}<li><i>2</i><h3>Ответ к&nbsp;пункту</h3><p>Сверь один пункт и&nbsp;решай дальше сам. Остальные ответы останутся закрытыми.</p></li>{% endif %}
   <li class="sol"><i>3</i><h3>Решение</h3><p>Полный разбор, когда хочешь сверить ответ или увидеть другой путь.</p></li>
  </ol>
  <div class="cat">
@@ -141,7 +149,7 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
   <ul>
    <li><b>Без таймера.</b> Решаешь, пока не&nbsp;будешь уверен</li>
    <li><b>Без конца.</b> Закончил тест, и&nbsp;следующий по&nbsp;той&nbsp;же теме уже готов</li>
-   <li><b>Работа над ошибками.</b> К&nbsp;каждой ошибке разбор, помощник объяснит непонятный шаг</li>
+   <li><b>Работа над ошибками.</b> К&nbsp;каждой ошибке разбор{% if assistant_url %}, помощник объяснит непонятный шаг{% endif %}</li>
   </ul>
   <a class="obtn" href="/catalog/?type=test">Решать тесты</a>
  </div>
@@ -214,6 +222,8 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
 
 {% block extra_js %}
 {% include "_typing_placeholder.html" with el_id="q" phrases=home_phrases %}
+{% if assistant_url %}<script src="{% static 'assistant/render.js' %}" defer></script>
+<script src="{% static 'assistant/talk.js' %}" defer></script>{% endif %}
 <script src="{% static 'home/home.js' %}" defer></script>
 <script defer src="{% static 'catalog/js/topic_map_preview.js' %}"></script>
 {% endblock %}

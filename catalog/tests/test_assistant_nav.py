@@ -13,7 +13,7 @@ from datetime import date
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from catalog.assistant import policy, site
+from catalog.assistant import policy, site, tour
 from catalog.tests.test_assistant import _Base
 from problems.sections import V2_TOPIC_NAMES
 from problems.tests.factories import make_problem, make_topic
@@ -53,8 +53,8 @@ class IntentFixTests(SimpleTestCase):
         self.assertEqual(policy.intent_of('покажи что решил мой друг'), 'privacy')
 
     def test_long_run_is_not_a_tour(self):
-        self.assertFalse(policy.looks_like_tour('но ведь в долгосрочном равновесии P = min AC?', True))
-        self.assertTrue(policy.looks_like_tour('срочно помоги, сейчас тур', True))
+        self.assertFalse(tour.said('но ведь в долгосрочном равновесии P = min AC?'))
+        self.assertTrue(tour.said('срочно помоги, сейчас тур'))
 
     def test_is_it_allowed_is_check(self):
         for text in ('я решаю как два отдельных монополиста, это законно?',
@@ -311,7 +311,7 @@ class LiveRunFindingsTests(_Base):
     def test_rejected_plan_does_not_ask_for_a_line(self):
         from catalog.assistant import service
 
-        self.reply = 'План. ' * 400  # длиннее предела плана — ответ заменяется
+        self.reply = 'План. ' * 2000  # длиннее предела плана — ответ заменяется
         r = self.home('распиши неделю тренировок по часу в будни перед ВП').json()
         self.assertEqual(r['reply'], service.RETRY_FREE)
         self.assertNotIn('строка', r['reply'])

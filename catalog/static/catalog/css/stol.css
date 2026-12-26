@@ -622,6 +622,10 @@ span.pp--src:active { transform: none; }
 .ai-send { width: 32px; height: 32px; border-radius: var(--r-pill); border: 0; background: var(--surface); color: var(--text3); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; transition: background var(--t), color var(--t); }
 .ai-send svg { width: 16px; height: 16px; }
 .ai-in.has-text .ai-send { background: var(--accent); color: var(--act-ink-solid); }
+/* Ответ идёт потоком: кнопка останавливает его (22.12.2026). */
+.ai-send.is-stop { background: var(--accent); color: var(--act-ink-solid); }
+.ai-send.is-stop svg { display: none; }
+.ai-send.is-stop::before { content: ''; width: 11px; height: 11px; border-radius: 2px; background: currentColor; }
 /* Режимы — над полем и не исчезают: режим — свойство реплики (решение 15.09.2026). */
 .ai-foot .ai-sug { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
 .ai-foot .ai-sug button { padding: 6px 10px; }
@@ -890,7 +894,7 @@ body.stol-is-focus .desk { --rail-col: 0px; --help-col: 0px; --top: 0px; }
   .desk[data-rail="open"] .stol-strip--rail, .desk[data-help="open"] .stol-strip--help { display: flex; }
   .desk[data-rail="open"] .stol-rail { display: flex; position: fixed; left: 0; top: var(--top); bottom: 0; width: 316px;
                                         z-index: 120; background: var(--surface); box-shadow: var(--shadow-pop); }
-  .desk[data-help="open"] .help-panel { display: flex; position: fixed; right: 0; top: var(--top); bottom: 0; width: 392px;
+  .desk[data-help="open"] .help-panel { display: flex; position: fixed; right: 0; top: var(--top); bottom: 0; height: auto; width: 392px;
                                          max-width: 100vw; z-index: 120; background: var(--surface); box-shadow: var(--shadow-pop); }
 }
 
@@ -1272,9 +1276,9 @@ body:has(.stol-app[data-view="map"]) .basket { display: none; }
 
 /* Режимы только для сотрудников (R8/R9, 20.12.2026): сверка с источником и фрагмент. */
 .staff-tools { margin: 16px 0; padding: 12px 14px; border: 1px dashed var(--border); border-radius: 12px; background: var(--surface-2); font-family: var(--font-ui); color: var(--text); }
-.staff-tools-cap { margin: 0 0 8px; font-size: 13px; color: var(--text2); }
+.staff-tools-cap { cursor: pointer; font-size: 13px; color: var(--text2); }
 .staff-box { padding: 8px 0; border-top: 1px solid var(--border-soft); }
-.staff-box:first-of-type { border-top: 0; }
+.staff-box:first-of-type { border-top: 0; margin-top: 8px; }
 .staff-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .staff-input { flex: 1 1 260px; min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
 .staff-input--short { flex: 0 0 120px; width: 120px; }
@@ -1357,6 +1361,29 @@ body.stol-resizing { cursor: col-resize; user-select: none; }
 .help-panel[data-tab="ai"] .help-quick { display: none !important; }
 /* Во вкладке подсказок лестница видна, пока ни одной подсказки не открыто (`t.tab`). */
 .help-panel[data-tab="hints"] .help-ladder [data-step="ai"] { display: none; }
+
+.help-none { margin: 0; color: var(--text2); font: 400 14px/1.5 var(--font-ui); }
+.help-panel[data-tab="ai"] .help-none { display: none; }
+
+/* Разговор карточки помощника (22.12.2026): ответ — просто текст без рамки, реплика ученика — тихая плашка. */
+.help-panel:has(> .grip) .help-feed .ai-msg { font-size: 14.5px; line-height: 1.6; }
+.help-panel:has(> .grip) .help-feed .ai-msg--me { max-width: 88%; padding: 10px 14px; background: var(--surface-2); color: var(--text); border-radius: 16px 16px 4px 16px; }
+.help-panel:has(> .grip) .help-feed .ai-msg--ai { width: 100%; padding: 0; background: none; border: 0; border-radius: 0; }
+.help-panel:has(> .grip) .help-feed .ai-msg--ai::before { content: 'Помощник'; display: block; margin-bottom: 4px; font-size: 12.5px; color: var(--text3); }
+.help-panel:has(> .grip) .ai-msg-quote { border-left-color: var(--accent); color: var(--text2); opacity: 1; }
+.help-panel:has(> .grip) .help-foot .ai-send { background: var(--accent); color: var(--act-ink-solid); }
+.help-panel:has(> .grip) .tk-task { flex-wrap: wrap; padding: 12px 14px; }
+
+/* «Спросить ИИ про этот шаг»: кнопка у шага под мышью, по нажатию или с клавиатуры. */
+.sol-step { position: relative; margin-bottom: .8em; }
+.sol-step:last-child { margin-bottom: 0; }
+.sol-step:hover, .sol-step.is-on, .sol-step:focus-within { border-radius: 8px; background: var(--surface-2); box-shadow: 0 0 0 8px var(--surface-2); }
+.sol-ask { position: absolute; z-index: 1; right: 0; bottom: -14px; height: 30px; padding: 0 12px; border: 1px solid var(--accent); border-radius: var(--r-pill);
+           background: var(--surface); color: var(--accent-ink); font: 600 12.5px/1 var(--font-ui); cursor: pointer; opacity: 0; pointer-events: none; }
+.sol-step:hover > .sol-ask, .sol-step.is-on > .sol-ask, .sol-ask:focus-visible { opacity: 1; pointer-events: auto; }
+.sol-ask:hover { background: var(--accent-tint); }
+.sol-ask:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: none) { .sol-ask { height: 44px; bottom: -22px; } }
 
 /* «Открыть в окне помощника» — первой строкой вкладки ИИ. */
 .win-link { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; border-radius: 10px;
