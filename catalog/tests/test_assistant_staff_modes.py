@@ -386,6 +386,9 @@ class StaffToolsPageTests(_Base):
             html = self.page()
             self.assertIn(b'data-staff-source', html)
             self.assertIn(b'data-staff-fragment', html)
+            # Не посреди задачи, а после неё, свёрнуто.
+            self.assertGreater(html.index(b'data-staff-tools'), html.index(b'id="stol-nb"'))
+            self.assertIn(b'<details class="staff-tools"', html)
         self.assertNotIn(b'data-staff-tools', self.page())  # флаги выключены
 
 

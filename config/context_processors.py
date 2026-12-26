@@ -100,6 +100,10 @@ def _menu(request):
             namespace='vp')
     add('/calc2/', 'Графики', path_has='calc2')
     add('/game/', 'Wecon Rush', path_has='/game/')
+    # Окно помощника видит только тот, кому оно откроется: остальным адрес отвечает 404.
+    from catalog.assistant import policy
+    if policy.enabled(user):
+        add('/assistant/', 'Помощник', url_name='assistant_window')
 
     if authed and user.is_staff:
         add('/admin/', 'Админка', path_prefix='/admin/')

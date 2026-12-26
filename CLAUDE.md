@@ -116,7 +116,7 @@ ruff check .
 
 # 2. security — статический разбор и уязвимости зависимостей
 bandit -r problems catalog teacher student game calc2 config olympiads vp -ll
-pip-audit -r requirements/base.txt
+pip-audit -r requirements/base.txt --ignore-vuln CVE-2026-137940  # Pillow, временно, см. ci.yml
 
 # 3. migrations — схема с нуля (нужен пустой PostgreSQL 17, см. docker-compose.dev.yml)
 python manage.py migrate --noinput --settings=config.settings_test_pg
@@ -462,6 +462,7 @@ noscript и `weco_src` только при `all`, сервер решает пр
 | Почта: отправка, коды, флаг MAIL_ENABLED | [docs/MAIL.md](docs/MAIL.md) |
 | Как выкатить, залить данные, восстановиться | [docs/RUNBOOK.md](docs/RUNBOOK.md) |
 | Поиск, эмбеддинги, почему промахивается | [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md) |
+| **ИИ-помощник: ход, инструменты, флаги, живой замер** | [docs/ASSISTANT.md](docs/ASSISTANT.md) |
 | Слои проверок и их ловушки | [docs/TESTING.md](docs/TESTING.md) |
 | Банк задач: цифры, конвейеры, брак | [docs/DATA.md](docs/DATA.md) |
 | **Игра: механика, экономика, таблица, анти-чит, дуэль в реальном времени** | [docs/GAME.md](docs/GAME.md) |

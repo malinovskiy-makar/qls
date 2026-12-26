@@ -73,10 +73,10 @@ out.foreign_kept = 'weco.ask.v1' in store;
 
   // Повтор in_progress после сброса не уходит.
   submit('Долгий вопрос');
-  answer(turns()[0], { delivery_status: 'in_progress', retry_after: 0.01 });
+  answer(turns()[0], { delivery_status: 'in_progress', retry_after: 0.4 });
   await settle();
   els.asknew.fire('click');
-  await new Promise(r => setTimeout(r, 40));
+  await new Promise(r => setTimeout(r, 600));
   out.retry_after_reset = turns().length;
   out.retry_msgs = msgs();
   reset();

@@ -25,6 +25,7 @@
 <link rel="preload" href="{% static 'fonts/unbounded-cyr.woff2' %}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{% static 'fonts/golos-cyr.woff2' %}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{% static 'home/home.css' %}">
+{% if assistant_url %}<link rel="stylesheet" href="{% static 'assistant/render.css' %}">{% endif %}
 <link rel="stylesheet" href="{% static 'catalog/css/topic_map_preview.css' %}">
 {% endblock %}
 
@@ -54,7 +55,7 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
  </h1>
  <div class="under">
   {% if assistant_url %}{% comment %}Окно помощника. Договор с эндпоинтом — home.js.{% endcomment %}
-  <form class="ask" id="askf" action="/catalog/" method="get" data-endpoint="{{ assistant_url }}" data-who="{{ user.pk|default:'' }}">
+  <form class="ask" id="askf" action="/catalog/" method="get" data-endpoint="{{ assistant_url }}" data-who="{{ user.pk|default:'' }}"{% if assistant_stream %} data-stream="{% url 'catalog:assistant_stream' %}" data-stop="{% url 'catalog:assistant_stop' %}"{% endif %}>
    {% csrf_token %}
    <div class="ask-top"><span class="ask-k" id="ask-k"><i aria-hidden="true"></i>Помощник Weconomics</span><button type="button" class="ask-new" id="asknew" hidden>Новый разговор</button>{% if assistant_window_url %}<a class="ask-win" href="{{ assistant_window_url }}">Открыть отдельным окном<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>{% endif %}</div>
    <div class="ask-log" id="asklog" aria-live="polite" hidden></div>
@@ -221,6 +222,8 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
 
 {% block extra_js %}
 {% include "_typing_placeholder.html" with el_id="q" phrases=home_phrases %}
+{% if assistant_url %}<script src="{% static 'assistant/render.js' %}" defer></script>
+<script src="{% static 'assistant/talk.js' %}" defer></script>{% endif %}
 <script src="{% static 'home/home.js' %}" defer></script>
 <script defer src="{% static 'catalog/js/topic_map_preview.js' %}"></script>
 {% endblock %}

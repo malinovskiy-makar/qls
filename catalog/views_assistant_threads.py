@@ -12,7 +12,7 @@ from django.http import Http404, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
 
-from .assistant import context, quota, service
+from .assistant import context, files, quota, service
 from .views_assistant import _body, _gate
 
 LIST_MAX = 100
@@ -41,7 +41,7 @@ def _card(t, titles, turns=None):
     out = {'id': str(t.thread), 'title': t.title, 'pinned': t.pinned,
            'created_at': t.created_at.isoformat(), 'updated_at': t.updated_at.isoformat(),
            'problem_id': t.problem_id, 'problem_title': titles.get(t.problem_id, ''),
-           'surface': t.surface}
+           'surface': t.surface, 'kind': t.kind}
     if turns is not None:
         out['turns'] = turns
     return out
@@ -72,10 +72,17 @@ def api_threads(request):
                          'quota': quota.state(user)})
 
 
+def _alive_files(row):
+    """Страницы реплики в порядке отправки; удалённых учеником здесь уже нет."""
+    alive = {f.pk: f for f in row.attachments.all()}
+    return [files.card(alive[f['id']]) for f in (row.envelope or {}).get('files') or [] if f['id'] in alive]
+
+
 def _turn(row):
     return {'id': row.pk, 'turn_uuid': str(row.client_uuid) if row.client_uuid else None,
             'text': row.user_text, 'quote': row.quote, 'reply': row.reply,
             'envelope': service._envelope(row), 'mode': row.effective_mode or row.mode,
+            'files': _alive_files(row), 'rating': row.rating,
             'created_at': row.created_at.isoformat(), 'failed': bool(row.error)}
 
 
@@ -96,14 +103,18 @@ def api_thread(request, thread_id):
         raise Http404
     if request.method == 'POST':
         return _act(request, t)
-    rows = list(ChatTurn.objects.filter(user=request.user, thread=key)
-                .order_by('-created_at', '-pk')[:TURNS_MAX])
+    rows = list(ChatTurn.objects.filter(user=request.user, thread=key, replaced=False)
+                .prefetch_related('attachments').order_by('-created_at', '-pk')[:TURNS_MAX])
     rows.reverse()
     titles = _visible_titles([t.problem_id])
     out = _card(t, titles)
     problem = context.visible(t.problem_id) if t.problem_id in titles else None
     out['context_token'] = context.issue(request.user, problem)['context_token'] if problem else None
+    out['task'] = context.shelf(problem) if problem else None
     out['turns'] = [_turn(r) for r in rows]
+    seen = {f['id']: f for t in out['turns'] for f in t['files']}
+    out['files'] = list(seen.values())
+    out['unsent'] = [files.card(f) for f in files.unsent(request.user, key)] if files.enabled() else []
     return JsonResponse(out)
 
 

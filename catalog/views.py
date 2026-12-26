@@ -20,7 +20,7 @@ from problems import email_codes, problem_types
 from problems.enrich import features as enrich_features
 from problems.templatetags.ru import plural_ru
 
-from .assistant import policy as assistant_policy
+from .assistant import agent as assistant_agent, files as assistant_files, policy as assistant_policy, quota as assistant_quota
 from . import attachments, attempts, calc2_link, chat, filters, home_data, map_numbers, progress, search_log, seo, testplay
 from .placeholder_phrases import (
     CATALOG_PHRASES, CATALOG_STOP_TEXT, HOME_PHRASES, SEARCH_BUSY_PHRASES,
@@ -196,6 +196,7 @@ def home(request):
         'assistant_url':   (reverse('catalog:assistant_turn')
                             if assistant_policy.enabled(request.user)
                             else settings.HOME_ASSISTANT_URL),
+        'assistant_stream': assistant_policy.enabled(request.user) and assistant_agent.enabled(),
         # Переход в отдельное окно помощника (20.12.2026): тем, кого пускает флаг, — своё
         # окно /assistant/; остальным адрес из настройки, пусто — ссылки нет.
         'assistant_window_url': (reverse('assistant_window')
@@ -1250,6 +1251,15 @@ def api_board_ask(request):
     return JsonResponse({'reply': reply})
 
 
+def last_attempt_for(user, problem):
+    """Последняя попытка человека по задаче; прежние до «Решить заново» не в счёт."""
+    rows = CatalogAttempt.objects.filter(user=user, problem=problem)
+    since = progress.reset_at(user, problem)
+    if since:
+        rows = rows.filter(created_at__gt=since)
+    return rows.order_by('-created_at').first()
+
+
 @require_POST
 @ai_consent_required
 def api_chat(request):
@@ -1312,12 +1322,7 @@ def api_chat(request):
         thread = uuid.UUID(str(data.get('thread') or ''))
     except ValueError:
         thread = None
-    last_attempt = CatalogAttempt.objects.filter(user=request.user, problem=problem)
-    since = progress.reset_at(request.user, problem)
-    if since:
-        # После «Решить заново» прежняя попытка — не часть нового разговора.
-        last_attempt = last_attempt.filter(created_at__gt=since)
-    last_attempt = last_attempt.order_by('-created_at').first()
+    last_attempt = last_attempt_for(request.user, problem)
     if assistant_policy.enabled(request.user):
         # Единый помощник (ADR 0182): полный конверт — действия, источники,
         # пометки; повтор по `turn_uuid` отдаёт тот же конверт. Справка и поиск
@@ -1332,7 +1337,8 @@ def api_chat(request):
             return JsonResponse({'error': 'conflict', 'reply': str(exc)}, status=409)
         except assistant_service.BadRequest as exc:
             return JsonResponse({'error': 'bad_request', 'reply': str(exc)}, status=400)
-        out['remaining'] = ai.remaining_today(request.user)
+        # Счётчик помощника один: тот же, что в окне и на главной.
+        out['remaining'] = out['quota_state']['day_left']
         return JsonResponse(out)
     if not chat.is_available():
         return JsonResponse({'error': 'no_key', 'reply': 'Помощник сейчас выключен.'})
@@ -1405,7 +1411,7 @@ def api_chat_history(request, problem_id):
 
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'login'}, status=401)
-    turns = (ChatTurn.objects.filter(user=request.user, problem_id=problem_id, error='')
+    turns = (ChatTurn.objects.filter(user=request.user, problem_id=problem_id, error='', replaced=False)
              .exclude(reply='').prefetch_related('attachments'))
     since = (ProblemProgress.objects.filter(user=request.user, problem_id=problem_id)
              .values_list('reset_at', flat=True).first())
@@ -1420,6 +1426,11 @@ def api_chat_history(request, problem_id):
          'thread': str(t.thread) if t.thread else None,
          'actions': [a for a in (t.envelope or {}).get('actions', [])
                      if str(a.get('href') or '').startswith('/')],
+         'sources': (t.envelope or {}).get('sources') or [],
+         'clarify': (t.envelope or {}).get('clarify'),
+         'tasks': (t.envelope or {}).get('tasks') or [],
+         'choices': (t.envelope or {}).get('choices'),
+         'reading': (t.envelope or {}).get('reading'),
          'ts': t.created_at.isoformat(),
          'attachments': [{'id': a.pk, 'name': a.name, 'mime': a.mime,
                           'url': reverse('catalog:chat_attachment', args=[a.pk])}
@@ -1624,7 +1635,13 @@ def _problem_context(request, problem):
     assistant_card = assistant_policy.enabled(request.user)
     if assistant_card:
         cfg['assistantCard'] = True
+        remaining = assistant_quota.state(request.user)['day_left']
         cfg['assistantWindowUrl'] = '/assistant/'
+        if assistant_agent.enabled():
+            cfg['chatStreamUrl'] = reverse('catalog:assistant_stream')
+            cfg['chatStopUrl'] = reverse('catalog:assistant_stop')
+        if assistant_files.enabled() and request.user.is_authenticated:
+            cfg['filesUrl'] = reverse('catalog:assistant_files')
 
     # Лента «Похожие» рисуется сервером — прямая ссылка работает без скрипта.
     similar_rows = list(_visible(problem.similar_problems.all())
@@ -1703,11 +1720,12 @@ def _problem_context(request, problem):
         'help_used':    bool(opened or (my_progress and my_progress.solution_viewed) or last_attempt
                              or _has_chat(request.user, problem, since)),
         # Вкладки помощи «Подсказки | Спросить ИИ» — только в карточке помощника
-        # и только когда есть обе стороны (правило нуля). Открыта по умолчанию
-        # вкладка ИИ, если разговор уже идёт, а подсказок не открывали.
+        # Нет подсказок — вкладки всё равно есть (572 задачи оставались без них),
+        # открыта ИИ. Она же открыта, если разговор идёт, а подсказок не открывали.
         'assistant_card': assistant_card,
-        'help_seg':     assistant_card and bool(hint_total) and chat_available and not game,
-        'help_tab':     'ai' if (has_chat and not opened) else 'hints',
+        'help_seg':     assistant_card and chat_available and not game,
+        'help_tab':     'ai' if ((has_chat or not hint_total) and not opened) else 'hints',
+        'assistant_files': 'filesUrl' in cfg,
         'teacher_assignments': _teacher_assignments(request), 'is_tutor': _is_tutor(request.user),
         # Как эту задачу решают в игре (строка под условием и в тесте).
         'game_stat':    _game_stat(problem.pk),

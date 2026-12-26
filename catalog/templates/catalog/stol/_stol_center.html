@@ -93,7 +93,6 @@
   {% endif %}
 </section>
 {% include "catalog/stol/_calc_link.html" %}
-{% if staff_source or staff_fragment %}{% include "catalog/stol/_staff_tools.html" %}{% endif %}
 
 {% if assistant_card and sol.has_any %}
 {% comment %}
@@ -124,6 +123,8 @@
   {% if meta.prev %}<a class="nb-a nb-a--prev" data-stol-step="-1" href="{% url 'catalog:problem_detail' meta.prev %}"><small>← предыдущая</small><b>{{ meta.prev_title }}</b></a>{% endif %}
   {% if meta.next %}<a class="nb-a nb-a--next" data-stol-step="1" href="{% url 'catalog:problem_detail' meta.next %}"><small>следующая →</small><b>{{ meta.next_title }}</b></a>{% endif %}
 </nav>
+
+{% if staff_source or staff_fragment %}{% include "catalog/stol/_staff_tools.html" %}{% endif %}
 
 {% comment %}Телефон: нижняя панель зовёт кнопки задачи, каждая — только при данных; «Дальше» — следующая по текущей вкладке ленты.{% endcomment %}
 <nav class="stol-phonebar" aria-label="Помощь по задаче">

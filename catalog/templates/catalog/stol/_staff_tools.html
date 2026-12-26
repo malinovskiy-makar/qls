@@ -1,6 +1,7 @@
 {% comment %}Режимы только для сотрудников (R8/R9): каждый за своим флагом, ученику не рисуется вовсе. Логика — staff_tools.js, проверка прав и тура — на сервере.{% endcomment %}
-<section class="staff-tools" data-staff-tools data-problem="{{ problem.pk }}" aria-label="Режимы для сотрудников">
-  <p class="staff-tools-cap">Только для сотрудников. Баллы не ставятся.</p>
+{% comment %}Свёрнута и стоит последней на странице: разбору задачи не мешает (22.12.2026).{% endcomment %}
+<details class="staff-tools" data-staff-tools data-problem="{{ problem.pk }}">
+  <summary class="staff-tools-cap">Режимы для сотрудников. Баллы не ставятся.</summary>
   {% if staff_source %}
   <div class="staff-box" data-staff-source>
     <b>Проверить по источнику</b>
@@ -29,4 +30,4 @@
     <div class="staff-out" data-frag-out aria-live="polite" hidden></div>
   </div>
   {% endif %}
-</section>
+</details>
