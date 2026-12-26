@@ -51,7 +51,7 @@ class CalcTests(SimpleTestCase):
 
     def test_garbage_and_limits_are_refused(self):
         bad = ['__import__("os").system("ls")', 'os.system(1)', "open('x')", 'lambda: 1',
-               'max(1, 2)', 'sqrt(4)', '2^11', '2^(1/2)', '10^13', '1000000000001',
+               'max(1, 2)', 'ln(4)', '2^11', '2^(1/2)', '10^13', '1000000000001',
                '1/0', 'x/x', '1 +', '(1', '', '1' + '+1' * 100, '(' * 25 + '1' + ')' * 25,
                '9999999^2', 'привет']
         for text in bad:

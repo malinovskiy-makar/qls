@@ -24,7 +24,8 @@ from django.utils import timezone
 from catalog import coach
 from problems.ai import core, providers
 
-from . import calc, context, evidence, finder, knowledge, meter, policy, prompts, quota, site, source_check, web
+from . import calc, context, evidence, finder, knowledge, meter, policy, prompts, quota, site, source_check, web, wire
+from . import tour as tour_words
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +43,10 @@ EFFORT = {'check': 'high', 'dispute': 'high', 'olympiad': 'high'}
 # на high запас больше. Цена и время high ещё не измерены.
 MAX_TOKENS = {'hint': 1500, 'explain': 2000, 'solve': 6000, 'check': 6000, 'dispute': 6000,
               'plan': 2500, 'support': 1200, 'olympiad': 4000}
-REPLY_MAX = {'hint': 540, 'explain': 900, 'solve': 8000, 'check': 1500, 'dispute': 1500,
-             'plan': 1500, 'support': 900, 'olympiad': 1100}
+# Предел на сбой модели, а не на вкус: оплаченный ответ из-за длины не выбрасываем
+# (22.12.2026). Формулы в LaTeX длиннее того, что видно на экране.
+REPLY_MAX = {'hint': 1200, 'explain': 8000, 'solve': 16000, 'check': 6000, 'dispute': 6000,
+             'plan': 8000, 'support': 4000, 'olympiad': 6000}
 #: Где нужна прошлая попытка ученика. В объяснении понятия и плане — нет.
 ATTEMPT_MODES = ('hint', 'check', 'dispute')
 #: Где сервер считает арифметику ученика калькулятором и кладёт модели факты.
@@ -101,8 +104,12 @@ VERSION_NOTE = ('У ученика своя версия условия (student
 #: Режимы, где модель видит разговор. Отказы, справка, заглушки — нет.
 HISTORY_MODES = policy.MODEL_MODES + ('olympiad',)
 #: Режимы ответа сервера без вызова модели, которые можно повторить и на туре.
-SAFE_REPLAY = ('lore', 'site', 'privacy', 'refuse', 'tour', 'context', 'media_off', 'need_task',
+SAFE_REPLAY = ('lore', 'site', 'privacy', 'refuse', 'tour', 'tour_ask', 'tour_over', 'context', 'media_off', 'need_task',
                'version', 'clarify')
+
+
+class Missing(Exception):
+    """Файла в этом разговоре нет: чужой и несуществующий неразличимы."""
 
 
 class BadRequest(Exception):
@@ -131,7 +138,7 @@ def tour_active(user, message=''):
     from problems.models_platform import ExamAttempt
 
     running = Q(expires_at__gt=now(), submitted_at__isnull=True)
-    return bool(policy.looks_like_tour(message or '')
+    return bool(tour_words.said(message or '')
                 or ExamAttempt.objects.filter(running, student=user).exists()
                 or TrainingAttempt.objects.filter(running, user=user, with_timer=True).exists())
 
@@ -376,7 +383,12 @@ def why_rejected(reply, mode, problem, student_text):
         return 'score'
     answer = (problem.answer if problem is not None else '') or ''
     if mode == 'hint':
-        return coach.why_rejected(s, 'free', answer)
+        # Форма намёка — без длины и нечётного «$»: их больше не считаем браком.
+        if coach.FINAL.search(s):
+            return 'final'
+        if s.count('?') > 1:
+            return 'questions'
+        return 'key' if key_in(s, key_of(problem)) else ''
     if mode == 'solve':
         return ''
     # Числовой ключ, который ученик не писал сам, вне полного разбора не повторяем.
@@ -409,22 +421,15 @@ def _card_probe(found):
     return ''
 
 
-def parse(raw):
-    s = (raw or '').strip()
-    if s.startswith('```') and s.endswith('```'):
-        s = s.split('\n', 1)[-1].rsplit('```', 1)[0]
-    try:
-        data = json.loads(s)
-    except ValueError:
-        return {'reply': None}
-    return data if isinstance(data, dict) else {'reply': None}
+parse = wire.parse
 
 
 def _envelope(row):
     env = row.envelope or {}
     out = {k: env.get(k, d) for k, d in (('actions', []), ('sources', []), ('notes', []),
                                          ('evidence_ids', []), ('clarify', None),
-                                         ('demo', False))}
+                                         ('tasks', []), ('choices', None), ('files', []), ('reading', None),
+                                         ('demo', False), ('engine', ''))}
     if env.get('diagnostic') and getattr(row.user, 'is_staff', False):
         # Служебная диагностика заглушки: только сотруднику и только отдельным полем.
         out['diagnostic'] = env['diagnostic']
@@ -438,10 +443,8 @@ def _result(row, status='new', retry_after=None, reply=None, error=None):
            'thread_id': str(row.thread) if row.thread else None,
            'problem_id': row.problem_id, 'mode': row.effective_mode,
            'reply': row.reply if reply is None else reply,
-           # Старый счётчик ядра (30 в сутки) не больше лимита помощника: «29» рядом
-           # с day_left=8 сбивало с толку (проверка dev 20.12.2026).
-           'quota_state': {**left, 'remaining_today': min(core.remaining_today(row.user),
-                                                           left.get('day_left', 10 ** 6))},
+           # Одно число на всех экранах — `quota.state` (22.12.2026).
+           'quota_state': {**left, 'remaining_today': left['day_left']},
            'delivery_status': status, **_envelope(row)}
     if retry_after:
         out['retry_after'] = retry_after
@@ -481,6 +484,11 @@ def turn(user, data, surface, problem=None, attempt=''):
     """Реплика помощника → словарь ответа. Поднимает BadRequest на мусор."""
     from problems.models_platform import ChatTurn
 
+    from . import agent
+
+    if agent.enabled():
+        return agent.turn(user, data, surface, problem=problem, attempt=attempt)
+
     text = str(data.get('text') or '').strip()
     if not text:
         raise BadRequest('Напиши вопрос.')
@@ -496,7 +504,7 @@ def turn(user, data, surface, problem=None, attempt=''):
         data = dict(data, thread_id='')
     quote = str(data.get('quote') or '').strip()[:QUOTE_MAX]
     quote_source = data.get('quote_source') if data.get('quote_source') in (
-        'statement', 'reply') else 'statement'
+        'statement', 'reply', 'solution') else 'statement'
 
     bound, ctx_error = '', ''
     if problem is None and data.get('context_token'):
@@ -507,7 +515,8 @@ def turn(user, data, surface, problem=None, attempt=''):
             ctx_error = str(exc)
     elif problem is not None:
         bound = context.revision(problem)
-    tour = tour_active(user, text)
+    base_tour = tour_active(user)
+    tour = base_tour or tour_words.said(text) or tour_words.state(user, thread) == 'held'
 
     if client_uuid:
         done = ChatTurn.objects.filter(user=user, client_uuid=client_uuid).first()
@@ -536,7 +545,12 @@ def turn(user, data, surface, problem=None, attempt=''):
             row.effective_mode, row.reply = 'context', ctx_error
             env['actions'] = [{'id': 'find', 'label': 'Подобрать похожую', 'href': None}]
             return _result(row)
-        if data.get('attachment_refs') and not getattr(settings, 'ASSISTANT_MEDIA', False):
+        stop, text = _tour_talk(row, env, text, base_tour or bool(explicit))
+        if stop:
+            return _result(row)
+        tour = base_tour or env.get('tour') == 'held'
+        if data.get('attachment_refs'):
+            # Прежний движок картинок не видит: флаг файлов нового движка его не открывает.
             row.effective_mode, row.reply = 'media_off', MEDIA_TEXT
             return _result(row)
 
@@ -698,7 +712,7 @@ def turn(user, data, surface, problem=None, attempt=''):
                                attempt=attempt if decision.mode in ATTEMPT_MODES else '',
                                version=version, about_solve=about_solve, homework_flag=homework)
         # Тур мог начаться, пока модель думала: проверяем ещё раз перед доставкой.
-        if tour_active(user):
+        if tour_active(user) or tour_words.state(user, thread) == 'held':
             row.effective_mode, row.reply = 'tour', policy.TOUR_TEXT
             env['actions'], env['evidence_ids'], env['clarify'] = [], [], None
         return _result(row)
@@ -713,6 +727,35 @@ def turn(user, data, surface, problem=None, attempt=''):
         row.latency_ms = int((time.monotonic() - started) * 1000)
         row.save()
         _touch_thread(row)
+
+
+def _tour_talk(row, env, text, no_ask):
+    """Слова ученика о туре в этом разговоре → (ответ уже готов, текст вопроса).
+
+    В конверте остаётся отметка `tour`: held — запрет держится до явного конца, asked —
+    спросили, over — тур закончился или его не было. Наружу отметка не уходит.
+    """
+    was = tour_words.state(row.user, row.thread, row.pk)
+    if tour_words.said(text) or (was == 'asked' and tour_words.YES.search(text)):
+        env['tour'] = 'held'
+    elif was == 'held':
+        env['tour'] = 'held'
+        if tour_words.over(text):
+            env['tour'] = 'over'
+            if len(text.split()) <= 12:
+                row.effective_mode, row.reply = 'tour_over', tour_words.OVER_TEXT
+                return True, text
+    elif was == 'asked':
+        env['tour'] = 'over'
+        if len(text.split()) <= 8:
+            # «Нет, это тренировка» — ответ на наш вопрос: возвращаемся к тому, что спросили.
+            before = _earlier(row.user, row.thread, row.pk, 1)
+            return False, before[-1][0] if before else text
+    elif not was and not no_ask and tour_words.doubtful(text):
+        env['tour'] = 'asked'
+        row.effective_mode, row.reply = 'tour_ask', tour_words.ASK_TEXT
+        return True, text
+    return False, text
 
 
 def _thread_deleted(user, thread):
@@ -734,6 +777,20 @@ def auto_title(text):
     return cut.rstrip(' ,.;:-') + '\u2026'
 
 
+def row_kind(row):
+    """О чём была реплика, для подписи разговора: работа, подборка, олимпиады, теория или ''."""
+    env, mode = row.envelope or {}, row.effective_mode
+    if env.get('files'):
+        return 'work'
+    if env.get('tasks') or mode == 'find':
+        return 'tasks'
+    if mode in ('lore', 'olympiad', 'source', 'web') or 'olympiad_facts' in (env.get('used') or []):
+        return 'olymp'
+    if mode in ('explain', 'theory') or 'search_knowledge' in (env.get('used') or []):
+        return 'theory'
+    return ''
+
+
 def _touch_thread(row):
     """Строка разговора для списка истории: создать или освежить после каждой реплики."""
     from problems.models_platform import AssistantThread
@@ -745,10 +802,12 @@ def _touch_thread(row):
         obj, created = AssistantThread.objects.get_or_create(
             user=row.user, thread=row.thread,
             defaults={'title': auto_title(row.user_text), 'surface': row.surface,
-                      'problem_id': row.problem_id, 'updated_at': now})
+                      'problem_id': row.problem_id, 'kind': row_kind(row), 'updated_at': now})
         if created:
             return
         fields = {'updated_at': now}
+        if row_kind(row) and not obj.kind:
+            fields['kind'] = row_kind(row)
         if row.problem_id:
             fields['problem_id'] = row.problem_id
         if obj.title_auto and not obj.title:
@@ -763,7 +822,7 @@ def _touch_thread(row):
 WEB_CUE = re.compile(r'олимп|всош|всерос|\bмош\b|высш\w* проб|\bбви\b|льгот|\bэтап', re.I)
 WEB_FALLBACK = 'Короткий ответ по найденным страницам собрать не вышло. Сверь по источникам ниже.'
 WEB_CONFLICT = 'Источники расходятся: сверь по ссылкам, какой из них о нужном сезоне.'
-WEB_REPLY_MAX = 1100
+WEB_REPLY_MAX = 6000
 
 
 def _registry_answer(row, env, text):
@@ -819,7 +878,7 @@ def _web_answer(row, env, text, provider, model):
                'today': timezone.localdate().isoformat(),
                'web_results': web.for_model(results)}
     body = json.dumps(payload, ensure_ascii=False)
-    system = [prompts.CORE, prompts.WEB]
+    system = [prompts.CORE, prompts.FORMAT, prompts.WEB]
     max_tokens = MAX_TOKENS['olympiad']
     hold = None
     if not meter.is_free(provider.name):
@@ -830,7 +889,7 @@ def _web_answer(row, env, text, provider, model):
             return _web_list(row, env, results)
     settled = False
     try:
-        with providers.no_retries(), providers.reasoning(EFFORT['olympiad']):
+        with providers.no_retries(), providers.plain_text(), providers.reasoning(EFFORT['olympiad']):
             result = core.run(PROFILE, body, prompts.WEB_SCHEMA, row.user, provider=provider,
                               model=model, system=system, private=True,
                               max_tokens=max_tokens, parse=parse)
@@ -975,7 +1034,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
         'permitted_evidence': shown_ev,
         'allowed_actions': shown_act,
     }
-    system = [prompts.CORE, prompts.TEACHING, prompts.MODE[mode]]
+    system = [prompts.CORE, prompts.TEACHING, prompts.FORMAT, prompts.MODE[mode]]
     checked = server_checked(mode, text, attempt)
     if checked:
         payload['server_checked'] = checked
@@ -1006,7 +1065,7 @@ def _ask_model(row, env, mode, problem, own, text, thread, homework, provider, m
             result = core.AiResult(parse(assistant_stub.reply(system, body)), {})
         else:
             # Без повторов SDK: резерв денег рассчитан на один вызов (решение 20.12.2026).
-            with providers.no_retries(), providers.reasoning(EFFORT.get(mode, '')):
+            with providers.no_retries(), providers.plain_text(), providers.reasoning(EFFORT.get(mode, '')):
                 result = core.run(PROFILE, body, prompts.SCHEMA, row.user, provider=provider,
                                   model=model, system=system, private=True,
                                   max_tokens=max_tokens, parse=parse)

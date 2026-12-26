@@ -322,6 +322,8 @@ class CallSiteInventoryTests(SimpleTestCase):
         'catalog/coach.py': (1, 'api_chat через chat.answer (помощник v2): @ai_consent_required'),
         'catalog/assistant/service.py': (2, 'api_assistant_turn: @ai_consent_required; api_chat через chat.answer: @ai_consent_required; '
                                             'ответ по поиску (_web_answer) внутри того же turn'),
+        'catalog/assistant/agent.py': (1, 'api_assistant_stream и api_assistant_turn: @ai_consent_required; '
+                                          'карточка через api_chat: @ai_consent_required'),
         'catalog/attachments.py': (1, 'api_attempt, api_attempt_file: @ai_consent_required'),
         'catalog/attempts.py': (1, 'api_attempt: @ai_consent_required'),
         'problems/hw_generator.py': (1, 'assignment_generate: проверка перед parse_request'),
@@ -339,7 +341,7 @@ class CallSiteInventoryTests(SimpleTestCase):
                 rel = path.relative_to(base).as_posix()
                 if '/tests/' in rel or '/management/' in rel or '/migrations/' in rel:
                     continue
-                n = len(re.findall(r'\b(?:core|ai)\.run\(', path.read_text(encoding='utf-8')))
+                n = len(re.findall(r'\b(?:core|ai)\.(?:run|converse)\(', path.read_text(encoding='utf-8')))
                 # Определение самого слоя ИИ не считается местом вызова.
                 if n and not rel.startswith('problems/ai/'):
                     found[rel] = n

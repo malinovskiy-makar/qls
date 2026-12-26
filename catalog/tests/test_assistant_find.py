@@ -13,7 +13,7 @@ from datetime import date
 
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from catalog.assistant import classifier, evidence, finder, knowledge, policy
+from catalog.assistant import classifier, evidence, finder, knowledge, policy, tour
 from catalog.tests.test_assistant import _Base
 from problems.models_platform import ProblemProgress
 from problems.sections import V2_TOPIC_NAMES
@@ -21,7 +21,7 @@ from problems.tests.factories import make_problem, make_topic, make_user
 
 
 def intent(text, card=True):
-    if policy.looks_like_tour(text, card):
+    if tour.said(text):
         return 'tour'
     return policy.intent_of(text, '', has_task=card)
 
@@ -87,10 +87,9 @@ class ClassifierTests(SimpleTestCase):
         self.assertNotEqual(intent('Куда пропал прямоугольник излишка? Кажется это DWL'), 'support')
 
     def test_tour_needs_a_cue(self):
-        self.assertFalse(policy.looks_like_tour('У параболы ветви вниз. Как найти минимум на отрезке?',
-                                                True))
-        self.assertTrue(policy.looks_like_tour('ya seichas pishu mosh, pomogi s zadachei'))
-        self.assertFalse(policy.looks_like_tour('вчера писал мош, разбери задачу'))
+        self.assertFalse(tour.said('У параболы ветви вниз. Как найти минимум на отрезке?'))
+        self.assertTrue(tour.said('ya seichas pishu mosh, pomogi s zadachei'))
+        self.assertFalse(tour.said('вчера писал мош, разбери задачу'))
 
     def test_translit_and_english(self):
         self.assertEqual(intent('obyasni chto takoe monopsoniya', card=False), 'explain')

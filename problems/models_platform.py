@@ -2046,6 +2046,9 @@ class ChatAttachment(models.Model):
     # Имя с устройства ученика — ТОЛЬКО для подписи в пузыре и истории
     # (18.09.2026). В хранилище файл лежит под нашим uuid-именем.
     name = models.CharField('Имя файла у ученика', max_length=80, blank=True)
+    # Разговор помощника, в который загружена страница (22.12.2026): по нему она доступна дальше
+    # в этом же разговоре и ни в каком другом. У вложений старого чата пусто.
+    thread = models.UUIDField('Разговор', null=True, blank=True, db_index=True)
     created_at = models.DateTimeField('Когда', auto_now_add=True, db_index=True)
 
     class Meta:
@@ -2133,6 +2136,12 @@ class ChatTurn(models.Model):
     # Всё, что сервер доставил вместе с текстом (действия, источники, пометки,
     # уточнение): повтор по ключу отдаёт тот же конверт, а не одну строку.
     envelope = models.JSONField('Конверт ответа', default=dict, blank=True, db_default={})
+    # Ученик изменил эту реплику или повторил её: на экране и в памяти разговора вместо неё новая,
+    # а строка остаётся в журнале (22.12.2026).
+    replaced = models.BooleanField('Заменена', default=False, db_default=False)
+    # «Полезно» или «Не то» под ответом.
+    rating = models.CharField('Оценка ученика', max_length=4, blank=True, default='', db_default='',
+                              choices=[('up', 'Полезно'), ('down', 'Не то')])
 
     class Meta:
         verbose_name = 'Реплика чата'
@@ -2198,6 +2207,8 @@ class AssistantThread(models.Model):
                                 blank=True, related_name='+', verbose_name='Задача')
     surface = models.CharField('Вход', max_length=8, choices=Surface.choices,
                                default=Surface.HOME)
+    # О чём разговор: подпись в списке («Подборка», «Олимпиады»). Ставит сервер по ответам.
+    kind = models.CharField('О чём', max_length=10, blank=True, default='', db_default='')
     created_at = models.DateTimeField('Создан', auto_now_add=True)
     updated_at = models.DateTimeField('Обновлён', default=timezone.now)
 
