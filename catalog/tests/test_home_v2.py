@@ -99,8 +99,9 @@ class OlympiadCardsTests(TestCase):
         OlympiadBenefit.objects.create(
             olympiad=self.vseros, program=msu, admission_year=2026,
             benefit_type=OlympiadBenefit.BenefitType.SCORE_100)
-        gives = home_data.olympiad_cards(today=TODAY)[0]['gives']
-        self.assertEqual(gives, [
+        card = home_data.olympiad_cards(today=TODAY)[0]
+        self.assertEqual(card['gives_year'], 2026)  # год правил приёма виден на экране
+        self.assertEqual(card['gives'], [
             {'who': 'ФЭН ВШЭ', 'what': 'без вступительных, победителям'},
             {'who': 'МГУ', 'what': '100 баллов за экзамен'},
         ])

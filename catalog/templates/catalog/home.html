@@ -185,7 +185,7 @@ body.home6 .home-ig-note { margin: 0; padding: 0 16px 14px; font-size: 11px; lin
  <div class="pick" id="ol-t" role="group" aria-label="К какой олимпиаде готовишься"><span>Я&nbsp;готовлюсь&nbsp;к</span>{% for o in home_olympiads %}<button type="button" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}" data-o="{{ o.slug }}">{{ o.label }}</button>{% endfor %}</div>
  <div class="olg">
   <div><p class="ol-what" id="olwhat"></p><div class="ol-big" id="olbig"></div></div>
-  <div class="gives" id="olgives-box"><h3>ЧТО ДАЁТ ДИПЛОМ</h3><ul id="olgives"></ul></div>
+  <div class="gives" id="olgives-box"><h3>ЧТО ДАЁТ ДИПЛОМ</h3><p class="gives-y" id="olgives-y"></p><ul id="olgives"></ul></div>
   <div class="trn"><div><h3>ТРЕНАЖЁР ОЛИМПИАДЫ</h3><p id="oltrn"></p></div><div class="tn" id="oltn"></div><a class="obtn" id="olgo" href="/olympiads/">Пройти на&nbsp;время</a></div>
  </div>
  <div class="tl2" id="tl" aria-hidden="true"></div>

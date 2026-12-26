@@ -134,6 +134,7 @@ def olympiad_cards(today=None):
             'gives': [{'who': b.program.university_short,
                        'what': _benefit_label(b)}
                       for b in benefits[:BENEFITS_SHOWN]],
+            'gives_year': benefits[0].admission_year if benefits else None,
             'variant': None,
         }
         if stage is not None:
