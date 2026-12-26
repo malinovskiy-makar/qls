@@ -12,8 +12,9 @@ from unittest import mock
 
 from django.test import TestCase, override_settings
 
-from catalog.assistant import knowledge, tools, web
+from catalog.assistant import guard, knowledge, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
+from problems.ai import providers
 from problems.models import AiUsageLog, AssistantReservation
 from problems.models_platform import ChatTurn
 
@@ -105,6 +106,63 @@ class SlowPageTests(TestCase):
         got, seconds = self.opened(slow, fast, slow)
         self.assertEqual(got, [fast])
         self.assertGreater(seconds, 0.9)
+
+
+class ReadOnceTests(_Staff):
+    """Замер 26.12.2026: страница, которая не открылась, держала круг 13 и 18 секунд, и её просили дважды."""
+
+    URL = 'https://vos.olimpiada.ru/1'
+
+    def test_slow_page_gives_up_in_time(self):
+        free = threading.Event()
+        with mock.patch.object(web, 'read_url', side_effect=lambda url, **_: free.wait(5)), \
+                mock.patch.object(tools, 'READ_WAIT', 0.05):
+            started = time.monotonic()
+            self.ask('открой', [call('web_read', url=self.URL, find='x')], ['Не открылась.'])
+            seconds = time.monotonic() - started
+            free.set()
+        self.assertIn('не ответил вовремя', self.result()[0]['error'])
+        self.assertLess(seconds, 4)
+
+    def test_dead_page_is_not_loaded_again(self):
+        with mock.patch.object(web, 'read_url', side_effect=web.Refused('timeout')) as read:
+            self.ask('открой', [call('web_read', url=self.URL, find='x')], [call('web_read', url=self.URL, find='y')], ['Нет.'])
+        self.assertEqual(read.call_count, 1)
+        self.assertTrue(all('error' in r for r in self.result()))
+
+    def test_model_knows_when_the_page_is_whole(self):
+        long = 'Строка про ставку.\n' * 400
+        for text, whole in (('Ставка 15 %.', True), (long, False)):
+            with begun([hit(self.URL, True)]), mock.patch.object(web, 'read_url', return_value=dict(page(self.URL), text=text)):
+                self.ask('ставка?', [call('web_search', query='ставка')], ['Вот.'])
+            self.assertIs(self.result()[0]['opened'][0]['whole'], whole)
+
+
+class FootnoteTests(TestCase):
+    """Сноска ставится на страницу, где число есть (замер 26.12.2026: порог 40 % сослался на чужой документ)."""
+
+    PAGES = {1: 'Олимпиада № 40 в перечне, 2027 год', 2: 'Второй тур проверяют при 40 % и больше', 3: 'Норма 27 093 ₽'}
+
+    def say(self, text):
+        gate = guard.Gate(sources=lambda: 4, figures={n: guard.figures(t) for n, t in self.PAGES.items()})
+        return ''.join(gate.feed(text) + gate.flush()), gate.cited
+
+    def test_number_leads_to_its_own_page(self):
+        self.assertEqual(self.say('Нужно не меньше 40 % [1].'), ('Нужно не меньше 40 % [2].', {2}))
+        self.assertEqual(self.say('Это $27\\,093$ рубля [2].'), ('Это $27\\,093$ рубля [3].', {3}))
+
+    def test_right_or_unknown_note_stays(self):
+        for text, n in (('Нужно 40 % [2].', 2), ('Нужно 55 % [1].', 1), ('Правило из документа [3].', 3), ('Нужно 40 % [4].', 4)):
+            self.assertEqual(self.say(text), (text, {n}))
+
+
+class OneConnectionTests(TestCase):
+    def test_rounds_share_the_client(self):
+        made = mock.Mock(side_effect=lambda **_: mock.Mock())
+        first = providers._talk_client(made, 'k', 'https://x.example')
+        self.assertIs(providers._talk_client(made, 'k', 'https://x.example'), first)
+        self.assertEqual(made.call_count, 1)
+        self.assertEqual(made.call_args.kwargs['max_retries'], 0)
 
 
 @override_settings(**WEB_ON)

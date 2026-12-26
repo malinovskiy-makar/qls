@@ -328,7 +328,7 @@ class Turn:
             old_pages=self._old_pages(), reading=self.reading, own=self._own(),
             said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked())
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
-                               sources=lambda: len(box.sources), links=box.links)
+                               sources=lambda: len(box.sources), links=box.links, figures=box.figures)
         messages = self._messages(past)
         rounds, retried = 0, False
         try:

@@ -19,6 +19,7 @@
 """
 import contextlib
 import contextvars
+import functools
 import json
 import logging
 import os
@@ -553,6 +554,20 @@ class _Usage(object):
         self.usage = usage
 
 
+@functools.lru_cache(maxsize=4)
+def _talk_client(factory, key, base_url):
+    """Один клиент на процесс: круги одной реплики идут по открытому соединению, а не здороваются заново.
+
+    Обычные 5 секунд простоя мало: между кругами работают поиск и страницы. Без повторов SDK: резерв
+    денег рассчитан ровно на один вызов.
+    """
+    import httpx2
+    import openai
+
+    return factory(api_key=key, base_url=base_url, max_retries=0, http_client=openai.DefaultHttpxClient(
+        limits=httpx2.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=45)))
+
+
 class GLMProvider(BaseProvider):
     """GLM (Z.AI) через OpenAI-совместимый `chat.completions` эндпоинт.
 
@@ -706,8 +721,7 @@ class GLMProvider(BaseProvider):
         if tools:
             extra['tool_stream'] = True
             params['tools'] = tools
-        # Без повторов SDK: резерв денег рассчитан ровно на один вызов.
-        client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL, max_retries=0)
+        client = _talk_client(openai.OpenAI, self.api_key(), self.BASE_URL)
         got, usage = talk.Collector(), None
         try:
             stream = client.chat.completions.create(
