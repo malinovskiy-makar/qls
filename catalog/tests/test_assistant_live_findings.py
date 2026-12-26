@@ -18,7 +18,7 @@ from problems.models import Topic
 from problems.sections import V2_TOPIC_NAMES
 from problems.tests.factories import make_problem
 
-from .test_assistant_agent import _Agent, call
+from .test_assistant_agent import _Agent, begun, call
 
 
 class TextBetweenRoundsTests(_Agent):
@@ -114,7 +114,7 @@ class PagesTests(_Agent):
                       'published': '', 'host': 'news.example'} for n in range(4)]
 
     def web(self, read, *rounds):
-        with mock.patch.object(web, 'search', return_value=self.hits), \
+        with begun(self.hits), \
                 mock.patch.object(web, 'read_url', side_effect=read) as self.read:
             return self.done(self.ask('какая ставка?', *rounds))
 
