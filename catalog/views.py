@@ -189,6 +189,7 @@ def home(request):
         # Переключатель олимпиад рисует скрипт: те же карточки JSON-ом.
         'home_ol':         {'cards': cards, 'timeline': home_data.timeline()},
         'olympiad_names':  home_data.olympiad_names(),
+        'home_news':       home_data.news(),
         'socials':         home_data.socials(),
         # Бегущая подсказка поля — общий партиал, фразы из одной константы.
         'home_phrases':    HOME_PHRASES,
