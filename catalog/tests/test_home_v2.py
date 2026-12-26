@@ -181,13 +181,20 @@ class HomePageTests(TestCase):
         self.assertNotIn('{#', html)
         self.assertNotIn('#}', html)
 
-    def test_assistant_window_without_endpoint_falls_back_to_search(self):
-        """Помощник не подключён: окно — обычная форма поиска, и под ним это честно сказано."""
-        with self.settings(HOME_ASSISTANT_URL=''):
+    def test_assistant_off_leaves_only_task_search(self):
+        """Помощник выключен (решение владельца 26.12.2026): вместо него «Умный поиск задач»,
+        второго поиска ниже нет, помощник на главной не упомянут вовсе."""
+        with self.settings(HOME_ASSISTANT_URL='', ASSISTANT_WINDOW_URL='/assistant/',
+                           WECO_ASSISTANT='off'):
             html = self.client.get('/').content.decode()
-        self.assertIn('id="askf" action="/catalog/" method="get">', html)
+        self.assertIn('id="hero-search" action="/catalog/" method="get" role="search">', html)
+        self.assertIn('Умный поиск задач</label>', html)
+        self.assertIn('Ищет только задачи', html)
+        self.assertEqual(html.count('id="q"'), 1)
+        self.assertNotIn('id="askf"', html)
         self.assertNotIn('data-endpoint', html)
-        self.assertNotIn('Помощник ещё учится', html)  # строку сняли 20.12.2026
+        self.assertNotIn('/assistant/', html)
+        self.assertNotIn('омощник', html)
 
     def test_assistant_window_with_endpoint_talks_to_it(self):
         """Адрес задан: окно отправляет вопрос помощнику (нужен CSRF), пометок «в разработке» нет."""
@@ -206,9 +213,9 @@ class HomePageTests(TestCase):
 
     def test_separate_assistant_window_link_only_when_configured(self):
         """Место под отдельное окно помощника (20.12.2026): адрес задан — ссылка есть, пусто — нет."""
-        with self.settings(ASSISTANT_WINDOW_URL=''):
+        with self.settings(HOME_ASSISTANT_URL='/api/assistant/', ASSISTANT_WINDOW_URL=''):
             self.assertNotIn('class="ask-win"', self.client.get('/').content.decode())
-        with self.settings(ASSISTANT_WINDOW_URL='/assistant/'):
+        with self.settings(HOME_ASSISTANT_URL='/api/assistant/', ASSISTANT_WINDOW_URL='/assistant/'):
             self.assertIn('<a class="ask-win" href="/assistant/">', self.client.get('/').content.decode())
 
     def test_tag_count_sits_next_to_themes(self):

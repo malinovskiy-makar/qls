@@ -359,6 +359,9 @@
 .h6 .ask-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}
 .h6 .ask-chips button{height:38px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--bg);font:500 15px var(--ft);color:var(--text-2);cursor:pointer;transition:border-color .2s,color .2s}
 .h6 .ask-chips button:hover{border-color:var(--brand);color:var(--text)}
+/* «Умный поиск задач» на месте окна помощника (26.12.2026): та же карточка, звёздочка и сноска. */
+.h6 .ask-k svg{width:1.35em;height:1.35em;fill:var(--accent);flex:none}
+.h6 .ask-hint{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;line-height:1.45;color:var(--text-2)}
 .h6 .ask-note{margin-top:14px;padding-left:24px;font-size:14px;color:var(--text-2)}
 .h6 .cue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:grid;place-items:center;width:44px;height:44px;color:var(--text-2);opacity:0;animation:h6-fade .8s ease-out 1.6s forwards}
 .h6 .cue svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;animation:h6-down 1.8s ease-in-out infinite}

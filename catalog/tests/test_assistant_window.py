@@ -24,6 +24,7 @@ class AssistantWindowTests(TestCase):
 
     @override_settings(WECO_ASSISTANT='off')
     def test_flag_off_is_404_even_for_staff(self):
+        self.assertEqual(self.client.get('/assistant/').status_code, 404)  # гость
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get('/assistant/').status_code, 404)
 

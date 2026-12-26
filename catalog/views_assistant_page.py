@@ -6,11 +6,12 @@
 лимиты, бюджет, тур и согласие на ИИ проверяет один и тот же сервис.
 
 Доступ как у самого помощника: гость идёт на вход, выключенный флаг
-`WECO_ASSISTANT` для этого человека даёт 404.
+`WECO_ASSISTANT` даёт 404 (выключен для всех — и гостю).
 """
 import random
 import uuid
 
+from django.conf import settings
 from django.contrib.auth.views import redirect_to_login
 from django.http import Http404
 from django.shortcuts import render
@@ -53,6 +54,9 @@ def _uuid(value):
 
 
 def assistant_window(request):
+    # Помощник выключен для всех — окна нет ни для кого: гостя не зовём войти ради 404.
+    if getattr(settings, 'WECO_ASSISTANT', 'off') not in ('staff', 'pilot'):
+        raise Http404
     if not request.user.is_authenticated:
         return redirect_to_login(request.get_full_path())
     if not policy.enabled(request.user):

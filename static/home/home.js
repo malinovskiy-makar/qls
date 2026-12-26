@@ -27,8 +27,8 @@
   var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){w.classList.add('on');io.disconnect()}},{threshold:.25});io.observe(w)})();
 
  // ── окно помощника ──
- // Пока у формы нет data-endpoint (settings.HOME_ASSISTANT_URL пуст, единый помощник выключен), она
- // обычная: GET в поиск каталога.
+ // Окно рисуется, только когда помощник включён (assistant_url в home.html). Выключен — на его месте
+ // «Умный поиск задач», обычная форма каталога, и этому блоку делать нечего.
  // ДОГОВОР С ЭНДПОИНТОМ (ADR 0182): POST JSON {text, message, turn_uuid, thread_id, context_token,
  // explicit_action}, заголовок X-CSRFToken. «Разобрать здесь» начинает новую учебную ветку (thread),
  // ссылка на задачу уносит ветку в карточку (?thread=). Историю хранит сервер, браузер её не шлёт. Ответ 200 JSON
@@ -37,6 +37,7 @@
  // разметка не исполняется; ссылки только свои (с «/») и источники только http(s).
  (function(){
   var f=document.getElementById('askf'),a=document.getElementById('ask'),log=document.getElementById('asklog'),nw=document.getElementById('asknew');
+  if(!f)return;
   document.querySelectorAll('#askchips button').forEach(function(b){b.addEventListener('click',function(){a.value=b.dataset.q;if(f.dataset.endpoint)f.requestSubmit();else a.focus()})});
   var url=f.dataset.endpoint;if(!url)return;
   var ctxUrl=url.replace(/turn\/$/,'context/'),busy=false,thread='',ctx='',tok=(f.querySelector('[name=csrfmiddlewaretoken]')||{}).value||'';
