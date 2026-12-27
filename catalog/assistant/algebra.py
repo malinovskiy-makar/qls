@@ -18,7 +18,7 @@ import re
 import time
 from fractions import Fraction
 
-from .calc import REAL_FUNCS, WORD, CalcError, _norm, _Parser, _sqrt, _tokens, fmt
+from .calc import _PLAIN, REAL_FUNCS, WORD, CalcError, _norm, _Parser, _sqrt, _tokens, _try, _wrong, fmt
 
 MAX_EQUATIONS = 12
 MAX_TERMS = 300
@@ -59,6 +59,8 @@ def _named(text):
     """Имена величин так, как их пишут в решениях: P^*, Q^d, Q_{1}, \\pi, К."""
     text = re.sub(r'\\(?:mathrm|text|operatorname)\{([A-Za-z]+)\}', r'\1', text)
     text = re.sub(r'_\{([A-Za-z\d]{1,8})\}', r'_\1', text)
+    if re.search(r'\b([A-Za-z]\w{0,3})\^\{?\*\}?.*\b\1\b(?!\^\{?\*)|\b([A-Za-z]\w{0,3})\b(?!\^\{?\*).*\b\2\^\{?\*', text):
+        raise CalcError('Y^* и Y это разные величины: обозначь их разными буквами.')
     if re.search(r'[A-Za-z\d]\^\{?0\}?(?![\d.,])', text):
         raise CalcError('U^0 это нулевая степень или номер набора? Обозначь набор иначе.')
     text = re.sub(r'(?<=[A-Za-z\d])\^\{?\*\}?(?!\s*[\d(A-Za-z])', '', text)      # P^*: равновесная цена
@@ -88,6 +90,8 @@ def parse(text):
     text = re.sub(r'\bπ\b|\\pi\b', 'pi', _digits(text))
     if _MIXED.search(text):
         raise CalcError('2\\frac{1}{3} это смешанное число или произведение? Напиши 2+1/3 или 2*(1/3).')
+    if re.search(r'\d[ \t]+\d', text):
+        raise CalcError('Между числами пробел без знака: 2,3 1,4.')
     text = _APPLIED.sub(_value_of_function, _named(text))
     # «min(20, P)»: запятая с пробелом разделяет, «2,5» остаётся десятичной дробью.
     text = re.sub(r',(?=\s)', ';', text)
@@ -971,7 +975,7 @@ def _standard(rows):
     demand, defs, twice = [], {}, set()       # twice: одна буква с разными формулами, определять по ней нечего
     for row in rows:
         try:
-            row = re.sub(r'\bQ_?\{?[dD]\}?(?![A-Za-z\d])', 'Q', str(row))
+            row = re.sub(r'\bQ[_^]?\{?[dD]\}?(?![A-Za-z\d])', 'Q', str(row))
             pair = [parse(x) for x in row.split('=')]
             if len(pair) != 2:
                 continue
@@ -1121,14 +1125,9 @@ def _steps(lines, known):
     for n, line in enumerate(lines, 1):
         row = {'line': line}
         out.append(row)
-        try:
-            row.update(_step(line, known))
-        except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
-            row['verdict'] = 'не разобрал'
-        if row['verdict'] in ('неверно', 'не сходится') and ('%' in line or re.search(r'(?<![\d.,])[1-9]\d{0,2}[.,]\d\d0(?!\d)', line)):
-            row = out[-1] = {'line': line, 'verdict': 'не разобрал'}      # «108 + 116 = 224%», «11,000/1,1»: проценты или доли, 11 или 11 000
+        row.update(_judged(line, known))
         if row['verdict'] in ('неверно', 'не сходится'):
-            return {'lines': out, 'first_error': n, 'later': [n + i for i, x in enumerate(lines[n:], 1) if _wrong_alone(x)]}
+            return {'lines': out, 'first_error': n, 'later': [x for x in lines[n:] if _wrong_alone(x)]}
         if row['verdict'] == 'переписано':
             # Та же буква с другой формулой: налог сдвинул предложение либо ошибка в раскрытии скобок. Дальше идём с новой.
             known = [x for x in known if x.split('=')[0].strip() != line.split('=')[0].strip()] + [_head(line)]
@@ -1137,12 +1136,25 @@ def _steps(lines, known):
     return {'lines': out, 'first_error': None}
 
 
+def _judged(line, known):
+    """Приговор строке. Неясную запись и честное округление («90250/15 = 6017») ошибкой не называем."""
+    try:
+        got = _step(line, known)
+    except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
+        return {'verdict': 'не разобрал'}
+    if got['verdict'] in ('неверно', 'не сходится') and ('%' in line or re.search(r'(?<![\d.,])[1-9]\d{0,2}[.,]\d\d0(?!\d)', line)):
+        return {'verdict': 'не разобрал'}        # «108 + 116 = 224%», «11,000/1,1»: проценты или доли, 11 или 11 000
+    if got == {'verdict': 'неверно'} and not _ABOUT.search(line):
+        parts = line.split('=')
+        parts = parts[1:] if re.fullmatch(r'\s*\\?[A-Za-z][\w^*{}]*\s*', parts[0]) else parts
+        if len(parts) > 1 and all(_try(x) and not _try(x)[0] for x in parts) and not _wrong(parts):
+            return {'verdict': 'новое'}
+    return got
+
+
 def _wrong_alone(line):
     """Строка после первой ошибки неверна сама по себе: «120/4 = 40» не зависит от того, что было выше."""
-    try:
-        return '%' not in line and _step(line, [])['verdict'] == 'неверно'
-    except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
-        return False
+    return not all(_PLAIN.match(x) for x in line.split('=')) and _judged(line, [])['verdict'] == 'неверно'
 
 
 def _defined(name, node, known):
