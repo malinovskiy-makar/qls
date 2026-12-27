@@ -653,10 +653,13 @@ class Turn:
         if box.sources:
             state['previous_answer_sources'] = [{'n': s['n'], 'title': s['title'], 'host': s['host'],
                                                  'checked_at': s['checked_at']} for s in box.sources]
+        deep = not self.explicit and box.deep_ahead(bool(past))
+        if deep:
+            state['deep_work'] = 'Внимательный режим включён: пересчитай каждый переход, числа проверь через calculate.'
         if self.problem is not None:
-            # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата или попытка.
+            # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
             # Иначе модель сама возьмёт его через get_task, и на посторонний вопрос оно не уходит.
-            if self.explicit in _BUTTON or self.row.quote:
+            if self.explicit in _BUTTON or self.row.quote or (not box.own and (deep or box.hint)):
                 state['open_task'] = box.task_payload(self.problem)
                 if self.attempt:
                     state['student_last_solution'] = self.attempt[:2400]

@@ -829,6 +829,26 @@ class Toolbox:
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
 
+    def deep_ahead(self, past=False):
+        """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.
+        Раньше на think_harder уходил целый круг, около 5 секунд. Сомнение оставляем модели."""
+        if self.pages and not self.read_ok:
+            return False
+        work = '%s %s' % (self.text, self.attempt or '')
+        if self.solve_asked and (self.problem is not None or '=' in self.text or len(re.findall(r'\d+', self.text)) > 1):
+            kind = 'solve'
+        elif past and policy._RX['dispute'].search(self.text) and not knowledge.named_olympiad(self.text):
+            kind = 'dispute'
+        elif (policy._RX['check'].search(self.text) and '=' in work) or (self.read_ok and self.pages):
+            kind = 'check'
+        else:
+            return False
+        try:
+            self._heavy(kind)
+        except Denied:
+            return False              # лимит кончился: об этом скажет сам инструмент, когда модель его позовёт
+        return True
+
     def _heavy(self, kind):
         """Проверка, спор и полный разбор: свой суточный лимит."""
         if self.mode in quota.HEAVY:

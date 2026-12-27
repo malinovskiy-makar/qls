@@ -547,6 +547,16 @@ class MoneyTests(_Agent):
 
 
 class ConverseContractTests(_Agent):
+    def test_clear_deep_work_needs_no_extra_round(self):
+        out = self.done(self.ask('проверь: 100 - 2Q = 20, Q = 45', ['Во второй строке ошибка.']))
+        self.assertEqual((out['mode'], len(self.rounds)), ('check', 1))
+        self.assertIn('deep_work', self.state())
+        out = self.done(self.ask('реши полностью: P = 100 - Q, MC = 20', ['Выпуск 40.']))
+        self.assertEqual(out['mode'], 'solve')
+        for text in ('проверь, есть ли льгота призёрам', 'верно ли, что регион в январе?', 'что такое MR?'):
+            self.assertEqual(self.done(self.ask(text, ['Ответ.']))['mode'], 'talk', text)
+            self.assertNotIn('deep_work', self.state())
+
     def test_deep_work_changes_the_mode_not_the_effort(self):
         seen = []
         real = core.converse
