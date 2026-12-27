@@ -25,6 +25,8 @@ OPEN_GRACE = 1
 #: Сколько ждём страницу, которую модель открыла сама, от начала загрузки.
 READ_WAIT = 8
 QUESTION_MAX = 160
+#: Столько пустых подборок подряд хватает: каждый новый поиск это ещё круг ожидания.
+MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
 CLOSING = {'show_tasks', 'site_links'}
 ASKING = {'ask_choice', 'confirm_reading'}
@@ -275,7 +277,7 @@ class Toolbox:
         self.tasks, self.actions, self.choices = [], [], None
         self.sources, self.links = [], set(web._URL_RX.findall(text))
         self.events = []
-        self.searches = self.reads = 0
+        self.searches = self.reads = self.empty_searches = 0
         self.cost = Decimal('0')
         self._memo, self._found, self._pages = {}, {}, {}
         # Поиски в пути и пришедшие: запрос → (выдача, начатые страницы, срок ожидания) или отказ.
@@ -377,6 +379,8 @@ class Toolbox:
         def words(key):
             return list(dict.fromkeys(finder._stem(w) for phrase in (a.get(key) or [])[:8]
                                       for w in re.findall(r'[а-яёa-z][а-яёa-z-]{2,}', str(phrase).lower())))
+        if self.empty_searches >= MAX_EMPTY:
+            raise Denied('Уже %d поиска подряд пусты: таких задач в каталоге нет. Больше не ищи, ответь без подборки.' % MAX_EMPTY)
         topics = [int(n) for n in a.get('topics') or [] if int(n) in finder.V2_TOPIC_NAMES][:4]
         exclude = words('exclude')
         want = max(1, min(int(a.get('count') or 3), 10))
@@ -400,6 +404,7 @@ class Toolbox:
             shown = {pk: None for pk in shown}
         found, req, notes = finder.select(req, user=self.user, current=current, minutes=minutes, shown=shown,
                                           count=want if minutes or want >= 6 else want * 2)
+        self.empty_searches = 0 if found else self.empty_searches + 1
         for p in found:
             self._found[p.pk] = p
         if current is not None:
@@ -894,6 +899,8 @@ class Toolbox:
         cards = library.lore(self.text[:400], limit=2, least=2) if self._about_olympiad() else []
         self.links |= {f['url'] for f in cards if f['url']}
         found += cards
+        if self._about_olympiad():
+            found += library.advice(self.text[:400], limit=1, least=2, floor=5)
         return found or None
 
     def reference_ahead(self, deep=False):

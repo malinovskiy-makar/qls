@@ -211,6 +211,13 @@ class ToolTests(_Agent):
         out = self.count(find='max', expression='P*Q - TC', given=['P = 100 - Q', 'TC = 2Q^2 + 10Q + 50'], variable='Q')
         self.assertEqual((out['at'], out['value'], out['there']), ({'Q': '15'}, '625', {'P': '85', 'TC': '650'}))
 
+    def test_empty_search_is_not_repeated_for_ever(self):
+        box = tools.Toolbox(user=self.user, turn=None, text='дай задачу про пингвинов')
+        for word in ('пингвин', 'императорский', 'антарктида'):
+            self.assertEqual(box._search_tasks({'words': [word], 'must': [word]})['found'], [])
+        with self.assertRaises(tools.Denied):
+            box._search_tasks({'words': ['лёд'], 'must': ['лёд']})
+
     def test_old_way_still_works(self):
         self.assertEqual(self.count(expression='(120-20)/2')['value'], '50')
         self.assertEqual(self.count(expression='100-2Q=20')['solutions'], [{'Q': '40'}])

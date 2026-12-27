@@ -164,6 +164,12 @@ def terms(text):
              'trust': 'словарь сайта'} for g in evidence.glossary(text)]
 
 
+def advice(query, limit=2, least=1, floor=0):
+    """Правила методички, как вести такой разговор. `floor`: какой вес нужен, чтобы прийти без запроса модели."""
+    return [{'kind': 'правило разговора', 'when': c.get('trigger', ''), 'do': c.get('instruction', ''),
+             'trust': 'методичка преподавателя'} for score, c in rank(query, 'rule', limit, least=least) if score >= floor]
+
+
 def lore(query, limit=3, least=1):
     """Карточки олимпиадного справочника. Карточка другого сезона не подходит, если сезон назвали; `least`: сколько
     слов вопроса должно найтись в карточке."""
@@ -185,9 +191,7 @@ def search(query, about='subject'):
     if about == 'olympiad':
         out += lore(query)
     elif about == 'talk':
-        for _, c in rank(query, 'rule', 2):
-            out.append({'kind': 'правило разговора', 'when': c.get('trigger', ''), 'do': c.get('instruction', ''),
-                        'trust': 'методичка преподавателя'})
+        out += advice(query)
     else:
         out += [dict(_formula(c), kind='формула', trust='справочник по учебникам') for _, c in rank(query, 'formula', 2, least=2)]
         out += [_method(c) for _, c in rank(query, 'method', 3, least=2)]
