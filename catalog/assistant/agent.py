@@ -656,6 +656,9 @@ class Turn:
         deep = not self.explicit and box.deep_ahead(bool(past))
         if deep:
             state['deep_work'] = 'Внимательный режим включён: пересчитай каждый переход, числа проверь через calculate.'
+            steps = box.steps_ahead()
+            if steps:
+                state['student_steps'] = steps
         if self.problem is not None:
             # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
             # Иначе модель сама возьмёт его через get_task, и на посторонний вопрос оно не уходит.

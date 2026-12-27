@@ -27,7 +27,7 @@ ONE = {(): Fraction(1)}
 
 #: Слитные записи, которые в экономике одна величина. Остальные слитные буквы читаем как произведение.
 _NAMES = {'MR', 'MC', 'TR', 'TC', 'AC', 'AR', 'VC', 'FC', 'AVC', 'AFC', 'ATC', 'CS', 'PS', 'DWL', 'MP', 'MPL',
-          'MPK', 'AP', 'MU', 'TU', 'MRS', 'GDP', 'pi', 'Pi', 'PR', 'Pr', 'Ans'}
+          'MPK', 'AP', 'PV', 'FV', 'NPV', 'CF', 'NX', 'TS', 'SW', 'TFC', 'TVC', 'MU', 'TU', 'MRS', 'GDP', 'pi', 'Pi', 'PR', 'Pr', 'Ans'}
 
 
 _SLOPE = re.compile(r'\\?\bd\s?([A-Z][A-Za-z]{0,2}\d?)\s*/\s*d\s?([A-Za-z]\d?)(?![A-Za-z])')
@@ -898,8 +898,8 @@ def split_lines(lines):
     out = []
     for line in lines:
         for part in _ARROW.split(str(line)):
-            for row in re.split(r'[,;]\s+(?=[^,;=]{1,30}=)', part.replace('\\ ', ' ')):
-                row = row.strip(' .,;$')
+            for row in re.split(r'[,;.]\s+(?=[^,;=]{1,30}=)', part.replace('\\ ', ' ')):
+                row = re.sub(r'^\(?\d{1,2}[):.]\s+(?=\D)', '', row.strip(' .,;$'))      # «2) Q = 20»
                 if '=' in row or _ABOUT.search(row):
                     out.append(row)
     return out[:MAX_STEPS]
@@ -975,7 +975,10 @@ def steps(lines, given=()):
             row['verdict'] = 'не разобрал'
         if row['verdict'] == 'неверно':
             return {'lines': out, 'first_error': n}
-        if row['verdict'] == 'новое' or row.pop('keep', False):
+        if row['verdict'] == 'переписано':
+            # Та же буква с другой формулой: налог сдвинул предложение либо ошибка в раскрытии скобок. Дальше идём с новой.
+            known = [x for x in known if x.split('=')[0].strip() != line.split('=')[0].strip()] + [_head(line)]
+        elif row['verdict'] == 'новое' or row.pop('keep', False):
             known.append(_head(line))
     return {'lines': out, 'first_error': None}
 
@@ -1005,6 +1008,9 @@ def _step(line, known):
         if solve(known + [_head(line)])['solutions']:
             return {'verdict': 'верно', 'keep': True} if fact else dict({'verdict': 'новое'}, **_rule(sides, known))
         return {'verdict': 'неверно', 'must': 'противоречит прежним строкам и условию'}
+    before = [x for x in known if name and x.split('=')[0].strip() == line.split('=')[0].strip()]
+    if before and _vars(exact(sides[1])[0]) | _vars(exact(sides[1])[1]):
+        return {'verdict': 'переписано', 'was': before[-1]}
     out = {'verdict': 'неверно'}
     values = sorted({show(s[name]) for s in solutions if name in s})
     if values:

@@ -134,6 +134,10 @@ class StepsTests(SimpleTestCase):
         self.assertEqual(self.verdicts(['TC = 2Q*Q'], 'MC = 2Q')[1], 1)
         self.assertEqual(self.verdicts(['TC = Q^2 + 5'], 'MC = 2Q')[1], None)
 
+    def test_tax_moves_the_supply_and_this_is_not_an_error(self):
+        lines = ['Qd = 50 - P', 'Qs = 2P - 10', 'Qs = 2(P - 6) - 10 = 2P - 22', '50 - P = 2P - 22', 'P = 24', 'Qd = 26', 'T = 6*26 = 156']
+        self.assertEqual(self.verdicts(lines), (['новое', 'новое', 'переписано', 'новое', 'верно', 'верно', 'новое'], None, None))
+
     def test_price_equal_to_cost_is_named(self):
         got = algebra.steps(['MC = 2Q + 20', '100 - Q = 2Q + 20'], ['P = 100 - Q', 'TC = Q^2 + 20Q'])
         self.assertIn('ценополучателя', got['lines'][1]['rule'])
@@ -216,6 +220,17 @@ class ToolTests(_Agent):
                                  ['При цене 50 предложение равно 30, а спрос 50.']))
         self.assertNotIn('60', out['reply'])
         self.assertIn('30', out['reply'])
+
+    def test_written_steps_are_checked_before_the_model(self):
+        self.ask('Проверь:\nСпрос Qd = 50 - P, предложение Qs = 2P - 10.\n50 - P = 2P - 10\n3P = 60\nP = 30', ['Последняя строка.'])
+        got = self.state()['student_steps']
+        self.assertEqual(got['first_error'], 5)
+        self.assertEqual(got['lines'][0], '1) Qd = 50 - P: новое')
+        self.assertIn('P = 20', got['lines'][4])
+        self.ask('проверь: фирма 1: Q = 10, P = 5. фирма 2: Q = 20, P = 4', ['Верно.'])
+        self.assertNotIn('student_steps', self.state())
+        self.ask('проверь: 2 + 2 = 4', ['Верно.'])
+        self.assertNotIn('student_steps', self.state())
 
     def test_students_sums_are_checked_before_the_model(self):
         self.ask('проверь: Q = 40, 120/4 = 40, TC(0) = 36', ['Смотри вторую запись.'])

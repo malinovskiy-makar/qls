@@ -220,6 +220,14 @@ def hint_asked(text, explicit=''):
     return bool(asked) and not full_asked(text) and not policy._RX['check'].search(text)
 
 
+#: Формула в строке прозы: «Спрос Qd = 50 - P, предложение …» → «Qd = 50 - P,».
+_FORMULA = re.compile(r'[A-Za-z\d(\\$√π][^А-Яа-яЁё\n=]*(?:=|≈)[^А-Яа-яЁё\n]*')
+
+
+_CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
+                    r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
+
+
 def _label(value):
     return re.sub(r'[\W_]+', '', str(value or '').lower()).removeprefix('пункт')
 
@@ -632,19 +640,42 @@ class Toolbox:
         lines = algebra.split_lines(a.get('lines') or [text])
         if not lines:
             raise Denied('Для steps нужны строки ученика со знаком «=» в lines.')
-        got = algebra.steps(lines, given)
-        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], '. Должно быть: ' + x['must'] if x.get('must') else ', ' + x['rule'] if x.get('rule') else '')
+        return self._steps_said(algebra.steps(lines, given))
+
+    @staticmethod
+    def _steps_said(got):
+        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], '. Должно быть: ' + x['must'] if x.get('must')
+                                           else ', ' + x['rule'] if x.get('rule') else ', раньше было ' + x['was'] if x.get('was') else '')
                          for n, x in enumerate(got['lines'], 1)], 'first_error': got['first_error']}
         if any(x['verdict'] == 'новое' for x in got['lines']):
             out['new_means'] = (
                 'Из условия и прежних строк это не следует: условие максимума, обозначение или ошибка в модели. Верным не называй, '
                 'пока не проверил по условию: какой рынок, что максимизируют, откуда равенство. Не сказано в условии: спроси.')
+        if any(x['verdict'] == 'переписано' for x in got['lines']):
+            out['rewritten_means'] = ('Та же величина получила другую формулу: либо изменилось условие (налог, другой период), либо '
+                                      'ошибка в преобразовании. Реши сам и назови, что именно.')
         if any(x['verdict'] == 'не разобрал' for x in got['lines']):
             out['unread_means'] = 'Сервер не понял запись, это не ошибка ученика: проверь сам.'
         if got['first_error']:
             out['note'] = ('Дальше первой ошибки не проверено. Строка сверялась с условием и прежними строками: если это уже '
                            'другой пункт или случай, проверь её отдельным вызовом.')
         return out
+
+    def steps_ahead(self):
+        """Выкладки из слов ученика сверены до первого круга: когда они выписаны построчно, вызов модели не нужен."""
+        lines = algebra.split_lines(_FORMULA.findall(self.text if not self.pages else ''))
+        if self.mode != 'check' or len(lines) < 3:
+            return None
+        got = algebra.steps(lines)
+        if got['first_error'] and _CASES.search(self.text):
+            return None                  # одна буква у двух фирм или в двух случаях: сервер их не различит
+        if sum(x['verdict'] == 'не разобрал' for x in got['lines']) * 2 > len(got['lines']):
+            return None
+        out = self._steps_said(got)
+        if self.keep_answer:
+            self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(self.text)
+        return dict(out, already='Это calculate find=steps по словам ученика. Зови его ещё раз, только если строки сняты неверно '
+                                 'или надо добавить данные задачи.')
 
     # ── Интернет ──────────────────────────────────────────────────────
 
