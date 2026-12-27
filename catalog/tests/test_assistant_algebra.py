@@ -329,8 +329,11 @@ class DefinitionTests(_Agent):
                 found = self.state()['reference']['found']
                 self.assertEqual([f['title'] for f in found], ['Курно: реакции'])
                 self.assertNotIn('asks', found[0])
-                for text in ('подбери задачи на Курно', 'сколько длится регион', 'две фирмы одновременно решают сколько делать'):
+                self.ask('если две фирмы одновременно решают, сколько им делать?', ['Это Курно.'])
+                self.assertEqual(self.state()['reference']['found'][0]['title'], 'Курно: реакции')
+                for text in ('подбери задачи на Курно', 'сколько длится регион', 'хочу заниматься каждый день'):
                     self.ask(text, ['Хорошо.'])
                     self.assertNotIn('reference', self.state(), text)
                 # Бытовые слова ученика находят карточку, когда поиск зовёт модель
                 self.assertEqual(library.search('две фирмы одновременно')[0]['title'], 'Курно: реакции')
+                self.assertEqual(library.search('сколько длится тур'), [], 'одно случайное слово это не находка')

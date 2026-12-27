@@ -876,7 +876,8 @@ class Toolbox:
         if close and self.problem is not None and not self.own:
             text += '\n' + (self.problem.statement or '')[:1500]
         # Приём по своему признаку заменяет круг с search_knowledge и в объяснении; формулы только там, где считают.
-        return (library.formulas(text) if close or '=' in text else []) + library.cues(text, 2 if close else 1) or None
+        found = (library.formulas(text) if close or '=' in text else []) + library.cues(text, 2 if close else 1)
+        return found or library.heard(self.text) or None
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.
