@@ -12,7 +12,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import calc, context, files, finder, guard, knowledge, library, policy, quota, site, web
+from . import algebra, calc, context, files, finder, guard, knowledge, library, policy, quota, site, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -29,7 +29,12 @@ QUESTION_MAX = 160
 CLOSING = {'show_tasks', 'site_links'}
 ASKING = {'ask_choice', 'confirm_reading'}
 WHY_MAX = 140
+#: Начало условия в выдаче: по нему модель решает, о том ли задача.
+START_CHARS = 420
 INTRO_MAX = 400
+
+#: Что умеет calculate.
+FIND = ('value', 'solve', 'max', 'min', 'integral', 'same', 'steps')
 
 _TOPICS = '; '.join('%d %s' % (n, name) for n, name in finder.V2_TOPIC_NAMES.items())
 
@@ -54,7 +59,7 @@ def _l(description, kind='string'):
 
 #: Порядок и тексты постоянные: от них зависит кэш начала запроса у поставщика.
 SPECS = {s['function']['name']: s for s in (
-    _fn('search_tasks', 'Подобрать задачи из каталога сайта. Вернёт кандидатов, не весь каталог; покажи лучшие через show_tasks.', {
+    _fn('search_tasks', 'Подобрать задачи из каталога сайта. Вернёт кандидатов, не весь каталог: прочитай start и покажи через show_tasks только те, где просимая тема главная.', {
         'topics': _l('Номера тем: ' + _TOPICS, 'integer'),
         'words': _l('Слова, по которым искать в условии: «суммарный спрос», «двухчастный тариф»'),
         'must': _l('Без этих слов задача не подходит'),
@@ -91,8 +96,19 @@ SPECS = {s['function']['name']: s for s in (
         'query': _s('Короткий запрос без личных данных ученика и без текста условия')}, ['query']),
     _fn('web_read', 'Открыть страницу или PDF из выдачи, официального сайта или ссылки ученика. Вернёт номер источника для сноски.', {
         'url': _s('Полный адрес https'), 'find': _s('Что на странице искать')}, ['url', 'find']),
-    _fn('calculate', 'Точно посчитать. Выражение, уравнение с одной неизвестной или проверка равенства двух выражений.', {
-        'expression': _s('Например: (120-20)/2 ; 100-2Q=20 ; (a+b)^2 не умеет, только одна неизвестная')}, ['expression']),
+    _fn('calculate', 'Точный счёт: число, система уравнений, максимум на отрезке, площадь, проверка тождества. Буквы-параметры '
+        'можно оставить буквами. Модель целиком считай одним вызовом: все условия в given.', {
+        'find': _s('Что сделать: value посчитать, solve решить уравнения из given и expression, max или min по variable, '
+                   'integral площадь под графиком от from до to (TC из MC), same равны ли две записи, '
+                   'steps проверить выкладки ученика из lines до первой ошибки', enum=list(FIND)),
+        'lines': _l('Для steps: только написанные учеником строки по порядку, каждая с «=», своих не добавляй. Один пункт и один случай за вызов; данные задачи клади в given'),
+        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; для same: (a-c)^2/4 = (c-a)^2/4. '
+                         'Умеет + - * / ^ √ ln exp min(x; y) max(x; y)'),
+        'given': _l('Условия равенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC»'),
+        'variable': _s('По какой букве ищем max, min или площадь: Q'),
+        'unknowns': _l('Для solve с буквами: что выразить, например Q и P'),
+        'from': _s('Нижний край, по умолчанию 0'), 'to': _s('Верхний край: число'),
+        'whole': {'type': 'boolean', 'description': 'Только целые значения'}}),
     _fn('site_links', 'Показать кнопки перехода в разделы сайта. В том же сообщении перед вызовом напиши ответ: он на этом заканчивается.', {
         'keys': {'type': 'array', 'description': 'Разделы: ' + '; '.join(
             '%s — %s' % (key, note) for key, _, _, _, note in site.SECTIONS),
@@ -190,6 +206,24 @@ def full_asked(text, explicit=''):
     return asked
 
 
+#: Уже, чем намерение «намёк»: «подскажи, чему равна прибыль» просит число, а «дальше» продолжает оборванный разбор.
+_HINT = re.compile(r'намекн|нам[её]к|подтолкн|наводящ|с чего начать|(?:перв|следующ|ближайш)\w*\s+шаг|'
+                   r'подскаж\w*[^.!?]{0,20}(?:шаг|иде|куда|направлен|что делать|как подступ)|застрял', re.I)
+
+
+def hint_asked(text, explicit=''):
+    """Ученик просит только подсказку: то, что помощник посчитал для себя, ему не называем."""
+    if explicit:
+        return explicit in ('hint', 'more')
+    text = text or ''
+    asked = _HINT.search(text) or policy.NEGATION.search(text)
+    return bool(asked) and not full_asked(text) and not policy._RX['check'].search(text)
+
+
+_CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
+                    r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
+
+
 def _label(value):
     return re.sub(r'[\W_]+', '', str(value or '').lower()).removeprefix('пункт')
 
@@ -218,6 +252,9 @@ class Toolbox:
         self.said = '%s. %s' % (text, said)
         self.solve_asked = full_asked(text, explicit)
         self.mode = mode
+        self.hint, self._counted = hint_asked(text, explicit), set()
+        # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
+        self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
         self.asked = asked                       # прошлая реплика уже была вопросом
         # Ученик решает по своему условию: эталон карточки к нему не относится.
         self.own = own
@@ -243,8 +280,8 @@ class Toolbox:
     @property
     def secret(self):
         """Числа, которых ученику не называем. Прямая просьба о разборе открывает всё, кроме домашки."""
-        return set().union(*[keys for pk, keys in self._keys.items()
-                             if not self.solve_asked or pk in self._homework_ids])
+        return self._counted.union(*[keys for pk, keys in self._keys.items()
+                                     if not self.solve_asked or pk in self._homework_ids])
 
     # ── Что доступно ──────────────────────────────────────────────────
 
@@ -319,7 +356,7 @@ class Toolbox:
     def _brief(self, p):
         out = {'id': p.pk, 'title': finder.title(p), 'difficulty': p.difficulty,
                'topics': [t.name for t in p.topics.all()][:3],
-               'start': ' '.join((p.statement or '').split())[:220]}
+               'start': ' '.join((p.statement or '').split())[:START_CHARS]}
         source = context.source_of(p)
         if source:
             out['source'] = source
@@ -493,23 +530,148 @@ class Toolbox:
         return {'buttons_on_screen': out}
 
     def _calculate(self, a):
-        text = str(a['expression'])[:calc.MAX_LEN]
-        if '=' in text:
-            try:
-                same = calc.check_equality(text)
-                return {'equal': same['ok'], 'left': calc.fmt(same['left_value']), 'right': calc.fmt(same['right_value'])}
-            except calc.CalcError:
-                pass
-            try:
-                got = calc.solve(text)
-            except calc.CalcError as exc:
-                raise Denied(str(exc))
-            return {'variable': got['var'], 'roots': [calc.fmt(x) for x in got['roots']], 'exact': got['exact'],
-                    'meaning': {'none': 'корней нет', 'any': 'тождество: верно всегда'}.get(got['kind'], '')}
+        text, given = str(a.get('expression') or '').strip(), [str(x) for x in a.get('given') or [] if str(x).strip()]
+        find = a.get('find') if a.get('find') in FIND else ('solve' if '=' in text or not text else 'value')
+        lines = [str(x) for x in a.get('lines') or [] if str(x).strip()]
+        if lines and not a.get('find'):
+            find = 'steps'
+        if not text and not given and not lines:
+            raise Denied('Напиши, что посчитать, в expression или given.')
         try:
-            return {'value': calc.fmt(calc.evaluate(text))}
-        except calc.CalcError as exc:
-            raise Denied(str(exc))
+            out = getattr(self, '_count_' + find)(text, given, a)
+            if self.hint or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
+                # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
+                self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given + lines))
+                out['closed'] = 'Ученик просил решение не показывать: этих чисел не называй.'
+            return out
+        except (calc.CalcError, ZeroDivisionError, OverflowError, RecursionError) as exc:
+            raise Denied(str(exc) if isinstance(exc, calc.CalcError) else 'Так посчитать не выходит: упрости запись.')
+
+    def _count_value(self, text, given, a):
+        if '=' in text:
+            return self._count_same(text, given, a) if not given else self._count_solve(text, given, a)
+        defs, rest = algebra.definitions(given)
+        if rest:
+            # Условия связаны системой: сначала решаем её, потом подставляем.
+            return self._count_solve('Ans = ' + text, given, dict(a, unknowns=[]))
+        node = algebra.unfold(algebra.parse(text), defs)
+        try:
+            return {'value': algebra.show(algebra.exact(node))}
+        except algebra.NotExact:
+            return {'value': calc.fmt(algebra.number(node, {})), 'note': 'Приближённо.'}
+
+    def _count_solve(self, text, given, a):
+        if given and re.fullmatch(r'[A-Za-z]\w*(?:\s*[,;]\s*[A-Za-z]\w*)*', text):
+            # Вместо уравнения названы искомые: «Q, P, profit».
+            a, text = dict(a, unknowns=a.get('unknowns') or re.findall(r'\w+', text)), ''
+        rows = given + [x for x in text.split(';') if x.strip()]
+        rows = [x if '=' in x else x + ' = 0' for x in rows]
+        try:
+            got = algebra.solve(rows, a.get('unknowns') or ())
+        except algebra.NotExact:
+            raise Denied('В уравнении корень, ln, min или дробная степень: возведи в степень сам или ищи max и min на отрезке.')
+        if not got['solutions']:
+            return {'solutions': [], 'meaning': 'решений нет: условия противоречат друг другу'}
+        out = {'solutions': [{name: algebra.show(r) for name, r in sorted(sol.items())} for sol in got['solutions']]}
+        if got['free']:
+            out['through'] = got['free']
+        elif len(rows) == 1 and '=' in rows[0] and not any(got['solutions']):
+            out['meaning'] = 'тождество: верно всегда'
+        if len(out['solutions']) > 1:
+            out['note'] = 'Решений несколько: отбери по смыслу, цена и количество не отрицательны.'
+        return out
+
+    def _count_max(self, text, given, a, least=False):
+        var = str(a.get('variable') or 'Q').strip()
+        defs, rest = algebra.definitions(given)
+        if rest:
+            raise Denied('Для max и min условия нужны вида «величина = выражение».')
+        got = algebra.extremum(text, var, defs, a.get('from'), a.get('to'), a.get('whole') is True, least)
+        if got['value'] is None:
+            return {'meaning': got['note']}
+        env = {}
+        at = [algebra.show(x) for x in got['at']]
+        for name, node in defs.items():
+            try:        # значения остальных величин в найденной точке: цена, издержки, выручка
+                full = algebra.unfold(node, {n: d for n, d in defs.items() if n != var})
+                if algebra.names(full) == {var} and len(got['at']) == 1 and not isinstance(got['at'][0], tuple):
+                    env[name] = calc.fmt(algebra._tidy(algebra.number(full, {var: float(got['at'][0])})))
+            except calc.CalcError:
+                continue
+        out = {'at': {var: at[0] if len(at) == 1 else at}, 'value': algebra.show(got['value']),
+               'edges': [{var: calc.fmt(x), 'value': algebra.show(y)} for x, y in got['edges']], 'note': got['note']}
+        if env:
+            out['there'] = env
+        return {k: v for k, v in out.items() if v}
+
+    def _count_min(self, text, given, a):
+        return self._count_max(text, given, a, least=True)
+
+    def _count_integral(self, text, given, a):
+        defs, rest = algebra.definitions(given)
+        if rest:
+            raise Denied('Для площади условия нужны вида «величина = выражение».')
+        var = str(a.get('variable') or 'Q').strip()
+        return {'value': algebra.show(algebra.integral(text, var, defs, a.get('from'), a.get('to')))}
+
+    def _count_same(self, text, given, a):
+        sides = text.split('=')
+        if len(sides) != 2:
+            raise Denied('Для same нужно ровно одно «=».')
+        defs, _ = algebra.definitions(given)
+        left, right = (algebra.unfold(algebra.parse(x), defs) for x in sides)
+        equal = algebra.same(left, right)
+        out = {'equal': equal}
+        for name, node in (('left', left), ('right', right)):
+            try:
+                out[name] = algebra.show(algebra.exact(node))
+            except algebra.NotExact:
+                if not algebra.names(node):
+                    out[name] = calc.fmt(algebra.number(node, {}))
+        if equal is None:
+            out['note'] = 'Точно не проверить: сравни в числах.'
+        return out
+
+    def _count_steps(self, text, given, a):
+        lines = algebra.split_lines(a.get('lines') or [text])
+        if not lines:
+            raise Denied('Для steps нужны строки ученика со знаком «=» в lines.')
+        return self._steps_said(algebra.steps(lines, given))
+
+    @staticmethod
+    def _steps_said(got):
+        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], '. Должно быть: ' + x['must'] if x.get('must')
+                                           else ', ' + x['rule'] if x.get('rule') else ', раньше было ' + x['was'] if x.get('was') else '')
+                         for n, x in enumerate(got['lines'], 1)], 'first_error': got['first_error']}
+        if any(x['verdict'] == 'новое' for x in got['lines']):
+            out['new_means'] = (
+                'Из условия и прежних строк это не следует: условие максимума, обозначение или ошибка в модели. Верным не называй, '
+                'пока не проверил по условию: какой рынок, что максимизируют, откуда равенство. Не сказано в условии: спроси.')
+        if any(x['verdict'] == 'переписано' for x in got['lines']):
+            out['rewritten_means'] = ('Та же величина получила другую формулу: либо изменилось условие (налог, другой период), либо '
+                                      'ошибка в преобразовании. Реши сам и назови, что именно.')
+        if any(x['verdict'] == 'не разобрал' for x in got['lines']):
+            out['unread_means'] = 'Сервер не понял запись, это не ошибка ученика: проверь сам.'
+        if got['first_error']:
+            out['note'] = ('Дальше первой ошибки не проверено. Строка сверялась с условием и прежними строками: если это уже '
+                           'другой пункт или случай, проверь её отдельным вызовом.')
+        return out
+
+    def steps_ahead(self):
+        """Выкладки из слов ученика сверены до первого круга: когда они выписаны построчно, вызов модели не нужен."""
+        lines = algebra.written(self.text if not self.pages else '')
+        if self.mode != 'check' or len(lines) < 3:
+            return None
+        got = algebra.steps(lines)
+        if got['first_error'] and _CASES.search(self.text):
+            return None                  # одна буква у двух фирм или в двух случаях: сервер их не различит
+        if sum(x['verdict'] == 'не разобрал' for x in got['lines']) * 2 > len(got['lines']):
+            return None
+        out = self._steps_said(got)
+        if self.keep_answer:
+            self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(self.text)
+        return dict(out, already='Это calculate find=steps по словам ученика. Зови его ещё раз, только если строки сняты неверно '
+                                 'или надо добавить данные задачи.')
 
     # ── Интернет ──────────────────────────────────────────────────────
 
@@ -695,6 +857,36 @@ class Toolbox:
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
+
+    def reference_ahead(self, deep=False):
+        """Определения и формулы справочника по словам вопроса, до первого круга: модель сверяет с ними свой ход.
+        Отдельный вызов search_knowledge ради них стоил целого круга."""
+        if not library.evidence.enabled() or knowledge.named_olympiad(self.text):
+            return None
+        text = self.text
+        if deep and self.problem is not None and not self.own:
+            text += '\n' + (self.problem.statement or '')[:1500]
+        return library.formulas(text) or None
+
+    def deep_ahead(self, past=False):
+        """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.
+        Раньше на think_harder уходил целый круг, около 5 секунд. Сомнение оставляем модели."""
+        if self.pages and not self.read_ok:
+            return False
+        work = '%s %s' % (self.text, self.attempt or '')
+        if self.solve_asked and (self.problem is not None or '=' in self.text or len(re.findall(r'\d+', self.text)) > 1):
+            kind = 'solve'
+        elif past and policy._RX['dispute'].search(self.text) and not knowledge.named_olympiad(self.text):
+            kind = 'dispute'
+        elif (policy._RX['check'].search(self.text) and '=' in work) or (self.read_ok and self.pages):
+            kind = 'check'
+        else:
+            return False
+        try:
+            self._heavy(kind)
+        except Denied:
+            return False              # лимит кончился: об этом скажет сам инструмент, когда модель его позовёт
+        return True
 
     def _heavy(self, kind):
         """Проверка, спор и полный разбор: свой суточный лимит."""

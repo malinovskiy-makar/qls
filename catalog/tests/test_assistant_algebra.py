@@ -1,0 +1,285 @@
+"""Точная алгебра помощника и проверка его собственного счёта перед показом (27.12.2026)."""
+from fractions import Fraction
+
+from django.test import SimpleTestCase
+
+from catalog.assistant import algebra, calc, guard, prompts, tools
+
+from .test_assistant_agent import _Agent, call
+
+
+def solved(rows, *find):
+    return [{k: algebra.show(v) for k, v in s.items()} for s in algebra.solve(rows, find)['solutions']]
+
+
+class AlgebraTests(SimpleTestCase):
+    def best(self, goal, var='Q', given=(), **edges):
+        got = algebra.extremum(goal, var, algebra.definitions(list(given))[0], **edges)
+        return [algebra.show(x) for x in got['at']], algebra.show(got['value']) if got['value'] is not None else None
+
+    def test_equilibrium_with_tax(self):
+        got = solved(['Pb = Ps + 6', 'Qs = 2Ps - 10', 'Qd = 50 - Pb', 'Qd = Qs'])
+        self.assertEqual(got, [{'Pb': '24', 'Ps': '18', 'Qd': '26', 'Qs': '26'}])
+
+    def test_letters_stay_letters(self):
+        self.assertEqual(solved(['q1 = (a-c-b*q2)/(2b)', 'q2 = (a-c-b*q1)/(2b)']),
+                         [{'q1': '(a - c)/(3*b)', 'q2': '(a - c)/(3*b)'}])
+        got = solved(['P = a - bQ', 'MR = a - 2bQ', 'MC = c', 'MR = MC'], 'Q', 'P')[0]
+        self.assertEqual((got['Q'], got['P']), ('(a - c)/(2*b)', '0,5*a + 0,5*c'))
+
+    def test_quantity_may_be_a_word(self):
+        rows = ['P = a - bQ', 'MR = a - 2bQ', 'MC = c', 'MR = MC', 'profit = PQ - cQ', 'Q_total = 2Q']
+        got = solved(rows, 'Q', 'P', 'profit', 'Q_total')[0]
+        self.assertEqual(got['profit'], solved(['x = (a - c)^2/(4b)'], 'x')[0]['x'])
+        self.assertEqual(got['Q_total'], '(a - c)/b')
+
+    def test_two_roots_and_no_roots(self):
+        self.assertEqual(solved(['x + y = 10', 'x*y = 21']), [{'x': '7', 'y': '3'}, {'x': '3', 'y': '7'}])
+        self.assertEqual(solved(['x*y = 0', 'x + y = 5']), [{'x': '5', 'y': '0'}, {'x': '0', 'y': '5'}])
+        self.assertEqual(solved(['x = 1', 'x = 2']), [])
+
+    def test_root_that_kills_denominator_is_dropped(self):
+        self.assertEqual(solved(['(Q^2 - 4)/(Q - 2) = 4']), [])
+
+    def test_cubic_root_is_marked_approximate(self):
+        self.assertEqual(solved(['P^3 = 2P + 5']), [{'P': '≈2,0946'}])
+
+    def test_both_optima_of_piecewise_cost(self):
+        # P02 из живых ответов 20.12.2026: помощник отбросил верный выпуск 6.
+        at, value = self.best('PQ - TC', given=['P = 10 - Q/3', 'TC = min(Q^2/2; 25+(Q-5)^2/2)'], high='30')
+        self.assertEqual((at, value), (['6', '9'], '30'))
+
+    def test_corner_beats_vertex(self):
+        self.assertEqual(self.best('50Q - Q^2', high='10'), (['10'], '400'))
+        self.assertEqual(self.best('PQ - 60Q', given=['P = 40 - Q'], high='40'), (['0'], '0'))
+
+    def test_whole_units(self):
+        self.assertEqual(self.best('10√L - 2L', 'L', high='100', whole=True)[0], ['6'])
+        self.assertEqual(self.best('7Q - Q^2', whole=True), (['3', '4'], '12'))
+
+    def test_growth_without_bound(self):
+        self.assertEqual(self.best('5Q'), ([], None))
+
+    def test_minimum_of_average_cost(self):
+        got = algebra.extremum('TC/Q', 'Q', algebra.definitions(['TC = 2Q^2+10Q+50'])[0], '1', '100', least=True)
+        self.assertEqual(([algebra.show(x) for x in got['at']], algebra.show(got['value'])), (['5'], '30'))
+
+    def test_total_cost_is_area(self):
+        # C31: TC из MC = 2Q это Q², а не 2Q·Q.
+        self.assertEqual(algebra.show(algebra.integral('2Q', 'Q', {}, '0', 'Q')), 'Q^2')
+        self.assertEqual(algebra.show(algebra.integral('100-Q-60', 'Q', {}, '0', '40')), '800')
+
+    def test_joined_letters(self):
+        self.assertEqual(algebra.names(algebra.parse('PQ - bQ')), {'P', 'Q', 'b'})
+        self.assertEqual(algebra.names(algebra.parse('MC + Qd + q1 + px + MR1')), {'MC', 'Qd', 'q1', 'px', 'MR1'})
+
+    def test_derivative_as_the_model_writes_it(self):
+        # Живой вызов 27.12.2026: модель прислала MR = d(TR)/dQ вместо готовой формулы.
+        got = solved(['P = 100 - Q', 'TC = 2Q^2 + 10Q + 50', 'TR = P*Q', 'MR = d(TR)/dQ', 'MC = dTC/dQ', 'MR = MC'])[0]
+        self.assertEqual((got['Q'], got['P'], got['MC']), ('15', '85', '70'))
+        self.assertEqual(algebra.show(algebra.exact(algebra.unfold(algebra.parse('d((a-bQ)Q)/dQ'), {}))), '-2*Q*b + a')
+        with self.assertRaises(calc.CalcError):
+            solved(['MR = d(TR)/dQ', 'MR = 20'])
+
+    def test_function_is_not_a_product(self):
+        self.assertEqual(self.best('TR(Q) - TC(Q)', given=['TR(Q) = 100Q - Q^2', 'TC(Q) = 20Q']), (['40'], '1600'))
+        for vague in ('P(5) + 1', 'TC(0)', 'P(Q)*Q'):
+            with self.assertRaises(calc.CalcError):
+                algebra.parse(vague)
+        self.assertEqual(algebra.show(algebra.exact(algebra.parse('2(3+1) + min(2; 3)'))), '10')
+
+    def test_limits(self):
+        for bad in ('(a+b+c+d+f+g)^12', 'x' * 400, '9^12^12', '__import__("os")'):
+            with self.assertRaises(calc.CalcError):
+                algebra.exact(algebra.parse(bad))
+        with self.assertRaises(calc.CalcError):
+            algebra.solve(['x = %d' % n for n in range(30)])
+
+
+class SlipTests(SimpleTestCase):
+    def test_finds_wrong_sums(self):
+        self.assertEqual(calc.slips('$120/4 = 40$'), [('120/4', '40', '30')])
+        self.assertEqual(calc.slips(r'$$Q = 100 - 2 \cdot 30 = 50$$')[0][1:], ('50', '40'))
+
+    def test_keeps_silent(self):
+        for text in ('$10/3 = 3{,}33$', '$100/3 = 33$', r'$\frac{1}{2} \cdot 20 \cdot 40 = 400$', '$0{,}2 = 20\\%$',
+                     r'$2\frac{1}{2} = 2{,}5$', r'$\text{20\% от }500 = 100$', '$P = 30, Q = 40$', '120/4 = 40',
+                     r'$\frac{7}{3} \approx 2{,}3$', r'$1\,600 = 40 \cdot 40$', '$TC(0) = 36$', '$Q_d(0) = 100$', '$MR(0) = P(0) = 100$', '$U(0) = 5$',
+                     '$f(0) = 3$', '$q_1 = q_2 = 5$'):
+            self.assertEqual(calc.slips(guard.plain(text)), [], text)
+
+    def test_students_own_mistake_may_be_quoted(self):
+        gate = guard.Gate(known='у меня вышло 120/4 = 40')
+        self.assertTrue(gate.feed('Равенство $120/4 = 40$ стоит в третьей строке. Дальше'))
+        self.assertEqual(guard.Gate().feed('Проверь: $120/4 = 40$ не сходится. Дальше')[:1], ['Проверь: $120/4 = 40$ не сходится. '])
+
+
+class StepsTests(SimpleTestCase):
+    """Выкладки ученика: верные пути не ругаем, останавливаемся на первой ошибке."""
+
+    def verdicts(self, lines, *given):
+        got = algebra.steps(lines, given)
+        return [x['verdict'] for x in got['lines']], got['first_error'], got['lines'][-1].get('must')
+
+    def test_right_monopoly(self):
+        got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 40', 'P = 60'], 'P = 100 - Q', 'MC = 20')
+        self.assertEqual(got, (['верно', 'новое', 'верно', 'верно'], None, None))
+
+    def test_first_error_stops(self):
+        got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 45', 'P = 55'], 'P = 100 - Q', 'MC = 20')
+        self.assertEqual(got, (['верно', 'новое', 'неверно'], 3, 'Q = 40'))
+
+    def test_wrong_marginal_revenue_and_cost(self):
+        self.assertEqual(self.verdicts(['MR = 100 - Q'], 'Q = 100 - P', 'MC = 20')[1], 1)
+        self.assertEqual(self.verdicts(['TC = 2Q*Q'], 'MC = 2Q')[1], 1)
+        self.assertEqual(self.verdicts(['TC = Q^2 + 5'], 'MC = 2Q')[1], None)
+
+    def test_tax_moves_the_supply_and_this_is_not_an_error(self):
+        lines = ['Qd = 50 - P', 'Qs = 2P - 10', 'Qs = 2(P - 6) - 10 = 2P - 22', '50 - P = 2P - 22', 'P = 24', 'Qd = 26', 'T = 6*26 = 156']
+        self.assertEqual(self.verdicts(lines), (['новое', 'новое', 'переписано', 'новое', 'верно', 'верно', 'новое'], None, None))
+
+    def test_price_equal_to_cost_is_named(self):
+        got = algebra.steps(['MC = 2Q + 20', '100 - Q = 2Q + 20'], ['P = 100 - Q', 'TC = Q^2 + 20Q'])
+        self.assertIn('ценополучателя', got['lines'][1]['rule'])
+        got = algebra.steps(['MR = 100 - 2Q', '100 - 2Q = 2Q + 20'], ['P = 100 - Q', 'TC = Q^2 + 20Q'])
+        self.assertNotIn('rule', got['lines'][1])
+
+    def test_equilibrium(self):
+        given = ('Qd = 100 - P', 'Qs = P - 20')
+        self.assertEqual(self.verdicts(['Qd = Qs', 'P = 50'], *given), (['новое', 'неверно'], 2, 'P = 60'))
+        self.assertEqual(self.verdicts(['100 - P = P - 20', 'P = 60', 'Qs = 40'], *given)[1], None)
+
+    def test_rounding_and_strange_lines_are_not_errors(self):
+        self.assertEqual(self.verdicts(['3Q = 100', 'Q = 33,3', "TR' = 5", 'P = 66,7'], 'P = 100 - Q')[0],
+                         ['новое', 'верно', 'не разобрал', 'верно'])
+        self.assertEqual(self.verdicts(['3Q = 100', 'Q = 33,9'], 'P = 100 - Q')[1], 2)
+
+    def test_lines_as_people_write_them(self):
+        got = algebra.steps(['$90 - 3P = 20 \\Rightarrow P^* = \\frac{70}{3}, Q^* = 20$', 'Q^d = 90 - 3P', 'T = \\frac{3125}{7} \\approx 446.4'])
+        self.assertEqual([x['verdict'] for x in got['lines']], ['новое', 'верно', 'новое', 'новое', 'новое'])
+        self.assertEqual(self.verdicts(['T = 3125/7 ≈ 450'])[1], 1)
+        self.assertEqual(self.verdicts(['Pr(1+2) = 20', 'Pr = 7'])[0], ['не разобрал', 'новое'])
+
+    def test_second_root_is_allowed(self):
+        self.assertEqual(self.verdicts(['Q^2 = 16', 'Q = 4', 'P = 96'], 'P = 100 - Q')[1], None)
+
+
+class ToolTests(_Agent):
+    def count(self, **args):
+        box = tools.Toolbox(user=self.user, turn=None, text='')
+        return box._calculate(args)
+
+    def test_whole_model_in_one_call(self):
+        out = self.count(find='max', expression='P*Q - TC', given=['P = 100 - Q', 'TC = 2Q^2 + 10Q + 50'], variable='Q')
+        self.assertEqual((out['at'], out['value'], out['there']), ({'Q': '15'}, '625', {'P': '85', 'TC': '650'}))
+
+    def test_old_way_still_works(self):
+        self.assertEqual(self.count(expression='(120-20)/2')['value'], '50')
+        self.assertEqual(self.count(expression='100-2Q=20')['solutions'], [{'Q': '40'}])
+        self.assertEqual(self.count(expression='120/4 = 40', find='same')['equal'], False)
+
+    def test_value_under_system(self):
+        out = self.count(expression='P*Q', given=['Q = 100 - P', 'Q = P - 20'])
+        self.assertEqual(out['solutions'][0]['Ans'], '2400')
+
+    def test_steps_tool(self):
+        out = self.count(lines=['100 - P = P - 20', 'P = 50'], given=['Qd = 100 - P', 'Qs = P - 20'])
+        self.assertEqual(out['first_error'], 2)
+        self.assertEqual(out['lines'][1], '2) P = 50: неверно. Должно быть: P = 60')
+
+    def test_names_instead_of_expression(self):
+        out = self.count(find='solve', expression='Q, P', given=['Q = 100 - P', 'Q = P - 20'])
+        self.assertEqual(out['solutions'], [{'P': '60', 'Q': '40'}])
+
+    def test_wrong_sum_is_not_shown(self):
+        events = self.ask('посчитай выручку', ['Цена 30. Выручка: $30 \\cdot 40 = 1300$. Это всё.'],
+                          ['Выручка: $30 \\cdot 40 = 1200$.'])
+        out = self.done(events)
+        self.assertNotIn('1300', out['reply'])
+        self.assertIn('1200', out['reply'])
+        self.assertIn('1200', self.rounds[1][0][-1]['content'])
+        self.assertEqual(self.rounds[1][0][-1]['content'].split('(')[0], prompts.AGENT_RETRY['math'].split('(')[0])
+
+    def test_second_wrong_sum_does_not_cut_the_answer(self):
+        out = self.done(self.ask('посчитай', ['Вот $2 + 2 = 5$. Конец.'], ['Вот $2 + 2 = 6$. Конец.']))
+        self.assertIn('Конец.', out['reply'])
+
+    def test_counted_result_is_closed_in_a_hint(self):
+        model = call('calculate', find='max', expression='P*Q-20Q', given=['P = 120 - Q'], variable='Q')
+        out = self.done(self.ask('Дай намёк, не ответ: монополист, P = 120 - Q, MC = 20', [model],
+                                 ['Сравни MR и MC. Тогда выпуск 50. Дальше сам.'], ['Приравняй MR к 20.']))
+        self.assertNotIn('50', out['reply'])
+        self.assertIn('Приравняй MR к 20', out['reply'])
+        out = self.done(self.ask('Реши: монополист, P = 120 - Q, MC = 20', [model], ['Выпуск 50.']))
+        self.assertIn('50', out['reply'])
+
+    def test_check_without_the_solution_keeps_the_answer(self):
+        model = call('calculate', find='solve', expression='100 - P = P - 20', unknowns=['P'])
+        out = self.done(self.ask('Спрос Qd = 100 - P, предложение Qs = P - 20. Я получил P = 50. Проверь мой ход, '
+                                 'решение целиком не показывай.', [model], ['Верная цена 60, а не 50.'],
+                                 ['При цене 50 предложение равно 30, а спрос 50.']))
+        self.assertNotIn('60', out['reply'])
+        self.assertIn('30', out['reply'])
+
+    def test_written_steps_are_checked_before_the_model(self):
+        self.ask('Проверь:\nСпрос Qd = 50 - P, предложение Qs = 2P - 10.\n50 - P = 2P - 10\n3P = 60\nP = 30', ['Последняя строка.'])
+        got = self.state()['student_steps']
+        self.assertEqual(got['first_error'], 5)
+        self.assertEqual(got['lines'][0], '1) Qd = 50 - P: новое')
+        self.assertIn('P = 20', got['lines'][4])
+        self.ask('проверь: фирма 1: Q = 10, P = 5. фирма 2: Q = 20, P = 4', ['Верно.'])
+        self.assertNotIn('student_steps', self.state())
+        self.ask('проверь: 2 + 2 = 4', ['Верно.'])
+        self.assertNotIn('student_steps', self.state())
+
+    def test_students_sums_are_checked_before_the_model(self):
+        self.ask('проверь: Q = 40, 120/4 = 40, TC(0) = 36', ['Смотри вторую запись.'])
+        self.assertEqual(self.state()['server_checked'], ['сервер проверил: неверно: 120/4 = 30, а не 40'])
+        self.ask('что такое MR?', ['Предельная выручка.'])
+        self.assertNotIn('server_checked', self.state())
+
+    def test_who_asks_for_a_hint(self):
+        for text in ('ещё намёк', 'подскажи первый шаг', 'с чего начать? решение не показывай'):
+            self.assertTrue(tools.hint_asked(text), text)
+        for text in ('реши полностью', 'проверь мой ход, решение не показывай', 'что такое MR?', 'дальше',
+                     'подскажи, чему равна прибыль при Q = 5'):
+            self.assertFalse(tools.hint_asked(text), text)
+
+    def test_fraction_kept(self):
+        self.assertEqual(algebra.value_of(algebra.exact(algebra.parse('1/3 + 1/6'))), Fraction(1, 2))
+
+
+class DefinitionTests(_Agent):
+    """Формулы ответа сверяются с определениями, справочник приходит до первого круга."""
+
+    def test_wrong_cost_formula_is_not_shown(self):
+        out = self.done(self.ask('P = 100 - Q, MC = 2Q, фирма одна. Чему равны издержки?',
+                                 ['Предельные издержки растут. Издержки: $TC = 2Q \\cdot Q$. Дальше прибыль.'], ['Издержки: $TC = Q^2$.']))
+        self.assertNotIn('2Q \\cdot Q', out['reply'])
+        self.assertIn('площадь под MC', self.rounds[1][0][-1]['content'])
+
+    def test_misfit_is_careful(self):
+        rows = ['P = 100 - Q', 'TC = Q^2 + 10']
+        self.assertEqual(algebra.misfit('$MR = 100 - Q$', rows)[1], 'MR = -2*Q + 100')
+        for text in ('$MR = 100 - 2Q$', '$MC = 2Q$', '$AC = Q + 10/Q$', '$MR = MC$', '$MR = 20$', '$TR = P \\cdot Q$', 'MR = a - 2bQ'):
+            self.assertIsNone(algebra.misfit(text, rows), text)
+        gate = guard.Gate()
+        gate.learn('P = 100 - Q, MC = 2Q, введён налог 6')
+        self.assertEqual(gate.rows, [])
+
+    def test_reference_comes_before_the_first_round(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from django.test import override_settings
+
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'formulas.jsonl').write_text(json.dumps({
+                'id': 'F1', 'title': 'Общие издержки из предельных', 'signals': r'\bTC\b|общ\w* издерж', 'formula': 'TC = ∫MC dQ + FC',
+                'mistake': 'MC·Q', 'source': 'учебник'}, ensure_ascii=False) + '\n', encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                self.ask('как найти TC, если дано MC?', ['Через площадь.'])
+                self.assertEqual(self.state()['reference']['found'][0]['formula'], 'TC = ∫MC dQ + FC')
+                self.ask('привет, что ты умеешь?', ['Помогаю с задачами.'])
+                self.assertNotIn('reference', self.state())

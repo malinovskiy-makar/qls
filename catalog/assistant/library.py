@@ -18,8 +18,9 @@ LIMIT = 4
 #: Поля карточек и их вес в тексте для поиска.
 _FIELDS = {'method': (('title', 3), ('signals', 2), ('probe', 1), ('method', 1), ('proof', 1), ('error', 1)),
            'lore': (('title', 3), ('tags', 3), ('claim', 1)),
-           'rule': (('trigger', 3), ('instruction', 1), ('example', 1))}
-_FILES = {'method': 'methods.jsonl', 'lore': 'lore.jsonl', 'rule': 'rules.jsonl'}
+           'rule': (('trigger', 3), ('instruction', 1), ('example', 1)),
+           'formula': (('title', 3), ('signals', 2), ('formula', 1), ('when', 1), ('mistake', 1))}
+_FILES = {'formula': 'formulas.jsonl', 'method': 'methods.jsonl', 'lore': 'lore.jsonl', 'rule': 'rules.jsonl'}
 _STOP = {'как', 'что', 'это', 'для', 'или', 'при', 'если', 'она', 'они', 'его', 'мне', 'меня', 'надо', 'нужно',
          'почему', 'зачем', 'где', 'когда', 'какой', 'какая', 'какие', 'задача', 'задачи', 'задачу', 'ученик',
          'спрашивает', 'объясни', 'объяснить', 'можно', 'быть', 'есть', 'нет', 'чтобы'}
@@ -68,7 +69,7 @@ def rank(query, kind, limit=LIMIT):
             if tf:
                 idf = math.log(1 + (len(docs) - freq[r] + 0.5) / (freq[r] + 0.5))
                 score += idf * tf * (K1 + 1) / (tf + K1 * (1 - B + B * size / average))
-        if kind == 'method' and score and row.get('signals'):
+        if kind in ('method', 'formula') and score and row.get('signals'):
             try:
                 score += 1.5 if re.search(row['signals'], query, re.I) else 0
             except re.error:
@@ -78,6 +79,21 @@ def rank(query, kind, limit=LIMIT):
     out.sort(key=lambda x: (-x[0], -x[1]))
     best = out[0][0] if out else 0
     return [(s, row) for s, _, row in out[:limit] if s >= best * 0.45]
+
+
+def formulas(text, limit=4):
+    """Формулы справочника, чьи слова прозвучали в тексте. Без совпавшего признака не берём: подсказка
+    не по теме хуже, чем никакой."""
+    out = []
+    for _, c in rank(text, 'formula', limit * 3):
+        try:
+            if not re.search(c.get('signals') or r'(?!)', text, re.I):
+                continue
+        except re.error:
+            continue
+        out.append({'title': c.get('title', ''), 'formula': c.get('formula', ''), 'when': c.get('when', ''),
+                    'common_mistake': c.get('mistake', ''), 'check': c.get('check', ''), 'source': c.get('source', '')})
+    return out[:limit]
 
 
 def search(query, about='subject'):
@@ -102,6 +118,7 @@ def search(query, about='subject'):
             out.append({'kind': 'правило разговора', 'when': c.get('trigger', ''), 'do': c.get('instruction', ''),
                         'trust': 'методичка преподавателя'})
     else:
+        out += [dict(f, kind='формула', trust='справочник по учебникам') for f in formulas(query, 2)]
         for _, c in rank(query, 'method', 3):
             teacher = c.get('role') == 'teacher'
             out.append({'kind': 'приём', 'title': c.get('title', ''), 'question': c.get('probe', ''),

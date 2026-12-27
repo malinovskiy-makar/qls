@@ -197,6 +197,16 @@ class StreamTests(_Agent):
         self.assertEqual(self.ask('вопрос', [''])[-1][1]['error'], 'empty')
 
 
+class LongConditionTests(_Agent):
+    def test_official_condition_fits(self):
+        long = 'Реши задачу. ' + 'Фирма выбирает выпуск. ' * 180      # около 4 100 знаков
+        self.assertEqual(self.done(self.ask(long))['reply'], 'Ответ.')
+        r = self.client.post(reverse('catalog:assistant_stream'), json.dumps(
+            {'text': 'я' * 6001, 'turn_uuid': str(uuid.uuid4())}), content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(self.client.get('/assistant/'), 'maxlength="6000"')
+
+
 class LoopTests(_Agent):
     def test_rounds_are_limited_and_last_one_has_no_tools(self):
         endless = [[call('calculate', expression='%d+1' % n)] for n in range(6)]
@@ -218,7 +228,7 @@ class LoopTests(_Agent):
         self.assertIn(agent.CUT_NOTE, out['notes'])
 
     def test_same_call_is_not_repeated(self):
-        with mock.patch.object(tools.calc, 'evaluate', wraps=tools.calc.evaluate) as spy:
+        with mock.patch.object(tools.algebra, 'show', wraps=tools.algebra.show) as spy:
             self.done(self.ask('посчитай', [call('calculate', expression='2+3')], [call('calculate', expression='2+3')], ['Пять.']))
         self.assertEqual(spy.call_count, 1)
         self.assertIn('уже был', self.result()[1]['note'])
@@ -537,6 +547,16 @@ class MoneyTests(_Agent):
 
 
 class ConverseContractTests(_Agent):
+    def test_clear_deep_work_needs_no_extra_round(self):
+        out = self.done(self.ask('проверь: 100 - 2Q = 20, Q = 45', ['Во второй строке ошибка.']))
+        self.assertEqual((out['mode'], len(self.rounds)), ('check', 1))
+        self.assertIn('deep_work', self.state())
+        out = self.done(self.ask('реши полностью: P = 100 - Q, MC = 20', ['Выпуск 40.']))
+        self.assertEqual(out['mode'], 'solve')
+        for text in ('проверь, есть ли льгота призёрам', 'верно ли, что регион в январе?', 'что такое MR?'):
+            self.assertEqual(self.done(self.ask(text, ['Ответ.']))['mode'], 'talk', text)
+            self.assertNotIn('deep_work', self.state())
+
     def test_deep_work_changes_the_mode_not_the_effort(self):
         seen = []
         real = core.converse

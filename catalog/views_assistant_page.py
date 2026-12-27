@@ -17,7 +17,7 @@ from django.http import Http404
 from django.shortcuts import render
 from django.urls import reverse
 
-from .assistant import agent, context, files, policy, quota, web
+from .assistant import agent, context, files, policy, quota, service, web
 
 # Приветствия с холста (greetings.json). Имя подставляем, только если оно есть
 # в профиле; модель его не видит: это строка страницы, а не запроса.
@@ -86,8 +86,10 @@ def assistant_window(request):
         if files.enabled():
             cfg['api'].update(files=reverse('catalog:assistant_files'), link=reverse('catalog:assistant_photo_link'))
         cfg['web'] = web.enabled(request.user)
+        cfg['max'] = agent.MESSAGE_MAX
     return render(request, 'catalog/assistant_window.html', {
         'greeting': random.choice(pool),  # noqa: S311 — выбор фразы, не криптография
         'examples': EXAMPLES,
+        'message_max': cfg.get('max', service.MESSAGE_MAX),
         'cfg': cfg,
     })

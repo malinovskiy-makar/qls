@@ -119,3 +119,31 @@ class ExactPickTests(TestCase):
         pks, notes = _pks('Дай одну задачу на спрос с налогом')
         self.assertEqual(pks, [])
         self.assertTrue(notes and 'ослабить' in notes[0])
+
+
+class AboutTheTopicTests(TestCase):
+    """Живой замер 26.12.2026: «на монополию» пришли «Братья-олигополисты», «без налогов» — загадка о физиках."""
+
+    def pick(self, count, **req):
+        base = {'count': count, 'topics': [], 'terms': [], 'must': [], 'avoid': [], 'order': 'ladder', 'grade': '',
+                'stage': '', 'olympiad': '', 'similar': False, 'level': None, 'broad': True}
+        return [p.pk for p in finder.select(dict(base, **req), count=count)[0]]
+
+    def topic(self, number):
+        from problems.models import Topic
+        return Topic.objects.get_or_create(name=finder.V2_TOPIC_NAMES[number], defaults={'slug': 'v2-%d' % number})[0]
+
+    def test_main_topic_goes_before_a_side_mark(self):
+        side = make_problem('Два брата делят рынок.', title='Братья-олигополисты', difficulty=1)
+        main = [make_problem('Фирма является монополистом.', difficulty=n) for n in (2, 3)]
+        for p in [side] + main:
+            p.topics.add(self.topic(8))
+        self.assertEqual(self.pick(2, topics=[8]), [p.pk for p in main])
+        self.assertIn(side.pk, self.pick(3, topics=[8]))      # других нет: лучше близкая, чем пусто
+
+    def test_puzzle_is_not_offered_without_a_topic(self):
+        puzzle, econ = make_problem('Физики, лирики и фирики.'), make_problem('Фирма выбирает выпуск.')
+        puzzle.topics.add(self.topic(28))
+        econ.topics.add(self.topic(6))
+        self.assertEqual(self.pick(2, avoid=['налог']), [econ.pk])
+        self.assertEqual(self.pick(1, topics=[28]), [puzzle.pk])

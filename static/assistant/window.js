@@ -193,7 +193,7 @@
     if (state.busy) return;
     var bubble = m.lastChild, pen = m.querySelector('.aw-mine');
     var f = el('form', 'aw-edit'), t = el('textarea'), row = el('div', 'aw-row');
-    t.value = state.last.text; t.maxLength = 2000; t.setAttribute('aria-label', 'Изменить вопрос');
+    t.value = state.last.text; t.maxLength = input.maxLength; t.setAttribute('aria-label', 'Изменить вопрос');
     var ok = el('button', 'aw-dark', 'Отправить'); ok.type = 'submit';
     function close() { f.remove(); bubble.hidden = false; if (pen) pen.hidden = false; }
     row.appendChild(ok); row.appendChild(button('aw-chip', 'Отмена', close));

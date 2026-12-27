@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from problems.ai import core, providers, talk
 
-from . import context, files, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
+from . import calc, context, files, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
 from . import tour as tour_words
 
 logger = logging.getLogger(__name__)
@@ -34,7 +34,10 @@ BEAT_SECONDS = 10
 TOUR_CHECK_SECONDS = 5
 #: Рассуждение и потолок ответа одного круга вместе с ним. На low glm-5.4 почти не рассуждает: живой замер
 #: 22.12.2026 нашёл ошибки в теории (кто платит налог, Бертран, Хикс), на high их нет, а текст начинается так же быстро.
-EFFORT, MAX_TOKENS = 'high', 12000
+#: Уровень рассуждения меняет только ASSISTANT_EFFORT, для сравнения моделей.
+MAX_TOKENS = 12000
+#: Официальное условие бывает длиннее 2 000 знаков: у 25 из 120 условий экзамена.
+MESSAGE_MAX = 6000
 #: Перед уточняющим вопросом оставляем только содержательный текст, а не «условие неполное, спрошу».
 SAID_MIN = 200
 HISTORY_MESSAGES = 6
@@ -89,7 +92,7 @@ def open_turn(user, data, surface, problem=None, attempt=''):
     text = str(data.get('text') or '').strip() or _BUTTON.get(explicit, '')
     if not text:
         raise service.BadRequest('Напиши вопрос.')
-    if len(text) > service.MESSAGE_MAX:
+    if len(text) > MESSAGE_MAX:
         raise service.BadRequest('Слишком длинный вопрос: сократи его.')
     key = service._uuid(data.get('turn_uuid'), required=surface == 'home')
     thread = service._uuid(data.get('thread_id')) or uuid.uuid4()
@@ -345,9 +348,13 @@ class Turn:
                     logger.info('assistant: предложение не показано, причина=%s', self.gate.bad)
                     if retried:
                         break  # второй раз: остаётся то, что уже показано
-                    retried = self.gate.bad != 'language'   # чужое слово ворота и сами останавливают один раз
+                    retried = self.gate.bad not in ('language', 'math')   # их ворота и сами останавливают один раз
+                    note = prompts.AGENT_RETRY[self.gate.bad]
+                    if self.gate.bad == 'math':
+                        self.env['slip'] = self.gate.detail[:300]      # для разбора: что поймали до показа
+                        note = note % self.gate.detail
                     messages += [{'role': 'assistant', 'content': self.reply[-2000:] or '…'},
-                                 {'role': 'user', 'content': prompts.AGENT_RETRY[self.gate.bad]}]
+                                 {'role': 'user', 'content': note}]
                     self.gate.retry()
                     continue
                 if not got.tool_calls or final:
@@ -396,12 +403,13 @@ class Turn:
         self.gate.keys = self.box.secret
         for text in self.box.known:
             self.gate.allow(text)
+        self.gate.learn('\n'.join([self.text, self.row.quote or '', self.reading or ''] + list(self.box.known)))
         got, settled, fresh = None, True, True
         # Секунды круга для разбора скорости: первый байт, конец рассуждения, первый текст, весь круг. Слов здесь нет.
         began, cell = time.monotonic(), {}
         self.env['timing'].append(cell)
         pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, self.row.model, limit,
-                               effort=EFFORT, timeout=max(5, self._left()), tick=0.5)
+                               effort=settings.ASSISTANT_EFFORT, timeout=max(5, self._left()), tick=0.5)
         try:
             for kind, value in pieces:
                 self._watch()
@@ -646,10 +654,20 @@ class Turn:
         if box.sources:
             state['previous_answer_sources'] = [{'n': s['n'], 'title': s['title'], 'host': s['host'],
                                                  'checked_at': s['checked_at']} for s in box.sources]
+        deep = not self.explicit and box.deep_ahead(bool(past))
+        if deep:
+            state['deep_work'] = 'Внимательный режим включён: пересчитай каждый переход, числа проверь через calculate.'
+            steps = box.steps_ahead()
+            if steps:
+                state['student_steps'] = steps
+        reference = box.reference_ahead(deep)
+        if reference:
+            state['reference'] = {'use': 'Справочник по учебникам: до ответа сверь с ним свои формулы и ход ученика.',
+                                  'found': reference}
         if self.problem is not None:
-            # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата или попытка.
+            # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
             # Иначе модель сама возьмёт его через get_task, и на посторонний вопрос оно не уходит.
-            if self.explicit in _BUTTON or self.row.quote:
+            if self.explicit in _BUTTON or self.row.quote or (not box.own and (deep or box.hint)):
                 state['open_task'] = box.task_payload(self.problem)
                 if self.attempt:
                     state['student_last_solution'] = self.attempt[:2400]
@@ -662,6 +680,10 @@ class Turn:
             facts = box.facts_ahead()
             if facts:
                 state['olympiad_facts'] = facts
+        # Равенства из записи ученика сервер считает сам: вердикт о них точный и круга не стоит.
+        checked = calc.facts('\n'.join(x for x in (self.reading or self.text, self.attempt) if x))
+        if checked:
+            state['server_checked'] = checked
         if self.row.quote:
             state['student_selected'] = {'from': _QUOTE.get(self.row.quote_source, 'условие'),
                                          'text': self.row.quote}
