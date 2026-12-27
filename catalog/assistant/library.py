@@ -158,6 +158,12 @@ def heard(text):
     return [_method(method)] if method else []
 
 
+def terms(text):
+    """Слова олимпиадного сленга из текста с их значением."""
+    return [{'kind': 'термин', 'term': g['term'], 'meaning': g['meaning'], 'note': g['note'],
+             'trust': 'словарь сайта'} for g in evidence.glossary(text)]
+
+
 def lore(query, limit=3, least=1):
     """Карточки олимпиадного справочника. Карточка другого сезона не подходит, если сезон назвали; `least`: сколько
     слов вопроса должно найтись в карточке."""
@@ -175,8 +181,7 @@ def search(query, about='subject'):
     talk — как вести разговор. Термины из словаря приходят всегда."""
     if not evidence.enabled():
         return []
-    out = [{'kind': 'термин', 'term': g['term'], 'meaning': g['meaning'], 'note': g['note'],
-            'trust': 'словарь сайта'} for g in evidence.glossary(query)]
+    out = terms(query)
     if about == 'olympiad':
         out += lore(query)
     elif about == 'talk':

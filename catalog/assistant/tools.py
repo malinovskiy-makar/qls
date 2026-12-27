@@ -246,6 +246,7 @@ _LORE = re.compile(r'(?:перед|до|после|на|какого числа|
                    r'балл\w* (?:вернут|снимут|сниз|потеря)|(?:снимут|вернут|потеряю|снизят)\w* балл|'
                    r'апелляц|проходн\w* балл|дипломы?\b|дипломом|призёр|призер|олимпиад|жюри|на тур|до тура|втор\w+ тур|'
                    r'муниципальн\w+ этап|(?:готов|подготов)\w* к|с чего начать|поступл', re.I)
+_MEANS = re.compile(r'что (?:такое|за|значит|означает)|расшифр|как понять слов', re.I)
 #: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
 _COUNTS = re.compile(r'=|\b(?:найд|посчита|вычисл|докаж|максимиз|постро)\w*|\b(?:MC|MR|TC|TR|AC)\b|\d\D+\d\D+\d')
 
@@ -884,11 +885,15 @@ class Toolbox:
             knowledge.named_olympiad(self.text) or policy._RX['lore'].search(self.text) or _LORE.search(self.text))
 
     def lore_ahead(self):
-        """Вопрос об олимпиаде: две лучшие карточки справочника сразу кладём перед моделью, круг на поиск не уходит."""
-        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or not self._about_olympiad():
+        """Вопрос об олимпиаде: две лучшие карточки справочника и слова сленга сразу кладём перед моделью, круг на
+        поиск не уходит."""
+        slang = len(self.text) < 200 and _MEANS.search(self.text)
+        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or not (slang or self._about_olympiad()):
             return None
-        found = library.lore(self.text[:400], limit=2, least=2)
-        self.links |= {f['url'] for f in found if f['url']}
+        found = library.terms(self.text)
+        cards = library.lore(self.text[:400], limit=2, least=2) if self._about_olympiad() else []
+        self.links |= {f['url'] for f in cards if f['url']}
+        found += cards
         return found or None
 
     def reference_ahead(self, deep=False):
