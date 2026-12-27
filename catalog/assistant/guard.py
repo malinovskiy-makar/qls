@@ -86,6 +86,12 @@ def keys_of(problem):
 _SHIFTS = re.compile(r'налог|субсид|пошлин|квот|\bесли\b|случа[йея]|картел|сговор|объедин|втор\w+|кажд\w+|друг\w+|нов\w+|теперь|стал\w*|\b[бв]\)', re.I)
 
 
+#: Второй шаг списка или следующий пункт задачи с начала строки: в намёке это уже план всего решения.
+_NEXT_STEP = re.compile(r'(?:^|\n)[ \t>#*-]*(?:2[.)]|(?:часть|пункт|шаг|для части|для пункта|второй вопрос)\b[ *]*(?:2|b|б)?\b)', re.I)
+#: Намёк длиннее этого уже не намёк; первые предложения показываем всегда.
+HINT_MAX, HINT_MIN = 600, 60
+
+
 class Gate:
     """Ворота одного ответа. `feed` и `flush` отдают куски, которые можно показать."""
 
@@ -103,6 +109,7 @@ class Gate:
         self.quoted = {self._sum(pair) for parts in calc._chains(known.replace('$', ' ')) for pair in zip(parts, parts[1:])}
         self.rows = []                           # равенства условия: с ними сверяем формулы ответа
         self.shown = ''
+        self.brief = False                       # намёк: показываем один шаг и останавливаем ответ
         self._buf = ''
 
     def allow(self, text):
@@ -152,8 +159,13 @@ class Gate:
             return self._buf.rfind(' ', 0, HOLD_MAX) + 1 or HOLD_MAX
         return 0
 
+    def _enough(self, piece):
+        size = len(self.shown.strip())
+        head = ('\n' if not self.shown or self.shown.endswith('\n') else ' ') + piece
+        return size >= HINT_MIN and (bool(_NEXT_STEP.search(head)) or size + len(piece) > HINT_MAX)
+
     def _pass(self, piece, out):
-        reason = self._reason(piece)
+        reason = 'enough' if self.brief and self._enough(piece) else self._reason(piece)
         if reason:
             self.bad, self.dropped = reason, piece
             return

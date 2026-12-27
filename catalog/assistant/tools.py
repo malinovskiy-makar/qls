@@ -889,6 +889,10 @@ class Toolbox:
         return not (hint or _COUNTS.search(self.text)) and bool(
             knowledge.named_olympiad(self.text) or policy._RX['lore'].search(self.text) or _LORE.search(self.text))
 
+    def one_step(self):
+        """Намёк к задаче: ответ на один шаг. «С чего начать подготовку» и намёк без условия сюда не относятся."""
+        return self.hint and not self._about_olympiad() and (self.problem is not None or len(self.text) > 200)
+
     def lore_ahead(self):
         """Вопрос об олимпиаде: две лучшие карточки справочника и слова сленга сразу кладём перед моделью, круг на
         поиск не уходит."""

@@ -56,6 +56,7 @@ SLOW_TEXT = 'Ответ занял слишком много времени. П�
 CUT_NOTE = 'Ответ оборвался по времени. Напиши «дальше», и я продолжу.'
 BROKEN_NOTE = 'Связь оборвалась, это не весь ответ. Запрос не потрачен.'
 OWN_NOTE = 'Решаем по твоему условию, не по карточке. Напиши «вернёмся к карточке», и перейдём к ней.'
+HINT_END = 'Сделай этот шаг и напиши, что вышло.'
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
 
 
@@ -332,6 +333,7 @@ class Turn:
             said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked())
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links, figures=box.figures)
+        self.gate.brief = box.one_step()
         messages = self._messages(past)
         rounds, retried = 0, False
         try:
@@ -344,6 +346,11 @@ class Turn:
                         else '%s\n%s' % (last, prompts.AGENT_LIMIT_NOTE)))
                 specs, mark = None if final else box.specs(), len(self.reply)
                 got = yield from self._round(messages, specs)
+                if self.gate.bad == 'enough':
+                    # Намёк дан, дальше пошёл план решения: ответ готов, остаток не ждём и за него не платим.
+                    self.gate.bad = ''
+                    yield self._delta(HINT_END, True)
+                    break
                 if self.gate.bad:
                     logger.info('assistant: предложение не показано, причина=%s', self.gate.bad)
                     if retried:

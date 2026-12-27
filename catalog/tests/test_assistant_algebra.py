@@ -8,8 +8,9 @@ from pathlib import Path
 from django.test import SimpleTestCase, override_settings
 
 from catalog import checks
-from catalog.assistant import algebra, calc, guard, library, prompts, tools
+from catalog.assistant import agent, algebra, calc, context, guard, library, prompts, tools
 from problems.models_platform import ChatTurn
+from problems.tests.factories import make_problem
 
 from .test_assistant_agent import _Agent, call
 
@@ -284,6 +285,25 @@ class ToolTests(_Agent):
         self.assertEqual(self.state()['server_checked'], ['сервер проверил: неверно: 120/4 = 30, а не 40'])
         self.ask('что такое MR?', ['Предельная выручка.'])
         self.assertNotIn('server_checked', self.state())
+
+    def test_hint_is_one_step_not_the_plan(self):
+        # Бесплатный прогон 27.12.2026: на «дай намёк» приходил план по всем пунктам
+        self.problem = make_problem('Монополист продаёт в двух городах, спрос Q = 36 - P и Q = 12 - 0,5P.', answer='18')
+        card = {'context_token': context.issue(self.user, self.problem)['context_token']}
+        first = 'Начни с одного города: какие предельные издержки у монополиста с учётом доставки?'
+        for rest in ('\n2. Приравняй MR и MC.\n3. Найди тариф.', '\n\n**Часть б)** Теперь тариф общий.',
+                     '\n' + 'Потом сравни цены. ' * 40):
+            out = self.done(self.ask('дай намёк', ['1. ' + first + rest], **card))
+            self.assertTrue(out['reply'].startswith('1. ' + first), out['reply'])
+            self.assertTrue(out['reply'].endswith(agent.HINT_END))
+            self.assertNotIn('Приравняй', out['reply'])
+            self.assertNotIn('общий', out['reply'])
+            self.assertLess(len(out['reply']), 700)
+        out = self.done(self.ask('дай намёк', [first], **card))
+        self.assertEqual(out['reply'], first)
+        plan = '1. ' + first + '\n2. Приравняй MR и MC.'
+        for text in ('объясни, как это решать', 'реши полностью'):
+            self.assertIn('Приравняй', self.done(self.ask(text, [plan], **card))['reply'])
 
     def test_who_asks_for_a_hint(self):
         for text in ('ещё намёк', 'подскажи первый шаг', 'с чего начать? решение не показывай'):
