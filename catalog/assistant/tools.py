@@ -240,6 +240,12 @@ def _short(text, limit):
     return text[:ends[-1]] if ends else text[:limit - 1].rsplit(' ', 1)[0] + '…'
 
 
+#: Слова олимпиадной жизни, которых нет в названиях олимпиад: «регион» в условии задачи сюда не попадает.
+_LORE = re.compile(r'(?:перед|до|после|на|какого числа|устроен|готов\w+ к) регион(?!\w* (?:цен|спрос|рын))|^регион (?:по|через)|'
+                   r'международк|совбак|ранхигс|спбгу|плехановск|рэшев|\bзакл\b|'
+                   r'балл\w* (?:вернут|снимут|сниз|потеря)|(?:снимут|вернут|потеряю|снизят)\w* балл', re.I)
+
+
 class Toolbox:
     """Инструменты одного хода: права, память вызовов и всё, что пойдёт на экран."""
 
@@ -866,6 +872,15 @@ class Toolbox:
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
 
+    def lore_ahead(self):
+        """Вопрос об олимпиаде: две лучшие карточки справочника сразу кладём перед моделью, круг на поиск не уходит."""
+        if not library.evidence.enabled() or self.hint or policy._RX['find'].search(self.text) or not (
+                knowledge.named_olympiad(self.text) or policy._RX['lore'].search(self.text) or _LORE.search(self.text)):
+            return None
+        found = library.lore(self.text[:400], limit=2, least=2)
+        self.links |= {f['url'] for f in found if f['url']}
+        return found or None
+
     def reference_ahead(self, deep=False):
         """Определения, формулы и приём из базы по словам вопроса, до первого круга: модель сверяет с ними свой ход.
         Отдельный вызов search_knowledge ради них стоил целого круга. К лору, подбору и разговору лишние строки
@@ -876,8 +891,9 @@ class Toolbox:
         if close and self.problem is not None and not self.own:
             text += '\n' + (self.problem.statement or '')[:1500]
         # Приём по своему признаку заменяет круг с search_knowledge и в объяснении; формулы только там, где считают.
-        found = (library.formulas(text) if close or '=' in text else []) + library.cues(text, 2 if close else 1)
-        return found or library.heard(self.text) or None
+        # Бытовая фраза точнее одиночного слова-признака, поэтому она первая.
+        return (library.formulas(text) if close or '=' in text else []) + (
+            library.heard(self.text) or library.cues(text, 2 if close else 1)) or None
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

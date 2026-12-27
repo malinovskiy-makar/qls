@@ -94,13 +94,12 @@ def rank(query, kind, limit=LIMIT, floor=0.45, least=1):
 
 
 def _heard(text, kind):
-    """Карточка, чья бытовая фраза (`asks`) почти совпала со словами ученика, или None.
+    """(близость, карточка), чья бытовая фраза (`asks`) почти совпала со словами ученика, или (HEARD, None).
 
-    Близость: доля общих слов с весом редкости, порог 0,45. На 70 бытовых вопросах дал 21 карточку, верных 19,
-    на 57 посторонних ни одной лишней (замер 27.12.2026). Длинный текст это условие, фразы с ним не сравниваем."""
+    Близость: доля общих слов с весом редкости. Длинный текст это условие, фразы с ним не сравниваем."""
     said = set(roots(text))
     if len(text) > 250 or len(said) < 2:
-        return None
+        return HEARD, None
     rows = evidence._jsonl(_FILES[kind])
     hit = _CACHE.get(('asks', kind))
     if not hit or hit[0] is not rows:
@@ -121,7 +120,7 @@ def _heard(text, kind):
             near = 2 * weight(both) / (own + weight(words))
             if near >= best[0]:
                 best = near, card
-    return best[1]
+    return best
 
 
 def _formula(c):
@@ -152,9 +151,23 @@ def cues(text, limit=1):
 
 
 def heard(text):
-    """Формула и приём, узнанные по бытовым словам ученика, когда ни один признак не прозвучал."""
-    formula, method = _heard(text, 'formula'), _heard(text, 'method')
-    return ([_formula(formula)] if formula else []) + ([_method(method)] if method else [])
+    """Формула или приём, узнанные по бытовым словам ученика: одна карточка, самая близкая из обоих видов."""
+    (f_near, formula), (m_near, method) = _heard(text, 'formula'), _heard(text, 'method')
+    if formula and f_near >= m_near:
+        return [_formula(formula)]
+    return [_method(method)] if method else []
+
+
+def lore(query, limit=3, least=1):
+    """Карточки олимпиадного справочника. Карточка другого сезона не подходит, если сезон назвали; `least`: сколько
+    слов вопроса должно найтись в карточке."""
+    asked = evidence._seasons(query)
+    fit = [c for _, c in rank(query, 'lore', 8, least=least)
+           if not (asked and (own := evidence._seasons('%s %s' % (c.get('title'), c.get('tags')))) and not asked & own)]
+    return [{'kind': 'справочник', 'title': c.get('title', ''), 'claim': c.get('claim', ''), 'url': c.get('url', ''),
+             'season': c.get('season') or 'не указан', 'checked': c.get('checked'),
+             'trust': {'refresh_before_claim': 'открой страницу, прежде чем утверждать',
+                       'historical': 'прошлый сезон'}.get(c.get('mode'), 'подсказка, где искать')} for c in fit[:limit]]
 
 
 def search(query, about='subject'):
@@ -165,15 +178,7 @@ def search(query, about='subject'):
     out = [{'kind': 'термин', 'term': g['term'], 'meaning': g['meaning'], 'note': g['note'],
             'trust': 'словарь сайта'} for g in evidence.glossary(query)]
     if about == 'olympiad':
-        asked = evidence._seasons(query)
-        fit = [c for _, c in rank(query, 'lore', 8)
-               if not (asked and (own := evidence._seasons('%s %s' % (c.get('title'), c.get('tags')))) and not asked & own)]
-        for c in fit[:3]:
-            out.append({'kind': 'справочник', 'title': c.get('title', ''), 'claim': c.get('claim', ''),
-                        'url': c.get('url', ''), 'season': c.get('season') or 'не указан',
-                        'checked': c.get('checked'),
-                        'trust': {'refresh_before_claim': 'открой страницу, прежде чем утверждать',
-                                  'historical': 'прошлый сезон'}.get(c.get('mode'), 'подсказка, где искать')})
+        out += lore(query)
     elif about == 'talk':
         for _, c in rank(query, 'rule', 2):
             out.append({'kind': 'правило разговора', 'when': c.get('trigger', ''), 'do': c.get('instruction', ''),

@@ -317,10 +317,26 @@ class DefinitionTests(_Agent):
                 got = library.formulas('Фирма хранит товар на складе. Склад принадлежит монополисту. Фирма, склад, хранение.')
         self.assertEqual([f['title'] for f in got], ['Монополия'])
 
+    def test_olympiad_question_gets_cards_before_the_first_round(self):
+        rows = [{'id': 'L1', 'title': 'Регион по экономике: 26 января', 'claim': 'Дата в приказе.', 'url': 'https://vos.olimpiada.ru/2027/region',
+                 'tags': 'когда регион какого числа экономика', 'season': '2026/27', 'mode': 'refresh_before_claim'},
+                {'id': 'L2', 'title': 'Олмат. Качественные задачи', 'claim': 'Сборник.', 'tags': 'качественные задачи', 'mode': 'link'}]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'lore.jsonl').write_text(
+                ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                self.ask('какого числа регион по экономике?', ['26 января.'])
+                found = self.state()['olympiad_reference']['found']
+                self.assertEqual([f['title'] for f in found], ['Регион по экономике: 26 января'])
+                self.assertEqual(found[0]['trust'], 'открой страницу, прежде чем утверждать')
+                for text in ('в регионе цена 10, какой спрос по экономике?', 'подбери задачи с региона по экономике'):
+                    self.ask(text, ['Хорошо.'])
+                    self.assertNotIn('olympiad_reference', self.state(), text)
+
     def test_method_card_comes_by_its_own_sign(self):
         rows = [{'id': 'M1', 'title': 'Курно: реакции', 'signals': r'курно', 'method': 'Найди реакции.',
                  'asks': ['две фирмы одновременно решают сколько делать']},
-                {'id': 'M2', 'title': 'Склейка спроса', 'signals': 'склейк', 'method': 'Сложи объёмы.'}]
+                {'id': 'M2', 'title': 'Склейка спроса', 'signals': 'склейк|одновременно', 'method': 'Сложи объёмы.'}]
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, 'methods.jsonl').write_text(
                 ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
@@ -330,7 +346,9 @@ class DefinitionTests(_Agent):
                 self.assertEqual([f['title'] for f in found], ['Курно: реакции'])
                 self.assertNotIn('asks', found[0])
                 self.ask('если две фирмы одновременно решают, сколько им делать?', ['Это Курно.'])
-                self.assertEqual(self.state()['reference']['found'][0]['title'], 'Курно: реакции')
+                self.assertEqual([f['title'] for f in self.state()['reference']['found']], ['Курно: реакции'],
+                                 'бытовая фраза точнее одиночного слова-признака')
+                self.assertIn('Возможно', self.state()['reference']['use'])
                 for text in ('подбери задачи на Курно', 'сколько длится регион', 'хочу заниматься каждый день'):
                     self.ask(text, ['Хорошо.'])
                     self.assertNotIn('reference', self.state(), text)

@@ -671,7 +671,7 @@ class Turn:
                 state['student_steps'] = steps
         reference = box.reference_ahead(deep)
         if reference:
-            state['reference'] = {'use': 'Формулы справочника и приём из базы: сверь с ними свой ход. Карточка о другом: не упоминай её. Хватает на вопрос: search_knowledge не зови.',
+            state['reference'] = {'use': 'Возможно, подходит: подобрано по словам. Сначала проверь по вопросу и условию, о том ли карточка и верны ли здесь её допущения. Да: сверь с ней свой ход и search_knowledge не зови. Нет: забудь о ней и не упоминай.',
                                   'found': reference}
         if self.problem is not None:
             # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
@@ -689,6 +689,11 @@ class Turn:
             facts = box.facts_ahead()
             if facts:
                 state['olympiad_facts'] = facts
+            lore = box.lore_ahead()
+            if lore:
+                state['olympiad_reference'] = {
+                    'use': 'Карточки справочника, подобраны по словам. О том же: опирайся на них с учётом trust, искать '
+                           'в базе ещё раз не надо. О другом: не упоминай.', 'found': lore}
         # Равенства из записи ученика сервер считает сам: вердикт о них точный и круга не стоит.
         checked = calc.facts('\n'.join(x for x in (self.reading or self.text, self.attempt) if x))
         if checked:
