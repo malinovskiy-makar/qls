@@ -148,6 +148,12 @@ class ToolTests(_Agent):
         out = self.done(self.ask('Реши: монополист, P = 120 - Q, MC = 20', [model], ['Выпуск 50.']))
         self.assertIn('50', out['reply'])
 
+    def test_students_sums_are_checked_before_the_model(self):
+        self.ask('проверь: Q = 40, 120/4 = 40, TC(0) = 36', ['Смотри вторую запись.'])
+        self.assertEqual(self.state()['server_checked'], ['сервер проверил: неверно: 120/4 = 30, а не 40'])
+        self.ask('что такое MR?', ['Предельная выручка.'])
+        self.assertNotIn('server_checked', self.state())
+
     def test_who_asks_for_a_hint(self):
         for text in ('ещё намёк', 'подскажи первый шаг', 'с чего начать? решение не показывай'):
             self.assertTrue(tools.hint_asked(text), text)

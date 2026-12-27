@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from problems.ai import core, providers, talk
 
-from . import context, files, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
+from . import calc, context, files, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
 from . import tour as tour_words
 
 logger = logging.getLogger(__name__)
@@ -669,6 +669,10 @@ class Turn:
             facts = box.facts_ahead()
             if facts:
                 state['olympiad_facts'] = facts
+        # Равенства из записи ученика сервер считает сам: вердикт о них точный и круга не стоит.
+        checked = calc.facts('\n'.join(x for x in (self.reading or self.text, self.attempt) if x))
+        if checked:
+            state['server_checked'] = checked
         if self.row.quote:
             state['student_selected'] = {'from': _QUOTE.get(self.row.quote_source, 'условие'),
                                          'text': self.row.quote}

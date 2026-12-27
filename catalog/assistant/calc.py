@@ -386,7 +386,13 @@ def _chains(text):
     return out
 
 
+#: «TC(0)», «P(5)», «f(x)»: значение функции. Умножением его не читаем.
+_CALLED = re.compile(r'[A-Za-z]\w{0,3}\(\s*(?:-?\d+(?:[.,]\d+)?|[A-Za-z]\d?)\s*\)')
+
+
 def _try(text, env=None):
+    if _CALLED.search(_norm(text)):
+        return None
     try:
         return evaluate_poly(parse(text), env)
     except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
