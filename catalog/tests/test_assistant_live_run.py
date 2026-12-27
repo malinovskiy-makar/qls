@@ -6,6 +6,7 @@ import tempfile
 from decimal import Decimal
 from unittest import mock
 
+from django.conf import settings
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 
@@ -53,7 +54,6 @@ class LiveRunTests(TestCase):
     def live(self, **extra):
         _Paid.asked = 0
         with mock.patch.dict(os.environ, {'ASSISTANT_LIVE_APPROVED': '1'}), \
-                mock.patch.object(run, 'LIVE_PROVIDER', 'paid'), \
                 mock.patch.object(providers, 'get_provider', lambda name=None: _Paid()), \
                 override_settings(AI_FAKE_SCRIPT=None):
             return self.go(live=True, approval='тест', **extra)
@@ -89,6 +89,17 @@ class LiveRunTests(TestCase):
         self.live(cap_rub='500')
         self.assertEqual(self.report()['groups']['web_yes'], {'ok': 0, 'of': 1})
         self.assertEqual(self.report()['groups']['web_no'], {'ok': 1, 'of': 1})
+
+    def test_provider_and_web_are_chosen_per_run(self):
+        with mock.patch.object(run.Command, '_talk', lambda cmd, row: seen.append(
+                (settings.ASSISTANT_PROVIDER, settings.ASSISTANT_WEB)) or []):
+            seen = []
+            self.live(cap_rub='500', provider='deepseek', no_web=True)
+            self.assertEqual(set(seen), {('deepseek', False)})
+            seen = []
+            self.live(cap_rub='500')
+            self.assertEqual(set(seen), {('glm', True)})
+        self.assertEqual(self.report()['provider'], 'glm')
 
     def test_plan_names_the_upper_bound(self):
         text = self.go(plan=True)

@@ -92,6 +92,9 @@ error`. Окно, карточка задачи и главная читают �
 manage.py assistant_live_run --scenarios set.jsonl --out DIR --ledger ledger.jsonl --plan
 ```
 
+Сравнить модели: `--provider glm|deepseek|openrouter` и переменные `ASSISTANT_AGENT_MODEL`, `ASSISTANT_EFFORT`;
+`--no-web` убирает интернет, чтобы условия были равными.
+
 Итог: `summary.json` (числа), `answers.jsonl` (ответы), `read.md` (читать глазами). Команда сама проверяет только
 вызов интернета, сноски и тур. Верность экономики судит человек.
 

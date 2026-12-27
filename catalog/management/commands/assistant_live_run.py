@@ -5,7 +5,10 @@
 `--plan` ничего не вызывает и печатает смету.
 
     manage.py assistant_live_run --scenarios set.jsonl --out DIR --ledger ledger.jsonl [--groups a,b]
-        [--plan] [--live --cap-rub N --approval "..."]
+        [--plan] [--live --cap-rub N --approval "..."] [--provider glm|deepseek|openrouter] [--no-web]
+
+Сравнить модели: `--provider` и переменные ASSISTANT_AGENT_MODEL, ASSISTANT_EFFORT. `--no-web` убирает интернет,
+чтобы модели отвечали в равных условиях и поиск не попадал в цену.
 
 Деньги. Все платные обращения помощника (модель и поиск) проходят через `meter.hold`; счётчик стоит на
 нём. До вызова в журнал-файл пишется верхняя оценка, после реплики — настоящая цена. Сумма с открытыми
@@ -37,7 +40,8 @@ from problems.ai import core, talk
 from .assistant_live_ab import Ledger as _Ledger
 from .assistant_live_ab import StopBudget, sha_of
 
-LIVE_PROVIDER = 'glm'
+#: Поставщики, у которых есть поток с инструментами (`converse`).
+LIVE_PROVIDERS = ('glm', 'deepseek', 'openrouter')
 #: Смета: (обычно, с запасом) кругов на реплику, токенов ответа вместе с рассуждением, поисков в группе web_yes.
 ROUNDS, REPLY_TOKENS, SEARCHES = (3, 5), (1500, 4000), (1, 3)
 
@@ -66,6 +70,8 @@ class Command(BaseCommand):
         p.add_argument('--live', action='store_true')
         p.add_argument('--approval', default='')
         p.add_argument('--cap-rub', type=Decimal, default=None)
+        p.add_argument('--provider', default='glm', choices=LIVE_PROVIDERS)
+        p.add_argument('--no-web', action='store_true')
 
     def handle(self, *args, **o):
         with open(o['scenarios'], encoding='utf-8') as fh:
@@ -81,9 +87,9 @@ class Command(BaseCommand):
         self.ledger = Ledger(o['ledger'], Decimal(str(o['cap_rub'] or 0)))
         os.makedirs(o['out'], exist_ok=True)
         done, self.stopped = [], ''
-        name = LIVE_PROVIDER if self.live else 'fake'
+        name = o['provider'] if self.live else 'fake'
         flags = dict(WECO_ASSISTANT='staff', ASSISTANT_ENGINE='agent', ASSISTANT_PROVIDER=name, AI_PLACEHOLDER=False,
-                     ASSISTANT_WEB=self.live, ASSISTANT_MEDIA=True, ASSISTANT_DAY_LIMIT=10 ** 6,
+                     ASSISTANT_WEB=self.live and not o['no_web'], ASSISTANT_MEDIA=True, ASSISTANT_DAY_LIMIT=10 ** 6,
                      ASSISTANT_HEAVY_DAY_LIMIT=10 ** 6, ASSISTANT_VISION_DAY_LIMIT=10 ** 6,
                      LEGAL_ENFORCEMENT_ENABLED=False, ONBOARDING_ENABLED=False, SCRAPE_GUARD_ENABLED=False,
                      ALLOWED_HOSTS=['testserver', 'localhost'])
@@ -262,7 +268,9 @@ class Command(BaseCommand):
         sha, dirty = sha_of(str(settings.BASE_DIR))
         summary = {
             'live': self.live, 'approval': o['approval'], 'sha': sha, 'dirty': dirty, 'stopped': self.stopped,
-            'model': settings.ASSISTANT_AGENT_MODEL if self.live else 'fake', 'talks': len(by), 'turns': len(done),
+            'provider': o['provider'] if self.live else 'fake',
+            'model': settings.ASSISTANT_AGENT_MODEL if self.live else 'fake', 'effort': getattr(settings, 'ASSISTANT_EFFORT', 'high'),
+            'web': self.live and not o['no_web'], 'talks': len(by), 'turns': len(done),
             'groups': groups, 'spent_rub': str(sum((Decimal(t['rub']) for t in done), Decimal('0'))),
             'ledger_rub': str(self.ledger.spent()), 'errors': sum(1 for t in done if t['error']),
             'cut': sum(1 for t in done if t.get('cut')),
