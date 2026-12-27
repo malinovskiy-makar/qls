@@ -1,6 +1,6 @@
-"""Поток и инструменты в слое ИИ: `core.converse` и `GLMProvider.converse` (22.12.2026).
+"""Поток и инструменты в слое ИИ: `core.converse` и `converse` поставщиков (22.12.2026).
 
-Сети нет: у GLM подменяется клиент openai, у остального — подменный поставщик со сценарием
+Сети нет: у поставщиков подменяется клиент openai, у остального — подменный поставщик со сценарием
 (`AI_FAKE_SCRIPT`).
 """
 import threading
@@ -36,19 +36,24 @@ class FakeStream(list):
         self.closed = True
 
 
-class GlmStreamTests(TestCase):
-    def talk(self, chunks, **extra):
+class _StreamTests(TestCase):
+    provider, model = providers.GLMProvider, 'glm-5.4'
+
+    def talk(self, chunks, messages=None, model=None, **extra):
         stream = FakeStream(chunks)
         client = mock.Mock()
         client.chat.completions.create.return_value = stream
         with mock.patch('openai.OpenAI', return_value=client) as made, \
-                mock.patch.object(providers.GLMProvider, 'api_key', return_value='k'):
-            out = list(providers.GLMProvider().converse(
-                [{'role': 'user', 'content': 'х'}], extra.pop('tools', None), 'glm-5.4', 500, **extra))
+                mock.patch.object(self.provider, 'api_key', return_value='k'):
+            out = list(self.provider().converse(
+                messages or [{'role': 'user', 'content': 'х'}], extra.pop('tools', None),
+                model or self.model, 500, **extra))
         self.kwargs = client.chat.completions.create.call_args.kwargs
         self.client_kwargs = made.call_args.kwargs
         return out
 
+
+class GlmStreamTests(_StreamTests):
     def test_text_goes_out_byte_for_byte(self):
         parts = ['Пусть $\\be', 'ta = \\frac{1}', '{2}$, а $\\nu$', '\n\n| Q | \\text{P} |']
         out = self.talk([chunk(content=p) for p in parts] + [chunk(finish='stop', usage=USAGE)])
@@ -87,6 +92,69 @@ class GlmStreamTests(TestCase):
     def test_network_error_finish_is_a_failure(self):
         with self.assertRaises(providers.ProviderError):
             self.talk([chunk(content='нач'), chunk(finish='network_error')])
+
+    def test_thinking_is_switched_off_only_where_the_model_allows_it(self):
+        done = [chunk(content='а', finish='stop')]
+        self.talk(done, model='glm-4.7-flashx', effort='none')
+        self.assertEqual(self.kwargs['extra_body'], {'thinking': {'type': 'disabled'}})
+        self.talk(done, model='glm-5.4', effort='none')
+        self.assertEqual(self.kwargs['extra_body'], {'thinking': {'type': 'enabled'}, 'reasoning_effort': 'low'})
+
+
+TOOLS = [{'type': 'function'}]
+HISTORY = [{'role': 'system', 'content': 'с'}, {'role': 'user', 'content': 'в'},
+           {'role': 'assistant', 'content': 'прошлый ответ'},
+           {'role': 'assistant', 'content': '', 'reasoning_content': 'мысль', 'tool_calls': []}]
+
+
+class DeepSeekStreamTests(_StreamTests):
+    provider, model = providers.DeepSeekProvider, 'deepseek-flash'
+
+    def test_first_byte_text_and_cached_tokens(self):
+        usage = NS(prompt_tokens=1000, prompt_cache_hit_tokens=600, completion_tokens=200,
+                   completion_tokens_details=NS(reasoning_tokens=50))
+        out = self.talk([chunk(reasoning='думаю'), chunk(content='ответ', finish='stop'), NS(choices=[], usage=usage)],
+                        tools=TOOLS)
+        self.assertEqual([k for k, _ in out], ['first', 'think', 'text', 'end'])
+        reply = out[-1][1]
+        self.assertEqual((reply.input_tokens, reply.cache_read_tokens, reply.output_tokens), (400, 600, 200))
+        self.assertFalse(reply.estimated)
+        self.assertEqual(self.kwargs['stream_options'], {'include_usage': True})
+
+    def test_thinking_with_tools_returns_reasoning_of_every_past_answer(self):
+        self.talk([chunk(content='а', finish='stop')], messages=HISTORY, tools=TOOLS, effort='high')
+        self.assertEqual(self.kwargs['extra_body'], {'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high'})
+        self.assertEqual([m.get('reasoning_content') for m in self.kwargs['messages']], [None, None, '', 'мысль'])
+        self.assertNotIn('reasoning_content', HISTORY[2])   # чужой список не правим
+
+    def test_thinking_off(self):
+        self.talk([chunk(content='а', finish='stop')], messages=HISTORY, tools=TOOLS, effort='none')
+        self.assertEqual(self.kwargs['extra_body'], {'thinking': {'type': 'disabled'}})
+        self.assertEqual(self.kwargs['messages'], HISTORY)
+
+    def test_overloaded_service_is_a_failure(self):
+        with self.assertRaises(providers.ProviderError):
+            self.talk([chunk(content='нач'), chunk(finish='insufficient_system_resource')])
+
+
+class OpenRouterStreamTests(_StreamTests):
+    provider, model = providers.OpenRouterProvider, 'qwen/qwen3.8-flash'
+
+    def test_reasoning_field_tools_and_price(self):
+        usage = NS(prompt_tokens=1000, completion_tokens=200, cost=0.002,
+                   prompt_tokens_details=NS(cached_tokens=0), completion_tokens_details=NS(reasoning_tokens=9))
+        thought = NS(choices=[NS(delta=NS(content='', reasoning='мысль', tool_calls=None), finish_reason=None)],
+                     usage=None)
+        out = self.talk([thought, chunk(tools=[tool(0, 'c1', 'search_tasks', '{}')], finish='tool_calls'),
+                         NS(choices=[], usage=usage)], tools=TOOLS, effort='low')
+        reply = out[-1][1]
+        self.assertEqual((reply.reasoning, reply.cost_usd), ('мысль', 0.002))
+        self.assertEqual(reply.tool_calls, [{'id': 'c1', 'name': 'search_tasks', 'arguments': '{}'}])
+        self.assertEqual(self.kwargs['extra_body'], {'usage': {'include': True}, 'reasoning': {'effort': 'low'}})
+
+    def test_thinking_off(self):
+        self.talk([chunk(content='а', finish='stop')], effort='none')
+        self.assertEqual(self.kwargs['extra_body']['reasoning'], {'enabled': False})
 
 
 @override_settings(AI_PRICES=PRICES, AI_DAILY_COST_CAPS={})

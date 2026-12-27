@@ -208,6 +208,62 @@ class BaseProvider(object):
         """Разговор потоком с инструментами. Куски описаны в `problems/ai/talk.py`."""
         raise ProviderError('Этот поставщик не умеет отвечать потоком.')
 
+    #: Причины конца, означающие обрыв: Z.AI, OpenRouter, DeepSeek.
+    BROKEN = ('network_error', 'error', 'insufficient_system_resource')
+
+    def _chat_stream(self, messages, tools, model, max_tokens, extra, timeout, opened, **params):
+        """Поток `chat.completions` с инструментами: общий для Z.AI, DeepSeek и OpenRouter.
+
+        Различия поставщиков остаются в их `converse`: что положить в `extra` и в `params`.
+        Рассуждение Z.AI и DeepSeek шлют в `reasoning_content`, OpenRouter — в `reasoning`.
+        """
+        import openai
+
+        if tools:
+            params['tools'] = tools
+        client = _talk_client(openai.OpenAI, self.api_key(), self.BASE_URL)
+        got, usage = talk.Collector(), None
+        try:
+            stream = client.chat.completions.create(
+                model=model, max_tokens=max_tokens, messages=messages, stream=True,
+                extra_body=extra, timeout=timeout, **params)
+            if opened is not None:
+                opened(stream)
+            for n, part in enumerate(stream):
+                if not n:
+                    yield ('first', None)   # поставщик начал отвечать: по этому меряем ожидание
+                usage = getattr(part, 'usage', None) or usage
+                for choice in (getattr(part, 'choices', None) or [])[:1]:
+                    got.finish = getattr(choice, 'finish_reason', None) or got.finish
+                    delta = getattr(choice, 'delta', None)
+                    thought = getattr(delta, 'reasoning_content', None) or getattr(delta, 'reasoning', None)
+                    if thought:
+                        got.reasoning.append(thought)
+                        yield ('think', None)
+                    for call in getattr(delta, 'tool_calls', None) or []:
+                        fn = getattr(call, 'function', None)
+                        got.call(getattr(call, 'index', 0) or 0, getattr(call, 'id', None),
+                                 getattr(fn, 'name', None), getattr(fn, 'arguments', None))
+                    text = getattr(delta, 'content', None)
+                    if text:
+                        got.text.append(text)
+                        yield ('text', text)
+        except openai.RateLimitError as error:
+            raise self._fail(error, 'Сервис ИИ сейчас перегружен. Попробуй через минуту.', kind='limit')
+        except openai.APIStatusError as error:
+            raise self._fail(error, 'Сервис ИИ вернул ошибку (%s).' % error.status_code,
+                             kind='no_key' if error.status_code in (401, 403) else 'refused')
+        except Exception as error:  # сеть, таймаут, закрытое соединение
+            raise self._fail(error, 'Связь с сервисом ИИ оборвалась.')
+        if got.finish in self.BROKEN:
+            raise ProviderError('Связь с сервисом ИИ оборвалась.')
+        reply = self._reply_from(_Usage(usage))
+        if usage is None:
+            reply.estimated = True
+            reply.input_tokens = talk.tokens(talk.chars_of(messages, tools))
+            reply.output_tokens = talk.tokens(got.chars())
+        yield ('end', got.fill(reply))
+
     def _fail(self, error, text, kind='other'):
         """Записать причину в журнал и вернуть человеческий отказ.
 
@@ -589,6 +645,8 @@ class GLMProvider(BaseProvider):
     name = 'glm'
     key_env = 'GLM_API_KEY'
     BASE_URL = 'https://api.z.ai/api/paas/v4/'
+    #: У этих моделей рассуждение выключается (docs.z.ai, thinking-mode, 27.12.2026).
+    CAN_SKIP_THINKING = ('glm-4.7', 'glm-5.1', 'glm-5.2')
 
     def is_available(self):
         if not self.api_key():
@@ -709,60 +767,19 @@ class GLMProvider(BaseProvider):
                  opened=None):
         """Поток с инструментами. Контракт Z.AI проверен по документации 22.12.2026.
 
-        `tool_choice` бывает только auto, рассуждение не выключается, аргументы инструментов
-        приходят кусками и склеиваются по `index`. В каком куске придёт `usage`, документация
+        `tool_choice` бывает только auto, рассуждение выключается только у `CAN_SKIP_THINKING`
+        (`effort='none'`; у 5.3 и 5.4 такой запрос был бы отказом), аргументы инструментов приходят
+        кусками и склеиваются по `index`. В каком куске придёт `usage`, документация
         не говорит: берём из любого, а если его нет вовсе, оцениваем по длине и помечаем.
         """
-        import openai
-
-        extra = {'thinking': {'type': 'enabled'},
-                 'reasoning_effort': effort if effort in ('low', 'high', 'max') else 'low'}
-        params = {}
+        if effort == 'none' and model.startswith(self.CAN_SKIP_THINKING):
+            extra = {'thinking': {'type': 'disabled'}}
+        else:
+            extra = {'thinking': {'type': 'enabled'},
+                     'reasoning_effort': effort if effort in ('low', 'high', 'max') else 'low'}
         if tools:
             extra['tool_stream'] = True
-            params['tools'] = tools
-        client = _talk_client(openai.OpenAI, self.api_key(), self.BASE_URL)
-        got, usage = talk.Collector(), None
-        try:
-            stream = client.chat.completions.create(
-                model=model, max_tokens=max_tokens, messages=messages, stream=True,
-                extra_body=extra, timeout=timeout, **params)
-            if opened is not None:
-                opened(stream)
-            for n, part in enumerate(stream):
-                if not n:
-                    yield ('first', None)   # поставщик начал отвечать: по этому меряем ожидание
-                usage = getattr(part, 'usage', None) or usage
-                for choice in (getattr(part, 'choices', None) or [])[:1]:
-                    got.finish = getattr(choice, 'finish_reason', None) or got.finish
-                    delta = getattr(choice, 'delta', None)
-                    thought = getattr(delta, 'reasoning_content', None)
-                    if thought:
-                        got.reasoning.append(thought)
-                        yield ('think', None)
-                    for call in getattr(delta, 'tool_calls', None) or []:
-                        fn = getattr(call, 'function', None)
-                        got.call(getattr(call, 'index', 0) or 0, getattr(call, 'id', None),
-                                 getattr(fn, 'name', None), getattr(fn, 'arguments', None))
-                    text = getattr(delta, 'content', None)
-                    if text:
-                        got.text.append(text)
-                        yield ('text', text)
-        except openai.RateLimitError as error:
-            raise self._fail(error, 'Сервис ИИ сейчас перегружен. Попробуй через минуту.', kind='limit')
-        except openai.APIStatusError as error:
-            raise self._fail(error, 'Сервис ИИ вернул ошибку (%s).' % error.status_code,
-                             kind='no_key' if error.status_code in (401, 403) else 'refused')
-        except Exception as error:  # сеть, таймаут, закрытое соединение
-            raise self._fail(error, 'Связь с сервисом ИИ оборвалась.')
-        if got.finish == 'network_error':
-            raise ProviderError('Связь с сервисом ИИ оборвалась.')
-        reply = self._reply_from(_Usage(usage))
-        if usage is None:
-            reply.estimated = True
-            reply.input_tokens = talk.tokens(talk.chars_of(messages, tools))
-            reply.output_tokens = talk.tokens(got.chars())
-        yield ('end', got.fill(reply))
+        yield from self._chat_stream(messages, tools, model, max_tokens, extra, timeout, opened)
 
     def _reply_from(self, response):
         """Разбор ответа: `prompt_tokens_details.cached_tokens` — то же
@@ -811,10 +828,11 @@ class DeepSeekProvider(BaseProvider):
 
     Отдельный класс, а не `GLMProvider` с другим `BASE_URL`, по одной
     твёрдой причине: GLM обязан слать `thinking` и `reasoning_effort`
-    (без них Z.AI отвечает 400 code 1210), а DeepSeek этих полей не
-    принимает. Общий класс означал бы ветвление по адресу внутри — то
-    самое «поставщик знает, кто он», ради устранения которого этот слой и
-    существует.
+    (без них Z.AI отвечает 400 code 1210), а DeepSeek живёт и без них,
+    зато сам рассуждает по умолчанию. Общий класс означал бы ветвление по
+    адресу внутри — то самое «поставщик знает, кто он», ради устранения
+    которого этот слой и существует. Общим остаётся только чтение потока
+    (`BaseProvider._chat_stream`).
 
     ⚠️ СХЕМА ПОЛЯ КЭША У DEEPSEEK СВОЯ: `usage.prompt_cache_hit_tokens`,
     а не `usage.prompt_tokens_details.cached_tokens`, как у OpenAI и Z.AI.
@@ -903,6 +921,26 @@ class DeepSeekProvider(BaseProvider):
             raise self._fail(error, 'Вызов DeepSeek не удался.')
 
         return self._reply_from(response)
+
+    def converse(self, messages, tools, model, max_tokens, effort='low', timeout=None,
+                 opened=None):
+        """Поток с инструментами. Контракт сверен по api-docs.deepseek.com 27.12.2026, вживую — нет.
+
+        `effort='none'` выключает рассуждение. Включённое вместе с инструментами требует вернуть
+        `reasoning_content` ВСЕХ прошлых ответов модели, иначе 400. Прошлые реплики ученику мы
+        храним без рассуждения, поэтому у них поле пустое: примет ли его DeepSeek, документация
+        не говорит, проверить первым живым вызовом со второй репликой.
+        """
+        if effort == 'none':
+            extra = {'thinking': {'type': 'disabled'}}
+        else:
+            extra = {'thinking': {'type': 'enabled'},
+                     'reasoning_effort': effort if effort in ('low', 'high', 'max') else 'low'}
+            if tools:
+                messages = [dict(m, reasoning_content=m.get('reasoning_content') or '')
+                            if m.get('role') == 'assistant' else m for m in messages]
+        yield from self._chat_stream(messages, tools, model, max_tokens, extra, timeout, opened,
+                                     stream_options={'include_usage': True})
 
     def _reply_from(self, response):
         usage = getattr(response, 'usage', None)
@@ -1031,6 +1069,18 @@ class OpenRouterProvider(BaseProvider):
             raise self._fail(error, 'Вызов через OpenRouter не удался.')
 
         return self._reply_from(response)
+
+    def converse(self, messages, tools, model, max_tokens, effort='low', timeout=None,
+                 opened=None):
+        """Поток с инструментами. Контракт сверен по openrouter.ai/docs 27.12.2026, вживую — нет.
+
+        `reasoning_content` в прошлых сообщениях посредник понимает как `reasoning`. Не всякая
+        модель разрешает выключить рассуждение: тогда `effort='none'` вернётся отказом.
+        Деньги считает `core._cost` по `AI_PRICES`; цена посредника лежит в `Reply.cost_usd`.
+        """
+        extra = {'usage': {'include': True},
+                 'reasoning': {'enabled': False} if effort == 'none' else {'effort': effort}}
+        yield from self._chat_stream(messages, tools, model, max_tokens, extra, timeout, opened)
 
     def _reply_from(self, response):
         usage = getattr(response, 'usage', None)
