@@ -279,7 +279,8 @@ class DefinitionTests(_Agent):
                 'id': 'F1', 'title': 'Общие издержки из предельных', 'signals': r'\bTC\b|общ\w* издерж', 'formula': 'TC = ∫MC dQ + FC',
                 'mistake': 'MC·Q', 'source': 'учебник'}, ensure_ascii=False) + '\n', encoding='utf-8')
             with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
-                self.ask('как найти TC, если дано MC?', ['Через площадь.'])
+                self.ask('как найти TC, если MC = 2Q?', ['Через площадь.'])
                 self.assertEqual(self.state()['reference']['found'][0]['formula'], 'TC = ∫MC dQ + FC')
-                self.ask('привет, что ты умеешь?', ['Помогаю с задачами.'])
-                self.assertNotIn('reference', self.state())
+                for text in ('привет, что ты умеешь?', 'подбери задачи на TC'):
+                    self.ask(text, ['Хорошо.'])
+                    self.assertNotIn('reference', self.state())

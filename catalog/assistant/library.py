@@ -81,7 +81,7 @@ def rank(query, kind, limit=LIMIT):
     return [(s, row) for s, _, row in out[:limit] if s >= best * 0.45]
 
 
-def formulas(text, limit=4):
+def formulas(text, limit=3):
     """Формулы справочника, чьи слова прозвучали в тексте. Без совпавшего признака не берём: подсказка
     не по теме хуже, чем никакой."""
     out = []

@@ -860,8 +860,9 @@ class Toolbox:
 
     def reference_ahead(self, deep=False):
         """Определения и формулы справочника по словам вопроса, до первого круга: модель сверяет с ними свой ход.
-        Отдельный вызов search_knowledge ради них стоил целого круга."""
-        if not library.evidence.enabled() or knowledge.named_olympiad(self.text):
+        Отдельный вызов search_knowledge ради них стоил целого круга. Только решение, намёк и проверка: к лору,
+        подбору и разговору лишние строки не добавляем, они стоят денег."""
+        if not (deep or self.hint or '=' in self.text) or not library.evidence.enabled() or knowledge.named_olympiad(self.text):
             return None
         text = self.text
         if deep and self.problem is not None and not self.own:
