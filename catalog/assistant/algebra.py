@@ -1126,13 +1126,21 @@ def _steps(lines, known):
         if row['verdict'] in ('неверно', 'не сходится') and ('%' in line or re.search(r'(?<![\d.,])[1-9]\d{0,2}[.,]\d\d0(?!\d)', line)):
             row = out[-1] = {'line': line, 'verdict': 'не разобрал'}      # «108 + 116 = 224%», «11,000/1,1»: проценты или доли, 11 или 11 000
         if row['verdict'] in ('неверно', 'не сходится'):
-            return {'lines': out, 'first_error': n}
+            return {'lines': out, 'first_error': n, 'later': [n + i for i, x in enumerate(lines[n:], 1) if _wrong_alone(x)]}
         if row['verdict'] == 'переписано':
             # Та же буква с другой формулой: налог сдвинул предложение либо ошибка в раскрытии скобок. Дальше идём с новой.
             known = [x for x in known if x.split('=')[0].strip() != line.split('=')[0].strip()] + [_head(line)]
         elif row['verdict'] == 'новое' or row.pop('keep', False):
             known.append(_head(line))
     return {'lines': out, 'first_error': None}
+
+
+def _wrong_alone(line):
+    """Строка после первой ошибки неверна сама по себе: «120/4 = 40» не зависит от того, что было выше."""
+    try:
+        return '%' not in line and _step(line, [])['verdict'] == 'неверно'
+    except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
+        return False
 
 
 def _defined(name, node, known):

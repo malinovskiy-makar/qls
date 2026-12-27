@@ -213,6 +213,14 @@ class StepsTests(SimpleTestCase):
         got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 40', 'P = 60'], 'P = 100 - Q', 'MC = 20')
         self.assertEqual(got, (['верно', 'новое', 'верно', 'верно'], None, None))
 
+    def test_second_error_is_named_but_not_a_consequence(self):
+        got = algebra.steps(['MR = 100 - Q', '100 - Q = 20', 'Q = 80', '80*20 = 1700'], ['P = 100 - Q', 'MC = 20'])
+        self.assertEqual((got['first_error'], got['later']), (1, [4]))
+        self.assertIn('строке 4', tools.Toolbox._steps_said(got)['later_errors'])
+        got = algebra.steps(['MR = 100 - Q', '100 - Q = 20', 'Q = 80'], ['P = 100 - Q', 'MC = 20'])     # следствия первой ошибки
+        self.assertEqual(got['later'], [])
+        self.assertNotIn('later_errors', tools.Toolbox._steps_said(got))
+
     def test_first_error_stops(self):
         got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 45', 'P = 55'], 'P = 100 - Q', 'MC = 20')
         self.assertEqual(got, (['верно', 'новое', 'не сходится'], 3, 'Q = 40'))
