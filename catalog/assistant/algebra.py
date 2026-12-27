@@ -971,14 +971,16 @@ def _standard(rows):
     demand, defs, twice = [], {}, set()       # twice: одна буква с разными формулами, определять по ней нечего
     for row in rows:
         try:
-            pair = [parse(x) for x in str(row).split('=')]
+            row = re.sub(r'\bQ_?\{?[dD]\}?(?![A-Za-z\d])', 'Q', str(row))
+            pair = [parse(x) for x in row.split('=')]
             if len(pair) != 2:
                 continue
             if pair[0][0] == 'id':
                 twice |= {pair[0][1]} if defs.get(pair[0][1], pair[1]) != pair[1] else set()
                 defs[pair[0][1]] = pair[1]
             if names(pair[0]) | names(pair[1]) == {'P', 'Q'}:
-                demand.append(solve([row], ['P'])['solutions'][0]['P'])
+                curve = solve([row], ['P'])['solutions'][0]['P']
+                demand += [curve] if curve not in demand else []
         except (CalcError, ZeroDivisionError, IndexError, KeyError):
             continue
     out, q = {}, exact(('id', 'Q'))
@@ -987,7 +989,7 @@ def _standard(rows):
         out['MR'] = derivative(out['TR'], 'Q')
     costs = {}
     for name in ('TC', 'MC'):
-        if name in defs and name not in twice and names(defs[name]) <= {'Q'}:
+        if name in defs and name not in twice and names(defs[name]) <= {'Q'} and (name == 'MC' or names(defs[name])):
             try:
                 costs[name] = exact(defs[name])
             except NotExact:
@@ -1147,8 +1149,11 @@ def _defined(name, node, known):
     """Сходится ли формула величины с её определением: True, False (сверить не с чем) или строка «как должно быть»."""
     must, slope = _standard(known)
     got = exact(_slopes(node, {}))
-    if name == 'TC' and slope is not None and _vars(got[0]) <= {'Q'}:
-        if _plus(derivative(got, 'Q'), slope, -1)[0]:
+    if name == 'TC' and slope is not None and _vars(got[0]) == {'Q'}:       # «TC = 2700» это значение, а не формула
+        must_be = derivative(got, 'Q')
+        if _vars(must_be[0]) and not _vars(slope[0]):
+            return False                         # «MC = 70 при Q = 5» тоже значение
+        if _plus(must_be, slope, -1)[0]:
             return 'производная TC по Q должна быть %s, TC это площадь под MC плюс FC' % show(slope)
         return False
     if name == 'P' or name not in must:
@@ -1172,7 +1177,7 @@ _GOES_ON = re.compile(r'(?:(?:руб|шт|ед|чел|млн|тыс|млрд|м�
 
 
 _SCALE = re.compile(r'(?:тыс|млн|млрд|миллион|миллиард)', re.I)
-_ALONE = re.compile(r'\s*\d+(?:[.,]\d+)?\s*[=≈]')
+_ALONE = re.compile(r'\s*\(?\d+(?:[.,]\d+)?\)?\s*[=≈]')
 
 
 def written(text):

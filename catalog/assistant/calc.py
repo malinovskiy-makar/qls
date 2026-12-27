@@ -472,15 +472,16 @@ def facts(text):
 # ─── Арифметика самого помощника ─────────────────────────────────────────
 
 _FORMULA = re.compile(r'\$\$([^$]+)\$\$|\$([^$\n]+)\$')
-#: Единица после счёта: «160·840 = 134,4 тыс. руб.» последнюю часть меняет, судить её нельзя.
-_SCALE = re.compile(r'\s*(?:тыс|млн|млрд|миллион|миллиард|трлн|проц)', re.I)
+#: Единица после счёта: «160·840 = 134,4 тыс. руб.», «0,2·0,5 = 10 процентов». Итог сверяем и как есть, и с множителем.
+_SCALE = re.compile(r'[ \t]*(?:тыс|млн|млрд|миллион|миллиард|трлн|процент)')
+_SCALES = ('/1000', '/1000000', '/1000000000', '*100')
 #: «750{,}000», «10.800»: в чужой записи это и дробь, и тысячи.
 DOTTED = re.compile(r'(?<![\d.,])[1-9]\d{0,2}(?:(?:\.\d{3})+|(?:(?:,|\{,\})\d{3})+)(?![\d.,])')
 
 
 def _tidy(text):
     """Одна запись вместо многих: \\( … \\) как доллары, «15 \\ 300» и «1 279 422» слитно, «\\*», «⁄» и «х» между числами знаками."""
-    text = str(text or '').replace('\\$', ' ').replace('\\*', '*').replace('⁄', '/').replace('\u202f', ' ').replace('\u00a0', ' ')
+    text = re.sub(r'(?<!\\)\\\$', ' ', str(text or '')).replace('\\*', '*').replace('⁄', '/').replace('\u202f', ' ').replace('\u00a0', ' ')
     text = re.sub(r'(?<!\\)\\[()]', '$', re.sub(r'(?<!\\)\\[\[\]]', '$$$$', text)).replace('{,}', ',')
     text = re.sub(r'(?<=\d)\s*(?:\\[,;:! ]|\{\s\}|~)\s*(?=\d{3}(?!\d))', '', text)
     text = re.sub(r'(?<![\d.,])\d{1,4}(?: \d{3})+(?!\d)', lambda m: m.group(0).replace(' ', ''), text)
@@ -507,22 +508,29 @@ def slips(text):
             if i == 0 and (_AFTER_SIGN.search(before) or re.match(r'[+*/]|\\(?:cdot|times)', parts[0]) or (
                     re.search(r'[А-Яа-яЁё]$', before) and _PLAIN.match(parts[0]))):
                 parts = parts[1:]
-            if i == len(steps) - 1 and (_SCALE.match(after) or _MORE.match(after)):
+            last = i == len(steps) - 1
+            if last and _MORE.match(after):
                 parts = parts[:-1]
-            out += _judge(parts)
+            out += _judge(parts, last and _SCALE.match(after))
     return out
 
 
 #: Слева от куска счёт уже идёт: «Ц*», «1000 облигаций * (», «2%*», «200 — ». Жирный шрифт ** сюда не относится.
-_AFTER_SIGN = re.compile(r'(?:[+−–×·∙⋅/^√_]|[\d)%$]\s*[-—]|[\w)%$]\s*(?<!\*)\*)\s*$')
-_MORE = re.compile(r'\s*(?:[+×·∙⋅/^%]|\*(?!\*)\s*[\d(A-Za-zА-Яа-яЁё]|[-−–]\s*[\d(])')
+_AFTER_SIGN = re.compile(r'(?:[+−–×·∙⋅/^√_]|[\d)%$][ \t]*(?:[-—]|:)|[\w)%$][ \t]*(?<!\*)\*)[ \t]*$')
+#: Справа счёт продолжается. «$24*2 = 50$ *Ответ*» это курсив, а не умножение.
+_MORE = re.compile(r'[ \t]*(?:[+×·∙⋅/^%]|[-−–][ \t]*[\d(])|(?:[ \t]*\*[ \t]+|\*)[\d(A-Za-zА-Яа-яЁё]')
 
 
-def _judge(parts):
-    """«10.800» и «750,000» бывают и дробью, и тысячами: ошибка, только если не сходится ни так, ни так."""
+def _judge(parts, scaled=False):
+    """Ошибка, только если не сходится ни одно честное чтение: «10.800» и «750,000» бывают тысячами, « : » бывает
+    двоеточием, а «134,4 тыс.» это 134 400."""
     wrong = _wrong(parts)
-    thousands = [DOTTED.sub(lambda m: re.sub(r'[.,]', '', m.group(0)), p) for p in parts]
-    return wrong if thousands == parts or not wrong or _wrong(thousands) else []
+    if not wrong:
+        return []
+    other = [[DOTTED.sub(lambda m: re.sub(r'[.,]', '', m.group(0)), p) for p in parts], [p.rsplit(' : ', 1)[-1] for p in parts]]
+    if scaled and len(parts) > 1 and len(wrong) == 1:
+        other += [['(%s)%s' % (parts[-2], x), parts[-1]] for x in _SCALES if wrong[0][:2] == (parts[-2], parts[-1])]
+    return wrong if all(x == parts or _wrong(x) for x in other) else []
 
 
 def _wrong(parts):
@@ -540,14 +548,15 @@ def _wrong(parts):
 
 
 def _blur(written, value):
-    """На сколько могли увести округлённые числа внутри счёта: «2,333/(−0,747)». Дроби с одним знаком считаем точными."""
+    """На сколько могли увести округлённые числа внутри счёта: «2,333/(−0,747)». Ставку 0,13 и множитель 1,05
+    считаем точными, приближёнными только 1/3, 1/6 и дроби от трёх знаков, и не больше двух процентов итога."""
     written, out = _norm(written), Fraction(0)
-    for m in re.finditer(r'\d+[.,](\d{2,})', written):
+    for m in re.finditer(r'\d+[.,](\d{3,}|[36]3|[16]7|66|83)(?!\d)', written):
         near = Fraction(m.group(0).replace(',', '.')) + Fraction(1, 2 * 10 ** len(m.group(1)))
         moved = _try('%s(%d/%d)%s' % (written[:m.start()], near.numerator, near.denominator, written[m.end():]))
         moved = moved and _const(moved)
         out += abs(moved - value) if moved is not None else 0
-    return out * Fraction(51, 50)
+    return min(out * Fraction(51, 50), abs(value) / 50)
 
 
 _COUNT = r'[-−]?[(\d][\d ()+\-−–*×·∙⋅/.,]*'
@@ -560,18 +569,19 @@ def plain_slips(text):
     («15 000 × 2 = 30 тыс.») не судим."""
     text, out = _FORMULA.sub('$', _tidy(text)), []
     for m in _CHAIN.finditer(text):
-        before, after = text[:m.start()], text[m.end():]
-        parts = [p.strip(' .,:*').replace('–', '-') for p in m.group(0).split('=')]
+        said = m.group(0).rstrip(' .,:')
+        before, after = text[:m.start()], text[m.start() + len(said):]
+        parts = [p.strip(' .,:*').replace('–', '-') for p in said.split('=')]
         # Крайняя часть приклеена к букве или знаку: она обрывок, а середина цепочки цела.
-        if re.search(r'(?:[A-Za-z\d)+\-−–×·∙/^√_,.%$]\s*|[А-Яа-яЁё])$', before.rstrip(' *') if before.endswith('**') else before) or _AFTER_SIGN.search(before):
+        if re.search(r'(?:[A-Za-z\d)+\-−–×·∙/^√%$][ \t]*|[А-Яа-яЁё.,_])$', before.rstrip(' *') if before.endswith('**') else before) or _AFTER_SIGN.search(before):
             parts = parts[1:]
-        if re.match(r'\s*[A-Za-z\d(^%√²³$]', after.lstrip(' *')) or _SCALE.match(after) or _MORE.match(after):
+        if re.match(r'[ \t*]*[A-Za-z\d(^%√²³$]', after) or _MORE.match(after):
             parts = parts[:-1]
         # Одно число в начале это номер или аргумент: «Прибыль фирмы 1 = 50·20 − 400», «Q(9) = 40 − 36», «2025 = 0,3 + 0,4».
         if parts and re.fullmatch(r'[-−(]*\d+(?:[.,]\d+)?\)*', parts[0]):
             parts = parts[1:]
         if any(re.search(r'\d\s*[+\-−–*×·∙⋅/]', p) for p in parts) and not any(re.search(r'\d\s+\d|,\s', p) for p in parts):
-            out += _judge(parts)
+            out += _judge(parts, _SCALE.match(after))
     return out
 
 
