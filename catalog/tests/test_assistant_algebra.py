@@ -27,6 +27,12 @@ class AlgebraTests(SimpleTestCase):
         got = solved(['P = a - bQ', 'MR = a - 2bQ', 'MC = c', 'MR = MC'], 'Q', 'P')[0]
         self.assertEqual((got['Q'], got['P']), ('(a - c)/(2*b)', '0,5*a + 0,5*c'))
 
+    def test_quantity_may_be_a_word(self):
+        rows = ['P = a - bQ', 'MR = a - 2bQ', 'MC = c', 'MR = MC', 'profit = PQ - cQ', 'Q_total = 2Q']
+        got = solved(rows, 'Q', 'P', 'profit', 'Q_total')[0]
+        self.assertEqual(got['profit'], solved(['x = (a - c)^2/(4b)'], 'x')[0]['x'])
+        self.assertEqual(got['Q_total'], '(a - c)/b')
+
     def test_two_roots_and_no_roots(self):
         self.assertEqual(solved(['x + y = 10', 'x*y = 21']), [{'x': '7', 'y': '3'}, {'x': '3', 'y': '7'}])
         self.assertEqual(solved(['x*y = 0', 'x + y = 5']), [{'x': '5', 'y': '0'}, {'x': '0', 'y': '5'}])
@@ -126,6 +132,10 @@ class ToolTests(_Agent):
         out = self.count(expression='P*Q', given=['Q = 100 - P', 'Q = P - 20'])
         self.assertEqual(out['solutions'][0]['Ans'], '2400')
 
+    def test_names_instead_of_expression(self):
+        out = self.count(find='solve', expression='Q, P', given=['Q = 100 - P', 'Q = P - 20'])
+        self.assertEqual(out['solutions'], [{'P': '60', 'Q': '40'}])
+
     def test_wrong_sum_is_not_shown(self):
         events = self.ask('посчитай выручку', ['Цена 30. Выручка: $30 \\cdot 40 = 1300$. Это всё.'],
                           ['Выручка: $30 \\cdot 40 = 1200$.'])
@@ -147,6 +157,14 @@ class ToolTests(_Agent):
         self.assertIn('Приравняй MR к 20', out['reply'])
         out = self.done(self.ask('Реши: монополист, P = 120 - Q, MC = 20', [model], ['Выпуск 50.']))
         self.assertIn('50', out['reply'])
+
+    def test_check_without_the_solution_keeps_the_answer(self):
+        model = call('calculate', find='solve', expression='100 - P = P - 20', unknowns=['P'])
+        out = self.done(self.ask('Спрос Qd = 100 - P, предложение Qs = P - 20. Я получил P = 50. Проверь мой ход, '
+                                 'решение целиком не показывай.', [model], ['Верная цена 60, а не 50.'],
+                                 ['При цене 50 предложение равно 30, а спрос 50.']))
+        self.assertNotIn('60', out['reply'])
+        self.assertIn('30', out['reply'])
 
     def test_students_sums_are_checked_before_the_model(self):
         self.ask('проверь: Q = 40, 120/4 = 40, TC(0) = 36', ['Смотри вторую запись.'])

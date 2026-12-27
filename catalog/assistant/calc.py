@@ -28,7 +28,7 @@ FUNCS = {'max', 'min', 'ln', 'log', 'exp', 'abs', 'sin', 'cos'}
 _NORM = str.maketrans({'−': '-', '–': '-', '—': '-', '×': '*', '·': '*', '⋅': '*', '∙': '*',
                        '÷': '/', ':': '/', '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
                        '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9', '²': '^2', '³': '^3'})
-_TOKEN = re.compile(r'\s*(?:(?P<num>\d+(?:[.,]\d+)?)|(?P<id>[A-Za-z](?:_?[A-Za-z0-9]){0,3})|'
+_TOKEN = re.compile(r'\s*(?:(?P<num>\d+(?:[.,]\d+)?)|(?P<id>[A-Za-z](?:_?[A-Za-z0-9]){0,13})|'
                     r'(?P<op>[-+*/^()%√;]))')
 
 
@@ -54,6 +54,10 @@ def _norm(text):
     return text.strip()
 
 
+#: Величина словом: profit, revenue, Q_total. Только в точном счёте (funcs=True).
+WORD = re.compile(r'[A-Za-z][a-z]{3,11}\d?|[A-Za-z]{1,3}\d?_[A-Za-z\d]{1,10}')
+
+
 def _check(value):
     if abs(value.numerator) > MAX_ABS * value.denominator or value.denominator > MAX_ABS:
         raise CalcError('Число вне границ.')
@@ -77,7 +81,7 @@ def _tokens(text, funcs=False, limit=MAX_LEN):
             if funcs and name.lower() in REAL_FUNCS:
                 out.append(('fn', name.lower()))
                 continue
-            if name.lower() in FUNCS or len(name.replace('_', '')) > 3:
+            if name.lower() in FUNCS or len(name.replace('_', '')) > 3 and not (funcs and WORD.fullmatch(name)):
                 raise CalcError('Функции и слова не считаю.')
             out.append(('id', name))
         else:

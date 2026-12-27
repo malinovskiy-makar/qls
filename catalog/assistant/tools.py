@@ -247,6 +247,8 @@ class Toolbox:
         self.solve_asked = full_asked(text, explicit)
         self.mode = mode
         self.hint, self._counted = hint_asked(text, explicit), set()
+        # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
+        self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
         self.asked = asked                       # прошлая реплика уже была вопросом
         # Ученик решает по своему условию: эталон карточки к нему не относится.
         self.own = own
@@ -528,10 +530,10 @@ class Toolbox:
             raise Denied('Напиши, что посчитать, в expression или given.')
         try:
             out = getattr(self, '_count_' + find)(text, given, a)
-            if self.hint:
+            if self.hint or (self.keep_answer and find in ('solve', 'max', 'min')):
                 # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
                 self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given))
-                out['closed'] = 'Ученик просил только намёк: этих чисел не называй.'
+                out['closed'] = 'Ученик просил решение не показывать: этих чисел не называй.'
             return out
         except (calc.CalcError, ZeroDivisionError, OverflowError, RecursionError) as exc:
             raise Denied(str(exc) if isinstance(exc, calc.CalcError) else 'Так посчитать не выходит: упрости запись.')
@@ -550,6 +552,9 @@ class Toolbox:
             return {'value': calc.fmt(algebra.number(node, {})), 'note': 'Приближённо.'}
 
     def _count_solve(self, text, given, a):
+        if given and re.fullmatch(r'[A-Za-z]\w*(?:\s*[,;]\s*[A-Za-z]\w*)*', text):
+            # Вместо уравнения названы искомые: «Q, P, profit».
+            a, text = dict(a, unknowns=a.get('unknowns') or re.findall(r'\w+', text)), ''
         rows = given + [x for x in text.split(';') if x.strip()]
         rows = [x if '=' in x else x + ' = 0' for x in rows]
         try:

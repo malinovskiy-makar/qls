@@ -15,7 +15,7 @@ import math
 import re
 from fractions import Fraction
 
-from .calc import REAL_FUNCS, CalcError, _norm, _Parser, _sqrt, _tokens, fmt
+from .calc import REAL_FUNCS, WORD, CalcError, _norm, _Parser, _sqrt, _tokens, fmt
 
 MAX_EQUATIONS = 12
 MAX_TERMS = 300
@@ -35,7 +35,7 @@ _SLOPE_LONG = re.compile(r'\bd\s*(\((?:[^()]|\([^()]*\))*\))\s*/\s*d\s?([A-Za-z]
 
 
 #: «TC(Q)» и «P(5)»: функция от буквы или числа, а не умножение.
-_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,3}\d?|[A-Za-z]_[A-Za-z\d])\(\s*([A-Za-z]\d?|-?\d+(?:[.,]\d+)?)\s*\)')
+_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,12}\d?|[A-Za-z]_[A-Za-z\d])\(\s*([A-Za-z]\d?|-?\d+(?:[.,]\d+)?)\s*\)')
 
 
 def _value_of_function(m):
@@ -64,7 +64,7 @@ def parse(text):
 
 def _letters(name):
     """«bQ» → b·Q, «PQ» → P·Q; «MC», «Qd», «q1», «P_a» остаются одним именем."""
-    if name in _NAMES or len(name) == 1 or '_' in name or re.fullmatch(r'[A-Za-z]\d+', name):
+    if name in _NAMES or len(name) == 1 or '_' in name or WORD.fullmatch(name) or re.fullmatch(r'[A-Za-z]\d+', name):
         return [name]
     if name.rstrip('0123456789') in _NAMES or re.fullmatch(r'[A-Z][a-z]\d?|[pq][a-or-z]', name):
         return [name]
