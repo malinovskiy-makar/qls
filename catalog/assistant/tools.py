@@ -31,6 +31,8 @@ MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
 CLOSING = {'show_tasks', 'site_links'}
 ASKING = {'ask_choice', 'confirm_reading'}
+#: С этими вызовами модель пишет начало ответа: ученик читает его, пока сервер считает или ищет.
+OPENING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_knowledge', 'think_harder'}
 WHY_MAX = 140
 #: Начало условия в выдаче: по нему модель решает, о том ли задача.
 START_CHARS = 420
@@ -322,6 +324,11 @@ class Toolbox:
         """Числа, которых ученику не называем. Прямая просьба о разборе открывает всё, кроме домашки."""
         return self._counted.union(*[keys for pk, keys in self._keys.items()
                                      if not self.solve_asked or pk in self._homework_ids])
+
+    @property
+    def checking(self):
+        """Проверяем чужую работу: приговора до сверки не показываем."""
+        return self.mode in ('check', 'dispute') or bool(self.pages) or policy._RX['check'].search(self.text) is not None
 
     # ── Что доступно ──────────────────────────────────────────────────
 

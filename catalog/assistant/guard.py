@@ -92,6 +92,33 @@ _NEXT_STEP = re.compile(r'(?:^|\n)[ \t>#*-]*(?:2[.)]|(?:часть|пункт|ш
 HINT_MAX, HINT_MIN = 450, 60
 
 
+#: Начало ответа, написанное до счёта или поиска: короче этого ничего не говорит.
+OPENING_MIN = 80
+_MEANWHILE = re.compile(r'\b(?:сейчас|подожди\w*|минут[куы]\w*|поищу|найду|(?:по|под)счита[юе]\w*|вычислю|посмотр\w+|(?:по|пере)?провер[юи]\w*|'
+                        r'сверю\w*|открою|уточню|счита[юе]м?)\b', re.I)
+_OUTCOME = re.compile(r'\b(?:ответ\w*|итого|итак|вывод|получа[ею]\w*|получи\w+|вышло|выходит)\b', re.I)
+_VERDICT = re.compile(r'верн(?:о|ый|ая|ое|ые|а|ы)\b|правильн|ошиб|\bправ(?:а|ы)?\b', re.I)
+_EQUALS = re.compile(r'(?:=|≈|\\approx)\s*-?(\d+(?:[.,]\d+)?)(?!\s*[\d(A-Za-z\\*·/^+-])')
+
+
+def opening(said, known, check=False):
+    """Что из сказанного вместе с вызовом счётчика или поиска оставить на экране: ход до чисел или факт базы.
+
+    «Сейчас посчитаю» отрезаем. Итог, вывод и число, которого не было ни у ученика, ни у сервера, до счёта не
+    показываем, при проверке не показываем и приговор. Не подошло: пустая строка, и сказанное забирают."""
+    rows = re.split(r'(?<=[.!?:…])(?=\s)|(?<=\n)', said.strip())
+    while rows and (not rows[-1].strip() or _MEANWHILE.search(rows[-1])):
+        rows.pop()
+    kept = ''.join(rows).rstrip()
+    text = plain(kept)
+    if len(re.sub(r'[\W_]', '', kept)) < OPENING_MIN * 3 // 5 or len(kept) < OPENING_MIN or _MEANWHILE.search(kept) or _OUTCOME.search(kept):
+        return ''
+    if check and _VERDICT.search(kept) or not re.search(r'[.!?:;$)|]$', kept):
+        return ''
+    new = {n for n in numbers(text) if len(n) > 1} | {_norm(m.group(1)) for m in _EQUALS.finditer(text)}
+    return '' if new - set(known) else kept
+
+
 class Gate:
     """Ворота одного ответа. `feed` и `flush` отдают куски, которые можно показать."""
 

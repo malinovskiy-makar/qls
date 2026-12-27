@@ -12,7 +12,7 @@ from unittest import mock
 
 from django.test import TestCase, override_settings
 
-from catalog.assistant import guard, knowledge, tools, web
+from catalog.assistant import guard, knowledge, prompts, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
 from problems.ai import providers
 from problems.models import AiUsageLog, AssistantReservation
@@ -37,6 +37,42 @@ class _Staff(_Agent):
         super().setUp()
         self.user.is_staff = True
         self.user.save()
+
+
+class OpeningTests(_Agent):
+    """Начало ответа видно, пока сервер считает: служебный круг стоит около 5 секунд (разбор 150 ответов 27.12.2026)."""
+
+    TASK = 'Реши полностью: монополист, P = 100 - Q, MC = 20.'
+    START = 'Это монополия: фирма выбирает выпуск, при котором $MR = MC$. Из спроса $P = 100 - Q$ находим $MR = 100 - 2Q$.'
+
+    def play(self, text, start, last='Выпуск равен 40, цена 60.', tool=None):
+        events = self.ask(text, [start, tool or call('calculate', given=['100 - 2Q = 20'], find='solve')], [last])
+        return events, self.done(events)['reply']
+
+    def test_opening_stays_and_the_answer_continues(self):
+        events, reply = self.play(self.TASK, self.START)
+        self.assertEqual(reply, self.START + '\n\nВыпуск равен 40, цена 60.')
+        self.assertNotIn('retract', [n for n, _ in events])
+        self.assertEqual(self.rounds[-1][0][-1]['content'], prompts.AGENT_OPENED)
+
+    def test_promise_at_the_end_is_cut(self):
+        events, reply = self.play(self.TASK, self.START + ' Сейчас посчитаю.')
+        self.assertEqual(reply, self.START + '\n\nВыпуск равен 40, цена 60.')
+        self.assertIn(('retract', {'text': self.START}), events)
+
+    def test_what_is_not_an_opening(self):
+        for start in ('Сейчас посчитаю.', self.START + ' Ответ: выпуск равен 40.', self.START + ' Тогда $Q = 40$.', self.START + ' Прибыль равна 1600.'):
+            self.assertEqual(self.play(self.TASK, start)[1], 'Выпуск равен 40, цена 60.', start)
+            self.assertNotEqual(self.rounds[-1][0][-1]['content'], prompts.AGENT_OPENED)
+
+    def test_check_gives_no_verdict_before_the_sums(self):
+        work = 'Проверь: P = 100 - Q, MC = 20. MR = 100 - Q, Q = 80.'
+        said = 'Сверяю две вещи: формулу предельной выручки из твоего спроса и то, при каком выпуске она равна предельным издержкам.'
+        self.assertTrue(self.play(work, said, 'Ошибка в MR.')[1].startswith(said))
+        self.assertEqual(self.play(work, said + ' Формула неверна.', 'Ошибка в MR.')[1], 'Ошибка в MR.')
+
+    def test_hint_has_no_opening(self):
+        self.assertNotIn('монополия', self.play('Дай намёк: монополист, P = 100 - Q, MC = 20.', self.START, 'Начни с выручки.')[1])
 
 
 class SearchTogetherTests(_Staff):

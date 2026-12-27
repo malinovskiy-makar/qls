@@ -378,9 +378,15 @@ class Turn:
                     break
                 names, said = {c['name'] for c in got.tool_calls}, self.reply[mark:].strip()
                 closing = names <= tools.CLOSING
+                opened = ''
                 if said and not closing and not (names & tools.ASKING and len(said) >= SAID_MIN):
-                    yield self._retract(mark)   # «сейчас поищу» это не ответ
+                    if names <= tools.OPENING and not box.hint:
+                        opened = guard.opening(said, self.gate.known | self.told - box.secret, check=box.checking)
+                    if opened != said:
+                        yield self._retract(mark, opened)   # «сейчас поищу» это не ответ
                 yield from self._use_tools(messages, got)
+                if opened:
+                    messages.append({'role': 'user', 'content': prompts.AGENT_OPENED})
                 if box.choices or box.reading:
                     break
                 if closing and not said and box.tasks and box.intro:
@@ -484,6 +490,7 @@ class Turn:
         return self._sent('delta', {'text': part})
 
     gate_continues = False
+    told = frozenset()
 
     def _introduce(self, text):
         """Слова к подборке из самого вызова: ради них не нужен ещё один круг. Проверка та же, что у текста."""
@@ -495,9 +502,10 @@ class Turn:
             self.gate.bad = self.gate._buf = ''    # не прошли: модель скажет сама следующим кругом
             yield self._retract(mark)
 
-    def _retract(self, mark):
-        """Забрать показанное с места `mark`: экран перерисует ответ из `text`."""
-        self.reply = self.gate.shown = self.reply[:mark]
+    def _retract(self, mark, keep=''):
+        """Забрать показанное с места `mark`, кроме `keep`: экран перерисует ответ из `text`."""
+        gap = self.reply[mark:len(self.reply) - len(self.reply[mark:].lstrip())] if keep else ''
+        self.reply = self.gate.shown = self.reply[:mark] + gap + keep
         self.gate.cited = {n for n in self.gate.cited if '[%d]' % n in self.reply}
         return self._sent('retract', {'text': self.reply})
 
@@ -742,6 +750,7 @@ class Turn:
                                       for p in old]
         words = 'Состояние сервера (не слова ученика):\n%s\n\nУченик пишет:\n%s' % (
             json.dumps(state, ensure_ascii=False), self.text)
+        self.told = guard.numbers(words)         # числа условия, фактов и карточек: в начале ответа они не выдумка
         last = [{'type': 'text', 'text': words}] + files.parts(box.pages) if box.pages else words
         return ([{'role': 'system', 'content': prompts.AGENT}]
                 + [{'role': role, 'content': text} for role, text in past]
