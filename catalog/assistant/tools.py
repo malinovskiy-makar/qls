@@ -739,7 +739,7 @@ class Toolbox:
 
     @staticmethod
     def _steps_said(got):
-        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], ('. Должно быть: ' if x['verdict'] == 'неверно' else
+        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], {'верно': 'счёт верен'}.get(x['verdict'], x['verdict']), ('. Должно быть: ' if x['verdict'] == 'неверно' else
                                                                        '. Из прежних строк: ') + x['must'] if x.get('must')
                                            else ', ' + x['rule'] if x.get('rule') else ', раньше было ' + x['was'] if x.get('was') else '')
                          for n, x in enumerate(got['lines'], 1)], 'first_error': got['first_error']}
@@ -754,6 +754,8 @@ class Toolbox:
             out['unread_means'] = 'Сервер не понял запись, это не ошибка ученика: проверь сам.'
         if got['first_error']:
             out['note'] = 'Дальше этой строки не проверено.'
+            if got.get('later'):
+                out['later_errors'] = 'Отдельная ошибка в счёте есть и в строке %s: скажи о ней одной фразой.' % ', '.join(map(str, got['later'][:3]))
             if got['lines'][-1]['verdict'] == 'не сходится':
                 out['note'] += (' Ошибка это или уже другой случай, пункт, фирма, период с той же буквой? Реши по словам ученика: '
                                 'ошибку назови, другой случай проверь отдельным вызовом, замечания из него не делай.')
@@ -970,13 +972,11 @@ class Toolbox:
     @staticmethod
     def formulas_ahead(text):
         """Формулы MR, MC, TR, TC, AC из слов ученика против остальных его же строк: «Q = 60 - 2P, MR = 60 - 4Q»."""
-        gate = guard.Gate()
-        gate.learn(text)                # налог, второй период, две фирмы: формулы меняются законно, молчим
-        out = []
+        rows, out = guard.Gate.before_shift(text), []       # после налога или второй фирмы формулы меняются законно, молчим
         try:
             with algebra.budget(0.5):
-                for i, row in enumerate(gate.rows):
-                    wrong = algebra.misfit(row, gate.rows[:i] + gate.rows[i + 1:])
+                for i, row in enumerate(rows):
+                    wrong = algebra.misfit(row, rows[:i] + rows[i + 1:])
                     if wrong:
                         out.append('сервер проверил: формула «%s» спорит с определением: %s' % wrong)
         except calc.CalcError:

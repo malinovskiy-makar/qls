@@ -59,6 +59,8 @@ def _named(text):
     """Имена величин так, как их пишут в решениях: P^*, Q^d, Q_{1}, \\pi, К."""
     text = re.sub(r'\\(?:mathrm|text|operatorname)\{([A-Za-z]+)\}', r'\1', text)
     text = re.sub(r'_\{([A-Za-z\d]{1,8})\}', r'_\1', text)
+    if re.search(r'[A-Za-z\d]\^\{?0\}?(?![\d.,])', text):
+        raise CalcError('U^0 это нулевая степень или номер набора? Обозначь набор иначе.')
     text = re.sub(r'(?<=[A-Za-z\d])\^\{?\*\}?(?!\s*[\d(A-Za-z])', '', text)      # P^*: равновесная цена
     text = re.sub(r'\b([QqPp])\^\{?([dsDS])\}?(?![A-Za-z\d])', lambda m: m.group(1) + m.group(2).lower(), text)
     return re.sub(r'(?<![А-Яа-яЁё])[АВСЕКМНОРТХаеорсху](?![А-Яа-яЁё])', lambda m: m.group(0).translate(_TWINS), text)
@@ -969,14 +971,16 @@ def _standard(rows):
     demand, defs, twice = [], {}, set()       # twice: одна буква с разными формулами, определять по ней нечего
     for row in rows:
         try:
-            pair = [parse(x) for x in str(row).split('=')]
+            row = re.sub(r'\bQ_?\{?[dD]\}?(?![A-Za-z\d])', 'Q', str(row))
+            pair = [parse(x) for x in row.split('=')]
             if len(pair) != 2:
                 continue
             if pair[0][0] == 'id':
                 twice |= {pair[0][1]} if defs.get(pair[0][1], pair[1]) != pair[1] else set()
                 defs[pair[0][1]] = pair[1]
             if names(pair[0]) | names(pair[1]) == {'P', 'Q'}:
-                demand.append(solve([row], ['P'])['solutions'][0]['P'])
+                curve = solve([row], ['P'])['solutions'][0]['P']
+                demand += [curve] if curve not in demand else []
         except (CalcError, ZeroDivisionError, IndexError, KeyError):
             continue
     out, q = {}, exact(('id', 'Q'))
@@ -985,7 +989,7 @@ def _standard(rows):
         out['MR'] = derivative(out['TR'], 'Q')
     costs = {}
     for name in ('TC', 'MC'):
-        if name in defs and name not in twice and names(defs[name]) <= {'Q'}:
+        if name in defs and name not in twice and names(defs[name]) <= {'Q'} and (name == 'MC' or names(defs[name])):
             try:
                 costs[name] = exact(defs[name])
             except NotExact:
@@ -1005,9 +1009,9 @@ def split_lines(lines):
     out = []
     for line in lines:
         for part in _ARROW.split(_digits(str(line))):
-            for row in re.split(r'[,;.]\s+(?=[^,;=]{1,30}=)', part.replace('\\ ', ' ')):
-                row = re.sub(r'^\(?\d{1,2}[):.]\s+(?=\D)', '', row.strip(' .,;$'))      # «2) Q = 20»
-                row = re.sub(r':\s*(?:верно|неверно|новое|переписано|не сходится|не разобрал)\b.*$', '', row)   # наш же ответ вернули как строку
+            for row in re.split(r'[,;.]\s+(?=[^,;=]{1,30}=)|:\s+(?=[A-Za-z\\][^=]{0,30}=)', part.replace('\\ ', ' ')):
+                row = re.sub(r'^(?:\(\d{1,2}[).]\s+(?=[A-Za-z\\])|\d{1,2}\)\s+|\d{1,2}[:.]\s+(?=\D))', '', row.strip(' .,;$'))   # «2) Q = 20», «4) 100 - 2Q = 20»
+                row = re.sub(r':\s*(?:счёт верен|верно|неверно|новое|переписано|не сходится|не разобрал)\b.*$', '', row)   # наш же ответ вернули как строку
                 if '=' in row or _ABOUT.search(row):
                     out.append(row)
     return out[:MAX_STEPS]
@@ -1121,10 +1125,10 @@ def _steps(lines, known):
             row.update(_step(line, known))
         except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
             row['verdict'] = 'не разобрал'
-        if row['verdict'] in ('неверно', 'не сходится') and '%' in line:
-            row = out[-1] = {'line': line, 'verdict': 'не разобрал'}      # «108 + 116 = 224%»: проценты или доли, не ясно
+        if row['verdict'] in ('неверно', 'не сходится') and ('%' in line or re.search(r'(?<![\d.,])[1-9]\d{0,2}[.,]\d\d0(?!\d)', line)):
+            row = out[-1] = {'line': line, 'verdict': 'не разобрал'}      # «108 + 116 = 224%», «11,000/1,1»: проценты или доли, 11 или 11 000
         if row['verdict'] in ('неверно', 'не сходится'):
-            return {'lines': out, 'first_error': n}
+            return {'lines': out, 'first_error': n, 'later': [n + i for i, x in enumerate(lines[n:], 1) if _wrong_alone(x)]}
         if row['verdict'] == 'переписано':
             # Та же буква с другой формулой: налог сдвинул предложение либо ошибка в раскрытии скобок. Дальше идём с новой.
             known = [x for x in known if x.split('=')[0].strip() != line.split('=')[0].strip()] + [_head(line)]
@@ -1133,12 +1137,23 @@ def _steps(lines, known):
     return {'lines': out, 'first_error': None}
 
 
+def _wrong_alone(line):
+    """Строка после первой ошибки неверна сама по себе: «120/4 = 40» не зависит от того, что было выше."""
+    try:
+        return '%' not in line and _step(line, [])['verdict'] == 'неверно'
+    except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
+        return False
+
+
 def _defined(name, node, known):
     """Сходится ли формула величины с её определением: True, False (сверить не с чем) или строка «как должно быть»."""
     must, slope = _standard(known)
     got = exact(_slopes(node, {}))
-    if name == 'TC' and slope is not None and _vars(got[0]) <= {'Q'}:
-        if _plus(derivative(got, 'Q'), slope, -1)[0]:
+    if name == 'TC' and slope is not None and _vars(got[0]) == {'Q'}:       # «TC = 2700» это значение, а не формула
+        must_be = derivative(got, 'Q')
+        if _vars(must_be[0]) and not _vars(slope[0]):
+            return False                         # «MC = 70 при Q = 5» тоже значение
+        if _plus(must_be, slope, -1)[0]:
             return 'производная TC по Q должна быть %s, TC это площадь под MC плюс FC' % show(slope)
         return False
     if name == 'P' or name not in must:
@@ -1162,7 +1177,7 @@ _GOES_ON = re.compile(r'(?:(?:руб|шт|ед|чел|млн|тыс|млрд|м�
 
 
 _SCALE = re.compile(r'(?:тыс|млн|млрд|миллион|миллиард)', re.I)
-_ALONE = re.compile(r'\s*\d+(?:[.,]\d+)?\s*[=≈]')
+_ALONE = re.compile(r'\s*\(?\d+(?:[.,]\d+)?\)?\s*[=≈]')
 
 
 def written(text):
@@ -1171,11 +1186,13 @@ def written(text):
     rows = []
     for m in _FORMULA.finditer(text):
         row, before = m.group(0), text[:m.start()].rstrip(' \t')
-        if before.endswith(('-', '−')):
+        if before.endswith(('-', '−')) and len(before) < m.start():
+            pass                                 # «- 10*3000 = 30000»: тире или пункт списка, а не минус
+        elif before.endswith(('-', '−')):
             if before[:-1].rstrip(' \t')[-1:] not in ('', '\n', ',', ';', ':', '.', '⇒', '→', '>'):
                 continue
             row = '-' + row
-        elif before.endswith(tuple('+*/×·^≈=%)]')):
+        elif before.endswith(tuple('+*/×·∙^≈=%)]_{}')):
             continue
         if _GOES_ON.match(text, m.end()) or _SCALE.match(text, m.end()):
             row = row[:max(row.rfind('='), row.rfind('≈'))]
@@ -1210,7 +1227,10 @@ def misfit(piece, known):
 def _quoted(name, right, known):
     """Есть ли у ученика строка «name = right»."""
     for row in known:
-        sides = [parse(x) for x in row.split('=')]
+        try:
+            sides = [parse(x) for x in row.split('=')]
+        except CalcError:
+            continue                             # одна непонятная строка условия не выключает сверку остальных
         if any(a == ('id', name) and same(b, right) for a, b in zip(sides, sides[1:])):
             return True
     return False
