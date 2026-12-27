@@ -16,7 +16,7 @@
 """
 import re
 
-from . import calc
+from . import algebra, calc
 
 #: Знаки, после которых кусок можно отдавать: конец строки или предложения.
 _EDGE = re.compile(r'\n+|(?<=[.!?…])\s+')
@@ -83,6 +83,9 @@ def keys_of(problem):
     return out
 
 
+_SHIFTS = re.compile(r'налог|субсид|пошлин|квот|\bесли\b|случа[йея]|втор\w+|кажд\w+|друг\w+|нов\w+|теперь|стал\w*|\b[бв]\)', re.I)
+
+
 class Gate:
     """Ворота одного ответа. `feed` и `flush` отдают куски, которые можно показать."""
 
@@ -98,12 +101,17 @@ class Gate:
         self.sums, self.detail = True, ''        # арифметику проверяем до первой повторной попытки
         # Равенства, которые написал ученик: повторить их, даже неверные, помощник вправе.
         self.quoted = {self._sum(pair) for parts in calc._chains(known.replace('$', ' ')) for pair in zip(parts, parts[1:])}
+        self.rows = []                           # равенства условия: с ними сверяем формулы ответа
         self.shown = ''
         self._buf = ''
 
     def allow(self, text):
         """Текст, который ученик написал или увидел: его числа раскрытием не считаются."""
         self.known |= numbers(text)
+
+    def learn(self, text):
+        """Условие задачи: спрос, издержки. Два случая или налог в тексте: формулы законно меняются, не сверяем."""
+        self.rows = [] if _SHIFTS.search(text) else algebra.written(text)[:12]
 
     def feed(self, text):
         self._buf += text
@@ -163,6 +171,11 @@ class Gate:
             wrong = [x for x in calc.slips(plain(piece)) if self._sum(x) not in self.quoted]
             if wrong:
                 self.detail = '; '.join('%s это %s, а не %s' % (left, real, said) for left, said, real in wrong[:3])
+                return 'math'
+        if self.sums and self.rows and '=' in piece and not _ABOUT_ERROR.search(piece):
+            wrong = algebra.misfit(piece, self.rows)
+            if wrong:
+                self.detail = 'формула «%s» спорит с определением: %s' % wrong
                 return 'math'
         if not self.closed:
             return ''

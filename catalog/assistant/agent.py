@@ -403,6 +403,7 @@ class Turn:
         self.gate.keys = self.box.secret
         for text in self.box.known:
             self.gate.allow(text)
+        self.gate.learn('\n'.join([self.text, self.row.quote or '', self.reading or ''] + list(self.box.known)))
         got, settled, fresh = None, True, True
         # Секунды круга для разбора скорости: первый байт, конец рассуждения, первый текст, весь круг. Слов здесь нет.
         began, cell = time.monotonic(), {}
@@ -659,6 +660,10 @@ class Turn:
             steps = box.steps_ahead()
             if steps:
                 state['student_steps'] = steps
+        reference = box.reference_ahead(deep)
+        if reference:
+            state['reference'] = {'use': 'Справочник по учебникам: до ответа сверь с ним свои формулы и ход ученика.',
+                                  'found': reference}
         if self.problem is not None:
             # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
             # Иначе модель сама возьмёт его через get_task, и на посторонний вопрос оно не уходит.

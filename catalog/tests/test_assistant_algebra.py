@@ -247,3 +247,39 @@ class ToolTests(_Agent):
 
     def test_fraction_kept(self):
         self.assertEqual(algebra.value_of(algebra.exact(algebra.parse('1/3 + 1/6'))), Fraction(1, 2))
+
+
+class DefinitionTests(_Agent):
+    """Формулы ответа сверяются с определениями, справочник приходит до первого круга."""
+
+    def test_wrong_cost_formula_is_not_shown(self):
+        out = self.done(self.ask('P = 100 - Q, MC = 2Q, фирма одна. Чему равны издержки?',
+                                 ['Предельные издержки растут. Издержки: $TC = 2Q \\cdot Q$. Дальше прибыль.'], ['Издержки: $TC = Q^2$.']))
+        self.assertNotIn('2Q \\cdot Q', out['reply'])
+        self.assertIn('площадь под MC', self.rounds[1][0][-1]['content'])
+
+    def test_misfit_is_careful(self):
+        rows = ['P = 100 - Q', 'TC = Q^2 + 10']
+        self.assertEqual(algebra.misfit('$MR = 100 - Q$', rows)[1], 'MR = -2*Q + 100')
+        for text in ('$MR = 100 - 2Q$', '$MC = 2Q$', '$AC = Q + 10/Q$', '$MR = MC$', '$MR = 20$', '$TR = P \\cdot Q$', 'MR = a - 2bQ'):
+            self.assertIsNone(algebra.misfit(text, rows), text)
+        gate = guard.Gate()
+        gate.learn('P = 100 - Q, MC = 2Q, введён налог 6')
+        self.assertEqual(gate.rows, [])
+
+    def test_reference_comes_before_the_first_round(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from django.test import override_settings
+
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'formulas.jsonl').write_text(json.dumps({
+                'id': 'F1', 'title': 'Общие издержки из предельных', 'signals': r'\bTC\b|общ\w* издерж', 'formula': 'TC = ∫MC dQ + FC',
+                'mistake': 'MC·Q', 'source': 'учебник'}, ensure_ascii=False) + '\n', encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                self.ask('как найти TC, если дано MC?', ['Через площадь.'])
+                self.assertEqual(self.state()['reference']['found'][0]['formula'], 'TC = ∫MC dQ + FC')
+                self.ask('привет, что ты умеешь?', ['Помогаю с задачами.'])
+                self.assertNotIn('reference', self.state())

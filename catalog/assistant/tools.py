@@ -220,10 +220,6 @@ def hint_asked(text, explicit=''):
     return bool(asked) and not full_asked(text) and not policy._RX['check'].search(text)
 
 
-#: Формула в строке прозы: «Спрос Qd = 50 - P, предложение …» → «Qd = 50 - P,».
-_FORMULA = re.compile(r'[A-Za-z\d(\\$√π][^А-Яа-яЁё\n=]*(?:=|≈)[^А-Яа-яЁё\n]*')
-
-
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
                     r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
 
@@ -663,7 +659,7 @@ class Toolbox:
 
     def steps_ahead(self):
         """Выкладки из слов ученика сверены до первого круга: когда они выписаны построчно, вызов модели не нужен."""
-        lines = algebra.split_lines(_FORMULA.findall(self.text if not self.pages else ''))
+        lines = algebra.written(self.text if not self.pages else '')
         if self.mode != 'check' or len(lines) < 3:
             return None
         got = algebra.steps(lines)
@@ -861,6 +857,16 @@ class Toolbox:
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
+
+    def reference_ahead(self, deep=False):
+        """Определения и формулы справочника по словам вопроса, до первого круга: модель сверяет с ними свой ход.
+        Отдельный вызов search_knowledge ради них стоил целого круга."""
+        if not library.evidence.enabled() or knowledge.named_olympiad(self.text):
+            return None
+        text = self.text
+        if deep and self.problem is not None and not self.own:
+            text += '\n' + (self.problem.statement or '')[:1500]
+        return library.formulas(text) or None
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

@@ -860,14 +860,15 @@ MAX_STEPS = 25
 
 def _standard(rows):
     """Что следует из определений при одной кривой спроса и одних издержках: {имя: дробь} и дробь MC для проверки TC."""
-    demand, defs = [], {}
+    demand, defs, twice = [], {}, set()       # twice: одна буква с разными формулами, определять по ней нечего
     for row in rows:
         try:
             pair = [parse(x) for x in str(row).split('=')]
             if len(pair) != 2:
                 continue
             if pair[0][0] == 'id':
-                defs.setdefault(pair[0][1], pair[1])
+                twice |= {pair[0][1]} if defs.get(pair[0][1], pair[1]) != pair[1] else set()
+                defs[pair[0][1]] = pair[1]
             if names(pair[0]) | names(pair[1]) == {'P', 'Q'}:
                 demand.append(solve([row], ['P'])['solutions'][0]['P'])
         except (CalcError, ZeroDivisionError, IndexError, KeyError):
@@ -878,7 +879,7 @@ def _standard(rows):
         out['MR'] = derivative(out['TR'], 'Q')
     costs = {}
     for name in ('TC', 'MC'):
-        if name in defs and names(defs[name]) <= {'Q'}:
+        if name in defs and name not in twice and names(defs[name]) <= {'Q'}:
             try:
                 costs[name] = exact(defs[name])
             except NotExact:
@@ -983,20 +984,53 @@ def steps(lines, given=()):
     return {'lines': out, 'first_error': None}
 
 
+def _defined(name, node, known):
+    """Сходится ли формула величины с её определением: True, False (сверить не с чем) или строка «как должно быть»."""
+    must, slope = _standard(known)
+    got = exact(_slopes(node, {}))
+    if name == 'TC' and slope is not None and _vars(got[0]) <= {'Q'}:
+        if _plus(derivative(got, 'Q'), slope, -1)[0]:
+            return 'производная TC по Q должна быть %s, TC это площадь под MC плюс FC' % show(slope)
+        return False
+    if name == 'P' or name not in must:
+        return False
+    if not _plus(got, must[name], -1)[0]:
+        return True
+    return '%s = %s' % (name, show(must[name])) if _vars(got[0]) == {'Q'} else False
+
+
+#: Формула в строке прозы: «Спрос Qd = 50 - P, предложение …» → «Qd = 50 - P,».
+_FORMULA = re.compile(r'[A-Za-z\d(\\$√π][^А-Яа-яЁё\n=]*(?:=|≈)[^А-Яа-яЁё\n]*')
+
+
+def written(text):
+    """Равенства, выписанные в тексте."""
+    return split_lines(_FORMULA.findall(text or ''))
+
+
+def misfit(piece, known):
+    """Формула TR, MR, MC, TC или AC в тексте помощника, которая спорит с определением: (строка, как должно быть)."""
+    for line in written(piece):
+        try:
+            sides = [parse(x) for x in line.split('=')]
+            for left, right in zip(sides, sides[1:]):
+                if left[0] == 'id':
+                    must = _defined(left[1], right, known)
+                    if isinstance(must, str):
+                        return line, must
+        except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
+            continue
+    return None
+
+
 def _step(line, known):
     sides = [parse(x) for x in _ABOUT.sub('=', line).split('=')]
     name = sides[0][1] if sides[0][0] == 'id' else ''
     fact = False                                 # определение величины (MR, TR, AC) сошлось
     if len(sides) >= 2 and name:
-        must, slope = _standard(known)
-        got = exact(_slopes(sides[1], {}))
-        if name == 'TC' and slope is not None and _vars(got[0]) <= {'Q'}:
-            if _plus(derivative(got, 'Q'), slope, -1)[0]:
-                return {'verdict': 'неверно', 'must': 'производная TC по Q должна быть %s' % show(slope)}
-        elif name != 'P' and name in must and _vars(got[0]) == {'Q'} and _plus(got, must[name], -1)[0]:
-            return {'verdict': 'неверно', 'must': '%s = %s' % (name, show(must[name]))}
-        else:
-            fact = name != 'P' and name in must and not _plus(got, must[name], -1)[0]
+        fact = _defined(name, sides[1], known)
+        if isinstance(fact, str):
+            return {'verdict': 'неверно', 'must': fact}
     solutions, defs = [{}], {}
     if known:
         solutions = solve(known)['solutions']
