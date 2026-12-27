@@ -57,8 +57,8 @@ def _index(kind):
     return index
 
 
-def rank(query, kind, limit=LIMIT):
-    """Карточки вида `kind` по убыванию близости к запросу: [(вес, карточка)]."""
+def rank(query, kind, limit=LIMIT, floor=0.45):
+    """Карточки вида `kind` по убыванию близости к запросу: [(вес, карточка)]. Слабее `floor` от лучшей не берём."""
     docs, freq, average = _index(kind)
     asked = list(dict.fromkeys(roots(query)))
     out = []
@@ -78,22 +78,24 @@ def rank(query, kind, limit=LIMIT):
             out.append((score, -n, row))
     out.sort(key=lambda x: (-x[0], -x[1]))
     best = out[0][0] if out else 0
-    return [(s, row) for s, _, row in out[:limit] if s >= best * 0.45]
+    return [(s, row) for s, _, row in out[:limit] if s >= best * floor]
 
 
 def formulas(text, limit=3):
-    """Формулы справочника, чьи слова прозвучали в тексте. Без совпавшего признака не берём: подсказка
-    не по теме хуже, чем никакой."""
+    """Формулы справочника, чьи признаки прозвучали в тексте. Без совпавшего признака не берём: подсказка
+    не по теме хуже, чем никакой. Слово берём с начала («склад» это не «вклад»), порядок по близости."""
     out = []
-    for _, c in rank(text, 'formula', limit * 3):
+    for _, c in rank(text, 'formula', None, floor=0):
         try:
-            if not re.search(c.get('signals') or r'(?!)', text, re.I):
+            if not re.search(r'(?<![а-яёa-z])(?:%s)' % (c.get('signals') or r'(?!)'), text, re.I):
                 continue
         except re.error:
             continue
         out.append({'title': c.get('title', ''), 'formula': c.get('formula', ''), 'when': c.get('when', ''),
                     'common_mistake': c.get('mistake', ''), 'check': c.get('check', ''), 'source': c.get('source', '')})
-    return out[:limit]
+        if len(out) == limit:
+            break
+    return out
 
 
 def search(query, about='subject'):

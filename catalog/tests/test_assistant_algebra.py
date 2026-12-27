@@ -1,9 +1,12 @@
 """Точная алгебра помощника и проверка его собственного счёта перед показом (27.12.2026)."""
+import json
+import tempfile
 from fractions import Fraction
+from pathlib import Path
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
-from catalog.assistant import algebra, calc, guard, prompts, tools
+from catalog.assistant import algebra, calc, guard, library, prompts, tools
 from problems.models_platform import ChatTurn
 
 from .test_assistant_agent import _Agent, call
@@ -271,12 +274,6 @@ class DefinitionTests(_Agent):
         self.assertEqual(gate.rows, [])
 
     def test_reference_comes_before_the_first_round(self):
-        import json
-        import tempfile
-        from pathlib import Path
-
-        from django.test import override_settings
-
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, 'formulas.jsonl').write_text(json.dumps({
                 'id': 'F1', 'title': 'Общие издержки из предельных', 'signals': r'\bTC\b|общ\w* издерж', 'formula': 'TC = ∫MC dQ + FC',
@@ -287,3 +284,15 @@ class DefinitionTests(_Agent):
                 for text in ('привет, что ты умеешь?', 'подбери задачи на TC'):
                     self.ask(text, ['Хорошо.'])
                     self.assertNotIn('reference', self.state())
+
+    def test_formula_is_chosen_by_its_own_words(self):
+        rows = [{'id': 'F1', 'title': 'Сложные проценты', 'signals': 'вклад', 'formula': 'S'},
+                {'id': 'F2', 'title': 'Склад фирмы, склад товара, хранение на складе', 'signals': 'амортизац', 'formula': 'A'},
+                {'id': 'F3', 'title': 'Монополия', 'signals': r'монопол\w*', 'formula': 'MR = MC'}]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'formulas.jsonl').write_text(
+                ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                # Карточка без своего признака не вытесняет ту, чей признак прозвучал; «склад» это не «вклад»
+                got = library.formulas('Фирма хранит товар на складе. Склад принадлежит монополисту. Фирма, склад, хранение.')
+        self.assertEqual([f['title'] for f in got], ['Монополия'])
