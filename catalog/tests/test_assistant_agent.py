@@ -143,7 +143,7 @@ class StreamTests(_Agent):
                 names = [n for n, _ in turn.events()]
         self.assertIn('beat', names)
 
-    @mock.patch.object(agent, 'HOLD_CHARS', 0)
+    @mock.patch.object(agent.Turn, '_hold_for', lambda self: 0)
     def test_stop_keeps_what_came(self):
         key, pressed, got = str(uuid.uuid4()), threading.Event(), []
         with self.script(['Первая фраза. ', 'Вторая фраза. ', lambda: pressed.wait(20), 'Третья фраза. ']):
@@ -166,7 +166,7 @@ class StreamTests(_Agent):
         r = self.client.post(reverse('catalog:assistant_stop'), json.dumps({'turn_uuid': key}), content_type='application/json')
         self.assertEqual(r.status_code, 404)
 
-    @mock.patch.object(agent, 'HOLD_CHARS', 0)
+    @mock.patch.object(agent.Turn, '_hold_for', lambda self: 0)
     def test_closed_tab_saves_partial_and_frees_the_slot(self):
         with self.script(['Первая фраза. ', 'Вторая фраза. ', 'Третья.']):
             events = agent.open_turn(self.user, {'text': 'вопрос', 'turn_uuid': str(uuid.uuid4())}, 'home').events()
@@ -187,6 +187,7 @@ class StreamTests(_Agent):
         self.assertEqual(self.rounds, [])
         self.assertTrue(ChatTurn.objects.get().error)
 
+    @mock.patch.object(agent.Turn, '_hold_for', lambda self: 0)
     def test_provider_failure_before_and_after_text(self):
         name, out = self.ask('вопрос', [RuntimeError('ключ sk-123')])[-1]
         self.assertEqual(name, 'error')
@@ -219,7 +220,7 @@ class LoopTests(_Agent):
         self.assertIsNone(self.rounds[-1][1])
         self.assertIn(prompts.AGENT_LIMIT_NOTE, self.rounds[-1][0][-1]['content'])
 
-    @mock.patch.object(agent, 'HOLD_CHARS', 0)
+    @mock.patch.object(agent.Turn, '_hold_for', lambda self: 0)
     def test_time_is_limited(self):
         late = threading.Event()
         with self.script(['Начало ответа. ', 'Ещё. ', lambda: late.wait(20), 'Хвост.']):

@@ -31,6 +31,8 @@ MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
 CLOSING = {'show_tasks', 'site_links'}
 ASKING = {'ask_choice', 'confirm_reading'}
+#: После этих вызовов слова модели на что-то опираются: счёт, страница, база, каталог.
+VERIFYING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_tasks'}
 WHY_MAX = 140
 #: Начало условия в выдаче: по нему модель решает, о том ли задача.
 START_CHARS = 420
@@ -271,7 +273,7 @@ _ECONOMY = re.compile(r'\bцен[аыуеой]|спрос|предложени|�
                       r'олигопол|конкурен|\bфирм|компани|(?<!на )бюджет|облигац|\bставк|инфляц|\bввп\b|безработ|\bрын[ок]|торгов|'
                       r'производ|полезност|излиш|равновес|\bкпв\b|процент|кредит|валют|курс[аы]? (?:руб|долл|евро)|зарплат|заработн', re.I)
 #: Просьба найти или вопрос о том, что могло смениться со дня сверки: карточки мало, нужна страница.
-_MOVING = re.compile(r'\b(?:сейчас|сегодня|вчера|уже|новост\w*|свеж\w*|вышл\w*|опубликова\w*|выложил\w*|открыл\w*|отмен\w*|пере(?:нес|нос)\w*|'
+_MOVING = re.compile(r'\b(?:сейчас|сегодня|вчера|уже|точно|правда|уверен\w*|верно|новост\w*|свеж\w*|вышл\w*|опубликова\w*|выложил\w*|открыл\w*|отмен\w*|пере(?:нес|нос)\w*|'
                      r'сдвин\w*|измени\w*|поменя\w*|нов\w+ (?:дат|срок|расписани|график)\w*|найди|поищи|загугли|проверь|интернет\w*|источник\w*)\b|на сайте', re.I)
 _MEANS = re.compile(r'что (?:такое|за|значит|означает)|расшифр|как понять слов', re.I)
 #: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
@@ -298,6 +300,7 @@ class Toolbox:
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
         self.method = not explicit and not self.hint and method_asked(text, problem is not None and not own)
         self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
+        self.verified = False                    # в этом ходе уже был счёт или поиск
         self.carded = False                      # перед моделью лежит недавно сверенная карточка с источником
         self.web_asked = web_asked               # нажата кнопка «Искать в источниках»
         self.asked = asked                       # прошлая реплика уже была вопросом
@@ -379,7 +382,9 @@ class Toolbox:
             return self._out({'error': 'Инструмент сейчас недоступен. Ответь без него и не упоминай его.'})
         self._memo[key] = True
         try:
-            return self._out(getattr(self, '_' + name)(args))
+            result = getattr(self, '_' + name)(args)
+            self.verified |= name in VERIFYING and not (isinstance(result, dict) and result.get('error'))
+            return self._out(result)
         except Denied as exc:
             return self._out({'error': str(exc)})
         except (TypeError, ValueError, KeyError):
@@ -465,6 +470,8 @@ class Toolbox:
             req['topics'] = [15]                 # пошлины и квоты в торговле: тема одна, слово держит `NARROW`
         if len(req['topics']) != 1 or req['similar']:
             return None                          # тема неясна или их несколько: пусть решает модель
+        if finder.unclear_ban(text):
+            return None                          # запрет понят не целиком: «без ценовой дискриминации» приводило её же
         minutes, want = finder.minutes_of(text), req['count']
         req, narrow = finder.topical(dict(req, order=req['order'] or 'ladder', broad=True), text)
         if minutes and not finder.COUNT.search(text):

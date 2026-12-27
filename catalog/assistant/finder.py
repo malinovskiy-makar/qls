@@ -182,11 +182,26 @@ def parse(text):
             'stage': stage, 'olympiad': olympiad, 'similar': bool(SIMILAR.search(text))}
 
 
+def topics_in(text):
+    return [n for n, rx in _TOPIC_RX.items() if rx.search(text or '')]
+
+
+_BAN = re.compile(r'\b(?:без|кроме|не|ни|нет|исключ\w*|вместо|уже|только не|надоел\w*|хватит|минус|убери|помимо|избег\w*|прош[её]л\w*|прошли|решал\w*|знаю|знаком\w*)\b', re.I)
+#: Запрет, который сервер понимает целиком: «без» и одно слово, дальше конец, запятая или предлог.
+_PLAIN_BAN = re.compile(r'\bбез\s+[а-яё]{4,}(?=\s*(?:$|[,.!?])|\s+(?:на|для|с|со|от|за)\s)', re.I)
+
+
+def unclear_ban(text):
+    """В просьбе есть отрицание, которое по словам не разобрать: такую просьбу читает модель."""
+    return _BAN.search(_PLAIN_BAN.sub(' ', text or '')) is not None
+
+
 def topical(req, text):
     """Просьба с одной темой для поиска без модели: (разбор, узкие слова темы).
 
     Слова самой темы из поиска убираем: тему задаёт отметка, а «внешние эффекты» по корню «эффект» приводили
     «эффективнее». Этап и олимпиаду ищем по отметке, а не по слову «регион» в условии."""
+    text = NEGATED.sub(' ', text)
     low = text.lower()
     narrow = [w for w in NARROW if w in low and w not in req['avoid']] + (['игр'] if _GAMES.search(text) else [])
     plain = text

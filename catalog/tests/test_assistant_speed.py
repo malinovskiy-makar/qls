@@ -8,13 +8,14 @@ import json
 import tempfile
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
 from django.test import TestCase, override_settings
 
-from catalog.assistant import guard, knowledge, policy, prompts, tools, web
+from catalog.assistant import agent, guard, knowledge, policy, prompts, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
 from problems.ai import providers
 from problems.models import AiUsageLog, AssistantReservation, Topic
@@ -49,8 +50,8 @@ class HoldTests(_Agent):
     LAST = 'Выпуск равен 40, цена 60.'
     SUM = {'given': ['100 - 2Q = 20'], 'find': 'solve'}
 
-    def on_screen(self, text, *rounds):
-        events = self.ask(text, *rounds)
+    def on_screen(self, text, *rounds, **extra):
+        events = self.ask(text, *rounds, **extra)
         self.done(events)
         return ''.join(d['text'] for n, d in events if n == 'delta'), [n for n, _ in events]
 
@@ -61,6 +62,36 @@ class HoldTests(_Agent):
             shown, names = self.on_screen(text, [said, call('calculate', **self.SUM)], [self.LAST])
             self.assertEqual(shown, self.LAST, text)
             self.assertNotIn('retract', names)
+
+    def test_open_card_hint_and_check_are_held_even_after_the_sums(self):
+        said = 'Тогда выпуск равен сорока, а цена шестидесяти. ' * 8
+        for extra in ({'action': 'solve'}, {'action': 'hint'}, {'action': 'check'}, {'action': 'explain'}, {}):
+            shown, names = self.on_screen('почему так?', [said, call('get_task', id=self.problem.pk)], [said, call('calculate', **self.SUM)],
+                                          [said, call('calculate', expression='2+2')], ['Начни с выручки.'], problem_id=self.problem.pk, **extra)
+            self.assertNotIn('сорока', shown, extra)
+            self.assertNotIn('retract', names, extra)
+
+    def test_words_without_numbers_are_held_too(self):
+        said = 'Да, всё верно, ход правильный. ' * 10
+        for text in ('я приравнял цену к предельным издержкам, верно?', 'посмотри моё решение', 'норм?', 'дай идею, но не решай',
+                     'когда вышка?', 'объясни, почему у меня эластичность не сошлась'):
+            shown, _ = self.on_screen(text, [said, call('own_condition')], [said, call('calculate', **self.SUM)], [self.LAST])
+            self.assertEqual(shown, self.LAST, text)
+
+    def test_model_is_told_that_the_text_was_not_seen(self):
+        self.on_screen('посмотри моё решение', ['Сверяю строки по порядку. ' * 10, call('calculate', **self.SUM)], [self.LAST])
+        self.assertEqual(self.rounds[-1][0][-1]['content'], prompts.AGENT_UNSEEN)
+
+    def test_time_is_up_before_the_sums(self):
+        def late():
+            time.sleep(0.3)                      # показ идёт в другом потоке: пусть заберёт первые фразы
+            turn.started -= agent.TURN_SECONDS
+
+        with self.script(['Формула неверна. ', 'Дальше так. ', late, 'Хвост.', 'Хвост.']):
+            turn = agent.open_turn(self.user, {'text': 'посмотри моё решение', 'turn_uuid': str(uuid.uuid4())}, 'home')
+            for name, out in turn.events():
+                self.assertNotEqual(name, 'delta')
+        self.assertEqual((name, out['reply']), ('error', agent.UNCHECKED_TEXT))
 
     def test_short_words_before_a_call_are_not_shown_later_either(self):
         shown, _ = self.on_screen('Объясни эластичность и дай пример', [call('calculate', **self.SUM)],
@@ -138,6 +169,14 @@ class TasksAheadTests(_Agent):
         self.topic(8, *[make_problem('Монополия, вариант %d.' % n, answer='1', difficulty=5) for n in range(2)])
         found = self.ahead('подбери задачи на монополию на 25 минут')
         self.assertEqual(found, {p.pk for p in self.found[:2]}, '8 и 12 минут, а не одна на 35')
+
+    def test_ban_that_is_not_plain_goes_to_the_model(self):
+        self.topic(8, *[make_problem('Монополия и ценовая дискриминация, номер %d.' % n, answer='1') for n in range(6)])
+        for text in ('дай 3 задачи на монополию без ценовой дискриминации', 'дай 3 задачи на монополию, кроме дискриминации',
+                     'дай 3 задачи на монополию, только не дискриминация', 'дай 3 задачи на монополию, не тесты',
+                     'дай 3 задачи на монополию, дискриминацию уже решал', 'дай 3 задачи на монополию, дискриминации не надо'):
+            self.assertIsNone(self.ahead(text), text)
+        self.assertEqual(self.ahead('дай 3 задачи на монополию без дискриминации'), {p.pk for p in self.found})
 
     def test_need_with_number_and_adjective(self):
         self.topic(8, *self.found)
@@ -395,7 +434,7 @@ class FreshCardTests(_Agent):
 
     def test_moving_question_goes_to_the_page(self):
         for text in ('финал высшей пробы по экономике не перенесли?', 'финал высшей пробы по экономике отменили?',
-                     'финал высшей пробы по экономике сдвинули?', 'есть новая дата финала высшей пробы по экономике?',
+                     'финал высшей пробы по экономике сдвинули?', 'финал высшей пробы по экономике точно в эту дату?', 'есть новая дата финала высшей пробы по экономике?',
                      'когда был финал высшей пробы по экономике в прошлом году?', 'когда финал высшей пробы по экономике в 2027/28?',
                      'посмотри в интернете, когда финал высшей пробы по экономике'):
             self.assertNotIn('source', self.card(text, 'Не уверен.')[1], text)
