@@ -381,6 +381,7 @@ class DefinitionTests(_Agent):
                 self.assertEqual([f['title'] for f in found], ['Регион по экономике: 26 января'])
                 self.assertEqual(found[0]['trust'], 'открой страницу, прежде чем утверждать')
                 Path(folder, 'glossary.tsv').write_text('aliases\tmeaning\tresponse\nкачи,кач\tкачественная задача\t\n', encoding='utf-8')
+                self.assertIn('мнение', library._lore_trust({'title': 'Мнение: с чего начать', 'mode': 'refresh_before_claim'}))
                 self.ask('что такое качи?', ['Качественные задачи.'])
                 self.assertEqual(self.state()['olympiad_reference']['found'][0]['meaning'], 'качественная задача')
                 for text in ('в регионе цена 10, какой спрос по экономике?', 'подбери задачи с региона по экономике'):

@@ -170,6 +170,13 @@ def advice(query, limit=2, least=1, floor=0):
              'trust': 'методичка преподавателя'} for score, c in rank(query, 'rule', limit, least=least) if score >= floor]
 
 
+def _lore_trust(card):
+    if re.match('мнение', card.get('title', ''), re.I):
+        return 'мнение тренеров, не правило: так и скажи; страницу открывать не нужно'
+    return {'refresh_before_claim': 'открой страницу, прежде чем утверждать',
+            'historical': 'прошлый сезон'}.get(card.get('mode'), 'подсказка, где искать')
+
+
 def lore(query, limit=3, least=1):
     """Карточки олимпиадного справочника. Карточка другого сезона не подходит, если сезон назвали; `least`: сколько
     слов вопроса должно найтись в карточке."""
@@ -178,8 +185,7 @@ def lore(query, limit=3, least=1):
            if not (asked and (own := evidence._seasons('%s %s' % (c.get('title'), c.get('tags')))) and not asked & own)]
     return [{'kind': 'справочник', 'title': c.get('title', ''), 'claim': c.get('claim', ''), 'url': c.get('url', ''),
              'season': c.get('season') or 'не указан', 'checked': c.get('checked'),
-             'trust': {'refresh_before_claim': 'открой страницу, прежде чем утверждать',
-                       'historical': 'прошлый сезон'}.get(c.get('mode'), 'подсказка, где искать')} for c in fit[:limit]]
+             'trust': _lore_trust(c)} for c in fit[:limit]]
 
 
 def search(query, about='subject'):
