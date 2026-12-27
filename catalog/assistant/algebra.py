@@ -38,7 +38,7 @@ _SLOPE_LONG = re.compile(r'\bd\s*(\((?:[^()]|\([^()]*\))*\))\s*/\s*d\s?([A-Za-z]
 
 
 #: «TC(Q)» и «P(5)»: функция от буквы или числа, а не умножение.
-_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,12}\d?|[A-Za-z]_[A-Za-z\d])\(\s*([A-Za-z](?:_[A-Za-z\d]{1,8}|\d)?|-?\d+(?:[.,]\d+)?(?:\s*[-+]\s*\d+)*)\s*\)')
+_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,12}\d?|[A-Za-z]_[A-Za-z\d])(?:\(|\s(?=\(\s*\d+[.,]?\d*\s*\))\()\s*([A-Za-z](?:_[A-Za-z\d]{1,8}|\d)?|-?\d+(?:[.,]\d+)?(?:\s*[-+]\s*\d+)*)\s*\)')
 
 
 def _value_of_function(m):
@@ -71,7 +71,7 @@ _MIXED = re.compile(r'\d\s*\\[dt]?frac\s*\{\s*\d+\s*\}\s*\{\s*\d+\s*\}')
 def _digits(text):
     """Числа как их набирают в решениях: 1{,}05 и 980 000."""
     text = text.replace('{,}', ',').replace('\u00a0', ' ').replace('\u202f', ' ')
-    text = re.sub(r'(?<=\d)(?:\\[,; ]|\{\s\}|~)(?=\d{3}(?!\d))', ' ', text)
+    text = re.sub(r'(?<=\d)(?:\\[,;: ]|\{\s?\}|~|[ \t])+(?=\d{3}(?!\d))', ' ', text)
     return re.sub(r'(?<![\d.,_^])\d{1,3}(?: \d{3})+(?!\d)', lambda m: m.group(0).replace(' ', ''), text)
 
 
@@ -94,7 +94,7 @@ def parse(text):
 
 def _letters(name):
     """«bQ» → b·Q, «PQ» → P·Q; «MC», «Qd», «q1», «P_a» остаются одним именем."""
-    if name in _NAMES or len(name) == 1 or '_' in name or WORD.fullmatch(name) or re.fullmatch(r'[A-Za-z]\d+', name):
+    if name in _NAMES or len(name) == 1 or re.fullmatch(r'([A-Z])\1+\d?', name) or '_' in name or WORD.fullmatch(name) or re.fullmatch(r'[A-Za-z]\d+', name):
         return [name]
     if name.rstrip('0123456789') in _NAMES or re.fullmatch(r'[A-Z][a-z]\d?|[pq][a-or-z]', name):
         return [name]
@@ -958,17 +958,28 @@ def _fits(row, solutions, defs):
             gap = value_of(r)
             if gap is None:
                 state = 'new' if state == 'yes' else state
-            elif gap and abs(gap) > _slack(row):
+            elif gap and abs(gap) > _slack(row, _size(right)):
                 state = 'no'
         seen.add(state)
     return 'yes' if 'yes' in seen else 'new' if 'new' in seen or not solutions else 'no'
 
 
-def _slack(row):
-    """Ученик округлил до сотых: разница в половину последнего знака не ошибка."""
+def _size(node):
+    """Число справа, если там число: от него считаем, насколько могло увести округление."""
+    try:
+        return value_of(exact(node)) or Fraction(0)
+    except CalcError:
+        return Fraction(0)
+
+
+def _slack(row, size=Fraction(0)):
+    """Ученик округлил до сотых: разница в половину последнего знака не ошибка. Со знаком «≈» округлены и сами
+    слагаемые: 1,667/0,333 ≈ 5 верно, хотя деление даёт 5,006. `size`: сколько вышло."""
     tails = [len(x) for x in re.findall(r'\d[.,](\d+)', row)]
     if _ABOUT.search(row):
-        return Fraction(1, 10 ** min(tails)) if tails else Fraction(1)
+        shown = re.findall(r'(\d+)[.,](\d+)', row)
+        blur = sum(Fraction(1, 2 * 10 ** len(b)) / Fraction('%s.%s' % (a, b)) for a, b in shown if Fraction('%s.%s' % (a, b)))
+        return (Fraction(1, 10 ** min(tails)) if tails else Fraction(1)) + abs(size) * min(blur, Fraction(1, 50))
     return Fraction(1, 2 * 10 ** min(tails)) if tails else Fraction(1, 10 ** 6)
 
 
@@ -1014,6 +1025,8 @@ def _steps(lines, known):
             row.update(_step(line, known))
         except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
             row['verdict'] = 'не разобрал'
+        if row['verdict'] in ('неверно', 'не сходится') and '%' in line:
+            row = out[-1] = {'line': line, 'verdict': 'не разобрал'}      # «108 + 116 = 224%»: проценты или доли, не ясно
         if row['verdict'] in ('неверно', 'не сходится'):
             return {'lines': out, 'first_error': n}
         if row['verdict'] == 'переписано':
@@ -1043,9 +1056,31 @@ def _defined(name, node, known):
 _FORMULA = re.compile(r'[A-Za-z\d(\\$√π][^А-Яа-яЁё\n=]*(?:=|≈)[^А-Яа-яЁё\n]*')
 
 
+#: Одинокая русская «х» или «Р» рядом со знаком или числом это буква формулы, а не предлог.
+_LONE = re.compile(r'(?<![А-Яа-яЁёA-Za-z])[АВСЕКМНОРТХаеорсху](?=\s*[=+*/·×^²³]|_)|'
+                   r'(?:(?<=[=+*/·×^(\d])|(?<=[=+*/·×^(] ))[АВСЕКМНОРТХаеорсху](?![А-Яа-яЁё])')
+_HEADING = re.compile(r'((?:вариант|случай|пункт|шаг|задача|задание)\w*\s*№?\s*\d{1,2})\s*[:.)]', re.I)
+#: После формулы стоит единица, а счёт продолжается: «5 руб. × 3». Последняя часть обрезана, судить её нельзя.
+_GOES_ON = re.compile(r'(?:(?:руб|шт|ед|чел|млн|тыс|млрд|мин|час|кг|тонн|д\.? ?е|у\.? ?е|мес|лет|год|проц)[а-яё]*[./² ]*)+\)?'
+                      r'\s*[×·*/+\-−^]\s*[\d(A-Za-z]', re.I)
+
+
 def written(text):
-    """Равенства, выписанные в тексте."""
-    return split_lines(_FORMULA.findall(text or ''))
+    """Равенства, выписанные в тексте. Обрывок без начала или конца («руб. × 1,15 = …») не берём."""
+    text = _LONE.sub(lambda m: m.group(0).translate(_TWINS), _HEADING.sub(r'\1\n', str(text or '')))
+    rows = []
+    for m in _FORMULA.finditer(text):
+        row, before = m.group(0), text[:m.start()].rstrip(' \t')
+        if before.endswith(('-', '−')):
+            if before[:-1].rstrip(' \t')[-1:] not in ('', '\n', ',', ';', ':', '.', '⇒', '→', '>'):
+                continue
+            row = '-' + row
+        elif before.endswith(tuple('+*/×·^≈=%)]')):
+            continue
+        if _GOES_ON.match(text, m.end()):
+            row = row[:max(row.rfind('='), row.rfind('≈'))]
+        rows.append(row)
+    return split_lines(rows)
 
 
 def misfit(piece, known):
@@ -1088,4 +1123,7 @@ def _step(line, known):
     values = sorted({show(s[name]) for s in solutions if name in s})
     if values:       # у той же буквы было другое число: ошибка счёта либо уже другой случай, фирма, период
         return {'verdict': 'не сходится', 'must': '%s = %s' % (name, ' или '.join(values))}
+    # Ошибка в самой строке, только если она не сходится и в одиночку: «24 - 2z = w» может быть о другой фирме.
+    if known and _fits(line, [{}], {}) != 'no':
+        return {'verdict': 'не сходится', 'must': 'противоречит прежним строкам и условию'}
     return {'verdict': 'неверно'}

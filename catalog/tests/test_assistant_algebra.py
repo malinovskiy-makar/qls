@@ -136,6 +136,28 @@ class StepsTests(SimpleTestCase):
         self.assertEqual(algebra.show(algebra.exact(algebra.parse(r'\frac{1{,}5}{3}'))), '0,5')
         self.assertNotIn('не сходится', self.verdicts(['p_f = 60', 'π(q_f) = p_f*q_f - q_f^2/2', 'q_f = p_f'])[0])
 
+    def test_wrong_means_wrong_on_its_own(self):
+        # Второй прогон на банке: 216 из 338 «неверно» были чистыми строками о другой фирме или другом дне
+        self.assertEqual(self.verdicts(['Q = 5', '120 - 4Q = 0'])[0], ['новое', 'не сходится'])
+        self.assertEqual(self.verdicts(['Q = 5', '2*3 = 7'])[0], ['новое', 'неверно'])
+        self.assertEqual(self.verdicts(['i=2=0,5(8-4)=4'])[0], ['неверно'])
+        self.assertEqual(self.verdicts(['108 + 116,64 + 125,97 = 350,61%'])[0], ['не разобрал'])
+        self.assertEqual(self.verdicts(['1,667/0,333 ≈ 5'])[0], ['верно'])
+        self.assertEqual(self.verdicts(['1,667/0,333 ≈ 6'])[0], ['неверно'])
+        self.assertEqual(self.verdicts([r'12\ 937\ 600 - 12  000  000 = 937\ 600'])[0], ['верно'])
+        self.assertEqual(self.verdicts(['H = 2', 'HH = 3*1/9'])[1], None, 'HH это имя, а не H·H')
+        self.assertEqual(self.verdicts(['E (7,5) = 3'])[0], ['не разобрал'])
+
+    def test_torn_formula_is_not_judged(self):
+        for text, rows in (
+                ('510 000,00 руб. × 1,15 = 586500,00', []), ('(мин 30 руб/мин) + 20 = 405 + 20 = 425', []),
+                ('TR = 5 руб × 3 = 15', []), ('Вариант 3: S + 1044 - 600 = S + 444', ['S + 1044 - 600 = S + 444']),
+                ('R = 9х^2 + 16х^2 = 25х^2, а P = 5', ['R = 9x^2 + 16x^2 = 25x^2', 'P = 5']),
+                ('-2Q = -10', ['-2Q = -10']), ('Прибыль: -5 + 10 = 5', ['-5 + 10 = 5']),
+                ('Спрос Q = 100 - P, предложение Q = 2P. Цена - 5', ['Q = 100 - P', 'Q = 2P']),
+                ('Значит, P = 30 руб. - это цена', ['P = 30'])):
+            self.assertEqual(algebra.written(text), rows, text)
+
     def test_right_monopoly(self):
         got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 40', 'P = 60'], 'P = 100 - Q', 'MC = 20')
         self.assertEqual(got, (['верно', 'новое', 'верно', 'верно'], None, None))
