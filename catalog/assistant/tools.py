@@ -204,6 +204,20 @@ def full_asked(text, explicit=''):
     return asked
 
 
+#: Уже, чем намерение «намёк»: «подскажи, чему равна прибыль» просит число, а «дальше» продолжает оборванный разбор.
+_HINT = re.compile(r'намекн|нам[её]к|подтолкн|наводящ|с чего начать|(?:перв|следующ|ближайш)\w*\s+шаг|'
+                   r'подскаж\w*[^.!?]{0,20}(?:шаг|иде|куда|направлен|что делать|как подступ)|застрял', re.I)
+
+
+def hint_asked(text, explicit=''):
+    """Ученик просит только подсказку: то, что помощник посчитал для себя, ему не называем."""
+    if explicit:
+        return explicit in ('hint', 'more')
+    text = text or ''
+    asked = _HINT.search(text) or policy.NEGATION.search(text)
+    return bool(asked) and not full_asked(text) and not policy._RX['check'].search(text)
+
+
 def _label(value):
     return re.sub(r'[\W_]+', '', str(value or '').lower()).removeprefix('пункт')
 
@@ -232,6 +246,7 @@ class Toolbox:
         self.said = '%s. %s' % (text, said)
         self.solve_asked = full_asked(text, explicit)
         self.mode = mode
+        self.hint, self._counted = hint_asked(text, explicit), set()
         self.asked = asked                       # прошлая реплика уже была вопросом
         # Ученик решает по своему условию: эталон карточки к нему не относится.
         self.own = own
@@ -257,8 +272,8 @@ class Toolbox:
     @property
     def secret(self):
         """Числа, которых ученику не называем. Прямая просьба о разборе открывает всё, кроме домашки."""
-        return set().union(*[keys for pk, keys in self._keys.items()
-                             if not self.solve_asked or pk in self._homework_ids])
+        return self._counted.union(*[keys for pk, keys in self._keys.items()
+                                     if not self.solve_asked or pk in self._homework_ids])
 
     # ── Что доступно ──────────────────────────────────────────────────
 
@@ -512,7 +527,12 @@ class Toolbox:
         if not text and not given:
             raise Denied('Напиши, что посчитать, в expression или given.')
         try:
-            return getattr(self, '_count_' + find)(text, given, a)
+            out = getattr(self, '_count_' + find)(text, given, a)
+            if self.hint:
+                # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
+                self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given))
+                out['closed'] = 'Ученик просил только намёк: этих чисел не называй.'
+            return out
         except (calc.CalcError, ZeroDivisionError, OverflowError, RecursionError) as exc:
             raise Denied(str(exc) if isinstance(exc, calc.CalcError) else 'Так посчитать не выходит: упрости запись.')
 

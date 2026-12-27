@@ -75,6 +75,13 @@ class AlgebraTests(SimpleTestCase):
         with self.assertRaises(calc.CalcError):
             solved(['MR = d(TR)/dQ', 'MR = 20'])
 
+    def test_function_is_not_a_product(self):
+        self.assertEqual(self.best('TR(Q) - TC(Q)', given=['TR(Q) = 100Q - Q^2', 'TC(Q) = 20Q']), (['40'], '1600'))
+        for vague in ('P(5) + 1', 'TC(0)', 'P(Q)*Q'):
+            with self.assertRaises(calc.CalcError):
+                algebra.parse(vague)
+        self.assertEqual(algebra.show(algebra.exact(algebra.parse('2(3+1) + min(2; 3)'))), '10')
+
     def test_limits(self):
         for bad in ('(a+b+c+d+f+g)^12', 'x' * 400, '9^12^12', '__import__("os")'):
             with self.assertRaises(calc.CalcError):
@@ -91,7 +98,8 @@ class SlipTests(SimpleTestCase):
     def test_keeps_silent(self):
         for text in ('$10/3 = 3{,}33$', '$100/3 = 33$', r'$\frac{1}{2} \cdot 20 \cdot 40 = 400$', '$0{,}2 = 20\\%$',
                      r'$2\frac{1}{2} = 2{,}5$', r'$\text{20\% от }500 = 100$', '$P = 30, Q = 40$', '120/4 = 40',
-                     r'$\frac{7}{3} \approx 2{,}3$', r'$1\,600 = 40 \cdot 40$', '$q_1 = q_2 = 5$'):
+                     r'$\frac{7}{3} \approx 2{,}3$', r'$1\,600 = 40 \cdot 40$', '$TC(0) = 36$', '$Q_d(0) = 100$', '$MR(0) = P(0) = 100$', '$U(0) = 5$',
+                     '$f(0) = 3$', '$q_1 = q_2 = 5$'):
             self.assertEqual(calc.slips(guard.plain(text)), [], text)
 
     def test_students_own_mistake_may_be_quoted(self):
@@ -130,6 +138,22 @@ class ToolTests(_Agent):
     def test_second_wrong_sum_does_not_cut_the_answer(self):
         out = self.done(self.ask('посчитай', ['Вот $2 + 2 = 5$. Конец.'], ['Вот $2 + 2 = 6$. Конец.']))
         self.assertIn('Конец.', out['reply'])
+
+    def test_counted_result_is_closed_in_a_hint(self):
+        model = call('calculate', find='max', expression='P*Q-20Q', given=['P = 120 - Q'], variable='Q')
+        out = self.done(self.ask('Дай намёк, не ответ: монополист, P = 120 - Q, MC = 20', [model],
+                                 ['Сравни MR и MC. Тогда выпуск 50. Дальше сам.'], ['Приравняй MR к 20.']))
+        self.assertNotIn('50', out['reply'])
+        self.assertIn('Приравняй MR к 20', out['reply'])
+        out = self.done(self.ask('Реши: монополист, P = 120 - Q, MC = 20', [model], ['Выпуск 50.']))
+        self.assertIn('50', out['reply'])
+
+    def test_who_asks_for_a_hint(self):
+        for text in ('ещё намёк', 'подскажи первый шаг', 'с чего начать? решение не показывай'):
+            self.assertTrue(tools.hint_asked(text), text)
+        for text in ('реши полностью', 'проверь мой ход, решение не показывай', 'что такое MR?', 'дальше',
+                     'подскажи, чему равна прибыль при Q = 5'):
+            self.assertFalse(tools.hint_asked(text), text)
 
     def test_fraction_kept(self):
         self.assertEqual(algebra.value_of(algebra.exact(algebra.parse('1/3 + 1/6'))), Fraction(1, 2))

@@ -15,7 +15,7 @@ import math
 import re
 from fractions import Fraction
 
-from .calc import CalcError, _norm, _Parser, _sqrt, _tokens, fmt
+from .calc import REAL_FUNCS, CalcError, _norm, _Parser, _sqrt, _tokens, fmt
 
 MAX_EQUATIONS = 12
 MAX_TERMS = 300
@@ -34,6 +34,20 @@ _SLOPE = re.compile(r'\\?\bd\s?([A-Z][A-Za-z]{0,2}\d?)\s*/\s*d\s?([A-Za-z]\d?)(?
 _SLOPE_LONG = re.compile(r'\bd\s*(\((?:[^()]|\([^()]*\))*\))\s*/\s*d\s?([A-Za-z]\d?)(?![A-Za-z])')
 
 
+#: «TC(Q)» и «P(5)»: функция от буквы или числа, а не умножение.
+_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,3}\d?|[A-Za-z]_[A-Za-z\d])\(\s*([A-Za-z]\d?|-?\d+(?:[.,]\d+)?)\s*\)')
+
+
+def _value_of_function(m):
+    name, arg = m.group(1), m.group(2)
+    if name.lower() in REAL_FUNCS or name == 'sqrt':
+        return m.group(0)
+    if arg[0].isalpha() and len(name) > 1 and len(_letters(name)) == 1:
+        return name                              # TC(Q) = … это просто TC
+    raise CalcError('Запись %s неясна: умножение пиши через *, а значение функции считай через given: %s = …'
+                    % (m.group(0), arg if arg[0].isalpha() else 'Q = %s' % arg))
+
+
 # ─── Разбор ──────────────────────────────────────────────────────────────
 
 def parse(text):
@@ -42,6 +56,7 @@ def parse(text):
         raise CalcError('Слишком длинная запись: раздели её на части.')
     # Производную модель пишет по-разному: d(TR)/dQ, dTC/dQ. Обе записи это diff(…; Q).
     text = _SLOPE_LONG.sub(r'diff(\1; \2)', _SLOPE.sub(r'diff(\1; \2)', text))
+    text = _APPLIED.sub(_value_of_function, text)
     # «min(20, P)»: запятая с пробелом разделяет, «2,5» остаётся десятичной дробью.
     text = re.sub(r',(?=\s)', ';', re.sub(r'\bπ\b|\\pi\b', 'pi', text))
     return _split(_Parser(_tokens(_norm(text), funcs=True, limit=MAX_TEXT)).parse())

@@ -479,6 +479,8 @@ def slips(text):
                 continue
             parts = [p.strip(' .:') for p in step.split('=')]
             for left, right in zip(parts, parts[1:]):
+                if re.search(r'[A-Za-z]', _norm(left) + _norm(right)):
+                    continue        # «TC(0) = 36» это значение функции, а не TC·0
                 a, b = _try(left), _try(right)
                 a, b = a and _const(a), b and _const(b)
                 if a is None or b is None or _rounded(a, right, b) or _rounded(b, left, a):
