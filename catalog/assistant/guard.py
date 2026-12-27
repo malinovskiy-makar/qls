@@ -180,7 +180,7 @@ class Gate:
         if self.language and self._foreign(piece):
             return 'language'
         if self.sums and '=' in piece and not _ABOUT_ERROR.search(piece):
-            wrong = [x for x in calc.slips(plain(piece)) if self._sum(x) not in self.quoted]
+            wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if self._sum(x) not in self.quoted]
             if wrong:
                 self.detail = '; '.join('%s это %s, а не %s' % (left, real, said) for left, said, real in wrong[:3])
                 return 'math'

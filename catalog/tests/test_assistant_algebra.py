@@ -115,6 +115,18 @@ class SlipTests(SimpleTestCase):
                      '$f(0) = 3$', '$q_1 = q_2 = 5$'):
             self.assertEqual(calc.slips(guard.plain(text)), [], text)
 
+    def test_plain_text_sums(self):
+        # Бесплатный прогон 27.12.2026: «50 - 24 = 30» без долларов прошло мимо проверки
+        for text, wrong in (('Q = Qd = 50 - Pd = 50 - 24 = 30', [('50 - 24', '30', '26')]),
+                            ('Q = 2×18 - 10 = 36 - 10 = 30', [('36 - 10', '30', '26')]),
+                            ('Q = 2P - 10 = 36 - 10 = 30', [('36 - 10', '30', '26')]),
+                            ('Сборы: 6 × 30 = 190.', [('6 × 30', '190', '180')])):
+            self.assertEqual(calc.plain_slips(text), wrong, text)
+        for text in ('Q = 50 - 24 = 26', 'P - 5 - 3 = 2', '15 000 × 2 = 30 тыс.', '20 - 5% = 19', '10/3 = 3,33', '3Q - 5 = 10',
+                     'задача 3 - 5 = Q', 'п. 2 = 3', '1) 5 = 5', '2 × 3 = 6, 4 - 1 = 3', '(40 - 2*10) + (30 - 10) = 20 + 20 = 40',
+                     '1 000 - 400 = 600', '0,5 * 6 * 4 = 12', 'MR = 10 - 2*5 = 0', '2^3 - 1 = 7', '5 + 3 = 8 руб.', '-5 + 3 = -2'):
+            self.assertEqual(calc.plain_slips(text), [], text)
+
     def test_students_own_mistake_may_be_quoted(self):
         gate = guard.Gate(known='у меня вышло 120/4 = 40')
         self.assertTrue(gate.feed('Равенство $120/4 = 40$ стоит в третьей строке. Дальше'))
