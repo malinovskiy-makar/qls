@@ -12,7 +12,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, calc, context, files, finder, guard, knowledge, library, policy, quota, site, web
+from . import algebra, calc, context, files, finder, guard, knowledge, library, policy, quota, site, standard, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -890,6 +890,17 @@ class Toolbox:
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
+
+    def standard_ahead(self):
+        """Типовую задачу из слов ученика решает сервер. Просили разбор: ответ уходит модели для сверки. Просили намёк или
+        проверку без решения: модели его не даём, а ворота закрывают эти числа."""
+        if self.problem is not None or not (self.solve_asked or self.hint or self.keep_answer):
+            return None
+        got = standard.ahead(self.text)
+        if got and not self.solve_asked:
+            self._counted |= guard.numbers(json.dumps(got['answer'], ensure_ascii=False)) - guard.numbers(self.text)
+            return None
+        return got
 
     def _about_olympiad(self):
         """Вопрос о самой олимпиаде: баллы, туры, поступление, подготовка."""

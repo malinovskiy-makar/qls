@@ -8,7 +8,7 @@ from pathlib import Path
 from django.test import SimpleTestCase, override_settings
 
 from catalog import checks
-from catalog.assistant import agent, algebra, calc, context, guard, library, prompts, tools
+from catalog.assistant import agent, algebra, calc, context, guard, library, prompts, standard, tools
 from problems.models_platform import ChatTurn
 from problems.tests.factories import make_problem
 
@@ -334,6 +334,45 @@ class ToolTests(_Agent):
 
     def test_fraction_kept(self):
         self.assertEqual(algebra.value_of(algebra.exact(algebra.parse('1/3 + 1/6'))), Fraction(1, 2))
+
+
+class StandardTests(_Agent):
+    """Типовую задачу сервер решает до модели и молчит, если в ней есть что-то сверх типа."""
+
+    def answer(self, text):
+        got = standard.ahead(text)
+        return got and got['answer']
+
+    def test_monopoly(self):
+        self.assertEqual(self.answer('Монополист: P = 100 - Q, TC = 2Q^2 + 10Q + 50. Реши полностью.'),
+                         {'оптимум': [{'Q': '15', 'P': '85'}], 'прибыль': '625'})
+        two = self.answer('Спрос Q = 30 - 3P. Издержки монополиста TC(Q) = min(Q^2/2; 25 + (Q-5)^2/2), вторая ветвь только при Q ≥ 5.')
+        self.assertEqual([x['Q'] for x in two['оптимум']], ['6', '9'])
+        self.assertIn('TC = Q^2', self.answer('Монополист, P = 100 - Q, MC = 2Q')['издержки'])
+        self.assertIn('внимание', self.answer('Монополист P = 10 - Q, TC = 5Q + 100'))
+
+    def test_market_and_tax(self):
+        got = self.answer('Qd = 50 - P, Qs = 2P - 10. Ввели потоварный налог 6 на продавцов.')
+        self.assertEqual(got['с налогом 6 за единицу'], {'цена покупателя': '24', 'цена продавца': '18', 'Q': '26', 'сбор': '156'})
+        self.assertEqual((got['без налога'], got['чистые потери']), ({'P': '20', 'Q': '30'}, '12'))
+        self.assertEqual(self.answer('Спрос Qd = 100 - P, предложение Qs = P - 20, найди равновесие'), {'равновесие': {'P': '60', 'Q': '40'}})
+
+    def test_silent_when_there_is_more_to_it(self):
+        for text in ('Монополист P = 40 - Q, MC = 5, но мощность не больше 12.', 'Курно: P = 120 - Q, две фирмы, MC1 = 20, MC2 = 30.',
+                     'Qd = 50 - P, Qs = 2P - 10, налог 10%', 'Qd = 50 - P, Qs = 2P - 10, налог с продавцов, какой сбор?',
+                     'Монополист: P = a - bQ, MC = c.', 'Монополист, P = 100 - Q, MC = 20, налог 5 с единицы', 'P = 100 - Q, MC = 20',
+                     'Монополист: P = 100 - Q, MC = 20. Потом P = 80 - Q.', 'Qd = 50 - P, Qs = 2P - 10, потолок цены 15', 'привет'):
+            self.assertIsNone(standard.ahead(text), text)
+
+    def test_goes_to_the_model_only_when_the_solution_is_asked(self):
+        task = 'монополист, P = 120 - Q, MC = 20'
+        self.ask('Реши полностью: ' + task, ['Выпуск 50.'])
+        self.assertEqual(self.state()['server_solution']['answer']['оптимум'], [{'Q': '50', 'P': '70'}])
+        out = self.done(self.ask('Дай намёк, не ответ: ' + task, ['Сравни MR и MC. Тогда выпуск 50. Дальше сам.'], ['Приравняй MR к 20.']))
+        self.assertNotIn('server_solution', self.state())
+        self.assertNotIn('50', out['reply'], 'модель посчитала в уме: число закрыто и без вызова calculate')
+        self.ask('объясни, что такое монополист, P = 120 - Q, MC = 20', ['Один продавец.'])
+        self.assertNotIn('server_solution', self.state())
 
 
 class DefinitionTests(_Agent):
