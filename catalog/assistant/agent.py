@@ -597,7 +597,13 @@ class Turn:
             if old.problem_id == self.row.problem_id and old.revision and old.revision != self.row.revision:
                 continue  # условие с тех пор изменилось
             out += [('assistant', old.reply), ('user', old.user_text)]
-        return list(reversed(out))
+        out.reverse()
+        # Прошлый ответ сорвался, а условие было в том вопросе: на «дай ещё намёк» помощник терял задачу.
+        last = self._rows().first()
+        if (last is not None and last.error and last.user_text and last.user_text != self.text
+                and last.problem_id == self.row.problem_id):
+            out += [('user', last.user_text), ('assistant', 'Ответ не получился, ученик его не видел.')]
+        return out
 
     def _asked(self):
         """Прошлый ответ уже был вопросом с вариантами: второй подряд ученик читает как «не хочу помогать»."""

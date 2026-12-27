@@ -531,6 +531,13 @@ class MoneyTests(_Agent):
         self.ask('вопрос', ['Начало. ', RuntimeError('нет связи')])
         self.assertEqual(quota.state(self.user)['day_left'], quota.limits()['day'])
 
+    def test_question_survives_a_failed_answer(self):
+        lost = self.ask('Дай намёк: P = 77 - Q, MC = 5', [RuntimeError('нет связи')])[-1][1]
+        self.ask('не понял, ещё намёк', ['Начни с выручки.'], thread_id=lost['thread_id'])
+        said = [m['content'] for m in self.rounds[-1][0] if m['role'] == 'user']
+        self.assertIn('77', said[0])
+        self.assertEqual(len(said), 2)
+
     def test_heavy_limit_refuses_deep_work_inside_the_turn(self):
         for _ in range(quota.limits()['heavy']):
             ChatTurn.objects.create(user=self.user, surface='home', provider='glm', effective_mode='check',
