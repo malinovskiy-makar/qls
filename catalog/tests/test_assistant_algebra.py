@@ -8,7 +8,7 @@ from pathlib import Path
 from django.test import SimpleTestCase, override_settings
 
 from catalog import checks
-from catalog.assistant import agent, algebra, calc, context, guard, library, prompts, tools
+from catalog.assistant import agent, algebra, calc, context, entry, guard, library, prompts, tools
 from problems.models_platform import ChatTurn
 from problems.tests.factories import make_problem
 
@@ -115,6 +115,30 @@ class SlipTests(SimpleTestCase):
                      '$f(0) = 3$', '$q_1 = q_2 = 5$'):
             self.assertEqual(calc.slips(guard.plain(text)), [], text)
 
+    def test_plain_text_sums(self):
+        # Бесплатный прогон 27.12.2026: «50 - 24 = 30» без долларов прошло мимо проверки
+        for text, wrong in (('Q = Qd = 50 - Pd = 50 - 24 = 30', [('50 - 24', '30', '26')]),
+                            ('Q = 2×18 - 10 = 36 - 10 = 30', [('36 - 10', '30', '26')]),
+                            ('Q = 2P - 10 = 36 - 10 = 30', [('36 - 10', '30', '26')]),
+                            ('Сборы: 6 × 30 = 190.', [('6 × 30', '190', '180')])):
+            self.assertEqual(calc.plain_slips(text), wrong, text)
+        for text in ('Q = 50 - 24 = 26', 'P - 5 - 3 = 2', '15 000 × 2 = 30 тыс.', '20 - 5% = 19', '10/3 = 3,33', '3Q - 5 = 10',
+                     'задача 3 - 5 = Q', 'п. 2 = 3', '1) 5 = 5', '2 × 3 = 6, 4 - 1 = 3', '(40 - 2*10) + (30 - 10) = 20 + 20 = 40',
+                     '1 000 - 400 = 600', '0,5 * 6 * 4 = 12', 'MR = 10 - 2*5 = 0', '2^3 - 1 = 7', '5 + 3 = 8 руб.', '-5 + 3 = -2'):
+            self.assertEqual(calc.plain_slips(text), [], text)
+        # Верные записи glm-5.4, которые обрывали ответ (экзамен 27.12.2026)
+        for text in ('π1 = 19·171 = 3249', 'π(20) = 50·(240·20 − 6·400) = 120 000', 'Q_СЦ(9) = 40 − 36 = 4', 'Прибыль фирмы 1 = 50·20 − 400 = 600',
+                     'НДФЛ 2025 = 0,3 + 0,4 = 0,7', 'Выручка 120·90 = 10.800', '10.800 / 2 = 5400', '1.125 * 8 = 9'):
+            self.assertEqual(calc.plain_slips(text), [], text)
+        for text in ('Прибыль фирмы 1 = 50·20 − 400 = 700', 'Выручка 120·90 = 10.900'):
+            self.assertEqual(len(calc.plain_slips(text)), 1, text)
+
+    def test_label_before_equals_is_not_a_sum(self):
+        for text in ('получим 15 % от 400 = 60', 'Год 1 = 30, Год 2 = 40', 'прибыль 3*3000 = 9 тысяч'):
+            self.assertEqual([x['verdict'] for x in algebra.steps(algebra.written(text) or ['1 = 1'])['lines'] if x['verdict'] == 'неверно'], [], text)
+        self.assertEqual(algebra.written('Фирма 1 = 50*20 - 400 = 600'), ['50*20 - 400 = 600'])
+        self.assertEqual(algebra.written('40 = 100 - 60'), ['40 = 100 - 60'])
+
     def test_students_own_mistake_may_be_quoted(self):
         gate = guard.Gate(known='у меня вышло 120/4 = 40')
         self.assertTrue(gate.feed('Равенство $120/4 = 40$ стоит в третьей строке. Дальше'))
@@ -182,6 +206,13 @@ class StepsTests(SimpleTestCase):
         self.assertIn('ценополучателя', got['lines'][1]['rule'])
         got = algebra.steps(['MR = 100 - 2Q', '100 - 2Q = 2Q + 20'], ['P = 100 - Q', 'TC = Q^2 + 20Q'])
         self.assertNotIn('rule', got['lines'][1])
+
+    def test_price_that_does_not_clear_the_market(self):
+        lines = ['1) Qd = 100 - P: новое', 'Qs = P - 20', 'P = 50', 'Q = 50']
+        got = algebra.steps(lines)['lines']
+        self.assertEqual(got[0]['line'], 'Qd = 100 - P')
+        self.assertIn('спрос 50, а предложение 30', got[2]['rule'])
+        self.assertNotIn('rule', algebra.steps(lines[:2] + ['P = 60'])['lines'][2])
 
     def test_equilibrium(self):
         given = ('Qd = 100 - P', 'Qs = P - 20')
@@ -285,6 +316,11 @@ class ToolTests(_Agent):
         self.assertEqual(self.state()['server_checked'], ['сервер проверил: неверно: 120/4 = 30, а не 40'])
         self.ask('что такое MR?', ['Предельная выручка.'])
         self.assertNotIn('server_checked', self.state())
+        self.ask('Спрос Q = 60 - 2P, MC = 10. Мой ход: MR = 60 - 4Q. Проверь.', ['MR берут от P(Q).'])
+        self.assertEqual(self.state()['server_checked'],
+                         ['сервер проверил: формула «MR = 60 - 4Q» спорит с определением: MR = -Q + 30'])
+        for text in ('P = 100 - Q, MR = 100 - 2Q, TC = Q^2, MC = 2Q', 'P = 100 - Q, введён налог 5, MR = 95 - 2Q', 'MC1 = 2Q, MC2 = 3Q'):
+            self.assertEqual(tools.Toolbox.formulas_ahead(text), [], text)
 
     def test_hint_is_one_step_not_the_plan(self):
         # Бесплатный прогон 27.12.2026: на «дай намёк» приходил план по всем пунктам
@@ -301,6 +337,9 @@ class ToolTests(_Agent):
             self.assertLess(len(out['reply']), 700)
         out = self.done(self.ask('дай намёк', [first], **card))
         self.assertEqual(out['reply'], first)
+        # Условие в самом вопросе, карточки нет: тоже один шаг
+        out = self.done(self.ask('P = 100 - Q, MC = 20, монополия. С чего начать?', [first + '\n\nЗатем приравняй MR к MC.']))
+        self.assertNotIn('приравняй', out['reply'])
         plan = '1. ' + first + '\n2. Приравняй MR и MC.'
         self.assertNotIn('Приравняй', self.done(self.ask('не понял, дай ещё намёк', [plan]))['reply'])
         for text in ('объясни, как это решать', 'реши полностью'):
@@ -315,6 +354,128 @@ class ToolTests(_Agent):
 
     def test_fraction_kept(self):
         self.assertEqual(algebra.value_of(algebra.exact(algebra.parse('1/3 + 1/6'))), Fraction(1, 2))
+
+
+class AskedTests(_Agent):
+    """Что ученик попросил: весь разбор, намёк или ход без ответа."""
+
+    def test_condition_is_read_before_the_solution(self):
+        task = 'монополист, P = 120 - Q, MC = 20'
+        self.ask('Реши полностью: ' + task, ['Выпуск 50.'])
+        self.assertIn('пример с числами', self.state()['read_condition'])
+        self.ask('Дай намёк, не ответ: ' + task, ['Приравняй MR к 20.'])
+        self.assertNotIn('read_condition', self.state())
+
+    def test_solve_but_keep_the_answer(self):
+        for text in ('Реши, но ответ не называй', 'реши задачу, ответ не говори', 'реши, только ответ не раскрывай', 'реши, но не называй ответ'):
+            self.assertFalse(tools.full_asked(text), text)
+            self.assertTrue(tools.hint_asked(text), text)
+        self.assertTrue(tools.full_asked('реши полностью и назови ответ'))
+
+    def test_method_without_final_numbers(self):
+        task = 'P = 100 - Q, MC = 20'
+        for text in ('как решать такую задачу?', 'Как решить: ' + task, 'Подскажи, как найти выпуск: ' + task, 'подскажи: ' + task):
+            self.assertTrue(tools.method_asked(text), text)
+        self.assertTrue(tools.method_asked('подскажи с задачей', task=True))
+        for text in ('подскажи, чему равна прибыль при Q = 5', 'подскажи, когда регион', 'как решать задачи на Курно', 'реши полностью: ' + task,
+                     'подскажи, где ошибка: ' + task, 'что такое MR?'):
+            self.assertFalse(tools.method_asked(text), text)
+        out = self.done(self.ask('Как решить: ' + task, [call('calculate', find='solve', given=['100 - 2Q = 20'])],
+                                 ['Приравняй MR к MC. Тогда Q = 40.'], ['Приравняй MR к MC и найди выпуск.']))
+        self.assertIn('MR к MC', out['reply'])
+        self.assertNotIn('40', out['reply'])
+        self.assertIn('ход', self.state()['wants_method'])
+
+
+class EntryTests(_Agent):
+    """Запись, в которой модель зовёт счёт: ясный смысл считаем сразу, отказ стоит лишнего круга."""
+
+    def count(self, **a):
+        return tools.Toolbox(user=self.user, turn=None, text='')._calculate(a)
+
+    def test_what_the_model_really_wrote(self):
+        self.assertEqual(self.count(find='value', given=['Q2 = 30 - P'], expression='Q2 when P=25')['value'], '5')
+        self.assertEqual(self.count(find='value', given=['Q = 10 - P - t'], expression='Q при P = 3 и t = 2')['value'], '5')
+        got = self.count(find='value', expression='π1, π2', given=['q1 = 40', 'q2 = 20', 'P = 100 - q1 - q2', 'π1 = P*q1 - 20*q1',
+                                                                   'π2 = P*q2 - 20*q2'])
+        self.assertEqual(got['values'], {'pi1': '800', 'pi2': '400'})
+        got = self.count(find='solve', given=['w = 10 + L', 'MRP = 70 - L', "MRC = w + w'*L = 10 + 2L"], expression='MRC = MRP')
+        self.assertEqual(got['solutions'], [{'L': '20', 'MRC': '50', 'MRP': '50', 'w': '30'}])
+        got = self.count(find='solve', given=['EBT = 100 - x', 'EBT = 40'])
+        self.assertEqual(got['solutions'], [{'EBT': '40', 'x': '60'}], 'незнакомое слово слева это имя, а не E·B·T')
+        self.assertEqual(self.count(find='solve', given=['λ = 2x', 'x + λy = 10', 'y = 3'])['solutions'][0]['λ'], '20/7')
+        self.assertEqual(self.count(find='value', given=['Q* = 30'], expression='Q*/2')['value'], '15')
+        self.assertEqual(self.count(find='solve', given=['Q* = 30', 'P* = 100 - Q*'], expression='TR = P* * Q*')['solutions'][0]['TR'], '2100')
+        self.assertEqual(self.count(find='value', given=['Q = 3'], expression='Q**2')['value'], '9')
+
+    def test_quantity_next_to_a_system(self):
+        got = self.count(find='solve', given=['U + 10 = 0.4*(E + 10)', 'U + 20 = 0.5*(E + 20)'], unknowns=['E', 'U'], expression='U/E')
+        self.assertEqual(got['solutions'], [{'Ans': '0,25', 'E': '40', 'U': '10'}])
+        self.assertEqual(self.count(find='solve', expression='100 - 2Q')['solutions'], [{'Q': '50'}])
+        self.assertEqual(self.count(find='solve', given=['P = 5'], expression='2P; P/2')['solutions'], [{'2P': '10', 'P/2': '2,5', 'P': '5'}])
+        self.assertEqual(self.count(find='solve', given=['x + y = a', 'x - y = 0'], unknowns=['x', 'y'], expression='x*y')['solutions'][0]['Ans'], '0,25*a^2')
+
+    def test_maximum_with_the_goal_in_given(self):
+        got = self.count(find='max', variable='L', given=['Q = 10*sqrt(L)', 'TR = 4*Q', 'TC = 5L', 'profit = TR - TC'], to='100')
+        self.assertEqual((got['at'], got['value']), ({'L': '16'}, '80'))
+        got = self.count(find='max', given=['P = 100 - Q', 'MR = 100 - 2Q', 'MC = 2', 'MR = MC'], expression='P*Q - 2Q', to='100')
+        self.assertEqual((got['at'], got['there']['P']), ({'Q': '49'}, '51'))
+        got = self.count(find='max', variable='x', given=['2x + 5y = 120'], expression='x*y', to='60')
+        self.assertEqual((got['at'], got['there']), ({'x': '30'}, {'y': '12'}))
+        for bad in (dict(given=['P = 100 - Q', 'TC = 2Q']), dict(given=['x + y + z = 5'], expression='x*y', variable='x')):
+            with self.assertRaises(tools.Denied):
+                self.count(find='max', to='10', **bad)
+
+    def test_maximum_under_limits(self):
+        got = self.count(find='max', given=['P = 40 - Q', 'MC = 5', 'Q <= 12'], expression='P*Q - MC*Q')
+        self.assertEqual((got['at'], got['value'], got['there']['P']), ({'Q': '12'}, '276', '28'))
+        got = self.count(find='solve', given=['x^2 - 5x + 6 = 0', 'x > 2'])
+        self.assertEqual(got['solutions'], [{'x': '3'}])
+        self.assertIn('неравенства', self.count(find='solve', given=['x = 1', 'x >= 2'])['meaning'])
+
+    def test_whole_sets_are_searched_by_the_server(self):
+        got = self.count(find='max', variable='x, y', whole=True, given=['x + y = 13'], to='13', expression='x^2*(13-x) + y^2*(13-y)')
+        self.assertEqual((got['best'], got['value']), ([{'x': '6', 'y': '7'}, {'x': '7', 'y': '6'}], '546'))
+        got = self.count(find='max', variable='a, b, d', whole=True, expression='a + b + d',
+                         given=['a*(25 + 5a) + b*(10 + 7b) + d*(35 + 4d) <= 200'])
+        self.assertEqual(got['value'], '5', 'край перебора взят из ограничения')
+        got = self.count(find='max', variable='x, y', whole=True, given=['2x + 3y <= 12', 'x >= 1'], expression='x*y')
+        self.assertEqual(got['best'], [{'x': '3', 'y': '2'}])
+        self.assertEqual(self.count(find='min', variable='n', whole=True, given=['n^2 >= 50'], expression='3n + 2', to='30')['best'], [{'n': '8'}])
+        for bound, best in (('Q < 25', '24'), ('Q <= 25', '25'), ('Q < 24.5', '24')):
+            got = self.count(find='max', variable='Q', whole=True, given=['P = 100 - Q', bound], expression='P*Q')
+            self.assertEqual(got['at'], {'Q': best}, bound)
+        self.assertEqual(self.count(find='min', variable='Q', whole=True, given=['Q > 3'], to='9', expression='2Q')['at'], {'Q': '4'})
+        self.assertEqual(self.count(find='max', variable='x, y', whole=True, given=['x + y < 6', 'y > 1'], expression='x')['best'], [{'x': '3', 'y': '2'}])
+        self.assertEqual(self.count(find='max', variable='x', whole=True, given=['x >= 6', 'x^2 <= 25'], to='9', expression='x')['best'], [])
+        began = time.monotonic()
+        for bad in (dict(expression='x + y + z', variable='x, y, z', to='100'), dict(expression='x*y', variable='x, y', given=['x + y >= 5']),
+                    dict(expression='a*x*y', variable='x, y', to='5')):
+            with self.assertRaises(tools.Denied):
+                self.count(find='max', whole=True, **bad)
+        with self.assertRaises(tools.Denied):
+            self.count(find='max', variable='x, y', given=['x + y <= 5'], expression='x*y')
+        self.assertLess(time.monotonic() - began, 2)
+
+    def test_number_of_plants_and_output(self):
+        # Настоящая задача отборочного этапа: бесплатная модель думала над ней дольше 280 секунд и не ответила
+        got = self.count(find='max', variable='n, Q', given=['P = sqrt(13824/Q)', 'TC = 36*n + Q^2/n'], expression='P*Q - TC', to='200')
+        self.assertEqual(got['best'], [{'n': '4', 'Q': '24', 'value': '288'}])
+        with self.assertRaises(tools.Denied):
+            self.count(find='max', variable='n, Q', expression='100*Q - Q^2/n')
+
+    def test_equation_with_a_root(self):
+        got = self.count(find='solve', given=['Q = 10*sqrt(L)', 'profit = 4*Q - 5*L', 'd(profit)/dL = 0'])
+        self.assertEqual((got['solutions'][0]['L'], got['solutions'][0]['profit']), ('16', '80'))
+        self.assertEqual(self.count(find='solve', given=['20/sqrt(L) = 5'], expression='5*L')['solutions'][0]['5*L'], '80')
+        with self.assertRaises(tools.Denied):
+            self.count(find='solve', given=['sqrt(x) + sqrt(y) = 5'])
+
+    def test_negative_volume_is_named(self):
+        got = self.count(find='value', given=['P = 25', 'Q1 = 40 - 2P', 'Q2 = 30 - P'], expression='Q1 + Q2')
+        self.assertIn('Q1', got['careful'])
+        self.assertNotIn('careful', self.count(find='value', given=['P = 10', 'Q1 = 40 - 2P'], expression='Q1'))
+        self.assertEqual(entry.pieces('min(3; 4); 2,5*Q, P'), ['min(3; 4)', '2,5*Q', 'P'])
 
 
 class DefinitionTests(_Agent):
@@ -340,6 +501,12 @@ class DefinitionTests(_Agent):
         self.assertEqual(algebra.misfit('$MR = 100 - Q$', rows)[1], 'MR = -2*Q + 100')
         for text in ('$MR = 100 - 2Q$', '$MC = 2Q$', '$AC = Q + 10/Q$', '$MR = MC$', '$MR = 20$', '$TR = P \\cdot Q$', 'MR = a - 2bQ'):
             self.assertIsNone(algebra.misfit(text, rows), text)
+        # Формула ученика: повторить, чтобы объяснить ошибку, можно, согласиться с ней нельзя
+        rows = algebra.written('P = 100 - Q, MC = 2Q. Я взял TC = 2Q·Q. Верно?')
+        for text in ('Твоя формула TC = 2Q·Q неверна', 'Если TC = 2Q^2, то MC = 4Q', 'TC = Q^2', 'У тебя TC = 2Q^2.'):
+            self.assertIsNone(algebra.misfit(text, rows), text)
+        for text in ('Да, TC = 2Q^2', 'Верно, TC = 2Q·Q.', 'TC = 3Q^2'):
+            self.assertIsNotNone(algebra.misfit(text, rows), text)
         gate = guard.Gate()
         gate.learn('P = 100 - Q, MC = 2Q, введён налог 6')
         self.assertEqual(gate.rows, [])
@@ -380,6 +547,10 @@ class DefinitionTests(_Agent):
                 found = self.state()['olympiad_reference']['found']
                 self.assertEqual([f['title'] for f in found], ['Регион по экономике: 26 января'])
                 self.assertEqual(found[0]['trust'], 'открой страницу, прежде чем утверждать')
+                self.ask('когда региональный этап по экономике?', ['26 января.'])
+                self.assertNotIn('обычной экономике', self.state()['olympiad_reference']['use'])
+                self.ask('почему регион экономику не поднимает?', ['Мало инвестиций.'])
+                self.assertIn('обычной экономике', self.state()['olympiad_reference']['use'], 'модель сама решает, о чём вопрос')
                 Path(folder, 'glossary.tsv').write_text('aliases\tmeaning\tresponse\nкачи,кач\tкачественная задача\t\n', encoding='utf-8')
                 self.assertIn('мнение', library._lore_trust({'title': 'Мнение: с чего начать', 'mode': 'refresh_before_claim'}))
                 self.ask('что такое качи?', ['Качественные задачи.'])
@@ -401,6 +572,31 @@ class DefinitionTests(_Agent):
                 self.assertEqual(checks.assistant_knowledge(None), [])
                 with override_settings(ASSISTANT_RETRIEVAL=False):
                     self.assertEqual([w.id for w in checks.assistant_knowledge(None)], ['catalog.W001'])
+
+    def test_economics_is_not_taken_for_olympiad(self):
+        def kinds(text):
+            box = tools.Toolbox(user=self.user, turn=None, text=text)
+            return box._about_olympiad(), box._only_olympiad()
+        for text in ('почему при высокой ставке падают налоговые поступления', 'от чего зависят поступления в бюджет при акцизе',
+                     'фирма готова к снижению цены, что станет с прибылью', 'налог ввели только на регион, куда уйдут фирмы',
+                     'у компании второй тур торгов, как ей ставить цену', 'как понять эластичность, у меня скоро олимпиада',
+                     'муниципалитет выпустил муниципальные облигации', 'прямая проходит через точку A',
+                     'льготная ставка налога для малых фирм', 'спрос на туры в регионе вырос', 'как работает муниципальный бюджет'):
+            self.assertEqual(kinds(text), (False, False), text)
+        for text in ('как готовиться к региональному этапу?', 'сколько баллов нужно на муниципальный этап', 'есть смысл идти на апелляцию?',
+                     'когда муницип?'):
+            self.assertEqual(kinds(text), (True, True), text)
+        # Слово из обеих жизней: справочник даём, но и приёмы не отнимаем
+        for text in ('что даёт диплом призёра при поступлении', 'как поступить на бюджет с дипломом', 'я в 9 классе, с чего начать',
+                     'неделя до региона, что делать', 'что взять на второй тур', 'какие льготы у призёров'):
+            self.assertEqual(kinds(text), (True, False), text)
+        for text, given in (('почему регионы не печатают деньги', True), ('дадут ли диплом за это', True),
+                            ('в регионе цена 10, какой спрос', False), ('объясни эффект дохода', False)):
+            box = tools.Toolbox(user=self.user, turn=None, text=text)
+            self.assertEqual(box._about_olympiad() or box._maybe_olympiad(), given, text)
+        # И олимпиада, и экономика: приходят и справочник, и приёмы
+        for text in ('снимут баллы, если не проверил максимум прибыли?', 'на всеросе можно решать монополию без производной?'):
+            self.assertEqual(kinds(text), (True, False), text)
 
     def test_method_card_comes_by_its_own_sign(self):
         rows = [{'id': 'M1', 'title': 'Курно: реакции', 'signals': r'курно', 'method': 'Найди реакции.',

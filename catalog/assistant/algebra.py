@@ -30,7 +30,7 @@ ONE = {(): Fraction(1)}
 
 #: Слитные записи, которые в экономике одна величина. Остальные слитные буквы читаем как произведение.
 _NAMES = {'MR', 'MC', 'TR', 'TC', 'AC', 'AR', 'VC', 'FC', 'AVC', 'AFC', 'ATC', 'CS', 'PS', 'DWL', 'MP', 'MPL',
-          'MPK', 'AP', 'PV', 'FV', 'NPV', 'CF', 'NX', 'TS', 'SW', 'TFC', 'TVC', 'MU', 'TU', 'MRS', 'GDP', 'pi', 'Pi', 'PR', 'Pr', 'Ans'}
+          'MPK', 'MRC', 'MRP', 'MRPL', 'MRPK', 'VMP', 'VMPL', 'MFC', 'TRC', 'APL', 'APK', 'MPC', 'MRT', 'AP', 'PV', 'FV', 'NPV', 'CF', 'NX', 'TS', 'SW', 'TFC', 'TVC', 'MU', 'TU', 'MRS', 'GDP', 'pi', 'Pi', 'PR', 'Pr', 'Ans'}
 
 
 _SLOPE = re.compile(r'\\?\bd\s?([A-Z][A-Za-z]{0,2}\d?)\s*/\s*d\s?([A-Za-z]\d?)(?![A-Za-z])')
@@ -626,6 +626,75 @@ def solve(rows, find=()):
     return {'solutions': good, 'free': free}
 
 
+def at(text, sol):
+    """Выражение в найденном решении системы."""
+    node = parse(text)
+    if any(isinstance(sol.get(n), float) for n in names(node)):
+        return fmt(_tidy(number(node, {n: float(x) for n, x in sol.items() if not isinstance(x, tuple)})))
+    node = replace(node, {n: tree(x) if isinstance(x, tuple) else ('num', Fraction(x)) for n, x in sol.items()})
+    try:
+        return show(exact(node))
+    except NotExact:
+        return fmt(number(node, {}))
+
+
+def roots(rows, goals=()):
+    """Положительные корни уравнения с корнем, логарифмом или min: одно неизвестное после подстановки определений.
+    → [{имя: значение, …}], пусто, если неизвестных больше одного."""
+    defs, rest = definitions(rows)
+    pairs = [('sub', unfold(a, defs), unfold(b, defs)) for a, b in rest]
+    pairs = [p for p in pairs if names(p)]
+    unknown = set().union(*[names(p) for p in pairs]) if pairs else set()
+    if len(unknown) != 1:
+        return []
+    var = unknown.pop()
+
+    def f(x, node=pairs[0]):
+        try:
+            return number(node, {var: x})
+        except CalcError:
+            return math.nan
+    # Шаг по порядкам величины: корни задач лежат от сотых до миллионов
+    xs = [10 ** (-3 + 9 * i / GRID) for i in range(GRID + 1)]
+    ys = [f(x) for x in xs]
+    found = [x for x, y in zip(xs, ys) if y == 0]
+    found += [_bisect(f, a, b) for a, b, ya, yb in zip(xs, xs[1:], ys, ys[1:]) if ya * yb < 0]
+    out = []
+    for x in found:
+        x = _tidy(x, 1000, 1e-8)
+        if any(not abs(f(float(x), p)) < 1e-5 * max(1.0, abs(float(x))) for p in pairs) or any(
+                abs(float(x) - float(o[0])) < 1e-6 * max(1.0, abs(float(x))) for o in out):
+            continue
+        row = {var: fmt(x)}
+        for name, node in list(defs.items()) + [(g, parse(g)) for g in goals]:
+            try:
+                row[name] = fmt(_tidy(number(unfold(node, defs), {var: float(x)}), 1000, 1e-8))
+            except CalcError:
+                continue
+        out.append((x, row))
+    return [row for _, row in out[:4]]
+
+
+def along(defs, rest, var):
+    """Условия поиска максимума, записанные равенством. Ограничение вида 2x + 5y = 120 выражаем через `var` и добавляем к
+    определениям; «MR = MC» между уже известными величинами это условие оптимума, поиску оно не нужно."""
+    defs = dict(defs)
+    for a, b in rest:
+        if a[0] == 'id' and b[0] == 'id' and {a[1], b[1]} <= set(defs):
+            continue
+        node = unfold(('sub', a, b), defs)
+        other = names(node) - {var}
+        if len(other) != 1 or var not in names(node):
+            raise CalcError('Для max и min условия нужны вида «величина = выражение».')
+        name = other.pop()
+        top = exact(node)[0]
+        by = _by(top, name)
+        if max(by) != 1 or _number(by[1]) is None:
+            raise CalcError('Вырази %s через %s сам: ограничение не прямая.' % (name, var))
+        defs[name] = tree(_ratio(_scale(by.get(0, {}), -1), by[1]))
+    return defs
+
+
 def _alive(den, sol):
     """Знаменатель исходного равенства при этом решении не ноль."""
     r = (den, ONE)
@@ -713,6 +782,8 @@ def _edge(value, defs):
     """Край отрезка: число или None."""
     if value in (None, ''):
         return None
+    if isinstance(value, (int, float, Fraction)) and not isinstance(value, bool):
+        return Fraction(value)
     got = value_of(exact(unfold(parse(value), defs)))
     if got is None:
         raise CalcError('Край отрезка нужен числом.')
@@ -936,6 +1007,7 @@ def split_lines(lines):
         for part in _ARROW.split(_digits(str(line))):
             for row in re.split(r'[,;.]\s+(?=[^,;=]{1,30}=)', part.replace('\\ ', ' ')):
                 row = re.sub(r'^\(?\d{1,2}[):.]\s+(?=\D)', '', row.strip(' .,;$'))      # «2) Q = 20»
+                row = re.sub(r':\s*(?:верно|неверно|новое|переписано|не сходится|не разобрал)\b.*$', '', row)   # наш же ответ вернули как строку
                 if '=' in row or _ABOUT.search(row):
                     out.append(row)
     return out[:MAX_STEPS]
@@ -983,8 +1055,32 @@ def _slack(row, size=Fraction(0)):
     return Fraction(1, 2 * 10 ** min(tails)) if tails else Fraction(1, 10 ** 6)
 
 
+_DEMAND, _SUPPLY = {'Qd', 'Q_d', 'QD', 'Q_D', 'D'}, {'Qs', 'Q_s', 'QS', 'Q_S', 'S'}
+
+
+def _market(sides, known):
+    """Ученик назвал цену, при которой спрос не равен предложению: «P = 50» при Qd = 100 - P и Qs = P - 20."""
+    if len(sides) != 2 or sides[0] != ('id', 'P') or names(sides[1]):
+        return {}
+    price, at = exact(sides[1]), {}
+    for row in known:
+        try:
+            left, right = [parse(x) for x in row.split('=')][:2]
+            if left[0] == 'id' and names(right) == {'P'}:
+                at['спрос' if left[1] in _DEMAND else 'предложение' if left[1] in _SUPPLY else left[1]] = put(exact(right), 'P', price)
+        except (CalcError, ValueError):
+            continue
+    if 'спрос' in at and 'предложение' in at and _plus(at['спрос'], at['предложение'], -1)[0]:
+        return {'rule': 'при этой цене спрос %s, а предложение %s: равновесие это только с налогом, квотой или заданной ценой'
+                        % (show(at['спрос']), show(at['предложение']))}
+    return {}
+
+
 def _rule(sides, known):
     """Узнать условие P = MC, даже записанное формулами: монополиста так решают по ошибке чаще всего."""
+    market = _market(sides, known)
+    if market:
+        return market
     std, slope = _standard(known)
     slope, price = std.get('MC', slope), std.get('P')
     named = [n[1] if n[0] == 'id' else '' for n in sides[:2]]
@@ -1065,6 +1161,10 @@ _GOES_ON = re.compile(r'(?:(?:руб|шт|ед|чел|млн|тыс|млрд|м�
                       r'\s*[×·*/+\-−^]\s*[\d(A-Za-z]', re.I)
 
 
+_SCALE = re.compile(r'(?:тыс|млн|млрд|миллион|миллиард)', re.I)
+_ALONE = re.compile(r'\s*\d+(?:[.,]\d+)?\s*[=≈]')
+
+
 def written(text):
     """Равенства, выписанные в тексте. Обрывок без начала или конца («руб. × 1,15 = …») не берём."""
     text = _LONE.sub(lambda m: m.group(0).translate(_TWINS), _HEADING.sub(r'\1\n', str(text or '')))
@@ -1077,25 +1177,43 @@ def written(text):
             row = '-' + row
         elif before.endswith(tuple('+*/×·^≈=%)]')):
             continue
-        if _GOES_ON.match(text, m.end()):
+        if _GOES_ON.match(text, m.end()) or _SCALE.match(text, m.end()):
             row = row[:max(row.rfind('='), row.rfind('≈'))]
-        rows.append(row)
+        if re.search(r'[А-Яа-яЁё]$', before) and _ALONE.match(row):
+            row = _ALONE.sub('', row, count=1)       # «Год 1 = 30», «15 % от 400 = 60»: число слева относится к слову, а не к счёту
+        if '=' in row or '≈' in row:
+            rows.append(row)
     return split_lines(rows)
 
 
+_AGREES = re.compile(r'\b(?:верн|правильн|корректн)|\bправ(?:а|ы)?\b|\bда,', re.I)
+_DISAGREES = re.compile(r'\bне\s?(?:верн|прав|корректн)|ошиб|\bне\b|\bесли\b|\bвместо\b', re.I)
+
+
 def misfit(piece, known):
-    """Формула TR, MR, MC, TC или AC в тексте помощника, которая спорит с определением: (строка, как должно быть)."""
+    """Формула TR, MR, MC, TC или AC в тексте помощника, которая спорит с определением: (строка, как должно быть).
+    Повторить формулу ученика можно: иначе о его ошибке не поговорить. Назвать её верной нельзя."""
+    agrees = _AGREES.search(piece) and not _DISAGREES.search(piece)
     for line in written(piece):
         try:
             sides = [parse(x) for x in line.split('=')]
             for left, right in zip(sides, sides[1:]):
                 if left[0] == 'id':
                     must = _defined(left[1], right, known)
-                    if isinstance(must, str):
+                    if isinstance(must, str) and (agrees or not _quoted(left[1], right, known)):
                         return line, must
         except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
             continue
     return None
+
+
+def _quoted(name, right, known):
+    """Есть ли у ученика строка «name = right»."""
+    for row in known:
+        sides = [parse(x) for x in row.split('=')]
+        if any(a == ('id', name) and same(b, right) for a, b in zip(sides, sides[1:])):
+            return True
+    return False
 
 
 def _step(line, known):

@@ -487,15 +487,53 @@ def slips(text):
         for step in _STEP.split(m.group(1) or m.group(2)):
             if '=' not in step or _NOT_EQUAL.search(step):
                 continue
-            parts = [p.strip(' .:') for p in step.split('=')]
-            for left, right in zip(parts, parts[1:]):
-                if re.search(r'[A-Za-z]', _norm(left) + _norm(right)):
-                    continue        # «TC(0) = 36» это значение функции, а не TC·0
-                a, b = _try(left), _try(right)
-                a, b = a and _const(a), b and _const(b)
-                if a is None or b is None or _rounded(a, right, b) or _rounded(b, left, a):
-                    continue
-                out.append((left, right, fmt(a)))
+            out += _wrong([p.strip(' .:') for p in step.split('=')])
+    return out
+
+
+def _wrong(parts):
+    """Соседние части цепочки равенств, где обе стороны числа и они не равны."""
+    out = []
+    for left, right in zip(parts, parts[1:]):
+        if re.search(r'[A-Za-z]', _norm(left) + _norm(right)):
+            continue        # «TC(0) = 36» это значение функции, а не TC·0
+        a, b = _try(left), _try(right)
+        a, b = a and _const(a), b and _const(b)
+        if a is None or b is None or _rounded(a, right, b) or _rounded(b, left, a):
+            continue
+        out.append((left, right, fmt(a)))
+    return out
+
+
+_COUNT = r'[-−]?[(\d][\d ()+\-−–*×·/.,]*'
+#: Счёт обычным текстом: «Q = 50 - 24 = 30». Слева должно быть действие, иначе «1 = 2» из нумерации.
+_CHAIN = re.compile(r'%s(?:=\s*%s)+' % (_COUNT, _COUNT))
+
+
+_DOTTED = re.compile(r'(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?![\d.,])')
+
+
+def plain_slips(text):
+    """То же, что `slips`, но для счёта вне долларов. Кусок большего выражения («P - 5 - 3 = 2») и числа с множителем
+    («15 000 × 2 = 30 тыс.») не судим."""
+    text, out = _FORMULA.sub(' ', str(text or '')), []
+    text = re.sub(r'(?<![\d.,])\d{1,3}(?:[ \u00a0]\d{3})+(?!\d)', lambda m: re.sub(r'\s', '', m.group(0)), text)
+    for m in _CHAIN.finditer(text):
+        before, after = text[:m.start()].rstrip(' *')[-1:], text[m.end():].lstrip(' *')
+        parts = [p.strip(' .,:').replace('–', '-') for p in m.group(0).split('=')]
+        # Крайняя часть приклеена к букве или знаку: она обрывок, а середина цепочки цела.
+        if re.match(r'[A-Za-z\d)+\-−–×·/^√_,.]', before):
+            parts = parts[1:]
+        if re.match(r'[A-Za-z\d(^%√²³]|тыс|млн|млрд|проц', after):
+            parts = parts[:-1]
+        # Одно число в начале это номер или аргумент: «Прибыль фирмы 1 = 50·20 − 400», «Q(9) = 40 − 36», «2025 = 0,3 + 0,4».
+        if parts and re.fullmatch(r'[-−(]*\d+(?:[.,]\d+)?\)*', parts[0]):
+            parts = parts[1:]
+        if any(re.search(r'\d\s*[+\-−–*×·/]', p) for p in parts) and not any(re.search(r'\d\s+\d(?!\d\d)|,\s', p) for p in parts):
+            wrong = _wrong(parts)
+            # «10.800» бывает и числом 10,8, и записью 10 800: ошибка, только если не сходится ни так, ни так.
+            thousands = [_DOTTED.sub(lambda m: m.group(0).replace('.', ''), p) for p in parts]
+            out += wrong if thousands == parts or _wrong(thousands) else []
     return out
 
 

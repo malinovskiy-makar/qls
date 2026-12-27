@@ -6,13 +6,14 @@
 которых не было в результатах, на экран не попадёт.
 """
 import json
+import math
 import re
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError as FutureTimeout, as_completed, wait
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, calc, context, files, finder, guard, knowledge, library, policy, quota, site, web
+from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, limits, policy, quota, site, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -104,10 +105,10 @@ SPECS = {s['function']['name']: s for s in (
                    'integral площадь под графиком от from до to (TC из MC), same равны ли две записи, '
                    'steps проверить выкладки ученика из lines до первой ошибки', enum=list(FIND)),
         'lines': _l('Для steps: только написанные учеником строки по порядку, каждая с «=», своих не добавляй. Один пункт и один случай за вызов; данные задачи клади в given'),
-        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; для same: (a-c)^2/4 = (c-a)^2/4. '
+        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для same: (a-c)^2/4 = (c-a)^2/4. '
                          'Умеет + - * / ^ √ ln exp min(x; y) max(x; y)'),
-        'given': _l('Условия равенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC»'),
-        'variable': _s('По какой букве ищем max, min или площадь: Q'),
+        'given': _l('Условия равенствами и неравенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC», «Q <= 12»'),
+        'variable': _s('По какой букве ищем max, min или площадь: Q. Перебор целых наборов: a, b, c и whole=true, сам не перебирай. Число заводов и выпуск: n, Q'),
         'unknowns': _l('Для solve с буквами: что выразить, например Q и P'),
         'from': _s('Нижний край, по умолчанию 0'), 'to': _s('Верхний край: число'),
         'whole': {'type': 'boolean', 'description': 'Только целые значения'}}),
@@ -222,6 +223,18 @@ def hint_asked(text, explicit=''):
     return bool(asked) and not full_asked(text) and not policy._RX['check'].search(text)
 
 
+_METHOD = re.compile(r'\bкак\s+(?:\w+\s+){0,2}?(?:решать|решить|решается|решаются|подойти|подступиться)\b|подскаж', re.I)
+#: «Подскажи, чему равно» просит число или справку, а не ход.
+_FACT = re.compile(r'чему равн|сколько|что (?:такое|значит|читать)|когда|где\b|формул|определени|книг|учебник|олимпиад|регион|всерос|сайт|ошибк', re.I)
+
+
+def method_asked(text, task=False):
+    """«Подскажи …» и «как решать такую задачу»: нужен ход без итоговых чисел. Без задачи рядом это обычное объяснение."""
+    text = text or ''
+    return bool(_METHOD.search(text) and not _FACT.search(text) and (task or '=' in text or len(text) > 200 or re.search(r'\b(?:эт|так)\w+\s+(?:\w+\s+)?задач', text, re.I))
+                and not full_asked(text) and not policy._RX['check'].search(text))
+
+
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
                     r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
 
@@ -242,15 +255,28 @@ def _short(text, limit):
     return text[:ends[-1]] if ends else text[:limit - 1].rsplit(' ', 1)[0] + '…'
 
 
-#: Слова олимпиадной жизни, которых нет в названиях олимпиад: «регион» в условии задачи сюда не попадает.
-_LORE = re.compile(r'(?:перед|до|после|на|какого числа|устроен|готов\w+ к) регион(?!\w* (?:цен|спрос|рын))|^регион (?:по|через)|'
-                   r'международк|совбак|ранхигс|спбгу|плехановск|рэшев|\bзакл\b|'
-                   r'балл\w* (?:вернут|снимут|сниз|потеря)|(?:снимут|вернут|потеряю|снизят)\w* балл|'
-                   r'апелляц|проходн\w* балл|дипломы?\b|дипломом|призёр|призер|олимпиад|жюри|на тур|до тура|втор\w+ тур|'
-                   r'муниципальн\w+ этап|(?:готов|подготов)\w* к|с чего начать|поступл', re.I)
+#: Вопрос точно об олимпиаде, даже если рядом экономика: «снимут ли на всеросе, если не проверил максимум прибыли».
+_LORE_SURE = re.compile(r'апелляц|\bбви\b|перечнев|проходн\w* балл|жюри|балл\w* (?:вернут|снимут|сниз|потеря)|'
+                        r'(?:снимут|вернут|потеряю|снизят)\w* балл', re.I)
+#: Слова олимпиадной жизни. Рядом с экономикой они значат другое: «второй тур торгов», «налог только на регион».
+_LORE = re.compile(r'(?:перед|какого числа|устроен) регион|(?:недел|дн|месяц)\w* до регион|на регионе\b|^регион (?:по|через)|'
+                   r'международк|совбак|ранхигс|спбгу|плехановск|рэшев|\bзакл\b|дипломы?\b|дипломом|призёр|призер|олимпиад|'
+                   r'на туре\b|до тура\b|втор\w+ тур\b|с чего начать|'
+                   r'готов\w* к (?:\w+ )?(?:олимп|этап|тур|регион|всерос|закл|финал)|'
+                   r'поступ\w+ (?:в|на) (?:\w+ )?(?:вуз|вшэ|мгу|рэш|бак|универ|бюджет)|(?:при|для|правила) поступлени', re.I)
+#: Слово из обеих жизней: «льготы многодетным» и «льготы призёрам». По нему одному не решаем, модель видит и лор, и приёмы.
+_EITHER = re.compile(r'льгот|диплом|расписани|призёр|призер|регион|\bтур(?:а|е|у|ом|ы|ов)?\b|поступ|\bбалл|подготов|готовит|\bэтап|олимпиад', re.I)
+#: Экономика в вопросе: приёмы, формулы и правило намёка нужны, даже если упомянута олимпиада.
+_ECONOMY = re.compile(r'\bцен[аыуеой]|спрос|предложени|издерж|затрат|прибыл|выручк|налог|акциз|субсид|пошлин|квот|эластичн|монопол|'
+                      r'олигопол|конкурен|\bфирм|компани|(?<!на )бюджет|облигац|\bставк|инфляц|\bввп\b|безработ|\bрын[ок]|торгов|'
+                      r'производ|полезност|излиш|равновес|\bкпв\b|процент|кредит|валют|курс[аы]? (?:руб|долл|евро)|зарплат|заработн', re.I)
 _MEANS = re.compile(r'что (?:такое|за|значит|означает)|расшифр|как понять слов', re.I)
 #: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
 _COUNTS = re.compile(r'=|\b(?:найд|посчита|вычисл|докаж|максимиз|постро)\w*|\b(?:MC|MR|TC|TR|AC)\b|\d\D+\d\D+\d')
+
+
+#: Буквы, которыми пишут число заводов или фирм: они целые, даже если выпуск любой.
+_COUNT = {'n', 'N', 'k', 'm'}
 
 
 class Toolbox:
@@ -267,6 +293,7 @@ class Toolbox:
         self.mode = mode
         self.hint, self._counted = hint_asked(text, explicit), set()
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
+        self.method = not explicit and not self.hint and method_asked(text, problem is not None and not own)
         self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
         self.asked = asked                       # прошлая реплика уже была вопросом
         # Ученик решает по своему условию: эталон карточки к нему не относится.
@@ -546,6 +573,10 @@ class Toolbox:
         return {'buttons_on_screen': out}
 
     def _calculate(self, a):
+        a, back = entry.tidy(a)
+        return entry.restore(self._count(a), back)
+
+    def _count(self, a):
         text, given = str(a.get('expression') or '').strip(), [str(x) for x in a.get('given') or [] if str(x).strip()]
         find = a.get('find') if a.get('find') in FIND else ('solve' if '=' in text or not text else 'value')
         lines = [str(x) for x in a.get('lines') or [] if str(x).strip()]
@@ -554,8 +585,9 @@ class Toolbox:
         if not text and not given and not lines:
             raise Denied('Напиши, что посчитать, в expression или given.')
         try:
-            out = getattr(self, '_count_' + find)(text, given, a)
-            if self.hint or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
+            given, bounds = limits.split(given)
+            out = getattr(self, '_count_' + find)(text, given, dict(a, bounds=bounds))
+            if self.hint or self.method or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
                 # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
                 self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given + lines))
                 out['closed'] = 'Ученик просил решение не показывать: этих чисел не называй.'
@@ -569,26 +601,59 @@ class Toolbox:
         defs, rest = algebra.definitions(given)
         if rest:
             # Условия связаны системой: сначала решаем её, потом подставляем.
-            return self._count_solve('Ans = ' + text, given, dict(a, unknowns=[]))
+            return self._count_solve(text, given, dict(a, unknowns=[]))
+        several = entry.pieces(text)
+        if len(several) > 1:
+            return {'values': {x: self._count_value(x, given, a)['value'] for x in several[:8]},
+                    **({'careful': 'Меньше нуля: %s.' % below} if (below := self._below_zero(defs)) else {})}
         node = algebra.unfold(algebra.parse(text), defs)
         try:
-            return {'value': algebra.show(algebra.exact(node))}
+            out = {'value': algebra.show(algebra.exact(node))}
         except algebra.NotExact:
-            return {'value': calc.fmt(algebra.number(node, {})), 'note': 'Приближённо.'}
+            out = {'value': calc.fmt(algebra.number(node, {})), 'note': 'Приближённо.'}
+        below = self._below_zero(defs)
+        if below:
+            out['careful'] = 'Меньше нуля: %s. Объём и цена такими не бывают: в сумму спроса или предложения такая группа входит нулём.' % below
+        return out
+
+    @staticmethod
+    def _below_zero(defs):
+        """Какие объёмы и цены из условий вышли отрицательными: «Q1 + Q2» при высокой цене складывать уже нельзя."""
+        out = []
+        for name, node in defs.items():
+            if re.fullmatch(r'[QqP][a-z\d_]*', name):
+                try:
+                    if algebra.number(algebra.unfold(node, defs), {}) < 0:
+                        out.append(name)
+                except calc.CalcError:
+                    continue
+        return ', '.join(out)
 
     def _count_solve(self, text, given, a):
         if given and re.fullmatch(r'[A-Za-z]\w*(?:\s*[,;]\s*[A-Za-z]\w*)*', text):
             # Вместо уравнения названы искомые: «Q, P, profit».
             a, text = dict(a, unknowns=a.get('unknowns') or re.findall(r'\w+', text)), ''
+        goals = []
+        if given and '=' not in text:
+            # Уравнения в given, а «U/E» это то, что найти; «U/E = 0» давало ложное «решений нет».
+            goals, text = entry.pieces(text), ''
         rows = given + [x for x in text.split(';') if x.strip()]
         rows = [x if '=' in x else x + ' = 0' for x in rows]
         try:
             got = algebra.solve(rows, a.get('unknowns') or ())
         except algebra.NotExact:
+            near = algebra.roots(rows, goals)
+            if near:
+                return {'solutions': near, 'note': 'Найдено числом среди положительных значений, а не выведено.'}
             raise Denied('В уравнении корень, ln, min или дробная степень: возведи в степень сам или ищи max и min на отрезке.')
         if not got['solutions']:
             return {'solutions': [], 'meaning': 'решений нет: условия противоречат друг другу'}
+        got['solutions'] = [sol for sol in got['solutions'] if limits.allowed(sol, a.get('bounds') or ())]
+        if not got['solutions']:
+            return {'solutions': [], 'meaning': 'уравнения решаются, но ни одно решение не проходит неравенства из given'}
         out = {'solutions': [{name: algebra.show(r) for name, r in sorted(sol.items())} for sol in got['solutions']]}
+        for shown, sol in zip(out['solutions'], got['solutions']):
+            shown.update({'Ans' if len(goals) == 1 else x: algebra.at(x, sol) for x in goals})
         if got['free']:
             out['through'] = got['free']
         elif len(rows) == 1 and '=' in rows[0] and not any(got['solutions']):
@@ -598,11 +663,29 @@ class Toolbox:
         return out
 
     def _count_max(self, text, given, a, least=False):
-        var = str(a.get('variable') or 'Q').strip()
+        names = re.findall(r'[A-Za-z]\w*', str(a.get('variable') or 'Q'))
         defs, rest = algebra.definitions(given)
+        if not text:
+            raise Denied('Что максимизировать? Напиши в expression, например P*Q-TC.')
+        low, high = (algebra._edge(a.get(k), defs) for k in ('from', 'to'))
+        bounds, integer = a.get('bounds') or [], a.get('whole') is True
+        if len(names) == 2 and not integer and not bounds and not rest and len(set(names) & _COUNT) == 1:
+            var, count = sorted(names, key=_COUNT.__contains__)
+            return limits.mixed(text, count, var, defs, low, high, least)
+        if len(names) > 1 and not integer:
+            raise Denied('Несколько букв перебираю только в целых (whole=true). Иначе вырази одну через другую.')
+        var = names[0] if names else 'Q'
+        if len(names) == 1 and bounds:
+            low, high, hard = limits.edges(var, bounds, defs, low, high, integer)
+            if hard and not integer:
+                raise Denied('Это ограничение не прямая: найди его край через solve и дай в from или to.')
+            bounds = hard
+        if len(names) > 1 or bounds:
+            return limits.whole(algebra.parse(text), names, defs, rest, bounds, math.ceil(low or 0),
+                                None if high is None else math.floor(high), least)
         if rest:
-            raise Denied('Для max и min условия нужны вида «величина = выражение».')
-        got = algebra.extremum(text, var, defs, a.get('from'), a.get('to'), a.get('whole') is True, least)
+            defs = algebra.along(defs, rest, var)
+        got = algebra.extremum(text, var, defs, low, high, integer, least)
         if got['value'] is None:
             return {'meaning': got['note']}
         env = {}
@@ -689,7 +772,9 @@ class Toolbox:
             return None
         out = self._steps_said(got)
         if self.keep_answer:
-            self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(said)
+            # Спрос и предложение при цене самого ученика ответом не являются: на них и держится подсказка.
+            open_now = ' '.join([said] + [x.get('rule', '') for x in got['lines']])
+            self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(open_now)
         return dict(out, already='Это calculate find=steps по словам ученика. Зови его ещё раз, только если строки сняты неверно '
                                  'или надо добавить данные задачи.')
 
@@ -882,26 +967,62 @@ class Toolbox:
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
 
+    @staticmethod
+    def formulas_ahead(text):
+        """Формулы MR, MC, TR, TC, AC из слов ученика против остальных его же строк: «Q = 60 - 2P, MR = 60 - 4Q»."""
+        gate = guard.Gate()
+        gate.learn(text)                # налог, второй период, две фирмы: формулы меняются законно, молчим
+        out = []
+        try:
+            with algebra.budget(0.5):
+                for i, row in enumerate(gate.rows):
+                    wrong = algebra.misfit(row, gate.rows[:i] + gate.rows[i + 1:])
+                    if wrong:
+                        out.append('сервер проверил: формула «%s» спорит с определением: %s' % wrong)
+        except calc.CalcError:
+            return out[:2]
+        return out[:2]
+
     def _about_olympiad(self):
-        """Вопрос о самой олимпиаде: баллы, туры, поступление, подготовка. Приёмы по экономике к нему не нужны:
-        «региональный» притягивал карточку про региональный бюджет."""
+        """Вопрос о самой олимпиаде: баллы, туры, поступление, подготовка."""
         hint = self.hint and not re.search(r'класс|с нуля|\bноль\b', self.text, re.I)      # «я в 9 классе, с чего начать»
-        return not (hint or _COUNTS.search(self.text)) and bool(
+        if hint or _COUNTS.search(self.text):
+            return False
+        if knowledge.OLYMPIAD.search(self.text) or _LORE_SURE.search(self.text):
+            return True
+        # Слабое слово рядом с экономикой олимпиадой не считаем: «налоговые поступления», «скоро олимпиада, объясни спрос».
+        return not _ECONOMY.search(self.text) and bool(
             knowledge.named_olympiad(self.text) or policy._RX['lore'].search(self.text) or _LORE.search(self.text))
+
+    def _only_olympiad(self):
+        """Экономики в вопросе нет, приёмы к нему не нужны: «региональный» притягивал карточку про региональный бюджет."""
+        return self._about_olympiad() and not _ECONOMY.search(self.text) and bool(
+            knowledge.OLYMPIAD.search(self.text) or _LORE_SURE.search(self.text) or knowledge.named_olympiad(self.text))
+
+    def lore_unsure(self):
+        """Карточки даны по слову из обеих жизней: модель сначала решает, об олимпиаде ли вопрос."""
+        return not self._only_olympiad() and _EITHER.search(self.text) is not None
+
+    def _maybe_olympiad(self):
+        """Слово из обеих жизней без прямого признака олимпиады: одну карточку справочника даём, приёмы не отнимаем."""
+        return not self._about_olympiad() and not self.hint and len(self.text) < 250 and (
+            not _COUNTS.search(self.text) and _EITHER.search(self.text) is not None
+            and not (_ECONOMY.search(self.text) and re.search(r'\d', self.text)))      # «в регионе цена 10» уже задача
 
     def one_step(self):
         """Намёк к задаче: ответ на один шаг. «С чего начать подготовку» и намёк без условия сюда не относятся."""
-        return self.hint and not self._about_olympiad() and (
-            self.problem is not None or len(self.text) > 200 or re.search(r'\bещ[её]\b', self.text, re.I) is not None)
+        return self.hint and not self._only_olympiad() and (
+            self.problem is not None or len(self.text) > 200 or '=' in self.text or re.search(r'\bещ[её]\b', self.text, re.I) is not None)
 
     def lore_ahead(self):
         """Вопрос об олимпиаде: две лучшие карточки справочника и слова сленга сразу кладём перед моделью, круг на
         поиск не уходит."""
         slang = len(self.text) < 200 and _MEANS.search(self.text)
-        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or not (slang or self._about_olympiad()):
+        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or not (slang or self._about_olympiad() or self._maybe_olympiad()):
             return None
-        found = library.terms(self.text)
-        cards = library.lore(self.text[:400], limit=2, least=2) if self._about_olympiad() else []
+        found = library.terms(self.text) if slang or self._about_olympiad() else []
+        cards = library.lore(self.text[:400], limit=2 if self._about_olympiad() else 1, least=2) if (
+            self._about_olympiad() or self._maybe_olympiad()) else []
         self.links |= {f['url'] for f in cards if f['url']}
         found += cards
         if self._about_olympiad():
@@ -912,7 +1033,7 @@ class Toolbox:
         """Определения, формулы и приём из базы по словам вопроса, до первого круга: модель сверяет с ними свой ход.
         Отдельный вызов search_knowledge ради них стоил целого круга. К лору, подбору и разговору лишние строки
         не добавляем, они стоят денег."""
-        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or self._about_olympiad():
+        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or self._only_olympiad():
             return None
         close, text = deep or self.hint, self.text
         if close and self.problem is not None and not self.own:
