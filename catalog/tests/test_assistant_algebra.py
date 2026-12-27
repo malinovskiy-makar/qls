@@ -354,6 +354,7 @@ class StandardTests(_Agent):
     def test_market_and_tax(self):
         got = self.answer('Qd = 50 - P, Qs = 2P - 10. Ввели потоварный налог 6 на продавцов.')
         self.assertEqual(got['с налогом 6 за единицу'], {'цена покупателя': '24', 'цена продавца': '18', 'Q': '26', 'сбор': '156'})
+        self.assertEqual(self.answer('Qd = 50 - P, Qs = 2P - 10, потоварный налог t = 6')['чистые потери'], '12')
         self.assertEqual((got['без налога'], got['чистые потери']), ({'P': '20', 'Q': '30'}, '12'))
         self.assertEqual(self.answer('Спрос Qd = 100 - P, предложение Qs = P - 20, найди равновесие'), {'равновесие': {'P': '60', 'Q': '40'}})
 
@@ -361,7 +362,9 @@ class StandardTests(_Agent):
         for text in ('Монополист P = 40 - Q, MC = 5, но мощность не больше 12.', 'Курно: P = 120 - Q, две фирмы, MC1 = 20, MC2 = 30.',
                      'Qd = 50 - P, Qs = 2P - 10, налог 10%', 'Qd = 50 - P, Qs = 2P - 10, налог с продавцов, какой сбор?',
                      'Монополист: P = a - bQ, MC = c.', 'Монополист, P = 100 - Q, MC = 20, налог 5 с единицы', 'P = 100 - Q, MC = 20',
-                     'Монополист: P = 100 - Q, MC = 20. Потом P = 80 - Q.', 'Qd = 50 - P, Qs = 2P - 10, потолок цены 15', 'привет'):
+                     'Монополист: P = 100 - Q, MC = 20. Потом P = 80 - Q.', 'Qd = 50 - P, Qs = 2P - 10, потолок цены 15', 'привет',
+                     'Qd = 50 - P, Qs = 2P - 10. Налог 3 увеличили вдвое', 'Qd = 50 - P, Qs = 2P - 10. Налог принёс доход 9, какая ставка?',
+                     'Qd = 50 - P, Qs = 2P - 10. Государство закупает 5 штук', 'Монополистическая конкуренция: P = 100 - Q, TC = 20Q'):
             self.assertIsNone(standard.ahead(text), text)
 
     def test_goes_to_the_model_only_when_the_solution_is_asked(self):
@@ -443,6 +446,12 @@ class DefinitionTests(_Agent):
         self.assertEqual(algebra.misfit('$MR = 100 - Q$', rows)[1], 'MR = -2*Q + 100')
         for text in ('$MR = 100 - 2Q$', '$MC = 2Q$', '$AC = Q + 10/Q$', '$MR = MC$', '$MR = 20$', '$TR = P \\cdot Q$', 'MR = a - 2bQ'):
             self.assertIsNone(algebra.misfit(text, rows), text)
+        # Формула ученика: повторить, чтобы объяснить ошибку, можно, согласиться с ней нельзя
+        rows = algebra.written('P = 100 - Q, MC = 2Q. Я взял TC = 2Q·Q. Верно?')
+        for text in ('Твоя формула TC = 2Q·Q неверна', 'Если TC = 2Q^2, то MC = 4Q', 'TC = Q^2', 'У тебя TC = 2Q^2.'):
+            self.assertIsNone(algebra.misfit(text, rows), text)
+        for text in ('Да, TC = 2Q^2', 'Верно, TC = 2Q·Q.', 'TC = 3Q^2'):
+            self.assertIsNotNone(algebra.misfit(text, rows), text)
         gate = guard.Gate()
         gate.learn('P = 100 - Q, MC = 2Q, введён налог 6')
         self.assertEqual(gate.rows, [])

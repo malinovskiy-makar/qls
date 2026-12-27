@@ -1165,19 +1165,34 @@ def written(text):
     return split_lines(rows)
 
 
+_AGREES = re.compile(r'\b(?:верн|правильн|корректн)|\bправ(?:а|ы)?\b|\bда,', re.I)
+_DISAGREES = re.compile(r'\bне\s?(?:верн|прав|корректн)|ошиб|\bне\b|\bесли\b|\bвместо\b', re.I)
+
+
 def misfit(piece, known):
-    """Формула TR, MR, MC, TC или AC в тексте помощника, которая спорит с определением: (строка, как должно быть)."""
+    """Формула TR, MR, MC, TC или AC в тексте помощника, которая спорит с определением: (строка, как должно быть).
+    Повторить формулу ученика можно: иначе о его ошибке не поговорить. Назвать её верной нельзя."""
+    agrees = _AGREES.search(piece) and not _DISAGREES.search(piece)
     for line in written(piece):
         try:
             sides = [parse(x) for x in line.split('=')]
             for left, right in zip(sides, sides[1:]):
                 if left[0] == 'id':
                     must = _defined(left[1], right, known)
-                    if isinstance(must, str):
+                    if isinstance(must, str) and (agrees or not _quoted(left[1], right, known)):
                         return line, must
         except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
             continue
     return None
+
+
+def _quoted(name, right, known):
+    """Есть ли у ученика строка «name = right»."""
+    for row in known:
+        sides = [parse(x) for x in row.split('=')]
+        if any(a == ('id', name) and same(b, right) for a, b in zip(sides, sides[1:])):
+            return True
+    return False
 
 
 def _step(line, known):
