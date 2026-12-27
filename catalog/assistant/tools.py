@@ -739,7 +739,7 @@ class Toolbox:
 
     @staticmethod
     def _steps_said(got):
-        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], ('. Должно быть: ' if x['verdict'] == 'неверно' else
+        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], {'верно': 'счёт верен'}.get(x['verdict'], x['verdict']), ('. Должно быть: ' if x['verdict'] == 'неверно' else
                                                                        '. Из прежних строк: ') + x['must'] if x.get('must')
                                            else ', ' + x['rule'] if x.get('rule') else ', раньше было ' + x['was'] if x.get('was') else '')
                          for n, x in enumerate(got['lines'], 1)], 'first_error': got['first_error']}

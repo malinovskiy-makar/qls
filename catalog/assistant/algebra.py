@@ -1009,7 +1009,7 @@ def split_lines(lines):
         for part in _ARROW.split(_digits(str(line))):
             for row in re.split(r'[,;.]\s+(?=[^,;=]{1,30}=)|:\s+(?=[A-Za-z\\][^=]{0,30}=)', part.replace('\\ ', ' ')):
                 row = re.sub(r'^(?:\(\d{1,2}[).]\s+(?=[A-Za-z\\])|\d{1,2}\)\s+|\d{1,2}[:.]\s+(?=\D))', '', row.strip(' .,;$'))   # «2) Q = 20», «4) 100 - 2Q = 20»
-                row = re.sub(r':\s*(?:верно|неверно|новое|переписано|не сходится|не разобрал)\b.*$', '', row)   # наш же ответ вернули как строку
+                row = re.sub(r':\s*(?:счёт верен|верно|неверно|новое|переписано|не сходится|не разобрал)\b.*$', '', row)   # наш же ответ вернули как строку
                 if '=' in row or _ABOUT.search(row):
                     out.append(row)
     return out[:MAX_STEPS]
