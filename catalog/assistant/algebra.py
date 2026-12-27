@@ -30,7 +30,7 @@ ONE = {(): Fraction(1)}
 
 #: Слитные записи, которые в экономике одна величина. Остальные слитные буквы читаем как произведение.
 _NAMES = {'MR', 'MC', 'TR', 'TC', 'AC', 'AR', 'VC', 'FC', 'AVC', 'AFC', 'ATC', 'CS', 'PS', 'DWL', 'MP', 'MPL',
-          'MPK', 'AP', 'PV', 'FV', 'NPV', 'CF', 'NX', 'TS', 'SW', 'TFC', 'TVC', 'MU', 'TU', 'MRS', 'GDP', 'pi', 'Pi', 'PR', 'Pr', 'Ans'}
+          'MPK', 'MRC', 'MRP', 'MRPL', 'MRPK', 'VMP', 'VMPL', 'MFC', 'TRC', 'APL', 'APK', 'MPC', 'MRT', 'AP', 'PV', 'FV', 'NPV', 'CF', 'NX', 'TS', 'SW', 'TFC', 'TVC', 'MU', 'TU', 'MRS', 'GDP', 'pi', 'Pi', 'PR', 'Pr', 'Ans'}
 
 
 _SLOPE = re.compile(r'\\?\bd\s?([A-Z][A-Za-z]{0,2}\d?)\s*/\s*d\s?([A-Za-z]\d?)(?![A-Za-z])')
@@ -624,6 +624,63 @@ def solve(rows, find=()):
             continue
     free = sorted({n for sol in good for r in sol.values() if isinstance(r, tuple) for p in r for n in _vars(p)})
     return {'solutions': good, 'free': free}
+
+
+def roots(rows):
+    """Положительные корни уравнения с корнем, логарифмом или min: одно неизвестное после подстановки определений.
+    → [{имя: значение, …}], пусто, если неизвестных больше одного."""
+    defs, rest = definitions(rows)
+    pairs = [('sub', unfold(a, defs), unfold(b, defs)) for a, b in rest]
+    pairs = [p for p in pairs if names(p)]
+    unknown = set().union(*[names(p) for p in pairs]) if pairs else set()
+    if len(unknown) != 1:
+        return []
+    var = unknown.pop()
+
+    def f(x, node=pairs[0]):
+        try:
+            return number(node, {var: x})
+        except CalcError:
+            return math.nan
+    # Шаг по порядкам величины: корни задач лежат от сотых до миллионов
+    xs = [10 ** (-3 + 9 * i / GRID) for i in range(GRID + 1)]
+    ys = [f(x) for x in xs]
+    found = [x for x, y in zip(xs, ys) if y == 0]
+    found += [_bisect(f, a, b) for a, b, ya, yb in zip(xs, xs[1:], ys, ys[1:]) if ya * yb < 0]
+    out = []
+    for x in found:
+        x = _tidy(x, 1000, 1e-8)
+        if any(not abs(f(float(x), p)) < 1e-5 * max(1.0, abs(float(x))) for p in pairs) or any(
+                abs(float(x) - float(o[0])) < 1e-6 * max(1.0, abs(float(x))) for o in out):
+            continue
+        row = {var: fmt(x)}
+        for name, node in defs.items():
+            try:
+                row[name] = fmt(_tidy(number(unfold(node, defs), {var: float(x)}), 1000, 1e-8))
+            except CalcError:
+                continue
+        out.append((x, row))
+    return [row for _, row in out[:4]]
+
+
+def along(defs, rest, var):
+    """Условия поиска максимума, записанные равенством. Ограничение вида 2x + 5y = 120 выражаем через `var` и добавляем к
+    определениям; «MR = MC» между уже известными величинами это условие оптимума, поиску оно не нужно."""
+    defs = dict(defs)
+    for a, b in rest:
+        if a[0] == 'id' and b[0] == 'id' and {a[1], b[1]} <= set(defs):
+            continue
+        node = unfold(('sub', a, b), defs)
+        other = names(node) - {var}
+        if len(other) != 1 or var not in names(node):
+            raise CalcError('Для max и min условия нужны вида «величина = выражение».')
+        name = other.pop()
+        top = exact(node)[0]
+        by = _by(top, name)
+        if max(by) != 1 or _number(by[1]) is None:
+            raise CalcError('Вырази %s через %s сам: ограничение не прямая.' % (name, var))
+        defs[name] = tree(_ratio(_scale(by.get(0, {}), -1), by[1]))
+    return defs
 
 
 def _alive(den, sol):

@@ -8,7 +8,7 @@ from pathlib import Path
 from django.test import SimpleTestCase, override_settings
 
 from catalog import checks
-from catalog.assistant import agent, algebra, calc, context, guard, library, prompts, standard, tools
+from catalog.assistant import agent, algebra, calc, context, entry, guard, library, prompts, standard, tools
 from problems.models_platform import ChatTurn
 from problems.tests.factories import make_problem
 
@@ -375,6 +375,51 @@ class StandardTests(_Agent):
         self.assertNotIn('server_solution', self.state())
 
 
+class EntryTests(_Agent):
+    """Запись, в которой модель зовёт счёт: ясный смысл считаем сразу, отказ стоит лишнего круга."""
+
+    def count(self, **a):
+        return tools.Toolbox(user=self.user, turn=None, text='')._calculate(a)
+
+    def test_what_the_model_really_wrote(self):
+        self.assertEqual(self.count(find='value', given=['Q2 = 30 - P'], expression='Q2 when P=25')['value'], '5')
+        self.assertEqual(self.count(find='value', given=['Q = 10 - P - t'], expression='Q при P = 3 и t = 2')['value'], '5')
+        got = self.count(find='value', expression='π1, π2', given=['q1 = 40', 'q2 = 20', 'P = 100 - q1 - q2', 'π1 = P*q1 - 20*q1',
+                                                                   'π2 = P*q2 - 20*q2'])
+        self.assertEqual(got['values'], {'pi1': '800', 'pi2': '400'})
+        got = self.count(find='solve', given=['w = 10 + L', 'MRP = 70 - L', "MRC = w + w'*L = 10 + 2L"], expression='MRC = MRP')
+        self.assertEqual(got['solutions'], [{'L': '20', 'MRC': '50', 'MRP': '50', 'w': '30'}])
+        got = self.count(find='solve', given=['EBT = 100 - x', 'EBT = 40'])
+        self.assertEqual(got['solutions'], [{'EBT': '40', 'x': '60'}], 'незнакомое слово слева это имя, а не E·B·T')
+        self.assertEqual(self.count(find='solve', given=['λ = 2x', 'x + λy = 10', 'y = 3'])['solutions'][0]['λ'], '20/7')
+        self.assertEqual(self.count(find='value', given=['Q* = 30'], expression='Q*/2')['value'], '15')
+        self.assertEqual(self.count(find='solve', given=['Q* = 30', 'P* = 100 - Q*'], expression='TR = P* * Q*')['solutions'][0]['TR'], '2100')
+        self.assertEqual(self.count(find='value', given=['Q = 3'], expression='Q**2')['value'], '9')
+
+    def test_maximum_with_the_goal_in_given(self):
+        got = self.count(find='max', variable='L', given=['Q = 10*sqrt(L)', 'TR = 4*Q', 'TC = 5L', 'profit = TR - TC'], to='100')
+        self.assertEqual((got['at'], got['value']), ({'L': '16'}, '80'))
+        got = self.count(find='max', given=['P = 100 - Q', 'MR = 100 - 2Q', 'MC = 2', 'MR = MC'], expression='P*Q - 2Q', to='100')
+        self.assertEqual((got['at'], got['there']['P']), ({'Q': '49'}, '51'))
+        got = self.count(find='max', variable='x', given=['2x + 5y = 120'], expression='x*y', to='60')
+        self.assertEqual((got['at'], got['there']), ({'x': '30'}, {'y': '12'}))
+        for bad in (dict(given=['P = 100 - Q', 'TC = 2Q']), dict(given=['x + y + z = 5'], expression='x*y', variable='x')):
+            with self.assertRaises(tools.Denied):
+                self.count(find='max', to='10', **bad)
+
+    def test_equation_with_a_root(self):
+        got = self.count(find='solve', given=['Q = 10*sqrt(L)', 'profit = 4*Q - 5*L', 'd(profit)/dL = 0'])
+        self.assertEqual((got['solutions'][0]['L'], got['solutions'][0]['profit']), ('16', '80'))
+        with self.assertRaises(tools.Denied):
+            self.count(find='solve', given=['sqrt(x) + sqrt(y) = 5'])
+
+    def test_negative_volume_is_named(self):
+        got = self.count(find='value', given=['P = 25', 'Q1 = 40 - 2P', 'Q2 = 30 - P'], expression='Q1 + Q2')
+        self.assertIn('Q1', got['careful'])
+        self.assertNotIn('careful', self.count(find='value', given=['P = 10', 'Q1 = 40 - 2P'], expression='Q1'))
+        self.assertEqual(entry.pieces('min(3; 4); 2,5*Q, P'), ['min(3; 4)', '2,5*Q', 'P'])
+
+
 class DefinitionTests(_Agent):
     """Формулы ответа сверяются с определениями, справочник приходит до первого круга."""
 
@@ -438,6 +483,10 @@ class DefinitionTests(_Agent):
                 found = self.state()['olympiad_reference']['found']
                 self.assertEqual([f['title'] for f in found], ['Регион по экономике: 26 января'])
                 self.assertEqual(found[0]['trust'], 'открой страницу, прежде чем утверждать')
+                self.ask('когда региональный этап по экономике?', ['26 января.'])
+                self.assertNotIn('обычной экономике', self.state()['olympiad_reference']['use'])
+                self.ask('почему регион экономику не поднимает?', ['Мало инвестиций.'])
+                self.assertIn('обычной экономике', self.state()['olympiad_reference']['use'], 'модель сама решает, о чём вопрос')
                 Path(folder, 'glossary.tsv').write_text('aliases\tmeaning\tresponse\nкачи,кач\tкачественная задача\t\n', encoding='utf-8')
                 self.assertIn('мнение', library._lore_trust({'title': 'Мнение: с чего начать', 'mode': 'refresh_before_claim'}))
                 self.ask('что такое качи?', ['Качественные задачи.'])
@@ -471,9 +520,16 @@ class DefinitionTests(_Agent):
                      'льготная ставка налога для малых фирм', 'спрос на туры в регионе вырос', 'как работает муниципальный бюджет'):
             self.assertEqual(kinds(text), (False, False), text)
         for text in ('как готовиться к региональному этапу?', 'сколько баллов нужно на муниципальный этап', 'есть смысл идти на апелляцию?',
-                     'что даёт диплом призёра при поступлении', 'как поступить на бюджет с дипломом', 'когда муницип?',
-                     'я в 9 классе, с чего начать', 'неделя до региона, что делать', 'что взять на второй тур', 'какие льготы у призёров'):
+                     'когда муницип?'):
             self.assertEqual(kinds(text), (True, True), text)
+        # Слово из обеих жизней: справочник даём, но и приёмы не отнимаем
+        for text in ('что даёт диплом призёра при поступлении', 'как поступить на бюджет с дипломом', 'я в 9 классе, с чего начать',
+                     'неделя до региона, что делать', 'что взять на второй тур', 'какие льготы у призёров'):
+            self.assertEqual(kinds(text), (True, False), text)
+        for text, given in (('почему регионы не печатают деньги', True), ('дадут ли диплом за это', True),
+                            ('в регионе цена 10, какой спрос', False), ('объясни эффект дохода', False)):
+            box = tools.Toolbox(user=self.user, turn=None, text=text)
+            self.assertEqual(box._about_olympiad() or box._maybe_olympiad(), given, text)
         # И олимпиада, и экономика: приходят и справочник, и приёмы
         for text in ('снимут баллы, если не проверил максимум прибыли?', 'на всеросе можно решать монополию без производной?'):
             self.assertEqual(kinds(text), (True, False), text)

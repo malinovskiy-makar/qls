@@ -12,7 +12,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, calc, context, files, finder, guard, knowledge, library, policy, quota, site, standard, web
+from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, policy, quota, site, standard, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -104,7 +104,7 @@ SPECS = {s['function']['name']: s for s in (
                    'integral площадь под графиком от from до to (TC из MC), same равны ли две записи, '
                    'steps проверить выкладки ученика из lines до первой ошибки', enum=list(FIND)),
         'lines': _l('Для steps: только написанные учеником строки по порядку, каждая с «=», своих не добавляй. Один пункт и один случай за вызов; данные задачи клади в given'),
-        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; для same: (a-c)^2/4 = (c-a)^2/4. '
+        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для same: (a-c)^2/4 = (c-a)^2/4. '
                          'Умеет + - * / ^ √ ln exp min(x; y) max(x; y)'),
         'given': _l('Условия равенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC»'),
         'variable': _s('По какой букве ищем max, min или площадь: Q'),
@@ -251,6 +251,8 @@ _LORE = re.compile(r'(?:перед|какого числа|устроен) ре�
                    r'на туре\b|до тура\b|втор\w+ тур\b|с чего начать|'
                    r'готов\w* к (?:\w+ )?(?:олимп|этап|тур|регион|всерос|закл|финал)|'
                    r'поступ\w+ (?:в|на) (?:\w+ )?(?:вуз|вшэ|мгу|рэш|бак|универ|бюджет)|(?:при|для|правила) поступлени', re.I)
+#: Слово из обеих жизней: «льготы многодетным» и «льготы призёрам». По нему одному не решаем, модель видит и лор, и приёмы.
+_EITHER = re.compile(r'льгот|диплом|расписани|призёр|призер|регион|\bтур(?:а|е|у|ом|ы|ов)?\b|поступ|\bбалл|подготов|готовит|\bэтап|олимпиад', re.I)
 #: Экономика в вопросе: приёмы, формулы и правило намёка нужны, даже если упомянута олимпиада.
 _ECONOMY = re.compile(r'\bцен[аыуеой]|спрос|предложени|издерж|затрат|прибыл|выручк|налог|акциз|субсид|пошлин|квот|эластичн|монопол|'
                       r'олигопол|конкурен|\bфирм|компани|(?<!на )бюджет|облигац|\bставк|инфляц|\bввп\b|безработ|\bрын[ок]|торгов|'
@@ -553,6 +555,10 @@ class Toolbox:
         return {'buttons_on_screen': out}
 
     def _calculate(self, a):
+        a, back = entry.tidy(a)
+        return entry.restore(self._count(a), back)
+
+    def _count(self, a):
         text, given = str(a.get('expression') or '').strip(), [str(x) for x in a.get('given') or [] if str(x).strip()]
         find = a.get('find') if a.get('find') in FIND else ('solve' if '=' in text or not text else 'value')
         lines = [str(x) for x in a.get('lines') or [] if str(x).strip()]
@@ -577,11 +583,32 @@ class Toolbox:
         if rest:
             # Условия связаны системой: сначала решаем её, потом подставляем.
             return self._count_solve('Ans = ' + text, given, dict(a, unknowns=[]))
+        several = entry.pieces(text)
+        if len(several) > 1:
+            return {'values': {x: self._count_value(x, given, a)['value'] for x in several[:8]},
+                    **({'careful': 'Меньше нуля: %s.' % below} if (below := self._below_zero(defs)) else {})}
         node = algebra.unfold(algebra.parse(text), defs)
         try:
-            return {'value': algebra.show(algebra.exact(node))}
+            out = {'value': algebra.show(algebra.exact(node))}
         except algebra.NotExact:
-            return {'value': calc.fmt(algebra.number(node, {})), 'note': 'Приближённо.'}
+            out = {'value': calc.fmt(algebra.number(node, {})), 'note': 'Приближённо.'}
+        below = self._below_zero(defs)
+        if below:
+            out['careful'] = 'Меньше нуля: %s. Объём и цена такими не бывают: в сумму спроса или предложения такая группа входит нулём.' % below
+        return out
+
+    @staticmethod
+    def _below_zero(defs):
+        """Какие объёмы и цены из условий вышли отрицательными: «Q1 + Q2» при высокой цене складывать уже нельзя."""
+        out = []
+        for name, node in defs.items():
+            if re.fullmatch(r'[QqP][a-z\d_]*', name):
+                try:
+                    if algebra.number(algebra.unfold(node, defs), {}) < 0:
+                        out.append(name)
+                except calc.CalcError:
+                    continue
+        return ', '.join(out)
 
     def _count_solve(self, text, given, a):
         if given and re.fullmatch(r'[A-Za-z]\w*(?:\s*[,;]\s*[A-Za-z]\w*)*', text):
@@ -592,6 +619,9 @@ class Toolbox:
         try:
             got = algebra.solve(rows, a.get('unknowns') or ())
         except algebra.NotExact:
+            near = algebra.roots(rows)
+            if near:
+                return {'solutions': near, 'note': 'Найдено числом среди положительных значений, а не выведено.'}
             raise Denied('В уравнении корень, ln, min или дробная степень: возведи в степень сам или ищи max и min на отрезке.')
         if not got['solutions']:
             return {'solutions': [], 'meaning': 'решений нет: условия противоречат друг другу'}
@@ -608,7 +638,9 @@ class Toolbox:
         var = str(a.get('variable') or 'Q').strip()
         defs, rest = algebra.definitions(given)
         if rest:
-            raise Denied('Для max и min условия нужны вида «величина = выражение».')
+            defs = algebra.along(defs, rest, var)
+        if not text:
+            raise Denied('Что максимизировать? Напиши в expression, например P*Q-TC.')
         got = algebra.extremum(text, var, defs, a.get('from'), a.get('to'), a.get('whole') is True, least)
         if got['value'] is None:
             return {'meaning': got['note']}
@@ -915,7 +947,18 @@ class Toolbox:
 
     def _only_olympiad(self):
         """Экономики в вопросе нет, приёмы к нему не нужны: «региональный» притягивал карточку про региональный бюджет."""
-        return self._about_olympiad() and not _ECONOMY.search(self.text)
+        return self._about_olympiad() and not _ECONOMY.search(self.text) and bool(
+            knowledge.OLYMPIAD.search(self.text) or _LORE_SURE.search(self.text) or knowledge.named_olympiad(self.text))
+
+    def lore_unsure(self):
+        """Карточки даны по слову из обеих жизней: модель сначала решает, об олимпиаде ли вопрос."""
+        return not self._only_olympiad() and _EITHER.search(self.text) is not None
+
+    def _maybe_olympiad(self):
+        """Слово из обеих жизней без прямого признака олимпиады: одну карточку справочника даём, приёмы не отнимаем."""
+        return not self._about_olympiad() and not self.hint and len(self.text) < 250 and (
+            not _COUNTS.search(self.text) and _EITHER.search(self.text) is not None
+            and not (_ECONOMY.search(self.text) and re.search(r'\d', self.text)))      # «в регионе цена 10» уже задача
 
     def one_step(self):
         """Намёк к задаче: ответ на один шаг. «С чего начать подготовку» и намёк без условия сюда не относятся."""
@@ -926,10 +969,11 @@ class Toolbox:
         """Вопрос об олимпиаде: две лучшие карточки справочника и слова сленга сразу кладём перед моделью, круг на
         поиск не уходит."""
         slang = len(self.text) < 200 and _MEANS.search(self.text)
-        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or not (slang or self._about_olympiad()):
+        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or not (slang or self._about_olympiad() or self._maybe_olympiad()):
             return None
-        found = library.terms(self.text)
-        cards = library.lore(self.text[:400], limit=2, least=2) if self._about_olympiad() else []
+        found = library.terms(self.text) if slang or self._about_olympiad() else []
+        cards = library.lore(self.text[:400], limit=2 if self._about_olympiad() else 1, least=2) if (
+            self._about_olympiad() or self._maybe_olympiad()) else []
         self.links |= {f['url'] for f in cards if f['url']}
         found += cards
         if self._about_olympiad():
