@@ -291,7 +291,7 @@ class ToolTests(_Agent):
         self.problem = make_problem('Монополист продаёт в двух городах, спрос Q = 36 - P и Q = 12 - 0,5P.', answer='18')
         card = {'context_token': context.issue(self.user, self.problem)['context_token']}
         first = 'Начни с одного города: какие предельные издержки у монополиста с учётом доставки?'
-        for rest in ('\n2. Приравняй MR и MC.\n3. Найди тариф.', '\n\n**Часть б)** Теперь тариф общий.',
+        for rest in ('\n2. Приравняй MR и MC.\n3. Найди тариф.', '\n\n**Часть б)** Теперь тариф общий.', '\n\nВторая задача:\nТариф общий.',
                      '\n' + 'Потом сравни цены. ' * 40):
             out = self.done(self.ask('дай намёк', ['1. ' + first + rest], **card))
             self.assertTrue(out['reply'].startswith('1. ' + first), out['reply'])
