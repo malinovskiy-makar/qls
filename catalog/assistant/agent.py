@@ -345,9 +345,13 @@ class Turn:
                     logger.info('assistant: предложение не показано, причина=%s', self.gate.bad)
                     if retried:
                         break  # второй раз: остаётся то, что уже показано
-                    retried = self.gate.bad != 'language'   # чужое слово ворота и сами останавливают один раз
+                    retried = self.gate.bad not in ('language', 'math')   # их ворота и сами останавливают один раз
+                    note = prompts.AGENT_RETRY[self.gate.bad]
+                    if self.gate.bad == 'math':
+                        self.env['slip'] = self.gate.detail[:300]      # для разбора: что поймали до показа
+                        note = note % self.gate.detail
                     messages += [{'role': 'assistant', 'content': self.reply[-2000:] or '…'},
-                                 {'role': 'user', 'content': prompts.AGENT_RETRY[self.gate.bad]}]
+                                 {'role': 'user', 'content': note}]
                     self.gate.retry()
                     continue
                 if not got.tool_calls or final:

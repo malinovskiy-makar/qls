@@ -218,7 +218,7 @@ class LoopTests(_Agent):
         self.assertIn(agent.CUT_NOTE, out['notes'])
 
     def test_same_call_is_not_repeated(self):
-        with mock.patch.object(tools.calc, 'evaluate', wraps=tools.calc.evaluate) as spy:
+        with mock.patch.object(tools.algebra, 'show', wraps=tools.algebra.show) as spy:
             self.done(self.ask('посчитай', [call('calculate', expression='2+3')], [call('calculate', expression='2+3')], ['Пять.']))
         self.assertEqual(spy.call_count, 1)
         self.assertIn('уже был', self.result()[1]['note'])

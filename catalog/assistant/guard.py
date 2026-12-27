@@ -8,11 +8,15 @@
 * балл за работу: помощник их не ставит никогда;
 * иероглифы и английское слово посреди русской фразы: один раз просим модель сказать иначе, дальше
   иероглифы вырезаем, а остальное показываем, чтобы не обрывать ответ;
+* неверное числовое равенство в формуле («$120/4 = 40$»): один раз просим пересчитать, если это не цитата
+  ученика и не разговор об ошибке;
 * сноска `[n]` без источника и адрес, которого сервер не давал, просто вырезаются.
 
 Длина ответа, число вопросов и нечётный `$` причиной отказа не бывают.
 """
 import re
+
+from . import calc
 
 #: Знаки, после которых кусок можно отдавать: конец строки или предложения.
 _EDGE = re.compile(r'\n+|(?<=[.!?…])\s+')
@@ -35,6 +39,9 @@ _GLYPHS = re.compile(_GLYPH + '+')
 _FOREIGN = re.compile(r"[a-zA-Z]{2,}['’]?[а-яё]+\b|\b[А-Яа-яЁё]+[a-zA-Z]{2,}|[А-Яа-яЁё]{2}[a-zA-Z](?:[А-Яа-яЁё]|\b)|(?<=[а-яё] )[a-z]{4,}(?=[ ,.;:!?](?:[а-яё]|\s|$))", re.M)
 _QUOTED = re.compile(r'`[^`]*`|\([^()]*\)|«[^»]*»|"[^"]*"|(?<!\*)\*[^*\n]+\*(?!\*)|https?://\S+|\\[a-zA-Z]+')
 _NOTE = re.compile(r' ?\[(\d{1,2})\](?!\()')
+#: Рядом с такими словами неверное равенство приводят как чужую ошибку, а не утверждают.
+_ABOUT_ERROR = re.compile(r'ошиб|неверн|неправ|\bне\s+(?:равн|сход|получ|выход|может)|\bа\s+не\b|\bу\s+тебя\b|\bты\b|противореч|'
+                          r'должно|на самом деле|вместо|если бы|проверь|предположим|допустим', re.I)
 _MD_LINK = re.compile(r'\[([^\]\n]*)\]\((https?://[^)\s]+)\)')
 _URL = re.compile(r'https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?»"\']')
 
@@ -88,6 +95,9 @@ class Gate:
         self.sources, self.links = sources, links
         self.figures = figures if figures is not None else {}    # номер источника → числа его страницы
         self.bad, self.dropped, self.cited = '', '', set()
+        self.sums, self.detail = True, ''        # арифметику проверяем до первой повторной попытки
+        # Равенства, которые написал ученик: повторить их, даже неверные, помощник вправе.
+        self.quoted = {self._sum(pair) for parts in calc._chains(known.replace('$', ' ')) for pair in zip(parts, parts[1:])}
         self.shown = ''
         self._buf = ''
 
@@ -117,6 +127,8 @@ class Gate:
         """Снова открыть ворота после повторной попытки: показанное остаётся."""
         if self.bad == 'language':
             self.language = False
+        if self.bad == 'math':
+            self.sums = False
         self.bad, self._buf = '', ''
 
     def _cut(self):
@@ -147,6 +159,11 @@ class Gate:
             return 'score'
         if self.language and self._foreign(piece):
             return 'language'
+        if self.sums and '=' in piece and not _ABOUT_ERROR.search(piece):
+            wrong = [x for x in calc.slips(plain(piece)) if self._sum(x) not in self.quoted]
+            if wrong:
+                self.detail = '; '.join('%s это %s, а не %s' % (left, real, said) for left, said, real in wrong[:3])
+                return 'math'
         if not self.closed:
             return ''
         secret = self.keys - self.known
@@ -161,6 +178,10 @@ class Gate:
             if len(number) > 1 or re.search(_RESULT, before + text[:m.start()], re.I):
                 return 'key'
         return ''
+
+    @staticmethod
+    def _sum(slip):
+        return re.sub(r'\s|[()]', '', calc._norm('%s=%s' % tuple(slip[:2])))
 
     @staticmethod
     def _foreign(piece):

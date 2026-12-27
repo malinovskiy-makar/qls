@@ -21,13 +21,15 @@ MAX_POWER = 10
 MAX_ABS = 10 ** 12
 MAX_DEPTH = 20
 MAX_FACTS = 6
+#: Их умеет `algebra`; здесь, в проверке записи ученика, функции не считаем.
+REAL_FUNCS = {'max', 'min', 'ln', 'log', 'exp', 'abs'}
 FUNCS = {'max', 'min', 'ln', 'log', 'exp', 'abs', 'sin', 'cos'}
 
 _NORM = str.maketrans({'−': '-', '–': '-', '—': '-', '×': '*', '·': '*', '⋅': '*', '∙': '*',
                        '÷': '/', ':': '/', '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
                        '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9', '²': '^2', '³': '^3'})
 _TOKEN = re.compile(r'\s*(?:(?P<num>\d+(?:[.,]\d+)?)|(?P<id>[A-Za-z](?:_?[A-Za-z0-9]){0,3})|'
-                    r'(?P<op>[-+*/^()%√]))')
+                    r'(?P<op>[-+*/^()%√;]))')
 
 
 class CalcError(ValueError):
@@ -58,8 +60,8 @@ def _check(value):
     return value
 
 
-def _tokens(text):
-    if len(text) > MAX_LEN:
+def _tokens(text, funcs=False, limit=MAX_LEN):
+    if len(text) > limit:
         raise CalcError('Слишком длинное выражение.')
     out, pos = [], 0
     text = text.rstrip()
@@ -72,6 +74,9 @@ def _tokens(text):
             out.append(('num', _check(Fraction(m.group('num').replace(',', '.')))))
         elif m.group('id'):
             name = m.group('id')
+            if funcs and name.lower() in REAL_FUNCS:
+                out.append(('fn', name.lower()))
+                continue
             if name.lower() in FUNCS or len(name.replace('_', '')) > 3:
                 raise CalcError('Функции и слова не считаю.')
             out.append(('id', name))
@@ -118,7 +123,7 @@ class _Parser:
             if tok in (('op', '*'), ('op', '/')):
                 self.take()
                 node = ('mul' if tok[1] == '*' else 'div', node, self.unary())
-            elif tok[0] in ('id', 'num') or tok in (('op', '('), ('op', '√')):
+            elif tok[0] in ('id', 'num', 'fn') or tok in (('op', '('), ('op', '√')):
                 node = ('mul', node, self.power())  # неявное умножение: 2P, 3(x+1)
             else:
                 return node
@@ -148,6 +153,16 @@ class _Parser:
         kind, val = self.take()
         if kind in ('num', 'id'):
             return (kind, val)
+        if kind == 'fn':
+            self.take('(')
+            args = [self.expr()]
+            while self.peek() == ('op', ';'):
+                self.take()
+                args.append(self.expr())
+            self.take(')')
+            if len(args) != 1 and val not in ('min', 'max'):
+                raise CalcError('У функции %s один аргумент.' % val)
+            return ('fn', val, args)
         if val == '√':
             self.depth += 1
             if self.depth > MAX_DEPTH:
@@ -442,3 +457,44 @@ def facts(text):
             if len(out) >= MAX_FACTS:
                 return out
     return out
+
+
+# ─── Арифметика самого помощника ─────────────────────────────────────────
+
+_FORMULA = re.compile(r'\$\$([^$]+)\$\$|\$([^$\n]+)\$')
+_STEP = re.compile(r'\\(?:quad|qquad|Rightarrow|Longrightarrow|implies|iff|to|\\)(?![A-Za-z])|;|,\s|&|\n')
+_NOT_EQUAL = re.compile(r'[<>≈≠≤≥~!|]|\\(?:approx|ne|neq|le|leq|ge|geq|lt|gt|sim|in|text)(?![A-Za-z])|\d\s*\\[dt]?frac|\d\s+\d')
+
+
+def slips(text):
+    """Неверные числовые равенства в формулах текста: [(левая часть, что написано, сколько на самом деле)].
+
+    Смотрим только формулы в долларах и только соседние части цепочки, где обе стороны числа. Округление
+    ошибкой не считаем, записи с буквами, словами и знаком «≈» пропускаем.
+    """
+    out = []
+    for m in _FORMULA.finditer(str(text or '')):
+        for step in _STEP.split(m.group(1) or m.group(2)):
+            if '=' not in step or _NOT_EQUAL.search(step):
+                continue
+            parts = [p.strip(' .:') for p in step.split('=')]
+            for left, right in zip(parts, parts[1:]):
+                a, b = _try(left), _try(right)
+                a, b = a and _const(a), b and _const(b)
+                if a is None or b is None or _rounded(a, right, b) or _rounded(b, left, a):
+                    continue
+                out.append((left, right, fmt(a)))
+    return out
+
+
+def _rounded(real, written, value):
+    """Записанное число совпадает с настоящим или честно округляет его."""
+    if real == value:
+        return True
+    shown = _norm(written).replace(' ', '')
+    m = re.fullmatch(r'-?\d+(?:[.,](\d+))?(%?)', shown)
+    if not m:
+        return False
+    unit = Fraction(1, 10 ** len(m.group(1) or '')) / (100 if m.group(2) else 1)
+    # Целое вместо дроби это округление только у чисел побольше: «10/3 = 3» остаётся ошибкой.
+    return abs(real - value) <= unit * Fraction(51, 100) and (bool(m.group(1)) or abs(value) >= 10)

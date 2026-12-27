@@ -261,7 +261,9 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
     if not (similar_ids or topic_names or current_topics or terms):
         if not req.get('broad'):
             return [], req, notes
-        cond = ~Q(topics__name=V2_TOPIC_NAMES[29])       # «Другое» без просьбы не предлагаем
+        # «Другое» и чистую математику без просьбы не предлагаем: «без налогов» приводило загадку о физиках и лириках.
+        qs = qs.exclude(pk__in=qs.filter(topics__name__in=(V2_TOPIC_NAMES[28], V2_TOPIC_NAMES[29])).values('pk'))
+        cond = Q(pk__isnull=False)
     # Точные условия — в запросе ДО среза (ревью 20.12.2026): иначе order_by(pk)[:400]
     # терял №401 с нужным признаком. Допуск и видимость по-прежнему из base_queryset.
     exact = qs.filter(cond)
@@ -316,6 +318,7 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
         body = ((p.title or '') + ' ' + (p.statement or '')).lower()
         names = {t.name for t in p.topics.all()}
         score = 3 * len(names & set(topic_names + current_topics))
+        score += _about(p, body, req['topics']) if req.get('broad') else 0
         score += 2 if p.pk in similar_ids else 0
         score += sum(1 for t in req['terms'] if t in body)
         score += 2 if p.pk in source_hit else 0
@@ -372,6 +375,18 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
         if len(chosen) - unknown < 2:
             req = dict(req, order='')
     return [c['p'] for c in chosen], req, notes
+
+
+def _about(problem, body, topics):
+    """Говорит ли сама задача о просимой теме. Тем у задачи бывает три, и на «монополию» приходили «Братья-олигополисты»:
+    отметка темы у них есть, а задача о другом. Слово темы в тексте добавляет, чужая тема в названии отнимает."""
+    asked = [n for n in topics if n in _TOPIC_RX]
+    if not asked:
+        return 0
+    if any(_TOPIC_RX[n].search(body) for n in asked):
+        return 2
+    name = (problem.title or '').lower()
+    return -2 if any(rx.search(name) for n, rx in _TOPIC_RX.items() if n not in topics) else 0
 
 
 def _marked(req):
