@@ -713,6 +713,11 @@ class Turn:
                 state['open_task'] = {'id': self.problem.pk, 'note': 'Эта задача открыта у ученика. Условие: get_task.'}
                 if self.attempt:
                     state['open_task']['has_student_solution'] = True
+        if self.explicit in ('', 'find'):
+            tasks = box.tasks_ahead()
+            if tasks:
+                state['search_tasks'] = dict(tasks, use='Сервер уже поискал по словам ученика. Проверь start: просимая тема главная, запреты соблюдены. '
+                                             'Подходят: сразу show_tasks. Не о том: search_tasks с другими условиями.')
         if not self.explicit:
             facts = box.facts_ahead()
             if facts:

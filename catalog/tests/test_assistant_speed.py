@@ -17,6 +17,7 @@ from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_aca
 from problems.ai import providers
 from problems.models import AiUsageLog, AssistantReservation
 from problems.models_platform import ChatTurn
+from problems.tests.factories import make_problem
 
 from .test_assistant_agent import _Agent, begun, call
 from .test_assistant_web import QUESTION, WEB_ON, Transport
@@ -73,6 +74,30 @@ class OpeningTests(_Agent):
 
     def test_hint_has_no_opening(self):
         self.assertNotIn('монополия', self.play('Дай намёк: монополист, P = 100 - Q, MC = 20.', self.START, 'Начни с выручки.')[1])
+
+
+class TasksAheadTests(_Agent):
+    def setUp(self):
+        super().setUp()
+        self.found = [make_problem('Монополист выбирает выпуск, задача %d.' % n, answer='5', difficulty=n) for n in (1, 2, 3)]
+
+    def test_plain_request_is_searched_before_the_model(self):
+        ask = [call('show_tasks', intro='Две задачи про монополию.', items=[{'id': p.pk, 'why': 'главная тема'} for p in self.found[:2]])]
+        out = self.done(self.ask('подбери 2 задачи на монополию', ask))
+        ready = self.state(0)['search_tasks']
+        self.assertGreaterEqual(len(ready['found']), 2)
+        self.assertEqual((ready['asked_count'], len(out['tasks']), len(self.rounds)), (2, 2, 1))
+        self.assertEqual(out['reply'], 'Две задачи про монополию.')
+
+    def test_unclear_request_is_left_to_the_model(self):
+        for text in ('подбери задачи', 'подбери задачу, похожую на монополию с налогом', 'дай ещё 2 задачи на монополию', 'что такое монополия?',
+                     'когда регион и дай 2 задачи на монополию'):
+            self.ask(text)
+            self.assertNotIn('search_tasks', self.state(), text)
+
+    def test_too_few_found(self):
+        self.ask('подбери 9 задач на монополию')
+        self.assertNotIn('search_tasks', self.state())
 
 
 class SearchTogetherTests(_Staff):

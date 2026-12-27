@@ -439,14 +439,32 @@ class Toolbox:
         found, req, notes = finder.select(req, user=self.user, current=current, minutes=minutes, shown=shown,
                                           count=want if minutes or want >= 6 else want * 2)
         self.empty_searches = 0 if found else self.empty_searches + 1
-        for p in found:
-            self._found[p.pk] = p
         if current is not None:
             self._found[current.pk] = current
+        return self._found_out(found, req, notes, want)
+
+    def _found_out(self, found, req, notes, want):
+        for p in found:
+            self._found[p.pk] = p
         return {'found': [dict(self._brief(p), minutes=finder.MINUTES.get(p.difficulty, 15)) for p in found],
                 'fits_by_level': req.get('by_level') or {},
                 'notes': [n for n in notes if not n.startswith('Нашлось только') or len(found) < want],
                 'asked_count': want}
+
+    def tasks_ahead(self):
+        """Просьба о подборке ясна по словам: ищем до первого круга, модели остаётся выбрать и показать. Круг поиска
+        занимал около 7 секунд. Продолжение разговора («ещё», «полегче», «похожую») разбирает модель."""
+        text = self.text
+        if (len(text) > 200 or self.problem is not None or self.shown or self.pages or not policy._RX['find'].search(text)
+                or knowledge.DATE_Q.search(text) or re.search(r'похож|аналогич|такую же|\bещ[её]\b|№|\bэт[аоиу]\w*\b', text, re.I)):
+            return None
+        req = finder.parse(text)
+        if len(req['topics']) != 1 or req['similar']:
+            return None                          # тема неясна или их несколько: пусть решает модель
+        minutes, want = finder.minutes_of(text), req['count']
+        found, req, notes = finder.select(dict(req, order=req['order'] or ('' if minutes else 'ladder'), broad=True), user=self.user,
+                                          minutes=minutes, shown={}, count=want if minutes or want >= 6 else want * 2)
+        return self._found_out(found, req, notes, want) if len(found) >= want else None
 
     def task_payload(self, problem):
         """Условие для модели и закрытые числа эталона. Числа условия раскрытием не считаются."""
