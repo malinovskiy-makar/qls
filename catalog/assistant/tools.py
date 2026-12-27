@@ -273,7 +273,7 @@ class Toolbox:
         self.intro = ''                          # слова к подборке, если модель не написала их текстом
         # Листы перед моделью, прежние листы разговора, открытые сейчас и показанное чтение.
         self.pages, self.old_pages, self.opened = list(pages), list(old_pages), []
-        self.read_ok, self.reading = bool(reading), None
+        self.read_ok, self.read_text, self.reading = bool(reading), reading, None
         for s in past_sources:
             self._source(s['title'], s['url'], s.get('status', ''), s.get('checked_at'), old=True)
 
@@ -662,17 +662,18 @@ class Toolbox:
 
     def steps_ahead(self):
         """Выкладки из слов ученика сверены до первого круга: когда они выписаны построчно, вызов модели не нужен."""
-        lines = algebra.written(self.text if not self.pages else '')
-        if self.mode != 'check' or len(lines) < 3:
+        said = self.read_text or ('' if self.pages else self.text)      # строки листа: только подтверждённые учеником
+        lines = algebra.written(said)
+        if self.mode != 'check' or len(lines) < (2 if self.read_text else 3):
             return None
         got = algebra.steps(lines)
-        if got['first_error'] and _CASES.search(self.text):
+        if got['first_error'] and _CASES.search(said):
             return None                  # одна буква у двух фирм или в двух случаях: сервер их не различит
         if sum(x['verdict'] == 'не разобрал' for x in got['lines']) * 2 > len(got['lines']):
             return None
         out = self._steps_said(got)
         if self.keep_answer:
-            self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(self.text)
+            self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(said)
         return dict(out, already='Это calculate find=steps по словам ученика. Зови его ещё раз, только если строки сняты неверно '
                                  'или надо добавить данные задачи.')
 
@@ -843,6 +844,10 @@ class Toolbox:
             top, bottom = 0, 100
         self.reading = {'text': text, 'page': page, 'top': top, 'bottom': bottom,
                         'file': files.card(self.pages[page - 1])}
+        # Строка не сходится с соседними: ошибся ученик или мы прочли 76 вместо 16. Просим сверить её внимательнее.
+        lines = algebra.steps(algebra.written(text))
+        if lines['first_error']:
+            self.reading['look'] = lines['lines'][-1]['line']
         self.events.append(('reading', self.reading))
         return {'asked': True}
 

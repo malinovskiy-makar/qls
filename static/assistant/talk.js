@@ -165,6 +165,11 @@
     }
     right.appendChild(el('span', 'rd-k', 'Распознано')); right.appendChild(text);
     if (typeof window.renderMathIn === 'function') { try { window.renderMathIn(text); } catch (e) { /* останется текстом */ } }
+    if (d.look && opts.read) {
+      var look = el('p', 'rd-look', 'Сверь внимательнее строку $' + String(d.look).replace(/\$/g, '') + '$: её я мог прочитать неточно.');
+      if (typeof window.renderMathIn === 'function') { try { window.renderMathIn(look); } catch (e) { /* останется текстом */ } }
+      right.appendChild(look);
+    }
     if (opts.read) {
       var row = el('div', 'rd-act'), ok = el('button', 'rd-ok', 'Верно, ищи ошибку'), fix = el('button', 'rd-fix', 'Исправить'), area = null;
       ok.type = fix.type = 'button';
