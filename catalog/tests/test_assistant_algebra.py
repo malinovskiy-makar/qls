@@ -134,6 +134,12 @@ class StepsTests(SimpleTestCase):
         self.assertEqual(self.verdicts(['TC = 2Q*Q'], 'MC = 2Q')[1], 1)
         self.assertEqual(self.verdicts(['TC = Q^2 + 5'], 'MC = 2Q')[1], None)
 
+    def test_price_equal_to_cost_is_named(self):
+        got = algebra.steps(['MC = 2Q + 20', '100 - Q = 2Q + 20'], ['P = 100 - Q', 'TC = Q^2 + 20Q'])
+        self.assertIn('ценополучателя', got['lines'][1]['rule'])
+        got = algebra.steps(['MR = 100 - 2Q', '100 - 2Q = 2Q + 20'], ['P = 100 - Q', 'TC = Q^2 + 20Q'])
+        self.assertNotIn('rule', got['lines'][1])
+
     def test_equilibrium(self):
         given = ('Qd = 100 - P', 'Qs = P - 20')
         self.assertEqual(self.verdicts(['Qd = Qs', 'P = 50'], *given), (['новое', 'неверно'], 2, 'P = 60'))

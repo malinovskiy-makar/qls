@@ -633,10 +633,12 @@ class Toolbox:
         if not lines:
             raise Denied('Для steps нужны строки ученика со знаком «=» в lines.')
         got = algebra.steps(lines, given)
-        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], '. Должно быть: ' + x['must'] if x.get('must') else '')
+        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], '. Должно быть: ' + x['must'] if x.get('must') else ', ' + x['rule'] if x.get('rule') else '')
                          for n, x in enumerate(got['lines'], 1)], 'first_error': got['first_error']}
         if any(x['verdict'] == 'новое' for x in got['lines']):
-            out['new_means'] = 'Из условия и прежних строк это не следует: условие максимума, обозначение или выдумка. Смысл проверь сам.'
+            out['new_means'] = (
+                'Из условия и прежних строк это не следует: условие максимума, обозначение или ошибка в модели. Верным не называй, '
+                'пока не проверил по условию: какой рынок, что максимизируют, откуда равенство. Не сказано в условии: спроси.')
         if any(x['verdict'] == 'не разобрал' for x in got['lines']):
             out['unread_means'] = 'Сервер не понял запись, это не ошибка ученика: проверь сам.'
         if got['first_error']:

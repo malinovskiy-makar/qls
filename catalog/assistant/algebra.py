@@ -874,7 +874,7 @@ def _standard(rows):
             continue
     out, q = {}, exact(('id', 'Q'))
     if len(demand) == 1 and isinstance(demand[0], tuple):
-        out['TR'] = _times(demand[0], q)
+        out['P'], out['TR'] = demand[0], _times(demand[0], q)
         out['MR'] = derivative(out['TR'], 'Q')
     costs = {}
     for name in ('TC', 'MC'):
@@ -936,6 +936,22 @@ def _slack(row):
     return Fraction(1, 2 * 10 ** min(tails)) if tails else Fraction(1, 10 ** 6)
 
 
+def _rule(sides, known):
+    """Узнать условие P = MC, даже записанное формулами: монополиста так решают по ошибке чаще всего."""
+    std, slope = _standard(known)
+    slope, price = std.get('MC', slope), std.get('P')
+    named = [n[1] if n[0] == 'id' else '' for n in sides[:2]]
+
+    def like(i, name, value):
+        return named[i] == name or (value is not None and not _plus(exact(sides[i]), value, -1)[0])
+    try:
+        if len(sides) == 2 and any(like(i, 'P', price) and like(1 - i, 'MC', slope) for i in (0, 1)):
+            return {'rule': 'это P = MC: верно только для ценополучателя, у монополиста MR = MC'}
+    except CalcError:
+        pass
+    return {}
+
+
 def _head(line):
     """Первое равенство цепочки: «T = 3125/7 ≈ 446,4» запоминаем точным, округление уже сверено."""
     return '='.join(_ABOUT.sub('=', line).split('=')[:2])
@@ -974,10 +990,10 @@ def _step(line, known):
         if name == 'TC' and slope is not None and _vars(got[0]) <= {'Q'}:
             if _plus(derivative(got, 'Q'), slope, -1)[0]:
                 return {'verdict': 'неверно', 'must': 'производная TC по Q должна быть %s' % show(slope)}
-        elif name in must and _vars(got[0]) == {'Q'} and _plus(got, must[name], -1)[0]:
+        elif name != 'P' and name in must and _vars(got[0]) == {'Q'} and _plus(got, must[name], -1)[0]:
             return {'verdict': 'неверно', 'must': '%s = %s' % (name, show(must[name]))}
         else:
-            fact = name in must and not _plus(got, must[name], -1)[0]
+            fact = name != 'P' and name in must and not _plus(got, must[name], -1)[0]
     solutions, defs = [{}], {}
     if known:
         solutions = solve(known)['solutions']
@@ -987,7 +1003,7 @@ def _step(line, known):
         return {'verdict': 'верно'}
     if state == 'new':
         if solve(known + [_head(line)])['solutions']:
-            return {'verdict': 'верно', 'keep': True} if fact else {'verdict': 'новое'}
+            return {'verdict': 'верно', 'keep': True} if fact else dict({'verdict': 'новое'}, **_rule(sides, known))
         return {'verdict': 'неверно', 'must': 'противоречит прежним строкам и условию'}
     out = {'verdict': 'неверно'}
     values = sorted({show(s[name]) for s in solutions if name in s})
