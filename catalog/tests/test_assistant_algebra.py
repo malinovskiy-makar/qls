@@ -183,6 +183,13 @@ class StepsTests(SimpleTestCase):
         got = algebra.steps(['MR = 100 - 2Q', '100 - 2Q = 2Q + 20'], ['P = 100 - Q', 'TC = Q^2 + 20Q'])
         self.assertNotIn('rule', got['lines'][1])
 
+    def test_price_that_does_not_clear_the_market(self):
+        lines = ['1) Qd = 100 - P: новое', 'Qs = P - 20', 'P = 50', 'Q = 50']
+        got = algebra.steps(lines)['lines']
+        self.assertEqual(got[0]['line'], 'Qd = 100 - P')
+        self.assertIn('спрос 50, а предложение 30', got[2]['rule'])
+        self.assertNotIn('rule', algebra.steps(lines[:2] + ['P = 60'])['lines'][2])
+
     def test_equilibrium(self):
         given = ('Qd = 100 - P', 'Qs = P - 20')
         self.assertEqual(self.verdicts(['Qd = Qs', 'P = 50'], *given), (['новое', 'не сходится'], 2, 'P = 60'))
@@ -401,6 +408,24 @@ class DefinitionTests(_Agent):
                 self.assertEqual(checks.assistant_knowledge(None), [])
                 with override_settings(ASSISTANT_RETRIEVAL=False):
                     self.assertEqual([w.id for w in checks.assistant_knowledge(None)], ['catalog.W001'])
+
+    def test_economics_is_not_taken_for_olympiad(self):
+        def kinds(text):
+            box = tools.Toolbox(user=self.user, turn=None, text=text)
+            return box._about_olympiad(), box._only_olympiad()
+        for text in ('почему при высокой ставке падают налоговые поступления', 'от чего зависят поступления в бюджет при акцизе',
+                     'фирма готова к снижению цены, что станет с прибылью', 'налог ввели только на регион, куда уйдут фирмы',
+                     'у компании второй тур торгов, как ей ставить цену', 'как понять эластичность, у меня скоро олимпиада',
+                     'муниципалитет выпустил муниципальные облигации', 'прямая проходит через точку A',
+                     'льготная ставка налога для малых фирм', 'спрос на туры в регионе вырос', 'как работает муниципальный бюджет'):
+            self.assertEqual(kinds(text), (False, False), text)
+        for text in ('как готовиться к региональному этапу?', 'сколько баллов нужно на муниципальный этап', 'есть смысл идти на апелляцию?',
+                     'что даёт диплом призёра при поступлении', 'как поступить на бюджет с дипломом', 'когда муницип?',
+                     'я в 9 классе, с чего начать', 'неделя до региона, что делать', 'что взять на второй тур', 'какие льготы у призёров'):
+            self.assertEqual(kinds(text), (True, True), text)
+        # И олимпиада, и экономика: приходят и справочник, и приёмы
+        for text in ('снимут баллы, если не проверил максимум прибыли?', 'на всеросе можно решать монополию без производной?'):
+            self.assertEqual(kinds(text), (True, False), text)
 
     def test_method_card_comes_by_its_own_sign(self):
         rows = [{'id': 'M1', 'title': 'Курно: реакции', 'signals': r'курно', 'method': 'Найди реакции.',

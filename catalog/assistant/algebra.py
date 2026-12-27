@@ -936,6 +936,7 @@ def split_lines(lines):
         for part in _ARROW.split(_digits(str(line))):
             for row in re.split(r'[,;.]\s+(?=[^,;=]{1,30}=)', part.replace('\\ ', ' ')):
                 row = re.sub(r'^\(?\d{1,2}[):.]\s+(?=\D)', '', row.strip(' .,;$'))      # «2) Q = 20»
+                row = re.sub(r':\s*(?:верно|неверно|новое|переписано|не сходится|не разобрал)\b.*$', '', row)   # наш же ответ вернули как строку
                 if '=' in row or _ABOUT.search(row):
                     out.append(row)
     return out[:MAX_STEPS]
@@ -983,8 +984,32 @@ def _slack(row, size=Fraction(0)):
     return Fraction(1, 2 * 10 ** min(tails)) if tails else Fraction(1, 10 ** 6)
 
 
+_DEMAND, _SUPPLY = {'Qd', 'Q_d', 'QD', 'Q_D', 'D'}, {'Qs', 'Q_s', 'QS', 'Q_S', 'S'}
+
+
+def _market(sides, known):
+    """Ученик назвал цену, при которой спрос не равен предложению: «P = 50» при Qd = 100 - P и Qs = P - 20."""
+    if len(sides) != 2 or sides[0] != ('id', 'P') or names(sides[1]):
+        return {}
+    price, at = exact(sides[1]), {}
+    for row in known:
+        try:
+            left, right = [parse(x) for x in row.split('=')][:2]
+            if left[0] == 'id' and names(right) == {'P'}:
+                at['спрос' if left[1] in _DEMAND else 'предложение' if left[1] in _SUPPLY else left[1]] = put(exact(right), 'P', price)
+        except (CalcError, ValueError):
+            continue
+    if 'спрос' in at and 'предложение' in at and _plus(at['спрос'], at['предложение'], -1)[0]:
+        return {'rule': 'при этой цене спрос %s, а предложение %s: равновесие это только с налогом, квотой или заданной ценой'
+                        % (show(at['спрос']), show(at['предложение']))}
+    return {}
+
+
 def _rule(sides, known):
     """Узнать условие P = MC, даже записанное формулами: монополиста так решают по ошибке чаще всего."""
+    market = _market(sides, known)
+    if market:
+        return market
     std, slope = _standard(known)
     slope, price = std.get('MC', slope), std.get('P')
     named = [n[1] if n[0] == 'id' else '' for n in sides[:2]]
