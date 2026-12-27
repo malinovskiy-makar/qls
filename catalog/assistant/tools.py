@@ -243,7 +243,11 @@ def _short(text, limit):
 #: Слова олимпиадной жизни, которых нет в названиях олимпиад: «регион» в условии задачи сюда не попадает.
 _LORE = re.compile(r'(?:перед|до|после|на|какого числа|устроен|готов\w+ к) регион(?!\w* (?:цен|спрос|рын))|^регион (?:по|через)|'
                    r'международк|совбак|ранхигс|спбгу|плехановск|рэшев|\bзакл\b|'
-                   r'балл\w* (?:вернут|снимут|сниз|потеря)|(?:снимут|вернут|потеряю|снизят)\w* балл', re.I)
+                   r'балл\w* (?:вернут|снимут|сниз|потеря)|(?:снимут|вернут|потеряю|снизят)\w* балл|'
+                   r'апелляц|проходн\w* балл|дипломы?\b|дипломом|призёр|призер|олимпиад|жюри|на тур|до тура|втор\w+ тур|'
+                   r'муниципальн\w+ этап|(?:готов|подготов)\w* к|с чего начать|поступл', re.I)
+#: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
+_COUNTS = re.compile(r'=|\b(?:найд|посчита|вычисл|докаж|максимиз|постро)\w*|\b(?:MC|MR|TC|TR|AC)\b|\d\D+\d\D+\d')
 
 
 class Toolbox:
@@ -872,10 +876,16 @@ class Toolbox:
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
 
+    def _about_olympiad(self):
+        """Вопрос о самой олимпиаде: баллы, туры, поступление, подготовка. Приёмы по экономике к нему не нужны:
+        «региональный» притягивал карточку про региональный бюджет."""
+        hint = self.hint and not re.search(r'класс|с нуля|\bноль\b', self.text, re.I)      # «я в 9 классе, с чего начать»
+        return not (hint or _COUNTS.search(self.text)) and bool(
+            knowledge.named_olympiad(self.text) or policy._RX['lore'].search(self.text) or _LORE.search(self.text))
+
     def lore_ahead(self):
         """Вопрос об олимпиаде: две лучшие карточки справочника сразу кладём перед моделью, круг на поиск не уходит."""
-        if not library.evidence.enabled() or self.hint or policy._RX['find'].search(self.text) or not (
-                knowledge.named_olympiad(self.text) or policy._RX['lore'].search(self.text) or _LORE.search(self.text)):
+        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or not self._about_olympiad():
             return None
         found = library.lore(self.text[:400], limit=2, least=2)
         self.links |= {f['url'] for f in found if f['url']}
@@ -885,7 +895,7 @@ class Toolbox:
         """Определения, формулы и приём из базы по словам вопроса, до первого круга: модель сверяет с ними свой ход.
         Отдельный вызов search_knowledge ради них стоил целого круга. К лору, подбору и разговору лишние строки
         не добавляем, они стоят денег."""
-        if not library.evidence.enabled() or knowledge.named_olympiad(self.text) or policy._RX['find'].search(self.text):
+        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or self._about_olympiad():
             return None
         close, text = deep or self.hint, self.text
         if close and self.problem is not None and not self.own:

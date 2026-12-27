@@ -362,15 +362,27 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
             cut -= 1
         # Решённые по-прежнему в конце: порог считается по всем, порядок пула не меняется.
         pool = [s for s in pool if s['score'] >= cut]
-    if req['order'] == 'ladder':
-        # По лучшей задаче каждого уровня, решённые только для добора.
-        chosen = _spread([s for s in pool if not s['solved']], want)
-        chosen += _spread([s for s in pool if s['solved']], want - len(chosen))
-    else:
+    def choose(pool):
+        if req['order'] == 'ladder':
+            # По лучшей задаче каждого уровня, решённые только для добора.
+            chosen = _spread([s for s in pool if not s['solved']], want)
+            return (chosen + _spread([s for s in pool if s['solved']], want - len(chosen)))[:want]
         chosen = pool[:max(want * 3, want)]
-        if req['order']:
-            chosen = sorted(chosen, key=_difficulty_key(req['order'], None))
-    chosen = chosen[:want]
+        return (sorted(chosen, key=_difficulty_key(req['order'], None)) if req['order'] else chosen)[:want]
+
+    chosen = choose(pool)
+    for _ in range(want):
+        # Одна задача лежит в банке из двух источников: вторую убираем и берём следующую.
+        twin = _twin(chosen)
+        if twin is None:
+            break
+        pool = [s for s in pool if s is not twin]
+        other = choose(pool)
+        if len(other) < len(chosen):
+            break                        # заменить нечем: лучше похожая, чем пустое место
+        chosen = other
+    if req.get('broad') and topic_names and req['order'] == 'ladder' and len(chosen) >= 4:
+        chosen = _with_joint(chosen, scored, set(topic_names), req['topics'])
     if minutes:
         chosen = _fit(chosen, minutes)
     if req['order'] == 'ladder':
@@ -386,6 +398,43 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
         if len(chosen) - unknown < 2:
             req = dict(req, order='')
     return [c['p'] for c in chosen], req, notes
+
+
+def _words_of(problem):
+    return set(re.findall(r'[а-яёa-z]{3,}|\d+', (problem.statement or '').lower()))
+
+
+def _twin(chosen):
+    """Задача, условие которой почти совпадает с одной из выбранных раньше неё, или None."""
+    seen = []
+    for s in chosen:
+        own = _words_of(s['p'])
+        if any(len(own & w) >= 0.6 * len(own | w) for w in seen if len(own) > 5 and w):
+            return s
+        seen.append(own)
+    return None
+
+
+def _with_joint(chosen, scored, wanted, topics):
+    """В подборке по теме последней стоит сложная задача на стыке тем: одни задачи «чисто про тему» к олимпиаде
+    не готовят. Берём только ту, где о теме говорит само условие."""
+    def names(s):
+        return {t.name for t in s['p'].topics.all()}
+
+    def joint(s):
+        return wanted <= names(s) and 1 <= len(names(s) - wanted) <= 2
+    if any(joint(s) for s in chosen):
+        return chosen
+    last = max(chosen, key=lambda s: s['p'].difficulty or 0)
+    fit = [s for s in scored if joint(s) and s['must'] and not s['solved'] and s not in chosen
+           and (s['p'].difficulty or 0) >= max(4, last['p'].difficulty or 0)
+           and _about(s['p'], ((s['p'].title or '') + ' ' + (s['p'].statement or '')).lower(), topics) > 0]
+    random.shuffle(fit)
+    for s in sorted(fit, key=lambda s: -s['score']):
+        out = [x for x in chosen if x is not last] + [s]
+        if _twin(out) is None:
+            return out
+    return chosen
 
 
 def _about(problem, body, topics):

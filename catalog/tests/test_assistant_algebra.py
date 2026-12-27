@@ -7,6 +7,7 @@ from pathlib import Path
 
 from django.test import SimpleTestCase, override_settings
 
+from catalog import checks
 from catalog.assistant import algebra, calc, guard, library, prompts, tools
 from problems.models_platform import ChatTurn
 
@@ -354,6 +355,20 @@ class DefinitionTests(_Agent):
                 for text in ('в регионе цена 10, какой спрос по экономике?', 'подбери задачи с региона по экономике'):
                     self.ask(text, ['Хорошо.'])
                     self.assertNotIn('olympiad_reference', self.state(), text)
+
+    def test_question_about_olympiad_takes_no_economics_card(self):
+        card = {'id': 'M1', 'title': 'Региональный бюджет', 'signals': r'регион\w*|балл\w*', 'method': 'Сложи.'}
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'methods.jsonl').write_text(json.dumps(card, ensure_ascii=False) + '\n', encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                for text, given in (('как готовиться к региональному этапу?', False), ('за что снимут баллы на регионе?', False),
+                                    ('доходы регионального бюджета, налог и субсидия', True),
+                                    ('в региональном бюджете T = 5, G = 7, найди дефицит', True)):
+                    self.ask(text, ['Хорошо.'])
+                    self.assertEqual('reference' in self.state(), given, text)
+                self.assertEqual(checks.assistant_knowledge(None), [])
+                with override_settings(ASSISTANT_RETRIEVAL=False):
+                    self.assertEqual([w.id for w in checks.assistant_knowledge(None)], ['catalog.W001'])
 
     def test_method_card_comes_by_its_own_sign(self):
         rows = [{'id': 'M1', 'title': 'Курно: реакции', 'signals': r'курно', 'method': 'Найди реакции.',
