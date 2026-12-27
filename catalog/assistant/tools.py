@@ -13,7 +13,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, limits, policy, quota, site, standard, web
+from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, limits, policy, quota, site, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -223,6 +223,18 @@ def hint_asked(text, explicit=''):
     return bool(asked) and not full_asked(text) and not policy._RX['check'].search(text)
 
 
+_METHOD = re.compile(r'\bкак\s+(?:\w+\s+){0,2}?(?:решать|решить|решается|решаются|подойти|подступиться)\b|подскаж', re.I)
+#: «Подскажи, чему равно» просит число или справку, а не ход.
+_FACT = re.compile(r'чему равн|сколько|что (?:такое|значит|читать)|когда|где\b|формул|определени|книг|учебник|олимпиад|регион|всерос|сайт|ошибк', re.I)
+
+
+def method_asked(text, task=False):
+    """«Подскажи …» и «как решать такую задачу»: нужен ход без итоговых чисел. Без задачи рядом это обычное объяснение."""
+    text = text or ''
+    return bool(_METHOD.search(text) and not _FACT.search(text) and (task or '=' in text or len(text) > 200 or re.search(r'\b(?:эт|так)\w+\s+(?:\w+\s+)?задач', text, re.I))
+                and not full_asked(text) and not policy._RX['check'].search(text))
+
+
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
                     r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
 
@@ -281,6 +293,7 @@ class Toolbox:
         self.mode = mode
         self.hint, self._counted = hint_asked(text, explicit), set()
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
+        self.method = not explicit and not self.hint and method_asked(text, problem is not None and not own)
         self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
         self.asked = asked                       # прошлая реплика уже была вопросом
         # Ученик решает по своему условию: эталон карточки к нему не относится.
@@ -574,7 +587,7 @@ class Toolbox:
         try:
             given, bounds = limits.split(given)
             out = getattr(self, '_count_' + find)(text, given, dict(a, bounds=bounds))
-            if self.hint or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
+            if self.hint or self.method or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
                 # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
                 self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given + lines))
                 out['closed'] = 'Ученик просил решение не показывать: этих чисел не называй.'
@@ -663,7 +676,7 @@ class Toolbox:
             raise Denied('Несколько букв перебираю только в целых (whole=true). Иначе вырази одну через другую.')
         var = names[0] if names else 'Q'
         if len(names) == 1 and bounds:
-            low, high, hard = limits.edges(var, bounds, defs, low, high)
+            low, high, hard = limits.edges(var, bounds, defs, low, high, integer)
             if hard and not integer:
                 raise Denied('Это ограничение не прямая: найди его край через solve и дай в from или to.')
             bounds = hard
@@ -969,17 +982,6 @@ class Toolbox:
         except calc.CalcError:
             return out[:2]
         return out[:2]
-
-    def standard_ahead(self):
-        """Типовую задачу из слов ученика решает сервер. Просили разбор: ответ уходит модели для сверки. Просили намёк или
-        проверку без решения: модели его не даём, а ворота закрывают эти числа."""
-        if self.problem is not None or not (self.solve_asked or self.hint or self.keep_answer):
-            return None
-        got = standard.ahead(self.text)
-        if got and not self.solve_asked:
-            self._counted |= guard.numbers(json.dumps(got['answer'], ensure_ascii=False)) - guard.numbers(self.text)
-            return None
-        return got
 
     def _about_olympiad(self):
         """Вопрос о самой олимпиаде: баллы, туры, поступление, подготовка."""

@@ -1161,6 +1161,10 @@ _GOES_ON = re.compile(r'(?:(?:руб|шт|ед|чел|млн|тыс|млрд|м�
                       r'\s*[×·*/+\-−^]\s*[\d(A-Za-z]', re.I)
 
 
+_SCALE = re.compile(r'(?:тыс|млн|млрд|миллион|миллиард)', re.I)
+_ALONE = re.compile(r'\s*\d+(?:[.,]\d+)?\s*[=≈]')
+
+
 def written(text):
     """Равенства, выписанные в тексте. Обрывок без начала или конца («руб. × 1,15 = …») не берём."""
     text = _LONE.sub(lambda m: m.group(0).translate(_TWINS), _HEADING.sub(r'\1\n', str(text or '')))
@@ -1173,9 +1177,12 @@ def written(text):
             row = '-' + row
         elif before.endswith(tuple('+*/×·^≈=%)]')):
             continue
-        if _GOES_ON.match(text, m.end()):
+        if _GOES_ON.match(text, m.end()) or _SCALE.match(text, m.end()):
             row = row[:max(row.rfind('='), row.rfind('≈'))]
-        rows.append(row)
+        if re.search(r'[А-Яа-яЁё]$', before) and _ALONE.match(row):
+            row = _ALONE.sub('', row, count=1)       # «Год 1 = 30», «15 % от 400 = 60»: число слева относится к слову, а не к счёту
+        if '=' in row or '≈' in row:
+            rows.append(row)
     return split_lines(rows)
 
 

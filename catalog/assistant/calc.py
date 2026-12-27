@@ -510,6 +510,9 @@ _COUNT = r'[-−]?[(\d][\d ()+\-−–*×·/.,]*'
 _CHAIN = re.compile(r'%s(?:=\s*%s)+' % (_COUNT, _COUNT))
 
 
+_DOTTED = re.compile(r'(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?![\d.,])')
+
+
 def plain_slips(text):
     """То же, что `slips`, но для счёта вне долларов. Кусок большего выражения («P - 5 - 3 = 2») и числа с множителем
     («15 000 × 2 = 30 тыс.») не судим."""
@@ -523,8 +526,14 @@ def plain_slips(text):
             parts = parts[1:]
         if re.match(r'[A-Za-z\d(^%√²³]|тыс|млн|млрд|проц', after):
             parts = parts[:-1]
+        # Одно число в начале это номер или аргумент: «Прибыль фирмы 1 = 50·20 − 400», «Q(9) = 40 − 36», «2025 = 0,3 + 0,4».
+        if parts and re.fullmatch(r'[-−(]*\d+(?:[.,]\d+)?\)*', parts[0]):
+            parts = parts[1:]
         if any(re.search(r'\d\s*[+\-−–*×·/]', p) for p in parts) and not any(re.search(r'\d\s+\d(?!\d\d)|,\s', p) for p in parts):
-            out += _wrong(parts)
+            wrong = _wrong(parts)
+            # «10.800» бывает и числом 10,8, и записью 10 800: ошибка, только если не сходится ни так, ни так.
+            thousands = [_DOTTED.sub(lambda m: m.group(0).replace('.', ''), p) for p in parts]
+            out += wrong if thousands == parts or _wrong(thousands) else []
     return out
 
 

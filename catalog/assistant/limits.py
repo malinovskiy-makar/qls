@@ -123,7 +123,7 @@ def _lows(variables, bounds, low):
     out = {}
     for name in variables:
         own = [(g, strict) for g, strict in bounds if algebra.names(g) == {name}]
-        start, _, _ = edges(name, own, {}, None, None)
+        start, _, _ = edges(name, own, {}, None, None, True)
         out[name] = max(low, math.ceil(start)) if start is not None else low
     return out
 
@@ -164,8 +164,9 @@ def mixed(text, count, var, defs, low, high, least=False):
             **({'note': 'Лучшее значение на краю перебора: дальше может быть больше.'} if rows[-1][0] >= best - 1e-9 else {})}
 
 
-def edges(var, limits, defs, a, b):
-    """Простые ограничения одной буквы («Q <= 12») сужают отрезок. → (край, край, сложные ограничения)."""
+def edges(var, limits, defs, a, b, integer=False):
+    """Простые ограничения одной буквы («Q <= 12») сужают отрезок. → (край, край, сложные ограничения).
+    `integer`: перебор целых, и «Q < 25» это 24; у любого Q край открыт, но максимум ищем до него."""
     hard = []
     for g, strict in limits:
         try:
@@ -178,6 +179,9 @@ def edges(var, limits, defs, a, b):
             continue
         slope, free = algebra._number(poly[1]) / algebra._number(down), algebra._number(poly.get(0, {})) / algebra._number(down)
         point = -free / slope
+        if integer:
+            nearest = math.ceil(point) if slope > 0 else math.floor(point)
+            point = Fraction(nearest + ((1 if slope > 0 else -1) if strict and nearest == point else 0))
         if slope > 0:
             a = point if a is None else max(a, point)
         else:

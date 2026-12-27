@@ -687,9 +687,8 @@ class Turn:
             steps = box.steps_ahead()
             if steps:
                 state['student_steps'] = steps
-        solution = None if self.explicit else box.standard_ahead()
-        if solution:
-            state['server_solution'] = solution
+        if box.method:
+            state['wants_method'] = 'Спросили, как решать, а не ответ: дай ход по порядку и нужные формулы, до итоговых чисел не доводи.'
         reference = box.reference_ahead(deep)
         if reference:
             state['reference'] = {'use': 'Возможно, подходит: подобрано по словам. Сначала проверь по вопросу и условию, о том ли карточка и верны ли здесь её допущения. Да: сверь с ней свой ход и search_knowledge не зови. Нет: забудь о ней и не упоминай.',
