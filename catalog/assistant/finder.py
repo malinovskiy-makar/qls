@@ -314,7 +314,8 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
     for stem in req['must']:
         exact = exact.filter(_text_q(stem))
     for stem in req['avoid']:
-        exact = exact.exclude(_text_q(stem))
+        # Запретное слово бывает только в последнем пункте: «рынок труда без профсоюзов» и задача 2531.
+        exact = exact.exclude(_text_q(stem)).exclude(pk__in=qs.filter(_text_q(stem, 'parts__')).values('pk'))
     # Срез — по числу совпавших слов просьбы, а не по номеру (проверка dev 20.12.2026):
     # «сложение спроса» на настоящем банке давало первые 400 задач темы по номеру, и
     # задачи про суммарный спрос с большими номерами в выборку не попадали.
@@ -511,12 +512,14 @@ def _marked(req):
     return refs
 
 
-def _text_q(stem):
+def _text_q(stem, where=''):
     """Признак в названии или условии; варианты регистра — для SQLite, где icontains
     не сворачивает кириллицу."""
     q = Q()
     for variant in {stem, stem.capitalize(), stem.upper()}:
-        q |= Q(title__icontains=variant) | Q(statement__icontains=variant)
+        q |= Q(**{where + 'statement__icontains': variant})
+        if not where:
+            q |= Q(title__icontains=variant)
     return q
 
 

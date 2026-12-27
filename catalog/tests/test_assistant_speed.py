@@ -18,7 +18,7 @@ from django.test import TestCase, override_settings
 from catalog.assistant import agent, guard, knowledge, policy, prompts, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
 from problems.ai import providers
-from problems.models import AiUsageLog, AssistantReservation, Topic
+from problems.models import AiUsageLog, AssistantReservation, ProblemPart, Topic
 from problems.models_platform import ChatTurn
 from problems.sections import V2_TOPIC_NAMES
 from problems.tests.factories import make_problem
@@ -177,6 +177,13 @@ class TasksAheadTests(_Agent):
                      'дай 3 задачи на монополию, дискриминацию уже решал', 'дай 3 задачи на монополию, дискриминации не надо'):
             self.assertIsNone(self.ahead(text), text)
         self.assertEqual(self.ahead('дай 3 задачи на монополию без дискриминации'), {p.pk for p in self.found})
+
+    def test_banned_word_in_a_part(self):
+        tax = make_problem('Монополия без подвоха.', answer='1')
+        ProblemPart.objects.create(problem=tax, label='в', statement='Введён Налог 5. Найдите цену.', answer='7')
+        self.topic(8, tax)
+        for _ in range(3):
+            self.assertEqual(self.ahead('дай 3 задачи на монополию без налогов'), {p.pk for p in self.found})
 
     def test_need_with_number_and_adjective(self):
         self.topic(8, *self.found)
