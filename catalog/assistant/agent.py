@@ -671,7 +671,7 @@ class Turn:
                 state['student_steps'] = steps
         reference = box.reference_ahead(deep)
         if reference:
-            state['reference'] = {'use': 'Справочник по учебникам: до ответа сверь с ним свои формулы и ход ученика.',
+            state['reference'] = {'use': 'Формулы справочника и приём из базы: сверь с ними свой ход. Их хватает на вопрос: search_knowledge не зови.',
                                   'found': reference}
         if self.problem is not None:
             # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.

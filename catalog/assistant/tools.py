@@ -84,7 +84,7 @@ SPECS = {s['function']['name']: s for s in (
                 'id': _i('Номер задачи'),
                 'why': _s('Одна короткая строка: чем эта задача подходит. Без ответа')}}}}, ['intro', 'items']),
     _fn('search_knowledge', 'База знаний сайта: приёмы решения, термины и сленг, справочник по олимпиадам.', {
-        'query': _s('Своими словами: тема и конкретный шаг ученика'),
+        'query': _s('3–8 терминов экономики: понятие, модель, шаг; бытовые слова ученика переведи в термины'),
         'about': _s('Что нужно', enum=['subject', 'olympiad', 'talk'])}, ['query']),
     _fn('olympiad_facts', 'Проверенные даты, этапы, длительность, уровень и льготы олимпиад из базы сайта, с сезоном.', {
         'olympiad': _s('Название: ВсОШ, МОШ, Высшая проба или другое'),
@@ -862,15 +862,16 @@ class Toolbox:
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
 
     def reference_ahead(self, deep=False):
-        """Определения и формулы справочника по словам вопроса, до первого круга: модель сверяет с ними свой ход.
-        Отдельный вызов search_knowledge ради них стоил целого круга. Только решение, намёк и проверка: к лору,
-        подбору и разговору лишние строки не добавляем, они стоят денег."""
-        if not (deep or self.hint or '=' in self.text) or not library.evidence.enabled() or knowledge.named_olympiad(self.text):
+        """Определения, формулы и приём из базы по словам вопроса, до первого круга: модель сверяет с ними свой ход.
+        Отдельный вызов search_knowledge ради них стоил целого круга. К лору, подбору и разговору лишние строки
+        не добавляем, они стоят денег."""
+        if not library.evidence.enabled() or knowledge.named_olympiad(self.text) or policy._RX['find'].search(self.text):
             return None
-        text = self.text
-        if deep and self.problem is not None and not self.own:
+        close, text = deep or self.hint, self.text
+        if close and self.problem is not None and not self.own:
             text += '\n' + (self.problem.statement or '')[:1500]
-        return library.formulas(text) or None
+        # Приём по своему признаку заменяет круг с search_knowledge и в объяснении; формулы только там, где считают.
+        return (library.formulas(text) if close or '=' in text else []) + library.cues(text, 2 if close else 1) or None
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

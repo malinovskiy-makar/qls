@@ -15,11 +15,12 @@ from . import evidence
 
 K1, B = 1.4, 0.7
 LIMIT = 4
-#: Поля карточек и их вес в тексте для поиска.
-_FIELDS = {'method': (('title', 3), ('signals', 2), ('probe', 1), ('method', 1), ('proof', 1), ('error', 1)),
+#: Поля карточек и их вес в тексте для поиска. `asks`: бытовые фразы ученика списком, модели их не отдаём.
+_FIELDS = {'method': (('title', 3), ('signals', 2), ('probe', 1), ('method', 1), ('proof', 1), ('error', 1),
+                      ('asks', 2)),
            'lore': (('title', 3), ('tags', 3), ('claim', 1)),
            'rule': (('trigger', 3), ('instruction', 1), ('example', 1)),
-           'formula': (('title', 3), ('signals', 2), ('formula', 1), ('when', 1), ('mistake', 1))}
+           'formula': (('title', 3), ('signals', 2), ('formula', 1), ('when', 1), ('mistake', 1), ('asks', 2))}
 _FILES = {'formula': 'formulas.jsonl', 'method': 'methods.jsonl', 'lore': 'lore.jsonl', 'rule': 'rules.jsonl'}
 _STOP = {'как', 'что', 'это', 'для', 'или', 'при', 'если', 'она', 'они', 'его', 'мне', 'меня', 'надо', 'нужно',
          'почему', 'зачем', 'где', 'когда', 'какой', 'какая', 'какие', 'задача', 'задачи', 'задачу', 'ученик',
@@ -46,7 +47,8 @@ def _index(kind):
     for row in rows:
         counts = {}
         for field, weight in _FIELDS[kind]:
-            for r in roots(row.get(field) or ''):
+            value = row.get(field) or ''
+            for r in roots(' '.join(map(str, value)) if isinstance(value, list) else value):
                 counts[r] = counts.get(r, 0) + weight
         docs.append((row, counts, sum(counts.values())))
         for r in counts:
@@ -98,6 +100,30 @@ def formulas(text, limit=3):
     return out
 
 
+def _method(c):
+    teacher = c.get('role') == 'teacher'
+    return {'kind': 'приём', 'title': c.get('title', ''), 'question': c.get('probe', ''),
+            'method': c.get('method', ''), 'check': c.get('proof', ''), 'common_error': c.get('error', ''),
+            'trust': ('методичка преподавателя' if teacher else 'черновик методички') + ', не критерий жюри'}
+
+
+def cues(text, limit=1):
+    """Приёмы, чей признак прозвучал в словах: их сервер отдаёт до первого круга, без вызова поиска.
+
+    Только по признаку: на 30 фразах с терминами он дал 25 карточек, верных 24, на 35 посторонних ни одной, а порог
+    по баллу пропускал посторонние (замер 27.12.2026). В длинном условии слабое совпадение отбрасываем."""
+    out = []
+    for score, c in rank(text, 'method', None, floor=0):
+        if len(out) == limit or (score < 10 and len(text) > 200):
+            break
+        try:
+            if c.get('signals') and re.search(c['signals'], text, re.I):
+                out.append(_method(c))
+        except re.error:
+            continue
+    return out
+
+
 def search(query, about='subject'):
     """Что база знаний говорит о запросе. `about`: subject — приёмы, olympiad — справочник,
     talk — как вести разговор. Термины из словаря приходят всегда."""
@@ -121,11 +147,5 @@ def search(query, about='subject'):
                         'trust': 'методичка преподавателя'})
     else:
         out += [dict(f, kind='формула', trust='справочник по учебникам') for f in formulas(query, 2)]
-        for _, c in rank(query, 'method', 3):
-            teacher = c.get('role') == 'teacher'
-            out.append({'kind': 'приём', 'title': c.get('title', ''), 'question': c.get('probe', ''),
-                        'method': c.get('method', ''), 'check': c.get('proof', ''),
-                        'common_error': c.get('error', ''),
-                        'trust': ('методичка преподавателя' if teacher else 'черновик методички')
-                        + ', не критерий жюри'})
+        out += [_method(c) for _, c in rank(query, 'method', 3)]
     return out

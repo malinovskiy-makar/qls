@@ -316,3 +316,21 @@ class DefinitionTests(_Agent):
                 # Карточка без своего признака не вытесняет ту, чей признак прозвучал; «склад» это не «вклад»
                 got = library.formulas('Фирма хранит товар на складе. Склад принадлежит монополисту. Фирма, склад, хранение.')
         self.assertEqual([f['title'] for f in got], ['Монополия'])
+
+    def test_method_card_comes_by_its_own_sign(self):
+        rows = [{'id': 'M1', 'title': 'Курно: реакции', 'signals': r'курно', 'method': 'Найди реакции.',
+                 'asks': ['две фирмы одновременно решают сколько делать']},
+                {'id': 'M2', 'title': 'Склейка спроса', 'signals': 'склейк', 'method': 'Сложи объёмы.'}]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'methods.jsonl').write_text(
+                ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                self.ask('объясни модель Курно', ['Две фирмы.'])
+                found = self.state()['reference']['found']
+                self.assertEqual([f['title'] for f in found], ['Курно: реакции'])
+                self.assertNotIn('asks', found[0])
+                for text in ('подбери задачи на Курно', 'сколько длится регион', 'две фирмы одновременно решают сколько делать'):
+                    self.ask(text, ['Хорошо.'])
+                    self.assertNotIn('reference', self.state(), text)
+                # Бытовые слова ученика находят карточку, когда поиск зовёт модель
+                self.assertEqual(library.search('две фирмы одновременно')[0]['title'], 'Курно: реакции')
