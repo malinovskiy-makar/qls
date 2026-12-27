@@ -27,6 +27,17 @@ def call(name, **args):
     return {'tool': name, 'args': args}
 
 
+def begun(hits, slow=lambda query: None):
+    """Подмена `web.begin`: поиск уходит в тот же поток, что и настоящий, но без сети и денег."""
+    def begin(query, *, pool, **_):
+        def run():
+            slow(query)
+            return hits(query) if callable(hits) else hits
+        future = pool.submit(run)
+        return mock.Mock(future=future, result=future.result, drop=mock.Mock())
+    return mock.patch.object(web, 'begin', side_effect=begin)
+
+
 class _Agent(_Base):
     def setUp(self):
         super().setUp()
@@ -417,7 +428,7 @@ class WebToolTests(_Agent):
                      'text': 'Ключевая ставка 15 % с 19.12.2026.'}
 
     def web(self, text, *rounds, **extra):
-        with mock.patch.object(web, 'search', return_value=self.hits) as self.search, \
+        with begun(self.hits) as self.search, \
                 mock.patch.object(web, 'read_url', return_value=self.page) as self.read:
             return self.ask(text, *rounds, **extra)
 

@@ -59,6 +59,13 @@ def numbers(text):
     return {_norm(m.group(0)) for m in _ALONE.finditer(plain(text))}
 
 
+def figures(text):
+    """Числа, по которым узнаём страницу: от двух знаков, доли отдельно от просто числа («40%» и «40»)."""
+    text = plain(text)
+    return {n for n in numbers(text) if len(n) > 1} | {
+        _norm(m.group(1)) + '%' for m in re.finditer(r'(?<![\d.,/])(\d+(?:[.,]\d+)?)\s*\\?%', text)}
+
+
 def keys_of(problem):
     """Числа эталона: общий ответ и ответы пунктов."""
     if problem is None:
@@ -72,13 +79,14 @@ def keys_of(problem):
 class Gate:
     """Ворота одного ответа. `feed` и `flush` отдают куски, которые можно показать."""
 
-    def __init__(self, keys=(), known='', sources=lambda: 0, links=(), closed=True):
+    def __init__(self, keys=(), known='', sources=lambda: 0, links=(), closed=True, figures=None):
         self.keys, self.closed = set(keys), closed
         self.known = numbers(known)
         # Язык проверяем один раз за ответ и не проверяем, если ученик сам пишет иероглифами.
         self.language = not _GLYPHS.search(known)
         self.own_glyphs = not self.language
         self.sources, self.links = sources, links
+        self.figures = figures if figures is not None else {}    # номер источника → числа его страницы
         self.bad, self.dropped, self.cited = '', '', set()
         self.shown = ''
         self._buf = ''
@@ -164,17 +172,25 @@ class Gate:
     def _tidy(self, piece):
         if not self.own_glyphs:
             piece = _GLYPHS.sub('', piece)
+        said = figures(_NOTE.sub('', piece)) if self.figures else set()
         parts = _MATH.split(piece)
         for i in range(0, len(parts), 2):
-            parts[i] = _NOTE.sub(self._note, self._links(parts[i]))
+            parts[i] = _NOTE.sub(lambda m: self._note(m, said), self._links(parts[i]))
         return ''.join(parts)
 
-    def _note(self, m):
+    def _note(self, m, said):
         n = int(m.group(1))
         if 1 <= n <= self.sources():
-            self.cited.add(n)
-            return m.group(0)
+            right = self._source_of(n, said)
+            self.cited.add(right)
+            return m.group(0).replace(str(n), str(right))
         return ''
+
+    def _source_of(self, n, said):
+        """Модель путает номера: чисел фразы на странице `n` нет, а на другой открытой есть все. Ставим её."""
+        if not said or n not in self.figures or said <= self.figures[n]:
+            return n
+        return next((k for k, there in self.figures.items() if said <= there), n)
 
     def _links(self, text):
         if 'http' not in text:

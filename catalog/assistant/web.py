@@ -181,10 +181,68 @@ def parse(raw, season=None):
     return [r for _, r in sorted(enumerate(uniq), key=rank)][:COUNT]
 
 
-def search(query, *, season=None, user=None, turn=None, transport=None):
-    """Поиск по интернету: [{title, url, host, snippet, published, official}].
+class Started:
+    """Оплаченный запрос в пути: деньги уже зарезервированы. Сеть может идти в своём потоке, журнал и резерв
+    всегда закрывает поток хода: в чужом потоке у базы своё соединение."""
 
-    Поднимает Refused, если вызов не сделан (цена, бюджет, ключ, ответ не тот).
+    def __init__(self, call, *, hold, cost, season, user, pool):
+        self.hold, self.cost, self.season, self.user = hold, cost, season, user
+        self.began = self.ended = time.monotonic()
+        self.closed = False
+        self.future = pool.submit(self._run, call) if pool else None
+        self._call = call
+
+    def _run(self, call):
+        try:
+            return call()
+        finally:
+            self.ended = time.monotonic()
+
+    def result(self):
+        """Дождаться ответа: список результатов или Refused."""
+        settled, spent = False, Decimal('0')
+        try:
+            try:
+                status, kind, raw = self.future.result() if self.future else self._run(self._call)
+            except urllib.error.HTTPError as exc:
+                settled = True  # поставщик ответил отказом: вызов не списан
+                raise Refused('http_%s' % exc.code)
+            except (Refused, ValueError):
+                settled = True
+                raise Refused('redirect')
+            except (urllib.error.URLError, OSError) as exc:
+                # Обрыв после отправки: списание неизвестно, резерв остаётся до сверки.
+                raise Refused('network_%s' % type(exc).__name__)
+            settled = True
+            if status != 200:
+                raise Refused('http_%s' % status)
+            spent = self.cost
+            if len(raw) > MAX_BYTES:
+                raise Refused('size')
+            if kind != 'application/json':
+                raise Refused('type')
+            try:
+                return parse(raw, self.season)
+            except (ValueError, AttributeError):
+                raise Refused('format')
+        finally:
+            self._close(settled, spent, ok=bool(spent))
+
+    def drop(self):
+        """Ответ больше не нужен (ход остановили): запрос ушёл, поэтому считаем его потраченным."""
+        if not self.closed:
+            self._close(True, self.cost, ok=False)
+
+    def _close(self, settled, spent, ok):
+        self.closed = True
+        meter.close(self.hold, settled=settled)
+        _log(self.user, spent, max(0, self.ended - self.began), ok=ok)
+
+
+def begin(query, *, season=None, user=None, turn=None, transport=None, pool=None):
+    """Зарезервировать деньги и отправить запрос. С `pool` не ждёт: ответ забирают через `result()`.
+
+    Поднимает Refused, если вызов не сделан (цена, бюджет, ключ).
     `transport(url, body, headers) -> (код, тип, байты)` подменяется в тестах.
     """
     cost = price()
@@ -205,34 +263,13 @@ def search(query, *, season=None, user=None, turn=None, transport=None):
                       ensure_ascii=False).encode('utf-8')
     headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
                'Accept-Language': 'ru-RU,ru'}
-    started, settled, spent = time.monotonic(), False, Decimal('0')
-    try:
-        try:
-            status, kind, raw = (transport or _post)(url, body, headers)
-        except urllib.error.HTTPError as exc:
-            settled = True  # поставщик ответил отказом: вызов не списан
-            raise Refused('http_%s' % exc.code)
-        except (Refused, ValueError):
-            settled = True
-            raise Refused('redirect')
-        except (urllib.error.URLError, OSError) as exc:
-            # Обрыв после отправки: списание неизвестно, резерв остаётся до сверки.
-            raise Refused('network_%s' % type(exc).__name__)
-        settled = True
-        if status != 200:
-            raise Refused('http_%s' % status)
-        spent = cost
-        if len(raw) > MAX_BYTES:
-            raise Refused('size')
-        if kind != 'application/json':
-            raise Refused('type')
-        try:
-            return parse(raw, season)
-        except (ValueError, AttributeError):
-            raise Refused('format')
-    finally:
-        meter.close(hold, settled=settled)
-        _log(user, spent, time.monotonic() - started, ok=bool(spent))
+    return Started(lambda: (transport or _post)(url, body, headers), hold=hold, cost=cost, season=season,
+                   user=user, pool=pool)
+
+
+def search(query, *, season=None, user=None, turn=None, transport=None):
+    """Поиск по интернету: [{title, url, host, snippet, published, official}] или Refused."""
+    return begin(query, season=season, user=user, turn=turn, transport=transport).result()
 
 
 def _log(user, cost, seconds, ok):
