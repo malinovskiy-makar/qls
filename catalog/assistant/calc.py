@@ -22,7 +22,7 @@ MAX_ABS = 10 ** 12
 MAX_DEPTH = 20
 MAX_FACTS = 6
 #: Их умеет `algebra`; здесь, в проверке записи ученика, функции не считаем.
-REAL_FUNCS = {'max', 'min', 'ln', 'log', 'exp', 'abs'}
+REAL_FUNCS = {'max', 'min', 'ln', 'log', 'exp', 'abs', 'diff'}
 FUNCS = {'max', 'min', 'ln', 'log', 'exp', 'abs', 'sin', 'cos'}
 
 _NORM = str.maketrans({'−': '-', '–': '-', '—': '-', '×': '*', '·': '*', '⋅': '*', '∙': '*',
@@ -160,7 +160,7 @@ class _Parser:
                 self.take()
                 args.append(self.expr())
             self.take(')')
-            if len(args) != 1 and val not in ('min', 'max'):
+            if len(args) != 1 and val not in ('min', 'max', 'diff'):
                 raise CalcError('У функции %s один аргумент.' % val)
             return ('fn', val, args)
         if val == '√':

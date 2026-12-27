@@ -95,7 +95,7 @@
             <ol class="aw-files" id="aw-files"></ol>
             <p class="aw-ferr" id="aw-ferr" role="alert" hidden></p>
           </div>
-          <textarea id="aw-in" rows="1" maxlength="2000" placeholder="Спроси о&nbsp;задаче, теории или олимпиаде" aria-label="Вопрос помощнику"></textarea>
+          <textarea id="aw-in" rows="1" maxlength="{{ message_max }}" placeholder="Спроси о&nbsp;задаче, теории или олимпиаде" aria-label="Вопрос помощнику"></textarea>
           <div class="aw-acts">
             {% if cfg.api.files %}<button type="button" class="aw-clip" id="aw-clip" aria-label="Прикрепить фото или файл" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/></svg></button><input type="file" id="aw-file" accept="image/png,image/jpeg,image/webp,application/pdf" multiple hidden>{% endif %}
             <button type="button" class="aw-pill" id="aw-pick" data-pick aria-label="Задача из каталога"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg><span>Задача из&nbsp;каталога</span></button>

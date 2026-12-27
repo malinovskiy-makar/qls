@@ -67,6 +67,14 @@ class AlgebraTests(SimpleTestCase):
         self.assertEqual(algebra.names(algebra.parse('PQ - bQ')), {'P', 'Q', 'b'})
         self.assertEqual(algebra.names(algebra.parse('MC + Qd + q1 + px + MR1')), {'MC', 'Qd', 'q1', 'px', 'MR1'})
 
+    def test_derivative_as_the_model_writes_it(self):
+        # Живой вызов 27.12.2026: модель прислала MR = d(TR)/dQ вместо готовой формулы.
+        got = solved(['P = 100 - Q', 'TC = 2Q^2 + 10Q + 50', 'TR = P*Q', 'MR = d(TR)/dQ', 'MC = dTC/dQ', 'MR = MC'])[0]
+        self.assertEqual((got['Q'], got['P'], got['MC']), ('15', '85', '70'))
+        self.assertEqual(algebra.show(algebra.exact(algebra.unfold(algebra.parse('d((a-bQ)Q)/dQ'), {}))), '-2*Q*b + a')
+        with self.assertRaises(calc.CalcError):
+            solved(['MR = d(TR)/dQ', 'MR = 20'])
+
     def test_limits(self):
         for bad in ('(a+b+c+d+f+g)^12', 'x' * 400, '9^12^12', '__import__("os")'):
             with self.assertRaises(calc.CalcError):

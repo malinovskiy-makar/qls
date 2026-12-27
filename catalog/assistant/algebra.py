@@ -30,12 +30,18 @@ _NAMES = {'MR', 'MC', 'TR', 'TC', 'AC', 'AR', 'VC', 'FC', 'AVC', 'AFC', 'ATC', '
           'MPK', 'AP', 'MU', 'TU', 'MRS', 'GDP', 'pi', 'Pi', 'PR', 'Pr', 'Ans'}
 
 
+_SLOPE = re.compile(r'\\?\bd\s?([A-Z][A-Za-z]{0,2}\d?)\s*/\s*d\s?([A-Za-z]\d?)(?![A-Za-z])')
+_SLOPE_LONG = re.compile(r'\bd\s*(\((?:[^()]|\([^()]*\))*\))\s*/\s*d\s?([A-Za-z]\d?)(?![A-Za-z])')
+
+
 # ─── Разбор ──────────────────────────────────────────────────────────────
 
 def parse(text):
     text = str(text or '')
     if len(text) > MAX_TEXT:
         raise CalcError('Слишком длинная запись: раздели её на части.')
+    # Производную модель пишет по-разному: d(TR)/dQ, dTC/dQ. Обе записи это diff(…; Q).
+    text = _SLOPE_LONG.sub(r'diff(\1; \2)', _SLOPE.sub(r'diff(\1; \2)', text))
     # «min(20, P)»: запятая с пробелом разделяет, «2,5» остаётся десятичной дробью.
     text = re.sub(r',(?=\s)', ';', re.sub(r'\bπ\b|\\pi\b', 'pi', text))
     return _split(_Parser(_tokens(_norm(text), funcs=True, limit=MAX_TEXT)).parse())
@@ -240,6 +246,13 @@ def _times(a, b):
     return _ratio(_mul(a[0], b[0]), _mul(a[1], b[1]))
 
 
+def _over(node):
+    """По какой букве производная."""
+    if len(node[2]) != 2 or node[2][1][0] != 'id':
+        raise CalcError('Производную пиши как d(TC)/dQ.')
+    return node[2][1][1]
+
+
 class NotExact(CalcError):
     """Запись верная, но точной дробью не считается: корень, ln, min, дробная степень."""
 
@@ -261,6 +274,8 @@ def exact(node):
         if root is None:
             raise NotExact('Точного корня нет.')
         return ({(): root} if root else {}), ONE
+    if kind == 'fn' and node[1] == 'diff':
+        return derivative(exact(node[2][0]), _over(node))
     if kind == 'fn':
         values = [value_of(exact(x)) for x in node[2]]
         if node[1] in ('min', 'max') and None not in values:
@@ -385,6 +400,11 @@ def number(node, env):
             if node[1] not in env:
                 raise CalcError('Неизвестно, чему равно %s.' % node[1])
             return env[node[1]]
+        if kind == 'fn' and node[1] == 'diff':
+            var = _over(node)
+            step = 1e-5 * max(1.0, abs(env.get(var, 0.0)))
+            up, down = (number(node[2][0], dict(env, **{var: env.get(var, 0.0) + k * step})) for k in (1, -1))
+            return (up - down) / (2 * step)
         if kind == 'fn':
             values = [number(x, env) for x in node[2]]
             return {'min': min, 'max': max}[node[1]](values) if node[1] in ('min', 'max') else {
@@ -477,18 +497,51 @@ def definitions(rows):
 
 def unfold(node, defs):
     """Подставить определения, пока есть что подставлять. По кругу не ходим."""
+    node = _slopes(node, defs)
     for _ in range(len(defs) + 1):
         if not names(node) & set(defs):
             return node
-        node = replace(node, defs)
+        node = _slopes(replace(node, defs), defs)
     raise CalcError('Величины определены друг через друга: это система, решай её целиком.')
+
+
+def _slopes(node, defs):
+    """Под знаком производной сначала раскрываем определения: d(TC)/dQ при TC = Q^2 это 2Q, а не ноль."""
+    if node[0] == 'fn' and node[1] == 'diff':
+        var = _over(node)
+        inner = unfold(node[2][0], {n: d for n, d in defs.items() if n != var})
+        if names(inner) == {n for n in names(inner) if n in _NAMES} and var not in names(inner):
+            raise CalcError('Не вижу, как %s зависит от %s: дай формулу в given.' % (', '.join(sorted(names(inner))), var))
+        try:
+            return tree(derivative(exact(inner), var))
+        except NotExact:
+            return ('fn', 'diff', [inner, ('id', var)])
+    return tuple(_slopes(x, defs) if isinstance(x, tuple) else [_slopes(y, defs) for y in x] if isinstance(x, list) else x
+                 for x in node)
+
+
+def tree(r):
+    """Дробь многочленов → дерево: чтобы подставить её в другую запись."""
+    def poly(p):
+        out = ('num', Fraction(0))
+        for m, c in p.items():
+            term = ('num', c)
+            for n, k in m:
+                term = ('mul', term, ('pow', ('id', n), ('num', Fraction(k))))
+            out = ('add', out, term)
+        return out
+    return ('div', poly(r[0]), poly(r[1]))
 
 
 def solve(rows, find=()):
     """Решить систему. → {'solutions': [{имя: Fraction | float | дробь}], 'free': [буквы без значения]}."""
     pairs, dens = [], []
+    try:
+        defs = definitions(rows)[0]
+    except CalcError:
+        defs = {}
     for row in rows:
-        trees = [parse(x) for x in str(row).split('=')]
+        trees = [_slopes(parse(x), defs) for x in str(row).split('=')]
         sides = [exact(t) for t in trees]
         dens += [exact(d)[0] for t in trees for d in _divisors(t)]
         if len(sides) < 2:

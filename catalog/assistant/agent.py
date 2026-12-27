@@ -34,7 +34,10 @@ BEAT_SECONDS = 10
 TOUR_CHECK_SECONDS = 5
 #: Рассуждение и потолок ответа одного круга вместе с ним. На low glm-5.4 почти не рассуждает: живой замер
 #: 22.12.2026 нашёл ошибки в теории (кто платит налог, Бертран, Хикс), на high их нет, а текст начинается так же быстро.
-EFFORT, MAX_TOKENS = 'high', 12000
+#: Уровень рассуждения меняет только ASSISTANT_EFFORT, для сравнения моделей.
+MAX_TOKENS = 12000
+#: Официальное условие бывает длиннее 2 000 знаков: у 25 из 120 условий экзамена.
+MESSAGE_MAX = 6000
 #: Перед уточняющим вопросом оставляем только содержательный текст, а не «условие неполное, спрошу».
 SAID_MIN = 200
 HISTORY_MESSAGES = 6
@@ -89,7 +92,7 @@ def open_turn(user, data, surface, problem=None, attempt=''):
     text = str(data.get('text') or '').strip() or _BUTTON.get(explicit, '')
     if not text:
         raise service.BadRequest('Напиши вопрос.')
-    if len(text) > service.MESSAGE_MAX:
+    if len(text) > MESSAGE_MAX:
         raise service.BadRequest('Слишком длинный вопрос: сократи его.')
     key = service._uuid(data.get('turn_uuid'), required=surface == 'home')
     thread = service._uuid(data.get('thread_id')) or uuid.uuid4()
@@ -405,7 +408,7 @@ class Turn:
         began, cell = time.monotonic(), {}
         self.env['timing'].append(cell)
         pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, self.row.model, limit,
-                               effort=EFFORT, timeout=max(5, self._left()), tick=0.5)
+                               effort=settings.ASSISTANT_EFFORT, timeout=max(5, self._left()), tick=0.5)
         try:
             for kind, value in pieces:
                 self._watch()

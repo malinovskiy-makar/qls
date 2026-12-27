@@ -197,6 +197,16 @@ class StreamTests(_Agent):
         self.assertEqual(self.ask('вопрос', [''])[-1][1]['error'], 'empty')
 
 
+class LongConditionTests(_Agent):
+    def test_official_condition_fits(self):
+        long = 'Реши задачу. ' + 'Фирма выбирает выпуск. ' * 180      # около 4 100 знаков
+        self.assertEqual(self.done(self.ask(long))['reply'], 'Ответ.')
+        r = self.client.post(reverse('catalog:assistant_stream'), json.dumps(
+            {'text': 'я' * 6001, 'turn_uuid': str(uuid.uuid4())}), content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(self.client.get('/assistant/'), 'maxlength="6000"')
+
+
 class LoopTests(_Agent):
     def test_rounds_are_limited_and_last_one_has_no_tools(self):
         endless = [[call('calculate', expression='%d+1' % n)] for n in range(6)]

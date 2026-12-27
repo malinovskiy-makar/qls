@@ -1098,6 +1098,8 @@ ASSISTANT_MODEL = os.environ.get('ASSISTANT_MODEL', '').strip() or CATALOG_CHAT_
 # `agent` — разговор потоком с инструментами. Незнакомое значение = прежний.
 ASSISTANT_ENGINE = os.environ.get('ASSISTANT_ENGINE', 'legacy').strip().lower()
 ASSISTANT_AGENT_MODEL = os.environ.get('ASSISTANT_AGENT_MODEL', 'glm-5.4').strip()
+# Уровень рассуждения нового движка. На low glm-5.4 ошибался в теории (замер 22.12.2026).
+ASSISTANT_EFFORT = os.environ.get('ASSISTANT_EFFORT', 'high').strip()
 # Сколько ответов идёт потоком одновременно: каждый держит поток gunicorn (на бою их 32).
 ASSISTANT_STREAMS_MAX = int(os.environ.get('ASSISTANT_STREAMS_MAX', '12') or 12)
 # Месячный потолок пилота в рублях и курс для пересчёта долларового журнала.
