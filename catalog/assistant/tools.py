@@ -34,7 +34,7 @@ START_CHARS = 420
 INTRO_MAX = 400
 
 #: Что умеет calculate.
-FIND = ('value', 'solve', 'max', 'min', 'integral', 'same')
+FIND = ('value', 'solve', 'max', 'min', 'integral', 'same', 'steps')
 
 _TOPICS = '; '.join('%d %s' % (n, name) for n, name in finder.V2_TOPIC_NAMES.items())
 
@@ -99,7 +99,9 @@ SPECS = {s['function']['name']: s for s in (
     _fn('calculate', 'Точный счёт: число, система уравнений, максимум на отрезке, площадь, проверка тождества. Буквы-параметры '
         'можно оставить буквами. Модель целиком считай одним вызовом: все условия в given.', {
         'find': _s('Что сделать: value посчитать, solve решить уравнения из given и expression, max или min по variable, '
-                   'integral площадь под графиком от from до to (TC из MC), same равны ли две записи', enum=list(FIND)),
+                   'integral площадь под графиком от from до to (TC из MC), same равны ли две записи, '
+                   'steps проверить выкладки ученика из lines до первой ошибки', enum=list(FIND)),
+        'lines': _l('Для steps: строки ученика по порядку, каждая с «=», как у него написано. Один пункт и один случай за вызов; данные задачи клади в given'),
         'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; для same: (a-c)^2/4 = (c-a)^2/4. '
                          'Умеет + - * / ^ √ ln exp min(x; y) max(x; y)'),
         'given': _l('Условия равенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC»'),
@@ -526,13 +528,16 @@ class Toolbox:
     def _calculate(self, a):
         text, given = str(a.get('expression') or '').strip(), [str(x) for x in a.get('given') or [] if str(x).strip()]
         find = a.get('find') if a.get('find') in FIND else ('solve' if '=' in text or not text else 'value')
-        if not text and not given:
+        lines = [str(x) for x in a.get('lines') or [] if str(x).strip()]
+        if lines and not a.get('find'):
+            find = 'steps'
+        if not text and not given and not lines:
             raise Denied('Напиши, что посчитать, в expression или given.')
         try:
             out = getattr(self, '_count_' + find)(text, given, a)
-            if self.hint or (self.keep_answer and find in ('solve', 'max', 'min')):
+            if self.hint or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
                 # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
-                self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given))
+                self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given + lines))
                 out['closed'] = 'Ученик просил решение не показывать: этих чисел не называй.'
             return out
         except (calc.CalcError, ZeroDivisionError, OverflowError, RecursionError) as exc:
@@ -621,6 +626,22 @@ class Toolbox:
                     out[name] = calc.fmt(algebra.number(node, {}))
         if equal is None:
             out['note'] = 'Точно не проверить: сравни в числах.'
+        return out
+
+    def _count_steps(self, text, given, a):
+        lines = algebra.split_lines(a.get('lines') or [text])
+        if not lines:
+            raise Denied('Для steps нужны строки ученика со знаком «=» в lines.')
+        got = algebra.steps(lines, given)
+        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], '. Должно быть: ' + x['must'] if x.get('must') else '')
+                         for n, x in enumerate(got['lines'], 1)], 'first_error': got['first_error']}
+        if any(x['verdict'] == 'новое' for x in got['lines']):
+            out['new_means'] = 'Из условия и прежних строк это не следует: условие максимума, обозначение или выдумка. Смысл проверь сам.'
+        if any(x['verdict'] == 'не разобрал' for x in got['lines']):
+            out['unread_means'] = 'Сервер не понял запись, это не ошибка ученика: проверь сам.'
+        if got['first_error']:
+            out['note'] = ('Дальше первой ошибки не проверено. Строка сверялась с условием и прежними строками: если это уже '
+                           'другой пункт или случай, проверь её отдельным вызовом.')
         return out
 
     # ── Интернет ──────────────────────────────────────────────────────

@@ -35,7 +35,7 @@ _SLOPE_LONG = re.compile(r'\bd\s*(\((?:[^()]|\([^()]*\))*\))\s*/\s*d\s?([A-Za-z]
 
 
 #: «TC(Q)» и «P(5)»: функция от буквы или числа, а не умножение.
-_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,12}\d?|[A-Za-z]_[A-Za-z\d])\(\s*([A-Za-z]\d?|-?\d+(?:[.,]\d+)?)\s*\)')
+_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,12}\d?|[A-Za-z]_[A-Za-z\d])\(\s*([A-Za-z]\d?|-?\d+(?:[.,]\d+)?(?:\s*[-+]\s*\d+)*)\s*\)')
 
 
 def _value_of_function(m):
@@ -48,6 +48,19 @@ def _value_of_function(m):
                     % (m.group(0), arg if arg[0].isalpha() else 'Q = %s' % arg))
 
 
+#: Русские буквы, неотличимые от латинских: К, В, Р в рукописи и в условии.
+_TWINS = str.maketrans('АВСЕКМНОРТХаеорсху', 'ABCEKMHOPTXaeopcxy')
+
+
+def _named(text):
+    """Имена величин так, как их пишут в решениях: P^*, Q^d, Q_{1}, \\pi, К."""
+    text = re.sub(r'\\(?:mathrm|text|operatorname)\{([A-Za-z]+)\}', r'\1', text)
+    text = re.sub(r'_\{([A-Za-z\d]{1,8})\}', r'_\1', text)
+    text = re.sub(r'(?<=[A-Za-z\d])\^\{?\*\}?(?!\s*[\d(A-Za-z])', '', text)      # P^*: равновесная цена
+    text = re.sub(r'\b([QqPp])\^\{?([dsDS])\}?(?![A-Za-z\d])', lambda m: m.group(1) + m.group(2).lower(), text)
+    return re.sub(r'(?<![А-Яа-яЁё])[АВСЕКМНОРТХаеорсху](?![А-Яа-яЁё])', lambda m: m.group(0).translate(_TWINS), text)
+
+
 # ─── Разбор ──────────────────────────────────────────────────────────────
 
 def parse(text):
@@ -56,7 +69,7 @@ def parse(text):
         raise CalcError('Слишком длинная запись: раздели её на части.')
     # Производную модель пишет по-разному: d(TR)/dQ, dTC/dQ. Обе записи это diff(…; Q).
     text = _SLOPE_LONG.sub(r'diff(\1; \2)', _SLOPE.sub(r'diff(\1; \2)', text))
-    text = _APPLIED.sub(_value_of_function, text)
+    text = _APPLIED.sub(_value_of_function, _named(text))
     # «min(20, P)»: запятая с пробелом разделяет, «2,5» остаётся десятичной дробью.
     text = re.sub(r',(?=\s)', ';', re.sub(r'\bπ\b|\\pi\b', 'pi', text))
     return _split(_Parser(_tokens(_norm(text), funcs=True, limit=MAX_TEXT)).parse())
@@ -838,3 +851,146 @@ def same(left, right):
         if abs(x - y) > 1e-7 * max(1.0, abs(x), abs(y)):
             return False
     return True if seen >= 3 or (not letters and seen) else None
+
+
+# ─── Выкладки ученика по строкам ─────────────────────────────────────────
+
+MAX_STEPS = 25
+
+
+def _standard(rows):
+    """Что следует из определений при одной кривой спроса и одних издержках: {имя: дробь} и дробь MC для проверки TC."""
+    demand, defs = [], {}
+    for row in rows:
+        try:
+            pair = [parse(x) for x in str(row).split('=')]
+            if len(pair) != 2:
+                continue
+            if pair[0][0] == 'id':
+                defs.setdefault(pair[0][1], pair[1])
+            if names(pair[0]) | names(pair[1]) == {'P', 'Q'}:
+                demand.append(solve([row], ['P'])['solutions'][0]['P'])
+        except (CalcError, ZeroDivisionError, IndexError, KeyError):
+            continue
+    out, q = {}, exact(('id', 'Q'))
+    if len(demand) == 1 and isinstance(demand[0], tuple):
+        out['TR'] = _times(demand[0], q)
+        out['MR'] = derivative(out['TR'], 'Q')
+    costs = {}
+    for name in ('TC', 'MC'):
+        if name in defs and names(defs[name]) <= {'Q'}:
+            try:
+                costs[name] = exact(defs[name])
+            except NotExact:
+                pass
+    if 'TC' in costs:
+        out['MC'] = derivative(costs['TC'], 'Q')
+        out['AC'] = out['ATC'] = _times(costs['TC'], _ratio(q[1], q[0]))
+    return out, costs.get('MC')
+
+
+_ARROW = re.compile(r'\\(?:Rightarrow|Longrightarrow|implies|to|iff|Leftrightarrow|rightarrow)\b|\\q?quad\b|=>|⇒|→|⇔|\n')
+_ABOUT = re.compile(r'\\approx\b|≈')
+
+
+def split_lines(lines):
+    """Строки ученика → равенства по одному: «90 - 3P = 20 ⇒ P = 70/3, Q = 20» это три равенства."""
+    out = []
+    for line in lines:
+        for part in _ARROW.split(str(line)):
+            for row in re.split(r'[,;]\s+(?=[^,;=]{1,30}=)', part.replace('\\ ', ' ')):
+                row = row.strip(' .,;$')
+                if '=' in row or _ABOUT.search(row):
+                    out.append(row)
+    return out[:MAX_STEPS]
+
+
+def _fits(row, solutions, defs):
+    """Как строка ладит с уже известным: 'yes', 'no' или 'new' (сама по себе не следует). И верные ветви."""
+    sides = [_slopes(parse(x), defs) for x in _ABOUT.sub('=', row).split('=')]
+    if len(sides) < 2:
+        raise CalcError('Нет знака равенства.')
+    pairs, seen = list(zip(sides, sides[1:])), set()
+    for sol in solutions:
+        state = 'yes'
+        for left, right in pairs:
+            r = _plus(exact(left), exact(right), -1)
+            for name, value in sol.items():
+                if isinstance(value, float):
+                    value = Fraction(value).limit_denominator(10 ** 9)
+                r = put(r, name, value if isinstance(value, tuple) else ({(): value} if value else {}, ONE))
+            gap = value_of(r)
+            if gap is None:
+                state = 'new' if state == 'yes' else state
+            elif gap and abs(gap) > _slack(row):
+                state = 'no'
+        seen.add(state)
+    return 'yes' if 'yes' in seen else 'new' if 'new' in seen or not solutions else 'no'
+
+
+def _slack(row):
+    """Ученик округлил до сотых: разница в половину последнего знака не ошибка."""
+    tails = [len(x) for x in re.findall(r'\d[.,](\d+)', row)]
+    if _ABOUT.search(row):
+        return Fraction(1, 10 ** min(tails)) if tails else Fraction(1)
+    return Fraction(1, 2 * 10 ** min(tails)) if tails else Fraction(1, 10 ** 6)
+
+
+def _head(line):
+    """Первое равенство цепочки: «T = 3125/7 ≈ 446,4» запоминаем точным, округление уже сверено."""
+    return '='.join(_ABOUT.sub('=', line).split('=')[:2])
+
+
+def steps(lines, given=()):
+    """Строки ученика по порядку до первой ошибки.
+
+    → {'lines': [{'line', 'verdict', 'must'?}], 'first_error': номер с единицы или None}.
+    Верна строка, которая следует из условия и прежних строк. Новое равенство (условие максимума,
+    обозначение) принимаем и помечаем: из данных оно не следует, смысл проверяет помощник.
+    """
+    known = [str(x) for x in given if str(x).strip()]
+    out = []
+    for n, line in enumerate(split_lines(lines), 1):
+        row = {'line': line}
+        out.append(row)
+        try:
+            row.update(_step(line, known))
+        except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
+            row['verdict'] = 'не разобрал'
+        if row['verdict'] == 'неверно':
+            return {'lines': out, 'first_error': n}
+        if row['verdict'] == 'новое' or row.pop('keep', False):
+            known.append(_head(line))
+    return {'lines': out, 'first_error': None}
+
+
+def _step(line, known):
+    sides = [parse(x) for x in _ABOUT.sub('=', line).split('=')]
+    name = sides[0][1] if sides[0][0] == 'id' else ''
+    fact = False                                 # определение величины (MR, TR, AC) сошлось
+    if len(sides) >= 2 and name:
+        must, slope = _standard(known)
+        got = exact(_slopes(sides[1], {}))
+        if name == 'TC' and slope is not None and _vars(got[0]) <= {'Q'}:
+            if _plus(derivative(got, 'Q'), slope, -1)[0]:
+                return {'verdict': 'неверно', 'must': 'производная TC по Q должна быть %s' % show(slope)}
+        elif name in must and _vars(got[0]) == {'Q'} and _plus(got, must[name], -1)[0]:
+            return {'verdict': 'неверно', 'must': '%s = %s' % (name, show(must[name]))}
+        else:
+            fact = name in must and not _plus(got, must[name], -1)[0]
+    solutions, defs = [{}], {}
+    if known:
+        solutions = solve(known)['solutions']
+        defs = definitions(known)[0]
+    state = _fits(line, solutions, defs)
+    if state == 'yes':
+        return {'verdict': 'верно'}
+    if state == 'new':
+        if solve(known + [_head(line)])['solutions']:
+            return {'verdict': 'верно', 'keep': True} if fact else {'verdict': 'новое'}
+        return {'verdict': 'неверно', 'must': 'противоречит прежним строкам и условию'}
+    out = {'verdict': 'неверно'}
+    values = sorted({show(s[name]) for s in solutions if name in s})
+    if values:
+        out['must'] = '%s = %s' % (name, ' или '.join(values))
+    return out

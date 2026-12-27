@@ -114,6 +114,46 @@ class SlipTests(SimpleTestCase):
         self.assertEqual(guard.Gate().feed('Проверь: $120/4 = 40$ не сходится. Дальше')[:1], ['Проверь: $120/4 = 40$ не сходится. '])
 
 
+class StepsTests(SimpleTestCase):
+    """Выкладки ученика: верные пути не ругаем, останавливаемся на первой ошибке."""
+
+    def verdicts(self, lines, *given):
+        got = algebra.steps(lines, given)
+        return [x['verdict'] for x in got['lines']], got['first_error'], got['lines'][-1].get('must')
+
+    def test_right_monopoly(self):
+        got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 40', 'P = 60'], 'P = 100 - Q', 'MC = 20')
+        self.assertEqual(got, (['верно', 'новое', 'верно', 'верно'], None, None))
+
+    def test_first_error_stops(self):
+        got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 45', 'P = 55'], 'P = 100 - Q', 'MC = 20')
+        self.assertEqual(got, (['верно', 'новое', 'неверно'], 3, 'Q = 40'))
+
+    def test_wrong_marginal_revenue_and_cost(self):
+        self.assertEqual(self.verdicts(['MR = 100 - Q'], 'Q = 100 - P', 'MC = 20')[1], 1)
+        self.assertEqual(self.verdicts(['TC = 2Q*Q'], 'MC = 2Q')[1], 1)
+        self.assertEqual(self.verdicts(['TC = Q^2 + 5'], 'MC = 2Q')[1], None)
+
+    def test_equilibrium(self):
+        given = ('Qd = 100 - P', 'Qs = P - 20')
+        self.assertEqual(self.verdicts(['Qd = Qs', 'P = 50'], *given), (['новое', 'неверно'], 2, 'P = 60'))
+        self.assertEqual(self.verdicts(['100 - P = P - 20', 'P = 60', 'Qs = 40'], *given)[1], None)
+
+    def test_rounding_and_strange_lines_are_not_errors(self):
+        self.assertEqual(self.verdicts(['3Q = 100', 'Q = 33,3', "TR' = 5", 'P = 66,7'], 'P = 100 - Q')[0],
+                         ['новое', 'верно', 'не разобрал', 'верно'])
+        self.assertEqual(self.verdicts(['3Q = 100', 'Q = 33,9'], 'P = 100 - Q')[1], 2)
+
+    def test_lines_as_people_write_them(self):
+        got = algebra.steps(['$90 - 3P = 20 \\Rightarrow P^* = \\frac{70}{3}, Q^* = 20$', 'Q^d = 90 - 3P', 'T = \\frac{3125}{7} \\approx 446.4'])
+        self.assertEqual([x['verdict'] for x in got['lines']], ['новое', 'верно', 'новое', 'новое', 'новое'])
+        self.assertEqual(self.verdicts(['T = 3125/7 ≈ 450'])[1], 1)
+        self.assertEqual(self.verdicts(['Pr(1+2) = 20', 'Pr = 7'])[0], ['не разобрал', 'новое'])
+
+    def test_second_root_is_allowed(self):
+        self.assertEqual(self.verdicts(['Q^2 = 16', 'Q = 4', 'P = 96'], 'P = 100 - Q')[1], None)
+
+
 class ToolTests(_Agent):
     def count(self, **args):
         box = tools.Toolbox(user=self.user, turn=None, text='')
@@ -131,6 +171,11 @@ class ToolTests(_Agent):
     def test_value_under_system(self):
         out = self.count(expression='P*Q', given=['Q = 100 - P', 'Q = P - 20'])
         self.assertEqual(out['solutions'][0]['Ans'], '2400')
+
+    def test_steps_tool(self):
+        out = self.count(lines=['100 - P = P - 20', 'P = 50'], given=['Qd = 100 - P', 'Qs = P - 20'])
+        self.assertEqual(out['first_error'], 2)
+        self.assertEqual(out['lines'][1], '2) P = 50: неверно. Должно быть: P = 60')
 
     def test_names_instead_of_expression(self):
         out = self.count(find='solve', expression='Q, P', given=['Q = 100 - P', 'Q = P - 20'])
