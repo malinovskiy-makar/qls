@@ -15,6 +15,7 @@
 скрытое и непроверенное ученик не увидит. Решённое учеником уходит в конец.
 Что из просьбы выполнить не удалось, ответ говорит прямо.
 """
+import random
 import re
 from collections import Counter
 
@@ -288,9 +289,15 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
               .only('pk', 'title', 'statement', 'difficulty')
               .order_by('-hits', '?' if req.get('broad') and not terms else 'pk'))
     if req['order'] == 'ladder':
-        # Лесенке нужен каждый уровень: общий срез занимали одни лёгкие.
-        rows = [p for level in (1, 2, 3, 4, 5, None) for p in
-                (ranked.filter(difficulty=level) if level else ranked.filter(difficulty__isnull=True))[:80]]
+        # Лесенке нужен каждый уровень: общий срез занимали одни лёгкие. Номера и уровни берём одним запросом,
+        # тексты только у отобранных: шесть запросов по уровням искали одно и то же шесть раз.
+        by_level = {}
+        for pk, level in ranked.values_list('pk', 'difficulty'):
+            by_level.setdefault(level, []).append(pk)
+        ids = [pk for level in (1, 2, 3, 4, 5, None) for pk in by_level.get(level, [])[:80]]
+        found = {p.pk: p for p in base_queryset('catalog').filter(pk__in=ids).prefetch_related('topics')
+                 .only('pk', 'title', 'statement', 'difficulty')}
+        rows = [found[pk] for pk in ids if pk in found]
     else:
         rows = list(ranked[:400])
     if req.get('broad'):
@@ -318,7 +325,9 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
         body = ((p.title or '') + ' ' + (p.statement or '')).lower()
         names = {t.name for t in p.topics.all()}
         score = 3 * len(names & set(topic_names + current_topics))
-        score += _about(p, body, req['topics']) if req.get('broad') else 0
+        if req.get('broad') and topic_names:
+            # Задача с одной темой почти всегда о ней (замер 27.12.2026: 131 из 131), с тремя уже нет.
+            score += _about(p, body, req['topics']) - min(2, len(names - set(topic_names)))
         score += 2 if p.pk in similar_ids else 0
         score += sum(1 for t in req['terms'] if t in body)
         score += 2 if p.pk in source_hit else 0
@@ -338,7 +347,9 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
         if not scored:
             notes.append(relax_note(req))
             return [], req, notes
-    pool = sorted(scored, key=lambda s: (s['solved'], -s['score'], s['p'].pk))
+    # Равные по баллам в подборке по теме перемешиваем: иначе каждый раз выигрывали задачи с малыми номерами.
+    mixed = bool(req.get('broad') and not terms)
+    pool = sorted(scored, key=lambda s: (s['solved'], -s['score'], random.random() if mixed else s['p'].pk))
     if (req['grade'] or req['stage'] or req['olympiad']) and not source_hit:
         notes.append('Отметки класса или этапа у этих задач нет, подобрал по теме.')
     if req['order'] == 'ladder' and pool:
