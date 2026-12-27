@@ -154,6 +154,24 @@ class SelectTests(TestCase):
         found, _, _ = finder.select(_req(count=3, terms=[], broad=True))
         self.assertEqual([p.pk for p in found], [right.pk])
 
+    def test_same_task_from_two_sources_comes_once(self):
+        text = 'Монополист продаёт билеты в театр, спрос задан функцией, найдите цену, выпуск, прибыль театра%s'
+        first = make_problem(text % '', difficulty=2)
+        twin = make_problem(text % ' и поясните', difficulty=3)
+        other = make_problem('Спрос на рынке монополиста упал: сравните излишки покупателей до и после рекламы.', difficulty=4)
+        found, _, _ = finder.select(_req(order='ladder', terms=['монополист'], count=2))
+        self.assertEqual([p.pk for p in found], [first.pk, other.pk], twin.pk)
+
+    def test_topic_ladder_ends_with_a_joint_task(self):
+        demand, tax = (Topic.objects.create(name=V2_TOPIC_NAMES[n], slug='j%d' % n) for n in (3, 5))
+        for i in range(12):
+            make_problem('Спрос и предложение, рынок номер %d.' % i, difficulty=1 + i % 5).topics.add(demand)
+        joint = make_problem('Спрос и предложение на рынке, где вводят налог и квоту.', difficulty=5)
+        joint.topics.add(demand, tax)
+        found, _, _ = finder.select(_req(order='ladder', terms=[], topics=[3]))
+        self.assertEqual((len(found), found[-1].pk), (5, joint.pk))
+        self.assertEqual(len({p.pk for p in found}), 5)
+
     def test_stage_and_grade_are_exact_when_marked(self):
         vsosh = Source.objects.create(name='Всероссийская олимпиада')
         plain = [make_problem('Спрос, задача без отметки %d.' % i) for i in range(3)]

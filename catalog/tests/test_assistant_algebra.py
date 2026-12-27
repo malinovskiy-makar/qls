@@ -1,9 +1,16 @@
 """Точная алгебра помощника и проверка его собственного счёта перед показом (27.12.2026)."""
+import json
+import tempfile
+import time
 from fractions import Fraction
+from pathlib import Path
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
-from catalog.assistant import algebra, calc, guard, prompts, tools
+from catalog import checks
+from catalog.assistant import agent, algebra, calc, context, guard, library, prompts, tools
+from problems.models_platform import ChatTurn
+from problems.tests.factories import make_problem
 
 from .test_assistant_agent import _Agent, call
 
@@ -121,13 +128,45 @@ class StepsTests(SimpleTestCase):
         got = algebra.steps(lines, given)
         return [x['verdict'] for x in got['lines']], got['first_error'], got['lines'][-1].get('must')
 
+    def test_school_notation_from_the_bank(self):
+        # Живые записи решений банка (замер 27.12.2026 на 9 362 решениях): сервер называл их ошибкой
+        for line in (r'500 \cdot 1{,}05^3 = 578{,}81', r'15/1{,}1 + 15/1{,}21 = 26{,}03', '1{,}25^8 = 5{,}9605',
+                     '980 000 / 980 = 1000', r'125\,000 + 61\,000 = 186\,000'):
+            self.assertEqual(self.verdicts([line])[0], ['верно'], line)
+        self.assertEqual(self.verdicts(['980 000 / 980 = 100'])[0], ['неверно'])
+        self.assertEqual(self.verdicts([r'70/3 = 23\frac{1}{3}'])[0], ['не разобрал'])
+        self.assertEqual(algebra.show(algebra.exact(algebra.parse(r'\frac{1{,}5}{3}'))), '0,5')
+        self.assertNotIn('не сходится', self.verdicts(['p_f = 60', 'π(q_f) = p_f*q_f - q_f^2/2', 'q_f = p_f'])[0])
+
+    def test_wrong_means_wrong_on_its_own(self):
+        # Второй прогон на банке: 216 из 338 «неверно» были чистыми строками о другой фирме или другом дне
+        self.assertEqual(self.verdicts(['Q = 5', '120 - 4Q = 0'])[0], ['новое', 'не сходится'])
+        self.assertEqual(self.verdicts(['Q = 5', '2*3 = 7'])[0], ['новое', 'неверно'])
+        self.assertEqual(self.verdicts(['i=2=0,5(8-4)=4'])[0], ['неверно'])
+        self.assertEqual(self.verdicts(['108 + 116,64 + 125,97 = 350,61%'])[0], ['не разобрал'])
+        self.assertEqual(self.verdicts(['1,667/0,333 ≈ 5'])[0], ['верно'])
+        self.assertEqual(self.verdicts(['1,667/0,333 ≈ 6'])[0], ['неверно'])
+        self.assertEqual(self.verdicts([r'12\ 937\ 600 - 12  000  000 = 937\ 600'])[0], ['верно'])
+        self.assertEqual(self.verdicts(['H = 2', 'HH = 3*1/9'])[1], None, 'HH это имя, а не H·H')
+        self.assertEqual(self.verdicts(['E (7,5) = 3'])[0], ['не разобрал'])
+
+    def test_torn_formula_is_not_judged(self):
+        for text, rows in (
+                ('510 000,00 руб. × 1,15 = 586500,00', []), ('(мин 30 руб/мин) + 20 = 405 + 20 = 425', []),
+                ('TR = 5 руб × 3 = 15', []), ('Вариант 3: S + 1044 - 600 = S + 444', ['S + 1044 - 600 = S + 444']),
+                ('R = 9х^2 + 16х^2 = 25х^2, а P = 5', ['R = 9x^2 + 16x^2 = 25x^2', 'P = 5']),
+                ('-2Q = -10', ['-2Q = -10']), ('Прибыль: -5 + 10 = 5', ['-5 + 10 = 5']),
+                ('Спрос Q = 100 - P, предложение Q = 2P. Цена - 5', ['Q = 100 - P', 'Q = 2P']),
+                ('Значит, P = 30 руб. - это цена', ['P = 30'])):
+            self.assertEqual(algebra.written(text), rows, text)
+
     def test_right_monopoly(self):
         got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 40', 'P = 60'], 'P = 100 - Q', 'MC = 20')
         self.assertEqual(got, (['верно', 'новое', 'верно', 'верно'], None, None))
 
     def test_first_error_stops(self):
         got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 45', 'P = 55'], 'P = 100 - Q', 'MC = 20')
-        self.assertEqual(got, (['верно', 'новое', 'неверно'], 3, 'Q = 40'))
+        self.assertEqual(got, (['верно', 'новое', 'не сходится'], 3, 'Q = 40'))
 
     def test_wrong_marginal_revenue_and_cost(self):
         self.assertEqual(self.verdicts(['MR = 100 - Q'], 'Q = 100 - P', 'MC = 20')[1], 1)
@@ -146,7 +185,7 @@ class StepsTests(SimpleTestCase):
 
     def test_equilibrium(self):
         given = ('Qd = 100 - P', 'Qs = P - 20')
-        self.assertEqual(self.verdicts(['Qd = Qs', 'P = 50'], *given), (['новое', 'неверно'], 2, 'P = 60'))
+        self.assertEqual(self.verdicts(['Qd = Qs', 'P = 50'], *given), (['новое', 'не сходится'], 2, 'P = 60'))
         self.assertEqual(self.verdicts(['100 - P = P - 20', 'P = 60', 'Qs = 40'], *given)[1], None)
 
     def test_rounding_and_strange_lines_are_not_errors(self):
@@ -173,6 +212,13 @@ class ToolTests(_Agent):
         out = self.count(find='max', expression='P*Q - TC', given=['P = 100 - Q', 'TC = 2Q^2 + 10Q + 50'], variable='Q')
         self.assertEqual((out['at'], out['value'], out['there']), ({'Q': '15'}, '625', {'P': '85', 'TC': '650'}))
 
+    def test_empty_search_is_not_repeated_for_ever(self):
+        box = tools.Toolbox(user=self.user, turn=None, text='дай задачу про пингвинов')
+        for word in ('пингвин', 'императорский', 'антарктида'):
+            self.assertEqual(box._search_tasks({'words': [word], 'must': [word]})['found'], [])
+        with self.assertRaises(tools.Denied):
+            box._search_tasks({'words': ['лёд'], 'must': ['лёд']})
+
     def test_old_way_still_works(self):
         self.assertEqual(self.count(expression='(120-20)/2')['value'], '50')
         self.assertEqual(self.count(expression='100-2Q=20')['solutions'], [{'Q': '40'}])
@@ -185,7 +231,7 @@ class ToolTests(_Agent):
     def test_steps_tool(self):
         out = self.count(lines=['100 - P = P - 20', 'P = 50'], given=['Qd = 100 - P', 'Qs = P - 20'])
         self.assertEqual(out['first_error'], 2)
-        self.assertEqual(out['lines'][1], '2) P = 50: неверно. Должно быть: P = 60')
+        self.assertEqual(out['lines'][1], '2) P = 50: не сходится. Из прежних строк: P = 60')
 
     def test_names_instead_of_expression(self):
         out = self.count(find='solve', expression='Q, P', given=['Q = 100 - P', 'Q = P - 20'])
@@ -199,6 +245,8 @@ class ToolTests(_Agent):
         self.assertIn('1200', out['reply'])
         self.assertIn('1200', self.rounds[1][0][-1]['content'])
         self.assertEqual(self.rounds[1][0][-1]['content'].split('(')[0], prompts.AGENT_RETRY['math'].split('(')[0])
+        cut, _ = ChatTurn.objects.get().envelope['timing']
+        self.assertEqual(cut['cut'], 'math')
 
     def test_second_wrong_sum_does_not_cut_the_answer(self):
         out = self.done(self.ask('посчитай', ['Вот $2 + 2 = 5$. Конец.'], ['Вот $2 + 2 = 6$. Конец.']))
@@ -238,6 +286,26 @@ class ToolTests(_Agent):
         self.ask('что такое MR?', ['Предельная выручка.'])
         self.assertNotIn('server_checked', self.state())
 
+    def test_hint_is_one_step_not_the_plan(self):
+        # Бесплатный прогон 27.12.2026: на «дай намёк» приходил план по всем пунктам
+        self.problem = make_problem('Монополист продаёт в двух городах, спрос Q = 36 - P и Q = 12 - 0,5P.', answer='18')
+        card = {'context_token': context.issue(self.user, self.problem)['context_token']}
+        first = 'Начни с одного города: какие предельные издержки у монополиста с учётом доставки?'
+        for rest in ('\n2. Приравняй MR и MC.\n3. Найди тариф.', '\n\n**Часть б)** Теперь тариф общий.', '\n\nВторая задача:\nТариф общий.',
+                     '\n' + 'Потом сравни цены. ' * 40):
+            out = self.done(self.ask('дай намёк', ['1. ' + first + rest], **card))
+            self.assertTrue(out['reply'].startswith('1. ' + first), out['reply'])
+            self.assertTrue(out['reply'].endswith(agent.HINT_END))
+            self.assertNotIn('Приравняй', out['reply'])
+            self.assertNotIn('общий', out['reply'])
+            self.assertLess(len(out['reply']), 700)
+        out = self.done(self.ask('дай намёк', [first], **card))
+        self.assertEqual(out['reply'], first)
+        plan = '1. ' + first + '\n2. Приравняй MR и MC.'
+        self.assertNotIn('Приравняй', self.done(self.ask('не понял, дай ещё намёк', [plan]))['reply'])
+        for text in ('объясни, как это решать', 'реши полностью'):
+            self.assertIn('Приравняй', self.done(self.ask(text, [plan], **card))['reply'])
+
     def test_who_asks_for_a_hint(self):
         for text in ('ещё намёк', 'подскажи первый шаг', 'с чего начать? решение не показывай'):
             self.assertTrue(tools.hint_asked(text), text)
@@ -258,6 +326,15 @@ class DefinitionTests(_Agent):
         self.assertNotIn('2Q \\cdot Q', out['reply'])
         self.assertIn('площадь под MC', self.rounds[1][0][-1]['content'])
 
+    def test_long_count_is_dropped_not_waited(self):
+        began = time.monotonic()
+        with algebra.budget(0.0):
+            time.sleep(0.01)
+            with self.assertRaises(calc.CalcError):
+                algebra.exact(algebra.parse('(P + 1)*(Q + 2)'))
+        self.assertLess(time.monotonic() - began, 1)
+        self.assertTrue(algebra.exact(algebra.parse('(P + 1)*(Q + 2)')))
+
     def test_misfit_is_careful(self):
         rows = ['P = 100 - Q', 'TC = Q^2 + 10']
         self.assertEqual(algebra.misfit('$MR = 100 - Q$', rows)[1], 'MR = -2*Q + 100')
@@ -268,18 +345,82 @@ class DefinitionTests(_Agent):
         self.assertEqual(gate.rows, [])
 
     def test_reference_comes_before_the_first_round(self):
-        import json
-        import tempfile
-        from pathlib import Path
-
-        from django.test import override_settings
-
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, 'formulas.jsonl').write_text(json.dumps({
                 'id': 'F1', 'title': 'Общие издержки из предельных', 'signals': r'\bTC\b|общ\w* издерж', 'formula': 'TC = ∫MC dQ + FC',
                 'mistake': 'MC·Q', 'source': 'учебник'}, ensure_ascii=False) + '\n', encoding='utf-8')
             with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
-                self.ask('как найти TC, если дано MC?', ['Через площадь.'])
+                self.ask('как найти TC, если MC = 2Q?', ['Через площадь.'])
                 self.assertEqual(self.state()['reference']['found'][0]['formula'], 'TC = ∫MC dQ + FC')
-                self.ask('привет, что ты умеешь?', ['Помогаю с задачами.'])
-                self.assertNotIn('reference', self.state())
+                for text in ('привет, что ты умеешь?', 'подбери задачи на TC'):
+                    self.ask(text, ['Хорошо.'])
+                    self.assertNotIn('reference', self.state())
+
+    def test_formula_is_chosen_by_its_own_words(self):
+        rows = [{'id': 'F1', 'title': 'Сложные проценты', 'signals': 'вклад', 'formula': 'S'},
+                {'id': 'F2', 'title': 'Склад фирмы, склад товара, хранение на складе', 'signals': 'амортизац', 'formula': 'A'},
+                {'id': 'F3', 'title': 'Монополия', 'signals': r'монопол\w*', 'formula': 'MR = MC'}]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'formulas.jsonl').write_text(
+                ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                # Карточка без своего признака не вытесняет ту, чей признак прозвучал; «склад» это не «вклад»
+                got = library.formulas('Фирма хранит товар на складе. Склад принадлежит монополисту. Фирма, склад, хранение.')
+        self.assertEqual([f['title'] for f in got], ['Монополия'])
+
+    def test_olympiad_question_gets_cards_before_the_first_round(self):
+        rows = [{'id': 'L1', 'title': 'Регион по экономике: 26 января', 'claim': 'Дата в приказе.', 'url': 'https://vos.olimpiada.ru/2027/region',
+                 'tags': 'когда регион какого числа экономика', 'season': '2026/27', 'mode': 'refresh_before_claim'},
+                {'id': 'L2', 'title': 'Олмат. Качественные задачи', 'claim': 'Сборник.', 'tags': 'качественные задачи', 'mode': 'link'}]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'lore.jsonl').write_text(
+                ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                self.ask('какого числа регион по экономике?', ['26 января.'])
+                found = self.state()['olympiad_reference']['found']
+                self.assertEqual([f['title'] for f in found], ['Регион по экономике: 26 января'])
+                self.assertEqual(found[0]['trust'], 'открой страницу, прежде чем утверждать')
+                Path(folder, 'glossary.tsv').write_text('aliases\tmeaning\tresponse\nкачи,кач\tкачественная задача\t\n', encoding='utf-8')
+                self.assertIn('мнение', library._lore_trust({'title': 'Мнение: с чего начать', 'mode': 'refresh_before_claim'}))
+                self.ask('что такое качи?', ['Качественные задачи.'])
+                self.assertEqual(self.state()['olympiad_reference']['found'][0]['meaning'], 'качественная задача')
+                for text in ('в регионе цена 10, какой спрос по экономике?', 'подбери задачи с региона по экономике'):
+                    self.ask(text, ['Хорошо.'])
+                    self.assertNotIn('olympiad_reference', self.state(), text)
+
+    def test_question_about_olympiad_takes_no_economics_card(self):
+        card = {'id': 'M1', 'title': 'Региональный бюджет', 'signals': r'регион\w*|балл\w*', 'method': 'Сложи.'}
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'methods.jsonl').write_text(json.dumps(card, ensure_ascii=False) + '\n', encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                for text, given in (('как готовиться к региональному этапу?', False), ('за что снимут баллы на регионе?', False),
+                                    ('доходы регионального бюджета, налог и субсидия', True),
+                                    ('в региональном бюджете T = 5, G = 7, найди дефицит', True)):
+                    self.ask(text, ['Хорошо.'])
+                    self.assertEqual('reference' in self.state(), given, text)
+                self.assertEqual(checks.assistant_knowledge(None), [])
+                with override_settings(ASSISTANT_RETRIEVAL=False):
+                    self.assertEqual([w.id for w in checks.assistant_knowledge(None)], ['catalog.W001'])
+
+    def test_method_card_comes_by_its_own_sign(self):
+        rows = [{'id': 'M1', 'title': 'Курно: реакции', 'signals': r'курно', 'method': 'Найди реакции.',
+                 'asks': ['две фирмы одновременно решают сколько делать']},
+                {'id': 'M2', 'title': 'Склейка спроса', 'signals': 'склейк|одновременно', 'method': 'Сложи объёмы.'}]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'methods.jsonl').write_text(
+                ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                self.ask('объясни модель Курно', ['Две фирмы.'])
+                found = self.state()['reference']['found']
+                self.assertEqual([f['title'] for f in found], ['Курно: реакции'])
+                self.assertNotIn('asks', found[0])
+                self.ask('если две фирмы одновременно решают, сколько им делать?', ['Это Курно.'])
+                self.assertEqual([f['title'] for f in self.state()['reference']['found']], ['Курно: реакции'],
+                                 'бытовая фраза точнее одиночного слова-признака')
+                self.assertIn('Возможно', self.state()['reference']['use'])
+                for text in ('подбери задачи на Курно', 'сколько длится регион', 'хочу заниматься каждый день'):
+                    self.ask(text, ['Хорошо.'])
+                    self.assertNotIn('reference', self.state(), text)
+                # Бытовые слова ученика находят карточку, когда поиск зовёт модель
+                self.assertEqual(library.search('две фирмы одновременно')[0]['title'], 'Курно: реакции')
+                self.assertEqual(library.search('сколько длится тур'), [], 'одно случайное слово это не находка')

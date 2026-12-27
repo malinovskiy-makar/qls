@@ -56,6 +56,16 @@ class IntentFixTests(SimpleTestCase):
         self.assertFalse(tour.said('но ведь в долгосрочном равновесии P = min AC?'))
         self.assertTrue(tour.said('срочно помоги, сейчас тур'))
 
+    def test_regional_stage_words(self):
+        # Регион ВсОШ 26.01.2027: слова ученика, который пишет работу прямо сейчас
+        for text in ('я на всеросе', 'сейчас пишу всерос по экономике', 'решаю региональный этап сейчас', 'пишу регион',
+                     'сижу на регионе', 'регион начался, подскажи', 'у меня регион идет'):
+            self.assertTrue(tour.said(text), text)
+        for text in ('когда регион', 'разбери задачу с региона 2024', 'на регионе дают калькулятор?', 'решаю задачи региона 2023',
+                     'сейчас в регионе цена 10', 'фирма сейчас в регионе А продаёт'):
+            self.assertFalse(tour.said(text) or tour.doubtful(text), text)
+        self.assertTrue(tour.doubtful('на региональном туре, подскажи'))
+
     def test_is_it_allowed_is_check(self):
         for text in ('я решаю как два отдельных монополиста, это законно?',
                      'вершина параболы Q = 40. так можно?'):

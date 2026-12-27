@@ -56,6 +56,7 @@ SLOW_TEXT = 'Ответ занял слишком много времени. П�
 CUT_NOTE = 'Ответ оборвался по времени. Напиши «дальше», и я продолжу.'
 BROKEN_NOTE = 'Связь оборвалась, это не весь ответ. Запрос не потрачен.'
 OWN_NOTE = 'Решаем по твоему условию, не по карточке. Напиши «вернёмся к карточке», и перейдём к ней.'
+HINT_END = 'Сделай этот шаг и напиши, что вышло.'
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
 
 
@@ -332,6 +333,7 @@ class Turn:
             said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked())
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links, figures=box.figures)
+        self.gate.brief = box.one_step()
         messages = self._messages(past)
         rounds, retried = 0, False
         try:
@@ -344,6 +346,11 @@ class Turn:
                         else '%s\n%s' % (last, prompts.AGENT_LIMIT_NOTE)))
                 specs, mark = None if final else box.specs(), len(self.reply)
                 got = yield from self._round(messages, specs)
+                if self.gate.bad == 'enough':
+                    # Намёк дан, дальше пошёл план решения: ответ готов, остаток не ждём и за него не платим.
+                    self.gate.bad = ''
+                    yield self._delta(HINT_END, True)
+                    break
                 if self.gate.bad:
                     logger.info('assistant: предложение не показано, причина=%s', self.gate.bad)
                     if retried:
@@ -373,7 +380,8 @@ class Turn:
                     if self.reply[mark:].strip():
                         break
                 if said and closing:
-                    if box.tasks or box.actions:
+                    # «Сосредоточься на главном:» и сразу кнопки сайта: мысль не закончена, это ещё не ответ.
+                    if box.tasks or (box.actions and not said.rstrip(' *_').endswith((':', ',', '-'))):
                         break
                     yield self._retract(mark)   # показать не вышло: модель скажет заново
                 rounds += 1
@@ -446,13 +454,16 @@ class Turn:
             raise
         finally:
             cell['all'] = round(time.monotonic() - began, 2)
+            if self.gate.bad:
+                cell['cut'] = self.gate.bad     # круг оборван воротами: по этой метке считаем цену переписываний
             pieces.close()  # прерванный круг пишет расход по оценке, см. core.converse
             meter.close(hold, settled=settled)
         if got is not None:
             self.row.input_tokens += got.input_tokens + got.cache_read_tokens
             self.row.output_tokens += got.output_tokens
             if not meter.is_free(self.provider.name):
-                self.row.cost_usd += Decimal(str(got.usage.get('cost_usd', 0)))
+                cell['cost'] = got.usage.get('cost_usd', 0)
+                self.row.cost_usd += Decimal(str(cell['cost']))
             if got.finish == 'sensitive' and not self.reply.strip():
                 raise core.AiUnavailable('На это сервис ИИ отвечать отказался. Спроси иначе.', kind='refused')
         return got
@@ -597,7 +608,13 @@ class Turn:
             if old.problem_id == self.row.problem_id and old.revision and old.revision != self.row.revision:
                 continue  # условие с тех пор изменилось
             out += [('assistant', old.reply), ('user', old.user_text)]
-        return list(reversed(out))
+        out.reverse()
+        # Прошлый ответ сорвался, а условие было в том вопросе: на «дай ещё намёк» помощник терял задачу.
+        last = self._rows().first()
+        if (last is not None and last.error and last.user_text and last.user_text != self.text
+                and last.problem_id == self.row.problem_id):
+            out += [('user', last.user_text), ('assistant', 'Ответ не получился, ученик его не видел.')]
+        return out
 
     def _asked(self):
         """Прошлый ответ уже был вопросом с вариантами: второй подряд ученик читает как «не хочу помогать»."""
@@ -662,7 +679,7 @@ class Turn:
                 state['student_steps'] = steps
         reference = box.reference_ahead(deep)
         if reference:
-            state['reference'] = {'use': 'Справочник по учебникам: до ответа сверь с ним свои формулы и ход ученика.',
+            state['reference'] = {'use': 'Возможно, подходит: подобрано по словам. Сначала проверь по вопросу и условию, о том ли карточка и верны ли здесь её допущения. Да: сверь с ней свой ход и search_knowledge не зови. Нет: забудь о ней и не упоминай.',
                                   'found': reference}
         if self.problem is not None:
             # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
@@ -680,6 +697,12 @@ class Turn:
             facts = box.facts_ahead()
             if facts:
                 state['olympiad_facts'] = facts
+            lore = box.lore_ahead()
+            if lore:
+                state['olympiad_reference'] = {
+                    'use': 'Карточки справочника, подобраны по словам. О том же: опирайся на них с учётом trust, искать '
+                           'в базе ещё раз не надо. О другом: не упоминай. Сокращение, которого здесь нет и которое ты не '
+                           'знаешь точно, не расшифровывай по догадке: скажи, что не уверен, и спроси.', 'found': lore}
         # Равенства из записи ученика сервер считает сам: вердикт о них точный и круга не стоит.
         checked = calc.facts('\n'.join(x for x in (self.reading or self.text, self.attempt) if x))
         if checked:

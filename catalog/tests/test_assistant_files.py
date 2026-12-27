@@ -153,6 +153,21 @@ class TalkTests(_Files):
         self.assertEqual(out['reading']['file']['id'], pk)
         self.assertTrue(out['reply'])
 
+    def test_line_that_does_not_add_up_is_named_in_the_reading(self):
+        def look(text):
+            pk = self.page()
+            return self.done(self.talk('найди ошибку', [call('confirm_reading', page=1, top=0, bottom=50, text=text)],
+                                       attachment_refs=[pk]))['reading'].get('look')
+        self.assertEqual(look('$4 \\cdot 4 = 76$'), '4 \\cdot 4 = 76')
+        self.assertIsNone(look('$4 \\cdot 4 = 16$'))
+
+    def test_confirmed_lines_are_checked_by_the_server(self):
+        pk = self.page()
+        text = '$P = 100 - Q$\n$MC = 20$\n$MR = 100 - Q$'
+        self.talk('найди ошибку', [call('confirm_reading', page=1, top=0, bottom=50, text=text)], attachment_refs=[pk])
+        self.done(self.talk('Верно, ищи ошибку', ['Ошибка в строке 3.'], reading=text))
+        self.assertEqual(self.state()['student_steps']['first_error'], 3)
+
     def test_judging_waits_for_the_confirmed_reading(self):
         pk = self.page()
         self.talk('проверь', [call('think_harder', kind='check')], ['Ответ.'], attachment_refs=[pk])

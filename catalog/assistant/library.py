@@ -15,11 +15,13 @@ from . import evidence
 
 K1, B = 1.4, 0.7
 LIMIT = 4
-#: Поля карточек и их вес в тексте для поиска.
-_FIELDS = {'method': (('title', 3), ('signals', 2), ('probe', 1), ('method', 1), ('proof', 1), ('error', 1)),
+HEARD = 0.45
+#: Поля карточек и их вес в тексте для поиска. `asks`: бытовые фразы ученика списком, модели их не отдаём.
+_FIELDS = {'method': (('title', 3), ('signals', 2), ('probe', 1), ('method', 1), ('proof', 1), ('error', 1),
+                      ('asks', 2)),
            'lore': (('title', 3), ('tags', 3), ('claim', 1)),
            'rule': (('trigger', 3), ('instruction', 1), ('example', 1)),
-           'formula': (('title', 3), ('signals', 2), ('formula', 1), ('when', 1), ('mistake', 1))}
+           'formula': (('title', 3), ('signals', 2), ('formula', 1), ('when', 1), ('mistake', 1), ('asks', 2))}
 _FILES = {'formula': 'formulas.jsonl', 'method': 'methods.jsonl', 'lore': 'lore.jsonl', 'rule': 'rules.jsonl'}
 _STOP = {'как', 'что', 'это', 'для', 'или', 'при', 'если', 'она', 'они', 'его', 'мне', 'меня', 'надо', 'нужно',
          'почему', 'зачем', 'где', 'когда', 'какой', 'какая', 'какие', 'задача', 'задачи', 'задачу', 'ученик',
@@ -46,7 +48,8 @@ def _index(kind):
     for row in rows:
         counts = {}
         for field, weight in _FIELDS[kind]:
-            for r in roots(row.get(field) or ''):
+            value = row.get(field) or ''
+            for r in roots(' '.join(map(str, value)) if isinstance(value, list) else value):
                 counts[r] = counts.get(r, 0) + weight
         docs.append((row, counts, sum(counts.values())))
         for r in counts:
@@ -57,8 +60,17 @@ def _index(kind):
     return index
 
 
-def rank(query, kind, limit=LIMIT):
-    """Карточки вида `kind` по убыванию близости к запросу: [(вес, карточка)]."""
+def _signal(card, text, start=False):
+    """Прозвучал ли признак карточки. `start`: только с начала слова («склад» это не «вклад»)."""
+    try:
+        return bool(card.get('signals') and re.search((r'(?<![а-яёa-z])(?:%s)' if start else '%s') % card['signals'], text, re.I))
+    except re.error:
+        return False
+
+
+def rank(query, kind, limit=LIMIT, floor=0.45, least=1):
+    """Карточки вида `kind` по убыванию близости к запросу: [(вес, карточка)]. Слабее `floor` от лучшей не берём.
+    `least`: сколько разных слов запроса должно найтись в карточке, если её признак не прозвучал."""
     docs, freq, average = _index(kind)
     asked = list(dict.fromkeys(roots(query)))
     out = []
@@ -69,31 +81,111 @@ def rank(query, kind, limit=LIMIT):
             if tf:
                 idf = math.log(1 + (len(docs) - freq[r] + 0.5) / (freq[r] + 0.5))
                 score += idf * tf * (K1 + 1) / (tf + K1 * (1 - B + B * size / average))
-        if kind in ('method', 'formula') and score and row.get('signals'):
-            try:
-                score += 1.5 if re.search(row['signals'], query, re.I) else 0
-            except re.error:
-                pass
+        if kind in ('method', 'formula') and score:
+            told = _signal(row, query)
+            score += 1.5 if told else 0
+            if not told and sum(r in counts for r in asked) < min(least, len(asked)):
+                continue
         if score > 0 and row.get('mode') != 'disabled':
             out.append((score, -n, row))
     out.sort(key=lambda x: (-x[0], -x[1]))
     best = out[0][0] if out else 0
-    return [(s, row) for s, _, row in out[:limit] if s >= best * 0.45]
+    return [(s, row) for s, _, row in out[:limit] if s >= best * floor]
 
 
-def formulas(text, limit=4):
-    """Формулы справочника, чьи слова прозвучали в тексте. Без совпавшего признака не берём: подсказка
-    не по теме хуже, чем никакой."""
-    out = []
-    for _, c in rank(text, 'formula', limit * 3):
-        try:
-            if not re.search(c.get('signals') or r'(?!)', text, re.I):
-                continue
-        except re.error:
-            continue
-        out.append({'title': c.get('title', ''), 'formula': c.get('formula', ''), 'when': c.get('when', ''),
-                    'common_mistake': c.get('mistake', ''), 'check': c.get('check', ''), 'source': c.get('source', '')})
-    return out[:limit]
+def _heard(text, kind):
+    """(близость, карточка), чья бытовая фраза (`asks`) почти совпала со словами ученика, или (HEARD, None).
+
+    Близость: доля общих слов с весом редкости. Длинный текст это условие, фразы с ним не сравниваем."""
+    said = set(roots(text))
+    if len(text) > 250 or len(said) < 2:
+        return HEARD, None
+    rows = evidence._jsonl(_FILES[kind])
+    hit = _CACHE.get(('asks', kind))
+    if not hit or hit[0] is not rows:
+        asks = [(c, set(roots(a))) for c in rows if c.get('mode') != 'disabled' for a in c.get('asks') or ()]
+        freq = {}
+        for _, words in asks:
+            for r in words:
+                freq[r] = freq.get(r, 0) + 1
+        hit = _CACHE[('asks', kind)] = (rows, asks, freq)
+    _, asks, freq = hit
+
+    def weight(words):
+        return sum(math.log(1 + len(asks) / (1 + freq.get(r, 0))) for r in words)
+    best, own = (HEARD, None), weight(said)
+    for card, words in asks:
+        both = said & words
+        if len(both) > 1:
+            near = 2 * weight(both) / (own + weight(words))
+            if near >= best[0]:
+                best = near, card
+    return best
+
+
+def _formula(c):
+    return {'title': c.get('title', ''), 'formula': c.get('formula', ''), 'when': c.get('when', ''),
+            'common_mistake': c.get('mistake', ''), 'check': c.get('check', ''), 'source': c.get('source', '')}
+
+
+def formulas(text, limit=3):
+    """Формулы справочника, чьи признаки прозвучали в тексте. Без совпавшего признака не берём: подсказка
+    не по теме хуже, чем никакой. Порядок по близости."""
+    return [_formula(c) for _, c in rank(text, 'formula', None, floor=0) if _signal(c, text, start=True)][:limit]
+
+
+def _method(c):
+    teacher = c.get('role') == 'teacher'
+    return {'kind': 'приём', 'title': c.get('title', ''), 'question': c.get('probe', ''),
+            'method': c.get('method', ''), 'check': c.get('proof', ''), 'common_error': c.get('error', ''),
+            'trust': ('методичка преподавателя' if teacher else 'черновик методички') + ', не критерий жюри'}
+
+
+def cues(text, limit=1):
+    """Приёмы, чей признак прозвучал в словах: их сервер отдаёт до первого круга, без вызова поиска.
+
+    Только по признаку: на 30 фразах с терминами он дал 25 карточек, верных 24, на 35 посторонних ни одной, а порог
+    по баллу пропускал посторонние (замер 27.12.2026). В длинном условии слабое совпадение отбрасываем."""
+    return [_method(c) for score, c in rank(text, 'method', None, floor=0)
+            if _signal(c, text) and (score >= 10 or len(text) <= 200)][:limit]
+
+
+def heard(text):
+    """Формула или приём, узнанные по бытовым словам ученика: одна карточка, самая близкая из обоих видов."""
+    (f_near, formula), (m_near, method) = _heard(text, 'formula'), _heard(text, 'method')
+    if formula and f_near >= m_near:
+        return [_formula(formula)]
+    return [_method(method)] if method else []
+
+
+def terms(text):
+    """Слова олимпиадного сленга из текста с их значением."""
+    return [{'kind': 'термин', 'term': g['term'], 'meaning': g['meaning'], 'note': g['note'],
+             'trust': 'словарь сайта'} for g in evidence.glossary(text)]
+
+
+def advice(query, limit=2, least=1, floor=0):
+    """Правила методички, как вести такой разговор. `floor`: какой вес нужен, чтобы прийти без запроса модели."""
+    return [{'kind': 'правило разговора', 'when': c.get('trigger', ''), 'do': c.get('instruction', ''),
+             'trust': 'методичка преподавателя'} for score, c in rank(query, 'rule', limit, least=least) if score >= floor]
+
+
+def _lore_trust(card):
+    if re.match('мнение', card.get('title', ''), re.I):
+        return 'мнение тренеров, не правило: так и скажи; страницу открывать не нужно'
+    return {'refresh_before_claim': 'открой страницу, прежде чем утверждать',
+            'historical': 'прошлый сезон'}.get(card.get('mode'), 'подсказка, где искать')
+
+
+def lore(query, limit=3, least=1):
+    """Карточки олимпиадного справочника. Карточка другого сезона не подходит, если сезон назвали; `least`: сколько
+    слов вопроса должно найтись в карточке."""
+    asked = evidence._seasons(query)
+    fit = [c for _, c in rank(query, 'lore', 8, least=least)
+           if not (asked and (own := evidence._seasons('%s %s' % (c.get('title'), c.get('tags')))) and not asked & own)]
+    return [{'kind': 'справочник', 'title': c.get('title', ''), 'claim': c.get('claim', ''), 'url': c.get('url', ''),
+             'season': c.get('season') or 'не указан', 'checked': c.get('checked'),
+             'trust': _lore_trust(c)} for c in fit[:limit]]
 
 
 def search(query, about='subject'):
@@ -101,29 +193,12 @@ def search(query, about='subject'):
     talk — как вести разговор. Термины из словаря приходят всегда."""
     if not evidence.enabled():
         return []
-    out = [{'kind': 'термин', 'term': g['term'], 'meaning': g['meaning'], 'note': g['note'],
-            'trust': 'словарь сайта'} for g in evidence.glossary(query)]
+    out = terms(query)
     if about == 'olympiad':
-        asked = evidence._seasons(query)
-        fit = [c for _, c in rank(query, 'lore', 8)
-               if not (asked and (own := evidence._seasons('%s %s' % (c.get('title'), c.get('tags')))) and not asked & own)]
-        for c in fit[:3]:
-            out.append({'kind': 'справочник', 'title': c.get('title', ''), 'claim': c.get('claim', ''),
-                        'url': c.get('url', ''), 'season': c.get('season') or 'не указан',
-                        'checked': c.get('checked'),
-                        'trust': {'refresh_before_claim': 'открой страницу, прежде чем утверждать',
-                                  'historical': 'прошлый сезон'}.get(c.get('mode'), 'подсказка, где искать')})
+        out += lore(query)
     elif about == 'talk':
-        for _, c in rank(query, 'rule', 2):
-            out.append({'kind': 'правило разговора', 'when': c.get('trigger', ''), 'do': c.get('instruction', ''),
-                        'trust': 'методичка преподавателя'})
+        out += advice(query)
     else:
-        out += [dict(f, kind='формула', trust='справочник по учебникам') for f in formulas(query, 2)]
-        for _, c in rank(query, 'method', 3):
-            teacher = c.get('role') == 'teacher'
-            out.append({'kind': 'приём', 'title': c.get('title', ''), 'question': c.get('probe', ''),
-                        'method': c.get('method', ''), 'check': c.get('proof', ''),
-                        'common_error': c.get('error', ''),
-                        'trust': ('методичка преподавателя' if teacher else 'черновик методички')
-                        + ', не критерий жюри'})
+        out += [dict(_formula(c), kind='формула', trust='справочник по учебникам') for _, c in rank(query, 'formula', 2, least=2)]
+        out += [_method(c) for _, c in rank(query, 'method', 3, least=2)]
     return out

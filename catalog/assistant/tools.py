@@ -25,6 +25,8 @@ OPEN_GRACE = 1
 #: Сколько ждём страницу, которую модель открыла сама, от начала загрузки.
 READ_WAIT = 8
 QUESTION_MAX = 160
+#: Столько пустых подборок подряд хватает: каждый новый поиск это ещё круг ожидания.
+MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
 CLOSING = {'show_tasks', 'site_links'}
 ASKING = {'ask_choice', 'confirm_reading'}
@@ -84,7 +86,7 @@ SPECS = {s['function']['name']: s for s in (
                 'id': _i('Номер задачи'),
                 'why': _s('Одна короткая строка: чем эта задача подходит. Без ответа')}}}}, ['intro', 'items']),
     _fn('search_knowledge', 'База знаний сайта: приёмы решения, термины и сленг, справочник по олимпиадам.', {
-        'query': _s('Своими словами: тема и конкретный шаг ученика'),
+        'query': _s('3–8 терминов экономики: понятие, модель, шаг; бытовые слова ученика переведи в термины'),
         'about': _s('Что нужно', enum=['subject', 'olympiad', 'talk'])}, ['query']),
     _fn('olympiad_facts', 'Проверенные даты, этапы, длительность, уровень и льготы олимпиад из базы сайта, с сезоном.', {
         'olympiad': _s('Название: ВсОШ, МОШ, Высшая проба или другое'),
@@ -240,6 +242,17 @@ def _short(text, limit):
     return text[:ends[-1]] if ends else text[:limit - 1].rsplit(' ', 1)[0] + '…'
 
 
+#: Слова олимпиадной жизни, которых нет в названиях олимпиад: «регион» в условии задачи сюда не попадает.
+_LORE = re.compile(r'(?:перед|до|после|на|какого числа|устроен|готов\w+ к) регион(?!\w* (?:цен|спрос|рын))|^регион (?:по|через)|'
+                   r'международк|совбак|ранхигс|спбгу|плехановск|рэшев|\bзакл\b|'
+                   r'балл\w* (?:вернут|снимут|сниз|потеря)|(?:снимут|вернут|потеряю|снизят)\w* балл|'
+                   r'апелляц|проходн\w* балл|дипломы?\b|дипломом|призёр|призер|олимпиад|жюри|на тур|до тура|втор\w+ тур|'
+                   r'муниципальн\w+ этап|(?:готов|подготов)\w* к|с чего начать|поступл', re.I)
+_MEANS = re.compile(r'что (?:такое|за|значит|означает)|расшифр|как понять слов', re.I)
+#: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
+_COUNTS = re.compile(r'=|\b(?:найд|посчита|вычисл|докаж|максимиз|постро)\w*|\b(?:MC|MR|TC|TR|AC)\b|\d\D+\d\D+\d')
+
+
 class Toolbox:
     """Инструменты одного хода: права, память вызовов и всё, что пойдёт на экран."""
 
@@ -264,7 +277,7 @@ class Toolbox:
         self.tasks, self.actions, self.choices = [], [], None
         self.sources, self.links = [], set(web._URL_RX.findall(text))
         self.events = []
-        self.searches = self.reads = 0
+        self.searches = self.reads = self.empty_searches = 0
         self.cost = Decimal('0')
         self._memo, self._found, self._pages = {}, {}, {}
         # Поиски в пути и пришедшие: запрос → (выдача, начатые страницы, срок ожидания) или отказ.
@@ -273,7 +286,7 @@ class Toolbox:
         self.intro = ''                          # слова к подборке, если модель не написала их текстом
         # Листы перед моделью, прежние листы разговора, открытые сейчас и показанное чтение.
         self.pages, self.old_pages, self.opened = list(pages), list(old_pages), []
-        self.read_ok, self.reading = bool(reading), None
+        self.read_ok, self.read_text, self.reading = bool(reading), reading, None
         for s in past_sources:
             self._source(s['title'], s['url'], s.get('status', ''), s.get('checked_at'), old=True)
 
@@ -366,6 +379,8 @@ class Toolbox:
         def words(key):
             return list(dict.fromkeys(finder._stem(w) for phrase in (a.get(key) or [])[:8]
                                       for w in re.findall(r'[а-яёa-z][а-яёa-z-]{2,}', str(phrase).lower())))
+        if self.empty_searches >= MAX_EMPTY:
+            raise Denied('Уже %d поиска подряд пусты: таких задач в каталоге нет. Больше не ищи, ответь без подборки.' % MAX_EMPTY)
         topics = [int(n) for n in a.get('topics') or [] if int(n) in finder.V2_TOPIC_NAMES][:4]
         exclude = words('exclude')
         want = max(1, min(int(a.get('count') or 3), 10))
@@ -389,6 +404,7 @@ class Toolbox:
             shown = {pk: None for pk in shown}
         found, req, notes = finder.select(req, user=self.user, current=current, minutes=minutes, shown=shown,
                                           count=want if minutes or want >= 6 else want * 2)
+        self.empty_searches = 0 if found else self.empty_searches + 1
         for p in found:
             self._found[p.pk] = p
         if current is not None:
@@ -640,7 +656,8 @@ class Toolbox:
 
     @staticmethod
     def _steps_said(got):
-        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], '. Должно быть: ' + x['must'] if x.get('must')
+        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], ('. Должно быть: ' if x['verdict'] == 'неверно' else
+                                                                       '. Из прежних строк: ') + x['must'] if x.get('must')
                                            else ', ' + x['rule'] if x.get('rule') else ', раньше было ' + x['was'] if x.get('was') else '')
                          for n, x in enumerate(got['lines'], 1)], 'first_error': got['first_error']}
         if any(x['verdict'] == 'новое' for x in got['lines']):
@@ -653,23 +670,26 @@ class Toolbox:
         if any(x['verdict'] == 'не разобрал' for x in got['lines']):
             out['unread_means'] = 'Сервер не понял запись, это не ошибка ученика: проверь сам.'
         if got['first_error']:
-            out['note'] = ('Дальше первой ошибки не проверено. Строка сверялась с условием и прежними строками: если это уже '
-                           'другой пункт или случай, проверь её отдельным вызовом.')
+            out['note'] = 'Дальше этой строки не проверено.'
+            if got['lines'][-1]['verdict'] == 'не сходится':
+                out['note'] += (' Ошибка это или уже другой случай, пункт, фирма, период с той же буквой? Реши по словам ученика: '
+                                'ошибку назови, другой случай проверь отдельным вызовом, замечания из него не делай.')
         return out
 
     def steps_ahead(self):
         """Выкладки из слов ученика сверены до первого круга: когда они выписаны построчно, вызов модели не нужен."""
-        lines = algebra.written(self.text if not self.pages else '')
-        if self.mode != 'check' or len(lines) < 3:
+        said = self.read_text or ('' if self.pages else self.text)      # строки листа: только подтверждённые учеником
+        lines = algebra.written(said)
+        if self.mode != 'check' or len(lines) < (2 if self.read_text else 3):
             return None
         got = algebra.steps(lines)
-        if got['first_error'] and _CASES.search(self.text):
+        if got['first_error'] and _CASES.search(said):
             return None                  # одна буква у двух фирм или в двух случаях: сервер их не различит
         if sum(x['verdict'] == 'не разобрал' for x in got['lines']) * 2 > len(got['lines']):
             return None
         out = self._steps_said(got)
         if self.keep_answer:
-            self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(self.text)
+            self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(said)
         return dict(out, already='Это calculate find=steps по словам ученика. Зови его ещё раз, только если строки сняты неверно '
                                  'или надо добавить данные задачи.')
 
@@ -840,6 +860,10 @@ class Toolbox:
             top, bottom = 0, 100
         self.reading = {'text': text, 'page': page, 'top': top, 'bottom': bottom,
                         'file': files.card(self.pages[page - 1])}
+        # Строка не сходится с соседними: ошибся ученик или мы прочли 76 вместо 16. Просим сверить её внимательнее.
+        lines = algebra.steps(algebra.written(text))
+        if lines['first_error']:
+            self.reading['look'] = lines['lines'][-1]['line']
         self.events.append(('reading', self.reading))
         return {'asked': True}
 
@@ -858,15 +882,45 @@ class Toolbox:
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
 
-    def reference_ahead(self, deep=False):
-        """Определения и формулы справочника по словам вопроса, до первого круга: модель сверяет с ними свой ход.
-        Отдельный вызов search_knowledge ради них стоил целого круга."""
-        if not library.evidence.enabled() or knowledge.named_olympiad(self.text):
+    def _about_olympiad(self):
+        """Вопрос о самой олимпиаде: баллы, туры, поступление, подготовка. Приёмы по экономике к нему не нужны:
+        «региональный» притягивал карточку про региональный бюджет."""
+        hint = self.hint and not re.search(r'класс|с нуля|\bноль\b', self.text, re.I)      # «я в 9 классе, с чего начать»
+        return not (hint or _COUNTS.search(self.text)) and bool(
+            knowledge.named_olympiad(self.text) or policy._RX['lore'].search(self.text) or _LORE.search(self.text))
+
+    def one_step(self):
+        """Намёк к задаче: ответ на один шаг. «С чего начать подготовку» и намёк без условия сюда не относятся."""
+        return self.hint and not self._about_olympiad() and (
+            self.problem is not None or len(self.text) > 200 or re.search(r'\bещ[её]\b', self.text, re.I) is not None)
+
+    def lore_ahead(self):
+        """Вопрос об олимпиаде: две лучшие карточки справочника и слова сленга сразу кладём перед моделью, круг на
+        поиск не уходит."""
+        slang = len(self.text) < 200 and _MEANS.search(self.text)
+        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or not (slang or self._about_olympiad()):
             return None
-        text = self.text
-        if deep and self.problem is not None and not self.own:
+        found = library.terms(self.text)
+        cards = library.lore(self.text[:400], limit=2, least=2) if self._about_olympiad() else []
+        self.links |= {f['url'] for f in cards if f['url']}
+        found += cards
+        if self._about_olympiad():
+            found += library.advice(self.text[:400], limit=1, least=2, floor=5)
+        return found or None
+
+    def reference_ahead(self, deep=False):
+        """Определения, формулы и приём из базы по словам вопроса, до первого круга: модель сверяет с ними свой ход.
+        Отдельный вызов search_knowledge ради них стоил целого круга. К лору, подбору и разговору лишние строки
+        не добавляем, они стоят денег."""
+        if not library.evidence.enabled() or policy._RX['find'].search(self.text) or self._about_olympiad():
+            return None
+        close, text = deep or self.hint, self.text
+        if close and self.problem is not None and not self.own:
             text += '\n' + (self.problem.statement or '')[:1500]
-        return library.formulas(text) or None
+        # Приём по своему признаку заменяет круг с search_knowledge и в объяснении; формулы только там, где считают.
+        # Бытовая фраза точнее одиночного слова-признака, поэтому она первая.
+        return (library.formulas(text) if close or '=' in text else []) + (
+            library.heard(self.text) or library.cues(text, 2 if close else 1)) or None
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

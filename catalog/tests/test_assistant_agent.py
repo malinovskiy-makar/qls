@@ -1,5 +1,6 @@
 """Новый движок помощника (ASSISTANT_ENGINE=agent): цикл хода, инструменты, поток. Сети и денег нет."""
 import json
+import re
 import threading
 import uuid
 from datetime import timedelta
@@ -334,7 +335,9 @@ class DisclosureTests(_Agent):
         events = self.ask('дай намёк', ['Начни с выручки. ', 'Тогда цена 917. '], ['Приравняй MR и MC.'],
                           problem_id=self.problem.pk, explicit_action='hint')
         out = self.done(events)
-        self.assertNotIn('917', json.dumps(events, ensure_ascii=False))
+        # Номер хода случайный и сам может содержать 917: его из проверки убираем, остальное смотрим целиком.
+        seen = re.sub(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', '', json.dumps(events, ensure_ascii=False))
+        self.assertNotIn('917', seen)
         self.assertIn('Начни с выручки.', out['reply'])
         self.assertIn('Приравняй MR и MC.', out['reply'])
         self.assertEqual(len(self.rounds), 2)
@@ -425,6 +428,14 @@ class TaskToolTests(_Agent):
         out = self.done(self.ask('где это', [call('site_links', keys=[key])], ['Вот раздел.']))
         self.assertEqual(out['actions'][0]['id'], 'site_' + key)
         self.assertTrue(out['actions'][0]['href'].startswith('/'))
+
+    def test_unfinished_phrase_before_site_buttons_is_not_the_answer(self):
+        # Бесплатный прогон 27.12.2026, «регион через неделю, что делать»: ответ кончился двоеточием
+        key = tools.site.SECTIONS[0][0]
+        out = self.done(self.ask('регион через неделю', ['Сосредоточься на главном:', call('site_links', keys=[key])], ['Реши два варианта.']))
+        self.assertEqual((out['reply'], len(self.rounds)), ('Реши два варианта.', 2))
+        out = self.done(self.ask('где каталог', ['Каталог тут.', call('site_links', keys=[key])], ['Лишний круг.']))
+        self.assertEqual(out['reply'], 'Каталог тут.')
 
 
 class WebToolTests(_Agent):
@@ -530,6 +541,13 @@ class MoneyTests(_Agent):
         self.ask('вопрос', [RuntimeError('нет связи')])
         self.ask('вопрос', ['Начало. ', RuntimeError('нет связи')])
         self.assertEqual(quota.state(self.user)['day_left'], quota.limits()['day'])
+
+    def test_question_survives_a_failed_answer(self):
+        lost = self.ask('Дай намёк: P = 77 - Q, MC = 5', [RuntimeError('нет связи')])[-1][1]
+        self.ask('не понял, ещё намёк', ['Начни с выручки.'], thread_id=lost['thread_id'])
+        said = [m['content'] for m in self.rounds[-1][0] if m['role'] == 'user']
+        self.assertIn('77', said[0])
+        self.assertEqual(len(said), 2)
 
     def test_heavy_limit_refuses_deep_work_inside_the_turn(self):
         for _ in range(quota.limits()['heavy']):

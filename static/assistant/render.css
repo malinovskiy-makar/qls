@@ -99,6 +99,7 @@
 .rd-k{color:var(--text3);font-size:13px}
 .rd-t{font-size:17px;line-height:1.6;white-space:pre-wrap}
 .rd-e{width:100%;padding:10px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;line-height:1.5;resize:vertical}
+.rd-look{margin:0;padding-left:10px;border-left:3px solid var(--brand-amber);color:var(--text2);font-size:14px;line-height:1.5}
 .rd-act{display:flex;flex-wrap:wrap;gap:8px}
 .rd-ok,.rd-fix{min-height:40px;padding:0 18px;border:1px solid var(--border-soft);border-radius:12px;background:var(--surface);color:var(--text);font:600 14px/1.2 var(--font-ui,inherit);cursor:pointer}
 .rd-ok{border-color:var(--btn-bg);background:var(--btn-bg);color:var(--on-btn)}
