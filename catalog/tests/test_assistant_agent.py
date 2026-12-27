@@ -1,5 +1,6 @@
 """Новый движок помощника (ASSISTANT_ENGINE=agent): цикл хода, инструменты, поток. Сети и денег нет."""
 import json
+import re
 import threading
 import uuid
 from datetime import timedelta
@@ -334,7 +335,9 @@ class DisclosureTests(_Agent):
         events = self.ask('дай намёк', ['Начни с выручки. ', 'Тогда цена 917. '], ['Приравняй MR и MC.'],
                           problem_id=self.problem.pk, explicit_action='hint')
         out = self.done(events)
-        self.assertNotIn('917', json.dumps(events, ensure_ascii=False))
+        # Номер хода случайный и сам может содержать 917: его из проверки убираем, остальное смотрим целиком.
+        seen = re.sub(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', '', json.dumps(events, ensure_ascii=False))
+        self.assertNotIn('917', seen)
         self.assertIn('Начни с выручки.', out['reply'])
         self.assertIn('Приравняй MR и MC.', out['reply'])
         self.assertEqual(len(self.rounds), 2)

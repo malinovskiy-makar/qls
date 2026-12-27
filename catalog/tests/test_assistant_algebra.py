@@ -302,6 +302,7 @@ class ToolTests(_Agent):
         out = self.done(self.ask('дай намёк', [first], **card))
         self.assertEqual(out['reply'], first)
         plan = '1. ' + first + '\n2. Приравняй MR и MC.'
+        self.assertNotIn('Приравняй', self.done(self.ask('не понял, дай ещё намёк', [plan]))['reply'])
         for text in ('объясни, как это решать', 'реши полностью'):
             self.assertIn('Приравняй', self.done(self.ask(text, [plan], **card))['reply'])
 
