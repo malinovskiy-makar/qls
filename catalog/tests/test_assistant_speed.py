@@ -5,18 +5,23 @@
 """
 import datetime
 import json
+import tempfile
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest import mock
 
 from django.test import TestCase, override_settings
 
-from catalog.assistant import guard, knowledge, tools, web
+from catalog.assistant import agent, guard, knowledge, policy, prompts, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
 from problems.ai import providers
-from problems.models import AiUsageLog, AssistantReservation
+from problems.models import AiUsageLog, AssistantReservation, ProblemPart, Topic
 from problems.models_platform import ChatTurn
+from problems.sections import V2_TOPIC_NAMES
+from problems.tests.factories import make_problem
 
 from .test_assistant_agent import _Agent, begun, call
 from .test_assistant_web import QUESTION, WEB_ON, Transport
@@ -37,6 +42,157 @@ class _Staff(_Agent):
         super().setUp()
         self.user.is_staff = True
         self.user.save()
+
+
+class HoldTests(_Agent):
+    """Слова перед вызовом инструмента ученик не видит вовсе: раньше итог или приговор мелькал на экране и пропадал."""
+
+    LAST = 'Выпуск равен 40, цена 60.'
+    SUM = {'given': ['100 - 2Q = 20'], 'find': 'solve'}
+
+    def on_screen(self, text, *rounds, **extra):
+        events = self.ask(text, *rounds, **extra)
+        self.done(events)
+        return ''.join(d['text'] for n, d in events if n == 'delta'), [n for n, _ in events]
+
+    def test_nothing_is_shown_before_the_first_sum(self):
+        for text, said in (('Реши: монополист, P = 100 - Q, MC = 20.', 'Тогда $Q = 40$. ' * 30),
+                           ('Я решил так: MR = 100 - Q, Q = 80. Норм?', 'Формула неверна. ' * 30),
+                           ('когда финал высшей пробы по экономике?', 'Финал пройдёт 7 марта. ' * 30)):
+            shown, names = self.on_screen(text, [said, call('calculate', **self.SUM)], [self.LAST])
+            self.assertEqual(shown, self.LAST, text)
+            self.assertNotIn('retract', names)
+
+    def test_open_card_hint_and_check_are_held_even_after_the_sums(self):
+        said = 'Тогда выпуск равен сорока, а цена шестидесяти. ' * 8
+        for extra in ({'action': 'solve'}, {'action': 'hint'}, {'action': 'check'}, {'action': 'explain'}, {}):
+            shown, names = self.on_screen('почему так?', [said, call('get_task', id=self.problem.pk)], [said, call('calculate', **self.SUM)],
+                                          [said, call('calculate', expression='2+2')], ['Начни с выручки.'], problem_id=self.problem.pk, **extra)
+            self.assertNotIn('сорока', shown, extra)
+            self.assertNotIn('retract', names, extra)
+
+    def test_words_without_numbers_are_held_too(self):
+        said = 'Да, всё верно, ход правильный. ' * 10
+        for text in ('я приравнял цену к предельным издержкам, верно?', 'посмотри моё решение', 'норм?', 'дай идею, но не решай',
+                     'когда вышка?', 'объясни, почему у меня эластичность не сошлась'):
+            shown, _ = self.on_screen(text, [said, call('own_condition')], [said, call('calculate', **self.SUM)], [self.LAST])
+            self.assertEqual(shown, self.LAST, text)
+
+    def test_model_is_told_that_the_text_was_not_seen(self):
+        self.on_screen('посмотри моё решение', ['Сверяю строки по порядку. ' * 10, call('calculate', **self.SUM)], [self.LAST])
+        self.assertEqual(self.rounds[-1][0][-1]['content'], prompts.AGENT_UNSEEN)
+
+    def test_time_is_up_before_the_sums(self):
+        def late():
+            time.sleep(0.3)                      # показ идёт в другом потоке: пусть заберёт первые фразы
+            turn.started -= agent.TURN_SECONDS
+
+        with self.script(['Формула неверна. ', 'Дальше так. ', late, 'Хвост.', 'Хвост.']):
+            turn = agent.open_turn(self.user, {'text': 'посмотри моё решение', 'turn_uuid': str(uuid.uuid4())}, 'home')
+            for name, out in turn.events():
+                self.assertNotEqual(name, 'delta')
+        self.assertEqual((name, out['reply']), ('error', agent.UNCHECKED_TEXT))
+
+    def test_short_words_before_a_call_are_not_shown_later_either(self):
+        shown, _ = self.on_screen('Объясни эластичность и дай пример', [call('calculate', **self.SUM)],
+                             ['Ещё раз проверю.', call('calculate', expression='2+2')], [self.LAST])
+        self.assertEqual(shown, self.LAST)
+
+    def test_theory_goes_out_without_waiting_for_the_end(self):
+        said = ['Эластичность показывает, как спрос отвечает на цену. '] * 12
+        events = self.ask('что такое эластичность?', said)
+        self.assertEqual(self.done(events)['reply'].count('Эластичность'), 12)
+        first = next(i for i, (n, _) in enumerate(events) if n == 'delta')
+        self.assertLess(sum(n == 'delta' for n, _ in events[first:first + 5]), 12)
+        self.assertGreater(sum(n == 'delta' for n, _ in events), 5)
+
+    def test_long_text_before_a_late_call_is_taken_back(self):
+        long = 'Эластичность показывает, как спрос отвечает на цену. ' * 12
+        events = self.ask('что такое эластичность?', [long, call('calculate', expression='2+2')], ['Готово.'])
+        self.assertEqual(self.done(events)['reply'], 'Готово.')
+        self.assertIn('retract', [n for n, _ in events])
+
+
+class TasksAheadTests(_Agent):
+    def setUp(self):
+        super().setUp()
+        self.found = [make_problem('Монополист выбирает выпуск, задача %d.' % n, answer='5', difficulty=n) for n in (1, 2, 3)]
+        self.topic(8, *self.found)
+
+    def test_plain_request_is_searched_before_the_model(self):
+        ask = [call('show_tasks', intro='Две задачи про монополию.', items=[{'id': p.pk, 'why': 'главная тема'} for p in self.found[:2]])]
+        out = self.done(self.ask('подбери 2 задачи на монополию', ask))
+        ready = self.state(0)['search_tasks']
+        self.assertGreaterEqual(len(ready['found']), 2)
+        self.assertEqual((ready['asked_count'], len(out['tasks']), len(self.rounds)), (2, 2, 1))
+        self.assertEqual(out['reply'], 'Две задачи про монополию.')
+
+    def test_unclear_request_is_left_to_the_model(self):
+        for text in ('подбери задачи', 'подбери задачу, похожую на монополию с налогом', 'дай ещё 2 задачи на монополию', 'что такое монополия?',
+                     'когда регион и дай 2 задачи на монополию'):
+            self.ask(text)
+            self.assertNotIn('search_tasks', self.state(), text)
+
+    def topic(self, number, *problems, **fields):
+        topic = Topic.objects.get_or_create(name=V2_TOPIC_NAMES[number], defaults={'slug': 'v2-%d' % number})[0]
+        for p in problems:
+            p.topics.add(topic)
+            for key, value in fields.items():
+                setattr(p, key, value)
+            p.save()
+        return {p.pk for p in problems}
+
+    def ahead(self, text):
+        self.ask(text)
+        ready = self.state().get('search_tasks')
+        return ready and {t['id'] for t in ready['found']}
+
+    def test_topic_name_is_not_searched_as_words(self):
+        """Копия банка 27.12.2026: на «внешние эффекты» пришёл вклад, который «эффективнее»."""
+        ours = self.topic(11, *[make_problem('Завод %d загрязняет реку.' % n, answer='1') for n in range(2)])
+        make_problem('Какой вклад эффективнее?', answer='1')
+        make_problem('В своём регионе завод один.', answer='1')
+        self.assertEqual(self.ahead('подбери 2 задачи с региона на внешние эффекты'), ours)
+
+    def test_narrow_word_stands_in_the_task(self):
+        subsidy = self.topic(10, *[make_problem('Государство платит субсидию %d.' % n, answer='1') for n in range(3)])
+        tax = self.topic(10, make_problem('Подоходный налог 13.', answer='1'))
+        self.assertEqual(self.ahead('дай 3 задачи на субсидии'), subsidy)
+        self.assertEqual(self.ahead('дай 4 задачи на субсидии'), subsidy | tax, 'не хватило: добираем темой')
+
+    def test_no_tests_means_the_kind_of_task(self):
+        kept = self.topic(6, *[make_problem('Издержки фирмы, номер %d.' % n, answer='1') for n in range(2)])
+        self.topic(6, make_problem('Верно ли, что издержки растут?', answer='да'), problem_type='верно_неверно')
+        self.assertEqual(self.ahead('дай 2 задачи на издержки без тестов'), kept)
+
+    def test_minutes_without_a_number_start_from_the_short(self):
+        self.topic(8, *[make_problem('Монополия, вариант %d.' % n, answer='1', difficulty=5) for n in range(2)])
+        found = self.ahead('подбери задачи на монополию на 25 минут')
+        self.assertEqual(found, {p.pk for p in self.found[:2]}, '8 и 12 минут, а не одна на 35')
+
+    def test_ban_that_is_not_plain_goes_to_the_model(self):
+        self.topic(8, *[make_problem('Монополия и ценовая дискриминация, номер %d.' % n, answer='1') for n in range(6)])
+        for text in ('дай 3 задачи на монополию без ценовой дискриминации', 'дай 3 задачи на монополию, кроме дискриминации',
+                     'дай 3 задачи на монополию, только не дискриминация', 'дай 3 задачи на монополию, не тесты',
+                     'дай 3 задачи на монополию, дискриминацию уже решал', 'дай 3 задачи на монополию, дискриминации не надо'):
+            self.assertIsNone(self.ahead(text), text)
+        self.assertEqual(self.ahead('дай 3 задачи на монополию без дискриминации'), {p.pk for p in self.found})
+
+    def test_banned_word_in_a_part(self):
+        tax = make_problem('Монополия без подвоха.', answer='1')
+        ProblemPart.objects.create(problem=tax, label='в', statement='Введён Налог 5. Найдите цену.', answer='7')
+        self.topic(8, tax)
+        for _ in range(3):
+            self.assertEqual(self.ahead('дай 3 задачи на монополию без налогов'), {p.pk for p in self.found})
+
+    def test_need_with_number_and_adjective(self):
+        self.topic(8, *self.found)
+        self.assertEqual(self.ahead('нужны 3 простые задачи на монополию'), {p.pk for p in self.found})
+        self.assertIsNone(policy._RX['find'].search('хочу решить эту задачу с тобой'))
+
+    def test_too_few_found(self):
+        self.ask('подбери 9 задач на монополию')
+        self.assertNotIn('search_tasks', self.state())
 
 
 class SearchTogetherTests(_Staff):
@@ -252,6 +408,43 @@ class FactsAheadTests(_Agent):
         with mock.patch.object(knowledge, 'facts', return_value={'found': True}) as facts:
             self.ask('что даёт диплом ВсОШ при поступлении?', ['БВИ.'])
         self.assertGreaterEqual(facts.call_args.kwargs['year'], datetime.date.today().year)
+
+
+class FreshCardTests(_Agent):
+    """Карточку сверили со страницей на днях: отвечаем по ней со сноской, круг в интернет не нужен."""
+
+    CARD = {'id': 'L1', 'title': 'Финал Высшей пробы по экономике', 'claim': 'Экономика 7 февраля 2027 в 10:00.', 'status': 'проверено',
+            'url': 'https://olymp.hse.ru/mmo/timetable2', 'tags': 'когда финал высшая проба вышка экономика', 'season': current_academic_year(),
+            'mode': 'refresh_before_claim'}
+    ASK = 'когда финал высшей пробы по экономике?'
+
+    def card(self, text=ASK, reply='Финал 7 февраля 2027 [1].', days=0, **changes):
+        card = dict(self.CARD, checked=(datetime.date.today() - datetime.timedelta(days=days)).isoformat(), **changes)
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'lore.jsonl').write_text(json.dumps(card, ensure_ascii=False) + '\n', encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                out = self.done(self.ask(text, [reply]))
+        return out, self.state()['olympiad_reference']['found'][0]
+
+    def test_fresh_card_answers_with_its_source(self):
+        out, card = self.card()
+        self.assertEqual((card['source'], len(self.rounds)), (1, 1))
+        self.assertIn('web_search не нужен', card['trust'])
+        self.assertEqual([(s['url'], s['status'], s['checked_at']) for s in out['sources']],
+                         [(self.CARD['url'], 'сверено со страницей', datetime.date.today().isoformat())])
+
+    def test_other_cards_still_need_the_page(self):
+        for changes in ({'season': '2025/26'}, {'season': None}, {'days': 8}, {'days': -1}, {'status': 'предварительно'}, {'status': 'проверено, срок спорный'}, {'mode': 'historical'}, {'url': ''}):
+            card = self.card(reply='Не уверен.', **changes)[1]
+            self.assertNotIn('source', card, changes)
+            self.assertNotIn('fresh', card, changes)
+
+    def test_moving_question_goes_to_the_page(self):
+        for text in ('финал высшей пробы по экономике не перенесли?', 'финал высшей пробы по экономике отменили?',
+                     'финал высшей пробы по экономике сдвинули?', 'финал высшей пробы по экономике точно в эту дату?', 'есть новая дата финала высшей пробы по экономике?',
+                     'когда был финал высшей пробы по экономике в прошлом году?', 'когда финал высшей пробы по экономике в 2027/28?',
+                     'посмотри в интернете, когда финал высшей пробы по экономике'):
+            self.assertNotIn('source', self.card(text, 'Не уверен.')[1], text)
 
 
 class TimingTests(_Agent):

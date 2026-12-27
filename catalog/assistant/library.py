@@ -10,6 +10,7 @@ BM25 49 (замер в отчёте Макара, 22.12.2026). Здесь зап
 """
 import math
 import re
+from datetime import date
 
 from . import evidence
 
@@ -170,6 +171,35 @@ def advice(query, limit=2, least=1, floor=0):
              'trust': 'методичка преподавателя'} for score, c in rank(query, 'rule', limit, least=least) if score >= floor]
 
 
+#: Сколько дней сверенной карточке верим без повторного открытия страницы: даты олимпиад меняют редко, но меняют.
+LORE_FRESH_DAYS = 7
+
+
+def lore_fresh(card, today):
+    """Карточку недавно сверили со страницей, и она о нынешнем сезоне: страницу второй раз не открываем."""
+    from olympiads.models import current_academic_year
+
+    try:
+        age = (today - date.fromisoformat(str(card.get('checked')))).days
+    except ValueError:
+        return False
+    return (card.get('status') == 'проверено' and card.get('mode') == 'refresh_before_claim' and bool(card.get('url'))
+            and card.get('season') == current_academic_year(today)
+            and 0 <= age <= LORE_FRESH_DAYS)
+
+
+def other_year(text):
+    """В вопросе назван не нынешний учебный год: «в прошлом году», «в 2027/28», «25/26»."""
+    from olympiads.models import current_academic_year
+
+    now = current_academic_year()
+    pairs = re.findall(r'\b(?:20)?(\d\d)\s*[/–-]\s*(?:20)?(\d\d)\b', text)
+    pairs = {'%s/%s' % p for p in pairs if int(p[1]) == int(p[0]) + 1 and int(p[0]) > 15}
+    years = set(re.findall(r'\b20(\d\d)\b(?!\s*[/–-]\s*\d)', text))
+    return bool(pairs - {now[2:]} or years - {now[2:4], now[5:]}
+                or re.search(r'(?:прошл|позапрошл|следующ|предыдущ)\w* (?:учебн\w* )?(?:год|сезон|раз)|через год|прошлогодн', text, re.I))
+
+
 def _lore_trust(card):
     if re.match('мнение', card.get('title', ''), re.I):
         return 'мнение тренеров, не правило: так и скажи; страницу открывать не нужно'
@@ -185,7 +215,7 @@ def lore(query, limit=3, least=1):
            if not (asked and (own := evidence._seasons('%s %s' % (c.get('title'), c.get('tags')))) and not asked & own)]
     return [{'kind': 'справочник', 'title': c.get('title', ''), 'claim': c.get('claim', ''), 'url': c.get('url', ''),
              'season': c.get('season') or 'не указан', 'checked': c.get('checked'),
-             'trust': _lore_trust(c)} for c in fit[:limit]]
+             'trust': _lore_trust(c), **({'fresh': True} if lore_fresh(c, date.today()) else {})} for c in fit[:limit]]
 
 
 def search(query, about='subject'):

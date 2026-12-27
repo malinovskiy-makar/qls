@@ -31,6 +31,8 @@ MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
 CLOSING = {'show_tasks', 'site_links'}
 ASKING = {'ask_choice', 'confirm_reading'}
+#: После этих вызовов слова модели на что-то опираются: счёт, страница, база, каталог.
+VERIFYING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_tasks'}
 WHY_MAX = 140
 #: Начало условия в выдаче: по нему модель решает, о том ли задача.
 START_CHARS = 420
@@ -270,6 +272,9 @@ _EITHER = re.compile(r'льгот|диплом|расписани|призёр|�
 _ECONOMY = re.compile(r'\bцен[аыуеой]|спрос|предложени|издерж|затрат|прибыл|выручк|налог|акциз|субсид|пошлин|квот|эластичн|монопол|'
                       r'олигопол|конкурен|\bфирм|компани|(?<!на )бюджет|облигац|\bставк|инфляц|\bввп\b|безработ|\bрын[ок]|торгов|'
                       r'производ|полезност|излиш|равновес|\bкпв\b|процент|кредит|валют|курс[аы]? (?:руб|долл|евро)|зарплат|заработн', re.I)
+#: Просьба найти или вопрос о том, что могло смениться со дня сверки: карточки мало, нужна страница.
+_MOVING = re.compile(r'\b(?:сейчас|сегодня|вчера|уже|точно|правда|уверен\w*|верно|новост\w*|свеж\w*|вышл\w*|опубликова\w*|выложил\w*|открыл\w*|отмен\w*|пере(?:нес|нос)\w*|'
+                     r'сдвин\w*|измени\w*|поменя\w*|нов\w+ (?:дат|срок|расписани|график)\w*|найди|поищи|загугли|проверь|интернет\w*|источник\w*)\b|на сайте', re.I)
 _MEANS = re.compile(r'что (?:такое|за|значит|означает)|расшифр|как понять слов', re.I)
 #: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
 _COUNTS = re.compile(r'=|\b(?:найд|посчита|вычисл|докаж|максимиз|постро)\w*|\b(?:MC|MR|TC|TR|AC)\b|\d\D+\d\D+\d')
@@ -284,7 +289,7 @@ class Toolbox:
 
     def __init__(self, *, user, turn, text, explicit='', problem=None, homework=lambda p: False,
                  attempt='', shown=(), past_sources=(), mode='talk', pages=(), old_pages=(), reading='', own=False, said='',
-                 asked=False):
+                 asked=False, web_asked=False):
         self.user, self.turn, self.text = user, turn, text
         self.problem, self.homework, self.attempt = problem, homework, attempt
         # Все слова ученика в разговоре: только для сверки, не ушло ли его имя в поисковый запрос.
@@ -295,6 +300,9 @@ class Toolbox:
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
         self.method = not explicit and not self.hint and method_asked(text, problem is not None and not own)
         self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
+        self.verified = False                    # в этом ходе уже был счёт или поиск
+        self.carded = False                      # перед моделью лежит недавно сверенная карточка с источником
+        self.web_asked = web_asked               # нажата кнопка «Искать в источниках»
         self.asked = asked                       # прошлая реплика уже была вопросом
         # Ученик решает по своему условию: эталон карточки к нему не относится.
         self.own = own
@@ -374,7 +382,9 @@ class Toolbox:
             return self._out({'error': 'Инструмент сейчас недоступен. Ответь без него и не упоминай его.'})
         self._memo[key] = True
         try:
-            return self._out(getattr(self, '_' + name)(args))
+            result = getattr(self, '_' + name)(args)
+            self.verified |= name in VERIFYING and not (isinstance(result, dict) and result.get('error'))
+            return self._out(result)
         except Denied as exc:
             return self._out({'error': str(exc)})
         except (TypeError, ValueError, KeyError):
@@ -397,6 +407,10 @@ class Toolbox:
         out = {'id': p.pk, 'title': finder.title(p), 'difficulty': p.difficulty,
                'topics': [t.name for t in p.topics.all()][:3],
                'start': ' '.join((p.statement or '').split())[:START_CHARS]}
+        if len(out['start']) < 80:
+            # Всё содержание бывает в пунктах, а в условии одна общая фраза: по ней не понять, о чём задача.
+            parts = ' '.join('%s) %s' % (x.label, x.statement) for x in p.parts.all().order_by('pk')[:4])
+            out['start'] = ' '.join(('%s %s' % (out['start'], parts)).split())[:START_CHARS]
         source = context.source_of(p)
         if source:
             out['source'] = source
@@ -413,7 +427,7 @@ class Toolbox:
         want = max(1, min(int(a.get('count') or 3), 10))
         current = self._task(a['similar_to']) if a.get('similar_to') else None
         order = a.get('order') if a.get('order') in ('ladder', 'easy', 'hard') else ''
-        if not a.get('order') and not a.get('minutes'):
+        if not a.get('order'):
             order = 'ladder'       # без просьбы об уровне нужны разные, а не случайные пятёрки
         compare = {'easier': 'easy', 'harder': 'hard'}.get(a.get('compare'), '')
         shown = {t['id']: t.get('difficulty') for t in self.shown} if (a.get('only_new') or compare) else {}
@@ -432,14 +446,45 @@ class Toolbox:
         found, req, notes = finder.select(req, user=self.user, current=current, minutes=minutes, shown=shown,
                                           count=want if minutes or want >= 6 else want * 2)
         self.empty_searches = 0 if found else self.empty_searches + 1
-        for p in found:
-            self._found[p.pk] = p
         if current is not None:
             self._found[current.pk] = current
+        return self._found_out(found, req, notes, want)
+
+    def _found_out(self, found, req, notes, want):
+        for p in found:
+            self._found[p.pk] = p
         return {'found': [dict(self._brief(p), minutes=finder.MINUTES.get(p.difficulty, 15)) for p in found],
                 'fits_by_level': req.get('by_level') or {},
                 'notes': [n for n in notes if not n.startswith('Нашлось только') or len(found) < want],
                 'asked_count': want}
+
+    def tasks_ahead(self):
+        """Просьба о подборке ясна по словам: ищем до первого круга, модели остаётся выбрать и показать. Круг поиска
+        занимал около 7 секунд. Продолжение разговора («ещё», «полегче», «похожую») разбирает модель."""
+        text = self.text
+        if (len(text) > 200 or self.problem is not None or self.shown or self.pages or not policy._RX['find'].search(text)
+                or knowledge.DATE_Q.search(text) or re.search(r'похож|аналогич|такую же|\bещ[её]\b|№|\bэт[аоиу]\w*\b', text, re.I)):
+            return None
+        req = finder.parse(text)
+        if req['topics'] == [10, 15]:
+            req['topics'] = [15]                 # пошлины и квоты в торговле: тема одна, слово держит `NARROW`
+        if len(req['topics']) != 1 or req['similar']:
+            return None                          # тема неясна или их несколько: пусть решает модель
+        if finder.unclear_ban(text):
+            return None                          # запрет понят не целиком: «без ценовой дискриминации» приводило её же
+        minutes, want = finder.minutes_of(text), req['count']
+        req, narrow = finder.topical(dict(req, order=req['order'] or 'ladder', broad=True), text)
+        if minutes and not finder.COUNT.search(text):
+            want, need = 8, 1                    # назвали время, а не число: сколько влезет
+        else:
+            need = want
+        # Узкое слово («субсидии», «Курно») должно стоять в самой задаче; столько не нашлось, тогда оно только поднимает выше.
+        for own in ([dict(req, must=req['must'] + narrow)] if narrow else []) + [dict(req, terms=narrow + req['terms'])]:
+            found, seen, notes = finder.select(own, user=self.user, minutes=minutes, shown={},
+                                               count=want if minutes or want >= 6 else want * 2)
+            if len(found) >= need:
+                return self._found_out(found, seen, notes, len(found) if minutes and need == 1 else want)
+        return None
 
     def task_payload(self, problem):
         """Условие для модели и закрытые числа эталона. Числа условия раскрытием не считаются."""
@@ -527,8 +572,18 @@ class Toolbox:
 
     # ── Знания, олимпиады, сайт ───────────────────────────────────────
 
+    def _lore_card(self, card):
+        """Недавно сверенная карточка отвечает сама: у неё номер источника, и круг в интернет (медиана ответа о лоре
+        31 секунда) не нужен. Спросили о том, что меняется на днях, или попросили найти: ходим как раньше."""
+        if not card.pop('fresh', False) or self.web_asked or _MOVING.search(self.text) or library.other_year(self.text):
+            return card
+        n, self.carded = self._source(card['title'], card['url'], 'сверено со страницей', card['checked']), True
+        self.figures.setdefault(n, set()).update(guard.figures('%s %s' % (card['title'], card['claim'])))
+        return dict(card, source=n, trust='сверено со страницей %s: если ответ здесь есть, пиши его сразу со сноской [%d], '
+                                          'web_search не нужен' % (card['checked'], n))
+
     def _search_knowledge(self, a):
-        found = library.search(str(a['query'])[:400], a.get('about') or 'subject')
+        found = [self._lore_card(f) for f in library.search(str(a['query'])[:400], a.get('about') or 'subject')]
         self.links |= {f['url'] for f in found if f.get('url')}
         return {'found': found} if found else {'found': [], 'note': 'В базе знаний об этом ничего нет.'}
 
@@ -755,7 +810,7 @@ class Toolbox:
         if got['first_error']:
             out['note'] = 'Дальше этой строки не проверено.'
             if got.get('later'):
-                out['later_errors'] = 'Отдельная ошибка в счёте есть и в строке %s: скажи о ней одной фразой.' % ', '.join(map(str, got['later'][:3]))
+                out['later_errors'] = 'Отдельная ошибка в счёте есть и ниже: %s. Скажи о ней одной фразой.' % '; '.join(x[:120] for x in got['later'][:3])
             if got['lines'][-1]['verdict'] == 'не сходится':
                 out['note'] += (' Ошибка это или уже другой случай, пункт, фирма, период с той же буквой? Реши по словам ученика: '
                                 'ошибку назови, другой случай проверь отдельным вызовом, замечания из него не делай.')
@@ -1024,7 +1079,7 @@ class Toolbox:
         cards = library.lore(self.text[:400], limit=2 if self._about_olympiad() else 1, least=2) if (
             self._about_olympiad() or self._maybe_olympiad()) else []
         self.links |= {f['url'] for f in cards if f['url']}
-        found += cards
+        found += [self._lore_card(c) for c in cards]
         if self._about_olympiad():
             found += library.advice(self.text[:400], limit=1, least=2, floor=5)
         return found or None

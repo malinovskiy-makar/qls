@@ -160,7 +160,9 @@ class SelectTests(TestCase):
         twin = make_problem(text % ' и поясните', difficulty=3)
         other = make_problem('Спрос на рынке монополиста упал: сравните излишки покупателей до и после рекламы.', difficulty=4)
         found, _, _ = finder.select(_req(order='ladder', terms=['монополист'], count=2))
-        self.assertEqual([p.pk for p in found], [first.pk, other.pk], twin.pk)
+        self.assertEqual(len(found), 2)
+        self.assertIn(found[0].pk, (first.pk, twin.pk), 'равные перемешаны: любая из двух, но одна')
+        self.assertEqual(found[1].pk, other.pk)
 
     def test_topic_ladder_ends_with_a_joint_task(self):
         demand, tax = (Topic.objects.create(name=V2_TOPIC_NAMES[n], slug='j%d' % n) for n in (3, 5))

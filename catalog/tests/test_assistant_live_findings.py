@@ -29,8 +29,8 @@ class TextBetweenRoundsTests(_Agent):
                           ['Выходит четыре.'])
         self.assertEqual(self.done(events)['reply'], 'Выходит четыре.')
         names = [n for n, _ in events]
-        self.assertLess(names.index('delta'), names.index('retract'))
-        self.assertEqual(next(d for n, d in events if n == 'retract'), {'text': ''})
+        self.assertNotIn('retract', names)       # на экран эти слова и не попали (27.12.2026)
+        self.assertEqual(''.join(d['text'] for n, d in events if n == 'delta'), 'Выходит четыре.')
 
     def test_words_with_cards_are_the_answer(self):
         p = make_problem('Монополист выбирает объём.', answer='5', difficulty=2)

@@ -10,6 +10,7 @@ error и служебный beat. Их одинаково читают пото�
 """
 import json
 import logging
+import re
 import time
 import uuid
 from decimal import Decimal
@@ -20,7 +21,7 @@ from django.utils import timezone
 
 from problems.ai import core, providers, talk
 
-from . import calc, context, files, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
+from . import calc, context, files, finder, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
 from . import tour as tour_words
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,9 @@ MAX_TOKENS = 12000
 MESSAGE_MAX = 6000
 #: Перед уточняющим вопросом оставляем только содержательный текст, а не «условие неполное, спрошу».
 SAID_MIN = 200
+#: Сколько знаков круга держим на сервере: вслед за коротким «проверю» приходит вызов инструмента, и текст забирают.
+#: Замер по 139 ответам 22 и 26.12.2026: 120 знаков отодвигают первый текст на 0,5 с, 240 на 1,0, весь круг на 2,9.
+HOLD_CHARS = 120
 HISTORY_MESSAGES = 6
 #: Кнопки карточки: режим для журнала и лимитов известен до модели.
 _BUTTON = {'hint': 'Дай один намёк к этой задаче.', 'more': 'Дай следующий намёк.',
@@ -52,6 +56,7 @@ _QUOTE = {'statement': 'условие', 'reply': 'твой ответ', 'soluti
 
 BUSY_TEXT = 'Сейчас много вопросов сразу. Подожди полминуты и отправь ещё раз: запрос не потрачен.'
 EMPTY_TEXT = 'Ответ не получился. Попробуй ещё раз: запрос не потрачен.'
+UNCHECKED_TEXT = 'Не успел проверить ответ, поэтому показывать его не стал. Попробуй ещё раз: запрос не потрачен.'
 SLOW_TEXT = 'Ответ занял слишком много времени. Попробуй ещё раз: запрос не потрачен.'
 CUT_NOTE = 'Ответ оборвался по времени. Напиши «дальше», и я продолжу.'
 BROKEN_NOTE = 'Связь оборвалась, это не весь ответ. Запрос не потрачен.'
@@ -198,7 +203,7 @@ class Turn:
             yield self._fail('limit', str(exc))
         except core.AiUnavailable as exc:
             human = {'budget': service.BUDGET_TEXT, 'no_key': service.OFF_TEXT, 'price': service.PRICE_TEXT,
-                     'crowd': BUSY_TEXT, 'empty': EMPTY_TEXT, 'slow': SLOW_TEXT}.get(exc.kind, str(exc))
+                     'crowd': BUSY_TEXT, 'empty': EMPTY_TEXT, 'slow': UNCHECKED_TEXT if self.unchecked else SLOW_TEXT}.get(exc.kind, str(exc))
             yield self._fail(exc.kind, human, note=str(exc))
         except GeneratorExit:
             if not self.saved:
@@ -246,6 +251,7 @@ class Turn:
     def _keep_closed(self):
         """Вкладку закрыли: в разговоре остаётся то, что успело прийти."""
         self.env['stopped'] = 'closed'
+        self._drop_held()
         if self.box is not None:
             self._collect(self.box.mode)
         if not self.row.reply:
@@ -338,12 +344,13 @@ class Turn:
             homework=lambda p: service._homework(self.user, p), attempt=self.attempt, shown=self._shown(),
             past_sources=self._past_sources(), mode=mode, pages=self.pages or self._pages_in_work(),
             old_pages=self._old_pages(), reading=self.reading, own=self._own(),
-            said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked())
+            said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked(),
+            web_asked=self.web_asked)
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links, figures=box.figures)
         self.gate.brief = box.one_step()
         messages = self._messages(past)
-        rounds, retried = 0, False
+        rounds, retried, mark = 0, False, 0
         try:
             while True:
                 final = rounds >= MAX_ROUNDS or (rounds and self._left() < FINAL_SECONDS)
@@ -352,11 +359,14 @@ class Turn:
                     messages[-1] = dict(messages[-1], content=(
                         last + [{'type': 'text', 'text': prompts.AGENT_LIMIT_NOTE}] if isinstance(last, list)
                         else '%s\n%s' % (last, prompts.AGENT_LIMIT_NOTE)))
-                specs, mark = None if final else box.specs(), len(self.reply)
+                # Придержанное из прерванного круга ещё не на экране: забирать придётся вместе с ним.
+                specs, mark = None if final else box.specs(), mark if self.held else len(self.reply)
+                self.hold = 0 if final else self._hold_for()
                 got = yield from self._round(messages, specs)
                 if self.gate.bad == 'enough':
                     # Намёк дан, дальше пошёл план решения: ответ готов, остаток не ждём и за него не платим.
                     self.gate.bad = ''
+                    yield from self._release()
                     yield self._delta(HINT_END, True)
                     break
                 if self.gate.bad:
@@ -378,9 +388,19 @@ class Turn:
                     break
                 names, said = {c['name'] for c in got.tool_calls}, self.reply[mark:].strip()
                 closing = names <= tools.CLOSING
+                unseen = False
                 if said and not closing and not (names & tools.ASKING and len(said) >= SAID_MIN):
-                    yield self._retract(mark)   # «сейчас поищу» это не ответ
+                    held, self.held = self.held, ()
+                    taken = self._retract(mark)   # «сейчас поищу» это не ответ
+                    if not held:
+                        yield taken               # часть уже на экране: экран перерисует ответ
+                    if len(said) >= HOLD_CHARS:
+                        unseen = True
+                yield from self._release()
                 yield from self._use_tools(messages, got)
+                if unseen:
+                    # Иначе модель продолжает с середины: «значит, цена 60», а начала ученик не видел.
+                    messages.append({'role': 'user', 'content': prompts.AGENT_UNSEEN})
                 if box.choices or box.reading:
                     break
                 if closing and not said and box.tasks and box.intro:
@@ -404,6 +424,7 @@ class Turn:
             self.env['notes'].append(CUT_NOTE)
         finally:
             box.close()
+        yield from self._release()
         self._deliver()
 
     def _round(self, messages, specs):
@@ -438,7 +459,7 @@ class Turn:
                         cell.setdefault('text', now)
                 if kind == 'text':
                     for part in self.gate.feed(value):
-                        yield self._delta(part, fresh)
+                        yield from self._say(part, fresh)
                         fresh = False
                     if self.gate.bad:
                         break
@@ -448,8 +469,10 @@ class Turn:
                     yield self._sent('beat', {})
             if not self.gate.bad:
                 for part in self.gate.flush():
-                    yield self._delta(part, fresh)
+                    yield from self._say(part, fresh)
                     fresh = False
+            if got is not None and not got.tool_calls:
+                yield from self._release()
         except _Tour:
             raise
         except Exception as exc:
@@ -457,8 +480,13 @@ class Turn:
             settled = isinstance(exc, (_Stopped, _Late)) or getattr(exc, 'billed', 'unknown') != 'unknown'
             # Проверка держит последнее предложение у себя: обрыв не должен его съесть.
             for part in self.gate.flush():
-                yield self._delta(part, fresh)
+                yield from self._say(part, fresh)
                 fresh = False
+            if self.hold > HOLD_CHARS and self.held and not self.box.verified:
+                self._drop_held()                # счёта ещё не было: непроверенный итог не показываем
+                self.unchecked = True
+            else:
+                yield from self._release()
             raise
         finally:
             cell['all'] = round(time.monotonic() - began, 2)
@@ -475,6 +503,41 @@ class Turn:
             if got.finish == 'sensitive' and not self.reply.strip():
                 raise core.AiUnavailable('На это сервис ИИ отвечать отказался. Спроси иначе.', kind='refused')
         return got
+
+    held, hold, unchecked = (), 0, False
+
+    def _hold_for(self):
+        """Сколько знаков круга не показывать: слова перед вызовом инструмента модель ещё может взять назад.
+
+        Итог, «формула неверна» или дата до счёта и поиска ничем не подтверждены, поэтому круг держим целиком. У открытой
+        карточки, намёка и проверки держим всегда. Сразу идёт только теория в чате без задачи и дата из сверенной карточки."""
+        box, text = self.box, self.text
+        whole = MAX_TOKENS * 10
+        if (self.problem is not None or box.hint or self.attempt or self.reading or box.pages or box.own
+                or policy._RX['check'].search(text) or policy._RX['dispute'].search(text)):
+            return whole
+        theory = (policy._RX['explain'].search(text) and finder.topics_in(text) and not re.search(r'\d|=|\bя\b|\bу меня\b', text, re.I)
+                  and not box._about_olympiad() and not box._maybe_olympiad())
+        return HOLD_CHARS if box.verified or box.carded or theory else whole
+
+    def _drop_held(self):
+        """Забыть придержанное: на экране его не было."""
+        size, self.held = sum(len(data['text']) for _, data in self.held), ()
+        if size:
+            self._retract(len(self.reply) - size)
+
+    def _say(self, part, fresh):
+        """Показать кусок ответа или придержать его до `hold` знаков."""
+        beat = self.last_sent
+        self.held = (*self.held, self._delta(part, fresh))
+        if sum(len(data['text']) for _, data in self.held) >= self.hold:
+            yield from self._release()
+        else:
+            self.last_sent = beat                # на экран ничего не ушло: пульс соединения нужен по-прежнему
+
+    def _release(self):
+        held, self.held, self.hold = self.held, (), 0
+        yield from held
 
     def _delta(self, part, fresh):
         if fresh and self.reply.strip() and not self.reply.endswith('\n\n') and not self.gate_continues:
@@ -705,6 +768,11 @@ class Turn:
                 state['open_task'] = {'id': self.problem.pk, 'note': 'Эта задача открыта у ученика. Условие: get_task.'}
                 if self.attempt:
                     state['open_task']['has_student_solution'] = True
+        if self.explicit in ('', 'find'):
+            tasks = box.tasks_ahead()
+            if tasks:
+                state['search_tasks'] = dict(tasks, use='Сервер уже поискал по словам ученика. Проверь start: просимая тема главная, запреты соблюдены. '
+                                             'Подходят: сразу show_tasks. Не о том: search_tasks с другими условиями.')
         if not self.explicit:
             facts = box.facts_ahead()
             if facts:

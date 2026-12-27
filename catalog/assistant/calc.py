@@ -474,7 +474,11 @@ def facts(text):
 _FORMULA = re.compile(r'\$\$([^$]+)\$\$|\$([^$\n]+)\$')
 #: Единица после счёта: «160·840 = 134,4 тыс. руб.», «0,2·0,5 = 10 процентов». Итог сверяем и как есть, и с множителем.
 _SCALE = re.compile(r'[ \t]*(?:тыс|млн|млрд|миллион|миллиард|трлн|процент)')
-_SCALES = ('/1000', '/1000000', '/1000000000', '*100')
+_SCALES = ('/1000', '/1000000', '/1000000000', '*100', '*1000')
+#: «1 млн 280 тыс.»: итог записан двумя числами.
+_TWO_SCALES = re.compile(r'[ \t]*[а-я]+\.?[ \t]*\$?\d')
+#: «При Q = 10: 24*2 = 48» и «20000 : 5 x 3 = 12000»: двоеточие бывает и знаком, и делением.
+_COLON = re.compile(r'(\d+(?:[.,]\d+)?)[ \t]*:[ \t]*$')
 #: «750{,}000», «10.800»: в чужой записи это и дробь, и тысячи.
 DOTTED = re.compile(r'(?<![\d.,])[1-9]\d{0,2}(?:(?:\.\d{3})+|(?:(?:,|\{,\})\d{3})+)(?![\d.,])')
 
@@ -509,25 +513,27 @@ def slips(text):
                     re.search(r'[А-Яа-яЁё]$', before) and _PLAIN.match(parts[0]))):
                 parts = parts[1:]
             last = i == len(steps) - 1
-            if last and _MORE.match(after):
+            if last and (_MORE.match(after) or _SCALE.match(after) and _TWO_SCALES.match(after)):
                 parts = parts[:-1]
-            out += _judge(parts, last and _SCALE.match(after))
+            out += _judge(parts, last and _SCALE.match(after), i == 0 and _COLON.search(before))
     return out
 
 
 #: Слева от куска счёт уже идёт: «Ц*», «1000 облигаций * (», «2%*», «200 — ». Жирный шрифт ** сюда не относится.
-_AFTER_SIGN = re.compile(r'(?:[+−–×·∙⋅/^√_]|[\d)%$][ \t]*(?:[-—]|:)|[\w)%$][ \t]*(?<!\*)\*)[ \t]*$')
+_AFTER_SIGN = re.compile(r'(?:[+−–×·∙⋅/^√_]|[\d)%$][ \t]*[-—]|[\w)%$][ \t]*(?<!\*)\*)[ \t]*$')
 #: Справа счёт продолжается. «$24*2 = 50$ *Ответ*» это курсив, а не умножение.
 _MORE = re.compile(r'[ \t]*(?:[+×·∙⋅/^%]|[-−–][ \t]*[\d(])|(?:[ \t]*\*[ \t]+|\*)[\d(A-Za-zА-Яа-яЁё]')
 
 
-def _judge(parts, scaled=False):
+def _judge(parts, scaled=False, colon=None):
     """Ошибка, только если не сходится ни одно честное чтение: «10.800» и «750,000» бывают тысячами, « : » бывает
     двоеточием, а «134,4 тыс.» это 134 400."""
     wrong = _wrong(parts)
     if not wrong:
         return []
     other = [[DOTTED.sub(lambda m: re.sub(r'[.,]', '', m.group(0)), p) for p in parts], [p.rsplit(' : ', 1)[-1] for p in parts]]
+    if colon and parts:
+        other.append(['%s/%s' % (colon.group(1), parts[0])] + parts[1:])
     if scaled and len(parts) > 1 and len(wrong) == 1:
         other += [['(%s)%s' % (parts[-2], x), parts[-1]] for x in _SCALES if wrong[0][:2] == (parts[-2], parts[-1])]
     return wrong if all(x == parts or _wrong(x) for x in other) else []
@@ -575,13 +581,13 @@ def plain_slips(text):
         # Крайняя часть приклеена к букве или знаку: она обрывок, а середина цепочки цела.
         if re.search(r'(?:[A-Za-z\d)+\-−–×·∙/^√%$][ \t]*|[А-Яа-яЁё.,_])$', before.rstrip(' *') if before.endswith('**') else before) or _AFTER_SIGN.search(before):
             parts = parts[1:]
-        if re.match(r'[ \t*]*[A-Za-z\d(^%√²³$]', after) or _MORE.match(after):
+        if re.match(r'[ \t*]*[A-Za-z\d(^%√²³$]', after) or _MORE.match(after) or _SCALE.match(after) and _TWO_SCALES.match(after):
             parts = parts[:-1]
         # Одно число в начале это номер или аргумент: «Прибыль фирмы 1 = 50·20 − 400», «Q(9) = 40 − 36», «2025 = 0,3 + 0,4».
         if parts and re.fullmatch(r'[-−(]*\d+(?:[.,]\d+)?\)*', parts[0]):
             parts = parts[1:]
         if any(re.search(r'\d\s*[+\-−–*×·∙⋅/]', p) for p in parts) and not any(re.search(r'\d\s+\d|,\s', p) for p in parts):
-            out += _judge(parts, _SCALE.match(after))
+            out += _judge(parts, _SCALE.match(after), _COLON.search(before))
     return out
 
 

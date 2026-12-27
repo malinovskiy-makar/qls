@@ -91,6 +91,8 @@ _NEXT_STEP = re.compile(r'(?:^|\n)[ \t>#*-]*(?:2[.)]|(?:часть|пункт|ш
 #: Намёк длиннее этого уже не намёк; первые предложения показываем всегда.
 HINT_MAX, HINT_MIN = 450, 60
 
+_DISCRIMINATION = re.compile(r'дискримин', re.I)
+
 
 class Gate:
     """Ворота одного ответа. `feed` и `flush` отдают куски, которые можно показать."""
@@ -191,7 +193,8 @@ class Gate:
             if wrong:
                 self.detail = '; '.join('%s это %s, а не %s' % (left, real, said) for left, said, real in wrong[:3])
                 return 'math'
-        if self.sums and self.rows and '=' in piece and not _ABOUT_ERROR.search(piece):
+        # Ценовая дискриминация: MR совпадает со спросом или своя у каждой группы, эталон простой монополии не годится.
+        if self.sums and self.rows and '=' in piece and not _ABOUT_ERROR.search(piece) and not _DISCRIMINATION.search(self.shown + piece):
             wrong = algebra.misfit(piece, self.rows)
             if wrong:
                 self.detail = 'формула «%s» спорит с определением: %s' % wrong

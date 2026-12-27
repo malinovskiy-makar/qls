@@ -35,6 +35,17 @@ class GateTests(SimpleTestCase):
     def gate(self, keys=('30',), known='', sources=0, **extra):
         return guard.Gate(keys=set(keys), known=known, sources=lambda: sources, **extra)
 
+    def test_discrimination_in_the_answer_stops_the_monopoly_rule(self):
+        """Задача банка 53922: о дискриминации говорит только ответ, и MR = спрос там верно."""
+        gate = self.gate(keys=())
+        gate.learn('Q^d = 200 - 4P, MC = 10')
+        self.assertEqual(''.join(run(gate, 'При совершенной ценовой дискриминации каждый платит свою цену.\n', 'Поэтому $MR = 50 - 0{,}25Q$.\n')).count('MR'), 1)
+        self.assertEqual(gate.bad, '')
+        plain = self.gate(keys=())
+        plain.learn('Q^d = 200 - 4P, MC = 10')
+        run(plain, 'Фирма одна.\n', 'Поэтому $MR = 50 - 0{,}25Q$.\n')
+        self.assertEqual(plain.bad, 'math')
+
     def test_clean_text_passes_byte_for_byte(self):
         text = 'Запиши $MR = 100 - 2Q$.\n\n1. Приравняй к $MC$.  \n2. Проверь\tграницу: $\\frac{a}{b}$!\n'
         for size in (1, 3, 7, 1000):

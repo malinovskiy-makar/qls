@@ -216,10 +216,10 @@ class Command(BaseCommand):
                 name = lines.get('event')
                 if not name:
                     continue
+                data = json.loads(lines['data'])
                 if name == 'retract':
                     first.pop('delta', None)     # забранный текст ответом не считаем
                 first.setdefault(name, round(time.monotonic() - started, 2))
-                data = json.loads(lines['data'])
                 if name == 'status':
                     names.append(data.get('text', ''))
                 last = data if name in ('done', 'error') else last
@@ -265,6 +265,7 @@ class Command(BaseCommand):
                 cell['ok'] += int(ok)
         paid = sorted(float(t['rub']) for t in done if Decimal(t['rub']) > 0)
         text = sorted(t['first_text'] for t in done if t.get('first_text') is not None and t.get('used') is not None)
+        full = [t['seconds'] for t in done if t.get('first_text') is not None and t.get('used') is not None and t.get('seconds') is not None]
         sha, dirty = sha_of(str(settings.BASE_DIR))
         summary = {
             'live': self.live, 'approval': o['approval'], 'sha': sha, 'dirty': dirty, 'stopped': self.stopped,
@@ -277,6 +278,7 @@ class Command(BaseCommand):
             'rub_median': statistics.median(paid) if paid else None,
             'rub_p95': paid[min(len(paid) - 1, int(len(paid) * 0.95))] if paid else None,
             'first_text_median': statistics.median(text) if text else None,
+            'full_median': statistics.median(full) if full else None,
             'first_status_max': max((t['first_status'] for t in done if t.get('first_status') is not None), default=None)}
         with open(os.path.join(folder, 'summary.json'), 'w', encoding='utf-8') as fh:
             json.dump(summary, fh, ensure_ascii=False, indent=1)
