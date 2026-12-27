@@ -373,7 +373,8 @@ class Turn:
                     if self.reply[mark:].strip():
                         break
                 if said and closing:
-                    if box.tasks or box.actions:
+                    # «Сосредоточься на главном:» и сразу кнопки сайта: мысль не закончена, это ещё не ответ.
+                    if box.tasks or (box.actions and not said.rstrip(' *_').endswith((':', ',', '-'))):
                         break
                     yield self._retract(mark)   # показать не вышло: модель скажет заново
                 rounds += 1

@@ -426,6 +426,14 @@ class TaskToolTests(_Agent):
         self.assertEqual(out['actions'][0]['id'], 'site_' + key)
         self.assertTrue(out['actions'][0]['href'].startswith('/'))
 
+    def test_unfinished_phrase_before_site_buttons_is_not_the_answer(self):
+        # Бесплатный прогон 27.12.2026, «регион через неделю, что делать»: ответ кончился двоеточием
+        key = tools.site.SECTIONS[0][0]
+        out = self.done(self.ask('регион через неделю', ['Сосредоточься на главном:', call('site_links', keys=[key])], ['Реши два варианта.']))
+        self.assertEqual((out['reply'], len(self.rounds)), ('Реши два варианта.', 2))
+        out = self.done(self.ask('где каталог', ['Каталог тут.', call('site_links', keys=[key])], ['Лишний круг.']))
+        self.assertEqual(out['reply'], 'Каталог тут.')
+
 
 class WebToolTests(_Agent):
     def setUp(self):
