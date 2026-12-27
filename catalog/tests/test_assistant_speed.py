@@ -5,9 +5,11 @@
 """
 import datetime
 import json
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest import mock
 
 from django.test import TestCase, override_settings
@@ -313,6 +315,40 @@ class FactsAheadTests(_Agent):
         with mock.patch.object(knowledge, 'facts', return_value={'found': True}) as facts:
             self.ask('что даёт диплом ВсОШ при поступлении?', ['БВИ.'])
         self.assertGreaterEqual(facts.call_args.kwargs['year'], datetime.date.today().year)
+
+
+class FreshCardTests(_Agent):
+    """Карточку сверили со страницей на днях: отвечаем по ней со сноской, круг в интернет не нужен."""
+
+    CARD = {'id': 'L1', 'title': 'Финал Высшей пробы по экономике', 'claim': 'Экономика 7 февраля 2027 в 10:00.', 'status': 'проверено',
+            'url': 'https://olymp.hse.ru/mmo/timetable2', 'tags': 'когда финал высшая проба вышка экономика', 'season': '2026/27',
+            'mode': 'refresh_before_claim'}
+    ASK = 'когда финал высшей пробы по экономике?'
+
+    def card(self, text=ASK, reply='Финал 7 февраля 2027 [1].', days=0, **changes):
+        card = dict(self.CARD, checked=(datetime.date.today() - datetime.timedelta(days=days)).isoformat(), **changes)
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'lore.jsonl').write_text(json.dumps(card, ensure_ascii=False) + '\n', encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                out = self.done(self.ask(text, [reply]))
+        return out, self.state()['olympiad_reference']['found'][0]
+
+    def test_fresh_card_answers_with_its_source(self):
+        out, card = self.card()
+        self.assertEqual((card['source'], len(self.rounds)), (1, 1))
+        self.assertIn('web_search не нужен', card['trust'])
+        self.assertEqual([(s['url'], s['status'], s['checked_at']) for s in out['sources']],
+                         [(self.CARD['url'], 'сверено со страницей', datetime.date.today().isoformat())])
+
+    def test_other_cards_still_need_the_page(self):
+        for changes in ({'days': 8}, {'days': -1}, {'status': 'предварительно'}, {'status': 'проверено, срок спорный'}, {'mode': 'historical'}, {'url': ''}):
+            card = self.card(reply='Не уверен.', **changes)[1]
+            self.assertNotIn('source', card, changes)
+            self.assertNotIn('fresh', card, changes)
+
+    def test_moving_question_goes_to_the_page(self):
+        for text in ('финал высшей пробы по экономике не перенесли?', 'посмотри в интернете, когда финал высшей пробы по экономике'):
+            self.assertNotIn('source', self.card(text, 'Не уверен.')[1], text)
 
 
 class TimingTests(_Agent):

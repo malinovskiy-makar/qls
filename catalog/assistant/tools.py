@@ -272,6 +272,9 @@ _EITHER = re.compile(r'льгот|диплом|расписани|призёр|�
 _ECONOMY = re.compile(r'\bцен[аыуеой]|спрос|предложени|издерж|затрат|прибыл|выручк|налог|акциз|субсид|пошлин|квот|эластичн|монопол|'
                       r'олигопол|конкурен|\bфирм|компани|(?<!на )бюджет|облигац|\bставк|инфляц|\bввп\b|безработ|\bрын[ок]|торгов|'
                       r'производ|полезност|излиш|равновес|\bкпв\b|процент|кредит|валют|курс[аы]? (?:руб|долл|евро)|зарплат|заработн', re.I)
+#: Просьба найти или вопрос о том, что могло смениться со дня сверки: карточки мало, нужна страница.
+_MOVING = re.compile(r'\b(?:сейчас|сегодня|вчера|уже|новост\w*|свеж\w*|вышл\w*|опубликова\w*|выложил\w*|открыл\w*|перенес\w*|измени\w*|поменя\w*|'
+                     r'найди|поищи|загугли|проверь|интернет\w*|источник\w*)\b|на сайте', re.I)
 _MEANS = re.compile(r'что (?:такое|за|значит|означает)|расшифр|как понять слов', re.I)
 #: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
 _COUNTS = re.compile(r'=|\b(?:найд|посчита|вычисл|докаж|максимиз|постро)\w*|\b(?:MC|MR|TC|TR|AC)\b|\d\D+\d\D+\d')
@@ -286,7 +289,7 @@ class Toolbox:
 
     def __init__(self, *, user, turn, text, explicit='', problem=None, homework=lambda p: False,
                  attempt='', shown=(), past_sources=(), mode='talk', pages=(), old_pages=(), reading='', own=False, said='',
-                 asked=False):
+                 asked=False, web_asked=False):
         self.user, self.turn, self.text = user, turn, text
         self.problem, self.homework, self.attempt = problem, homework, attempt
         # Все слова ученика в разговоре: только для сверки, не ушло ли его имя в поисковый запрос.
@@ -297,6 +300,7 @@ class Toolbox:
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
         self.method = not explicit and not self.hint and method_asked(text, problem is not None and not own)
         self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
+        self.web_asked = web_asked               # нажата кнопка «Искать в источниках»
         self.asked = asked                       # прошлая реплика уже была вопросом
         # Ученик решает по своему условию: эталон карточки к нему не относится.
         self.own = own
@@ -552,8 +556,18 @@ class Toolbox:
 
     # ── Знания, олимпиады, сайт ───────────────────────────────────────
 
+    def _lore_card(self, card):
+        """Недавно сверенная карточка отвечает сама: у неё номер источника, и круг в интернет (медиана ответа о лоре
+        31 секунда) не нужен. Спросили о том, что меняется на днях, или попросили найти: ходим как раньше."""
+        if not card.pop('fresh', False) or self.web_asked or _MOVING.search(self.text):
+            return card
+        n = self._source(card['title'], card['url'], 'сверено со страницей', card['checked'])
+        self.figures.setdefault(n, set()).update(guard.figures('%s %s' % (card['title'], card['claim'])))
+        return dict(card, source=n, trust='сверено со страницей %s: если ответ здесь есть, пиши его сразу со сноской [%d], '
+                                          'web_search не нужен' % (card['checked'], n))
+
     def _search_knowledge(self, a):
-        found = library.search(str(a['query'])[:400], a.get('about') or 'subject')
+        found = [self._lore_card(f) for f in library.search(str(a['query'])[:400], a.get('about') or 'subject')]
         self.links |= {f['url'] for f in found if f.get('url')}
         return {'found': found} if found else {'found': [], 'note': 'В базе знаний об этом ничего нет.'}
 
@@ -1049,7 +1063,7 @@ class Toolbox:
         cards = library.lore(self.text[:400], limit=2 if self._about_olympiad() else 1, least=2) if (
             self._about_olympiad() or self._maybe_olympiad()) else []
         self.links |= {f['url'] for f in cards if f['url']}
-        found += cards
+        found += [self._lore_card(c) for c in cards]
         if self._about_olympiad():
             found += library.advice(self.text[:400], limit=1, least=2, floor=5)
         return found or None

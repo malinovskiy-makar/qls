@@ -338,7 +338,8 @@ class Turn:
             homework=lambda p: service._homework(self.user, p), attempt=self.attempt, shown=self._shown(),
             past_sources=self._past_sources(), mode=mode, pages=self.pages or self._pages_in_work(),
             old_pages=self._old_pages(), reading=self.reading, own=self._own(),
-            said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked())
+            said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked(),
+            web_asked=self.web_asked)
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links, figures=box.figures)
         self.gate.brief = box.one_step()
