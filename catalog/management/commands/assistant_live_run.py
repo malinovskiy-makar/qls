@@ -217,8 +217,8 @@ class Command(BaseCommand):
                 if not name:
                     continue
                 data = json.loads(lines['data'])
-                if name == 'retract' and not data.get('text'):
-                    first.pop('delta', None)     # забранный целиком текст ответом не считаем, оставленное начало считаем
+                if name == 'retract':
+                    first.pop('delta', None)     # забранный текст ответом не считаем
                 first.setdefault(name, round(time.monotonic() - started, 2))
                 if name == 'status':
                     names.append(data.get('text', ''))

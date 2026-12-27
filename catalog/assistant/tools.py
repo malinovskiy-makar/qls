@@ -31,8 +31,6 @@ MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
 CLOSING = {'show_tasks', 'site_links'}
 ASKING = {'ask_choice', 'confirm_reading'}
-#: С этими вызовами модель пишет начало ответа: ученик читает его, пока сервер считает или ищет.
-OPENING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_knowledge', 'think_harder'}
 WHY_MAX = 140
 #: Начало условия в выдаче: по нему модель решает, о том ли задача.
 START_CHARS = 420
@@ -273,8 +271,8 @@ _ECONOMY = re.compile(r'\bцен[аыуеой]|спрос|предложени|�
                       r'олигопол|конкурен|\bфирм|компани|(?<!на )бюджет|облигац|\bставк|инфляц|\bввп\b|безработ|\bрын[ок]|торгов|'
                       r'производ|полезност|излиш|равновес|\bкпв\b|процент|кредит|валют|курс[аы]? (?:руб|долл|евро)|зарплат|заработн', re.I)
 #: Просьба найти или вопрос о том, что могло смениться со дня сверки: карточки мало, нужна страница.
-_MOVING = re.compile(r'\b(?:сейчас|сегодня|вчера|уже|новост\w*|свеж\w*|вышл\w*|опубликова\w*|выложил\w*|открыл\w*|перенес\w*|измени\w*|поменя\w*|'
-                     r'найди|поищи|загугли|проверь|интернет\w*|источник\w*)\b|на сайте', re.I)
+_MOVING = re.compile(r'\b(?:сейчас|сегодня|вчера|уже|новост\w*|свеж\w*|вышл\w*|опубликова\w*|выложил\w*|открыл\w*|отмен\w*|пере(?:нес|нос)\w*|'
+                     r'сдвин\w*|измени\w*|поменя\w*|нов\w+ (?:дат|срок|расписани|график)\w*|найди|поищи|загугли|проверь|интернет\w*|источник\w*)\b|на сайте', re.I)
 _MEANS = re.compile(r'что (?:такое|за|значит|означает)|расшифр|как понять слов', re.I)
 #: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
 _COUNTS = re.compile(r'=|\b(?:найд|посчита|вычисл|докаж|максимиз|постро)\w*|\b(?:MC|MR|TC|TR|AC)\b|\d\D+\d\D+\d')
@@ -300,6 +298,7 @@ class Toolbox:
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
         self.method = not explicit and not self.hint and method_asked(text, problem is not None and not own)
         self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
+        self.carded = False                      # перед моделью лежит недавно сверенная карточка с источником
         self.web_asked = web_asked               # нажата кнопка «Искать в источниках»
         self.asked = asked                       # прошлая реплика уже была вопросом
         # Ученик решает по своему условию: эталон карточки к нему не относится.
@@ -328,11 +327,6 @@ class Toolbox:
         """Числа, которых ученику не называем. Прямая просьба о разборе открывает всё, кроме домашки."""
         return self._counted.union(*[keys for pk, keys in self._keys.items()
                                      if not self.solve_asked or pk in self._homework_ids])
-
-    @property
-    def checking(self):
-        """Проверяем чужую работу: приговора до сверки не показываем."""
-        return self.mode in ('check', 'dispute') or bool(self.pages) or policy._RX['check'].search(self.text) is not None
 
     # ── Что доступно ──────────────────────────────────────────────────
 
@@ -467,6 +461,8 @@ class Toolbox:
                 or knowledge.DATE_Q.search(text) or re.search(r'похож|аналогич|такую же|\bещ[её]\b|№|\bэт[аоиу]\w*\b', text, re.I)):
             return None
         req = finder.parse(text)
+        if req['topics'] == [10, 15]:
+            req['topics'] = [15]                 # пошлины и квоты в торговле: тема одна, слово держит `NARROW`
         if len(req['topics']) != 1 or req['similar']:
             return None                          # тема неясна или их несколько: пусть решает модель
         minutes, want = finder.minutes_of(text), req['count']
@@ -572,9 +568,9 @@ class Toolbox:
     def _lore_card(self, card):
         """Недавно сверенная карточка отвечает сама: у неё номер источника, и круг в интернет (медиана ответа о лоре
         31 секунда) не нужен. Спросили о том, что меняется на днях, или попросили найти: ходим как раньше."""
-        if not card.pop('fresh', False) or self.web_asked or _MOVING.search(self.text):
+        if not card.pop('fresh', False) or self.web_asked or _MOVING.search(self.text) or library.other_year(self.text):
             return card
-        n = self._source(card['title'], card['url'], 'сверено со страницей', card['checked'])
+        n, self.carded = self._source(card['title'], card['url'], 'сверено со страницей', card['checked']), True
         self.figures.setdefault(n, set()).update(guard.figures('%s %s' % (card['title'], card['claim'])))
         return dict(card, source=n, trust='сверено со страницей %s: если ответ здесь есть, пиши его сразу со сноской [%d], '
                                           'web_search не нужен' % (card['checked'], n))

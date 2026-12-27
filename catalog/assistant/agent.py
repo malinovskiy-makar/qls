@@ -10,6 +10,7 @@ error и служебный beat. Их одинаково читают пото�
 """
 import json
 import logging
+import re
 import time
 import uuid
 from decimal import Decimal
@@ -40,6 +41,9 @@ MAX_TOKENS = 12000
 MESSAGE_MAX = 6000
 #: Перед уточняющим вопросом оставляем только содержательный текст, а не «условие неполное, спрошу».
 SAID_MIN = 200
+#: Сколько знаков круга держим на сервере: вслед за коротким «проверю» приходит вызов инструмента, и текст забирают.
+#: Замер по 139 ответам 22 и 26.12.2026: 120 знаков отодвигают первый текст на 0,5 с, 240 на 1,0, весь круг на 2,9.
+HOLD_CHARS = 120
 HISTORY_MESSAGES = 6
 #: Кнопки карточки: режим для журнала и лимитов известен до модели.
 _BUTTON = {'hint': 'Дай один намёк к этой задаче.', 'more': 'Дай следующий намёк.',
@@ -354,6 +358,7 @@ class Turn:
                         last + [{'type': 'text', 'text': prompts.AGENT_LIMIT_NOTE}] if isinstance(last, list)
                         else '%s\n%s' % (last, prompts.AGENT_LIMIT_NOTE)))
                 specs, mark = None if final else box.specs(), len(self.reply)
+                self.hold = 0 if final else self._hold_for(rounds)
                 got = yield from self._round(messages, specs)
                 if self.gate.bad == 'enough':
                     # Намёк дан, дальше пошёл план решения: ответ готов, остаток не ждём и за него не платим.
@@ -379,15 +384,13 @@ class Turn:
                     break
                 names, said = {c['name'] for c in got.tool_calls}, self.reply[mark:].strip()
                 closing = names <= tools.CLOSING
-                opened = ''
                 if said and not closing and not (names & tools.ASKING and len(said) >= SAID_MIN):
-                    if names <= tools.OPENING and not box.hint:
-                        opened = guard.opening(said, self.gate.known | self.told - box.secret, check=box.checking)
-                    if opened != said:
-                        yield self._retract(mark, opened)   # «сейчас поищу» это не ответ
+                    held, self.held = self.held, []
+                    taken = self._retract(mark)   # «сейчас поищу» это не ответ
+                    if not held:
+                        yield taken               # часть уже на экране: экран перерисует ответ
+                yield from self._release()
                 yield from self._use_tools(messages, got)
-                if opened:
-                    messages.append({'role': 'user', 'content': prompts.AGENT_OPENED})
                 if box.choices or box.reading:
                     break
                 if closing and not said and box.tasks and box.intro:
@@ -445,7 +448,7 @@ class Turn:
                         cell.setdefault('text', now)
                 if kind == 'text':
                     for part in self.gate.feed(value):
-                        yield self._delta(part, fresh)
+                        yield from self._say(part, fresh)
                         fresh = False
                     if self.gate.bad:
                         break
@@ -455,8 +458,10 @@ class Turn:
                     yield self._sent('beat', {})
             if not self.gate.bad:
                 for part in self.gate.flush():
-                    yield self._delta(part, fresh)
+                    yield from self._say(part, fresh)
                     fresh = False
+            if got is None or not got.tool_calls:
+                yield from self._release()
         except _Tour:
             raise
         except Exception as exc:
@@ -464,8 +469,9 @@ class Turn:
             settled = isinstance(exc, (_Stopped, _Late)) or getattr(exc, 'billed', 'unknown') != 'unknown'
             # Проверка держит последнее предложение у себя: обрыв не должен его съесть.
             for part in self.gate.flush():
-                yield self._delta(part, fresh)
+                yield from self._say(part, fresh)
                 fresh = False
+            yield from self._release()
             raise
         finally:
             cell['all'] = round(time.monotonic() - began, 2)
@@ -483,6 +489,33 @@ class Turn:
                 raise core.AiUnavailable('На это сервис ИИ отвечать отказался. Спроси иначе.', kind='refused')
         return got
 
+    held, hold = (), 0
+
+    def _hold_for(self, rounds):
+        """Сколько знаков круга не показывать, пока не ясно, что это ответ, а не слова перед вызовом инструмента.
+
+        До первого счёта и поиска итог, «формула неверна» или дата ещё ничем не подтверждены: круг держим целиком. Теорию
+        и намёк модель говорит сразу, без инструментов, там хватает начала; дату из сверенной карточки тоже."""
+        box = self.box
+        if rounds or box.hint or box.carded:
+            return HOLD_CHARS
+        counting = '=' in self.text or len(re.findall(r'\d+', self.text)) > 1
+        unsure = counting or self.attempt or self.reading or box.pages or box.own or box._about_olympiad()
+        return MAX_TOKENS * 10 if unsure else HOLD_CHARS
+
+    def _say(self, part, fresh):
+        """Показать кусок ответа или придержать его до `hold` знаков."""
+        beat = self.last_sent
+        self.held = [*self.held, self._delta(part, fresh)]
+        if sum(len(data['text']) for _, data in self.held) >= self.hold:
+            yield from self._release()
+        else:
+            self.last_sent = beat                # на экран ничего не ушло: пульс соединения нужен по-прежнему
+
+    def _release(self):
+        held, self.held, self.hold = self.held, [], 0
+        yield from held
+
     def _delta(self, part, fresh):
         if fresh and self.reply.strip() and not self.reply.endswith('\n\n') and not self.gate_continues:
             part = '\n\n' + part.lstrip('\n')
@@ -491,7 +524,6 @@ class Turn:
         return self._sent('delta', {'text': part})
 
     gate_continues = False
-    told = frozenset()
 
     def _introduce(self, text):
         """Слова к подборке из самого вызова: ради них не нужен ещё один круг. Проверка та же, что у текста."""
@@ -503,10 +535,9 @@ class Turn:
             self.gate.bad = self.gate._buf = ''    # не прошли: модель скажет сама следующим кругом
             yield self._retract(mark)
 
-    def _retract(self, mark, keep=''):
-        """Забрать показанное с места `mark`, кроме `keep`: экран перерисует ответ из `text`."""
-        gap = self.reply[mark:len(self.reply) - len(self.reply[mark:].lstrip())] if keep else ''
-        self.reply = self.gate.shown = self.reply[:mark] + gap + keep
+    def _retract(self, mark):
+        """Забрать показанное с места `mark`: экран перерисует ответ из `text`."""
+        self.reply = self.gate.shown = self.reply[:mark]
         self.gate.cited = {n for n in self.gate.cited if '[%d]' % n in self.reply}
         return self._sent('retract', {'text': self.reply})
 
@@ -756,7 +787,6 @@ class Turn:
                                       for p in old]
         words = 'Состояние сервера (не слова ученика):\n%s\n\nУченик пишет:\n%s' % (
             json.dumps(state, ensure_ascii=False), self.text)
-        self.told = guard.numbers(words)         # числа условия, фактов и карточек: в начале ответа они не выдумка
         last = [{'type': 'text', 'text': words}] + files.parts(box.pages) if box.pages else words
         return ([{'role': 'system', 'content': prompts.AGENT}]
                 + [{'role': role, 'content': text} for role, text in past]

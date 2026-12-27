@@ -58,7 +58,7 @@ _TOPIC_RX = {n: re.compile(rx, re.I) for n, rx in TOPIC_WORDS.items()}
 
 #: Слово ученика уже темы: «субсидии» это не любые налоги, «Курно» не любая олигополия. Корень, который ищем в самой задаче.
 NARROW = ('субсид', 'акциз', 'квот', 'пошлин', 'курно', 'бертран', 'штакельберг', 'картел', 'монопсон', 'профсоюз', 'лоренц', 'джини',
-          'дискримин', 'двухчаст', 'загрязн', 'страхов', 'импорт', 'экспорт', 'облигац', 'ипотек', 'аннуит', 'вклад')
+          'дискримин', 'двухчаст', 'загрязн', 'общественн', 'страхов', 'импорт', 'экспорт', 'облигац', 'ипотек', 'аннуит', 'вклад')
 _GAMES = re.compile(r'теори\w* игр', re.I)
 
 NUMBERS = {'одну': 1, 'одна': 1, 'пару': 2, 'две': 2, 'два': 2, 'три': 3, 'четыре': 4,
@@ -376,7 +376,7 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
             notes.append(relax_note(req))
             return [], req, notes
     # Равные по баллам в подборке по теме перемешиваем: иначе каждый раз выигрывали задачи с малыми номерами.
-    mixed = bool(req.get('broad') and not terms)
+    mixed = bool(req.get('broad'))
     pool = sorted(scored, key=lambda s: (s['solved'], -s['score'], random.random() if mixed else s['p'].pk))
     if (req['grade'] or req['stage'] or req['olympiad']) and not source_hit:
         notes.append('Отметки класса или этапа у этих задач нет, подобрал по теме.')

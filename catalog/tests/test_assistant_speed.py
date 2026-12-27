@@ -43,40 +43,43 @@ class _Staff(_Agent):
         self.user.save()
 
 
-class OpeningTests(_Agent):
-    """Начало ответа видно, пока сервер считает: служебный круг стоит около 5 секунд (разбор 150 ответов 27.12.2026)."""
+class HoldTests(_Agent):
+    """Слова перед вызовом инструмента ученик не видит вовсе: раньше итог или приговор мелькал на экране и пропадал."""
 
-    TASK = 'Реши полностью: монополист, P = 100 - Q, MC = 20.'
-    START = 'Это монополия: фирма выбирает выпуск, при котором $MR = MC$. Из спроса $P = 100 - Q$ находим $MR = 100 - 2Q$.'
+    LAST = 'Выпуск равен 40, цена 60.'
+    SUM = {'given': ['100 - 2Q = 20'], 'find': 'solve'}
 
-    def play(self, text, start, last='Выпуск равен 40, цена 60.', tool=None):
-        events = self.ask(text, [start, tool or call('calculate', given=['100 - 2Q = 20'], find='solve')], [last])
-        return events, self.done(events)['reply']
+    def on_screen(self, text, *rounds):
+        events = self.ask(text, *rounds)
+        self.done(events)
+        return ''.join(d['text'] for n, d in events if n == 'delta'), [n for n, _ in events]
 
-    def test_opening_stays_and_the_answer_continues(self):
-        events, reply = self.play(self.TASK, self.START)
-        self.assertEqual(reply, self.START + '\n\nВыпуск равен 40, цена 60.')
-        self.assertNotIn('retract', [n for n, _ in events])
-        self.assertEqual(self.rounds[-1][0][-1]['content'], prompts.AGENT_OPENED)
+    def test_nothing_is_shown_before_the_first_sum(self):
+        for text, said in (('Реши: монополист, P = 100 - Q, MC = 20.', 'Тогда $Q = 40$. ' * 30),
+                           ('Я решил так: MR = 100 - Q, Q = 80. Норм?', 'Формула неверна. ' * 30),
+                           ('когда финал высшей пробы по экономике?', 'Финал пройдёт 7 марта. ' * 30)):
+            shown, names = self.on_screen(text, [said, call('calculate', **self.SUM)], [self.LAST])
+            self.assertEqual(shown, self.LAST, text)
+            self.assertNotIn('retract', names)
 
-    def test_promise_at_the_end_is_cut(self):
-        events, reply = self.play(self.TASK, self.START + ' Сейчас посчитаю.')
-        self.assertEqual(reply, self.START + '\n\nВыпуск равен 40, цена 60.')
-        self.assertIn(('retract', {'text': self.START}), events)
+    def test_short_words_before_a_call_are_not_shown_later_either(self):
+        shown, _ = self.on_screen('Объясни эластичность и дай пример', [call('calculate', **self.SUM)],
+                             ['Ещё раз проверю.', call('calculate', expression='2+2')], [self.LAST])
+        self.assertEqual(shown, self.LAST)
 
-    def test_what_is_not_an_opening(self):
-        for start in ('Сейчас посчитаю.', self.START + ' Ответ: выпуск равен 40.', self.START + ' Тогда $Q = 40$.', self.START + ' Прибыль равна 1600.'):
-            self.assertEqual(self.play(self.TASK, start)[1], 'Выпуск равен 40, цена 60.', start)
-            self.assertNotEqual(self.rounds[-1][0][-1]['content'], prompts.AGENT_OPENED)
+    def test_theory_goes_out_without_waiting_for_the_end(self):
+        said = ['Эластичность показывает, как спрос отвечает на цену. '] * 12
+        events = self.ask('что такое эластичность?', said)
+        self.assertEqual(self.done(events)['reply'].count('Эластичность'), 12)
+        first = next(i for i, (n, _) in enumerate(events) if n == 'delta')
+        self.assertLess(sum(n == 'delta' for n, _ in events[first:first + 5]), 12)
+        self.assertGreater(sum(n == 'delta' for n, _ in events), 5)
 
-    def test_check_gives_no_verdict_before_the_sums(self):
-        work = 'Проверь: P = 100 - Q, MC = 20. MR = 100 - Q, Q = 80.'
-        said = 'Сверяю две вещи: формулу предельной выручки из твоего спроса и то, при каком выпуске она равна предельным издержкам.'
-        self.assertTrue(self.play(work, said, 'Ошибка в MR.')[1].startswith(said))
-        self.assertEqual(self.play(work, said + ' Формула неверна.', 'Ошибка в MR.')[1], 'Ошибка в MR.')
-
-    def test_hint_has_no_opening(self):
-        self.assertNotIn('монополия', self.play('Дай намёк: монополист, P = 100 - Q, MC = 20.', self.START, 'Начни с выручки.')[1])
+    def test_long_text_before_a_late_call_is_taken_back(self):
+        long = 'Эластичность показывает, как спрос отвечает на цену. ' * 12
+        events = self.ask('что такое эластичность?', [long, call('calculate', expression='2+2')], ['Готово.'])
+        self.assertEqual(self.done(events)['reply'], 'Готово.')
+        self.assertIn('retract', [n for n, _ in events])
 
 
 class TasksAheadTests(_Agent):
@@ -365,7 +368,7 @@ class FreshCardTests(_Agent):
     """Карточку сверили со страницей на днях: отвечаем по ней со сноской, круг в интернет не нужен."""
 
     CARD = {'id': 'L1', 'title': 'Финал Высшей пробы по экономике', 'claim': 'Экономика 7 февраля 2027 в 10:00.', 'status': 'проверено',
-            'url': 'https://olymp.hse.ru/mmo/timetable2', 'tags': 'когда финал высшая проба вышка экономика', 'season': '2026/27',
+            'url': 'https://olymp.hse.ru/mmo/timetable2', 'tags': 'когда финал высшая проба вышка экономика', 'season': current_academic_year(),
             'mode': 'refresh_before_claim'}
     ASK = 'когда финал высшей пробы по экономике?'
 
@@ -385,13 +388,16 @@ class FreshCardTests(_Agent):
                          [(self.CARD['url'], 'сверено со страницей', datetime.date.today().isoformat())])
 
     def test_other_cards_still_need_the_page(self):
-        for changes in ({'days': 8}, {'days': -1}, {'status': 'предварительно'}, {'status': 'проверено, срок спорный'}, {'mode': 'historical'}, {'url': ''}):
+        for changes in ({'season': '2025/26'}, {'season': None}, {'days': 8}, {'days': -1}, {'status': 'предварительно'}, {'status': 'проверено, срок спорный'}, {'mode': 'historical'}, {'url': ''}):
             card = self.card(reply='Не уверен.', **changes)[1]
             self.assertNotIn('source', card, changes)
             self.assertNotIn('fresh', card, changes)
 
     def test_moving_question_goes_to_the_page(self):
-        for text in ('финал высшей пробы по экономике не перенесли?', 'посмотри в интернете, когда финал высшей пробы по экономике'):
+        for text in ('финал высшей пробы по экономике не перенесли?', 'финал высшей пробы по экономике отменили?',
+                     'финал высшей пробы по экономике сдвинули?', 'есть новая дата финала высшей пробы по экономике?',
+                     'когда был финал высшей пробы по экономике в прошлом году?', 'когда финал высшей пробы по экономике в 2027/28?',
+                     'посмотри в интернете, когда финал высшей пробы по экономике'):
             self.assertNotIn('source', self.card(text, 'Не уверен.')[1], text)
 
 

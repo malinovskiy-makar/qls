@@ -177,12 +177,27 @@ LORE_FRESH_DAYS = 7
 
 def lore_fresh(card, today):
     """Карточку недавно сверили со страницей, и она о нынешнем сезоне: страницу второй раз не открываем."""
+    from olympiads.models import current_academic_year
+
     try:
         age = (today - date.fromisoformat(str(card.get('checked')))).days
     except ValueError:
         return False
     return (card.get('status') == 'проверено' and card.get('mode') == 'refresh_before_claim' and bool(card.get('url'))
+            and card.get('season') == current_academic_year(today)
             and 0 <= age <= LORE_FRESH_DAYS)
+
+
+def other_year(text):
+    """В вопросе назван не нынешний учебный год: «в прошлом году», «в 2027/28», «25/26»."""
+    from olympiads.models import current_academic_year
+
+    now = current_academic_year()
+    pairs = re.findall(r'\b(?:20)?(\d\d)\s*[/–-]\s*(?:20)?(\d\d)\b', text)
+    pairs = {'%s/%s' % p for p in pairs if int(p[1]) == int(p[0]) + 1 and int(p[0]) > 15}
+    years = set(re.findall(r'\b20(\d\d)\b(?!\s*[/–-]\s*\d)', text))
+    return bool(pairs - {now[2:]} or years - {now[2:4], now[5:]}
+                or re.search(r'(?:прошл|позапрошл|следующ|предыдущ)\w* (?:учебн\w* )?(?:год|сезон|раз)|через год|прошлогодн', text, re.I))
 
 
 def _lore_trust(card):
