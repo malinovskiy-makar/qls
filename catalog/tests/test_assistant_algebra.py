@@ -320,6 +320,9 @@ class ToolTests(_Agent):
             self.assertLess(len(out['reply']), 700)
         out = self.done(self.ask('дай намёк', [first], **card))
         self.assertEqual(out['reply'], first)
+        # Условие в самом вопросе, карточки нет: тоже один шаг
+        out = self.done(self.ask('P = 100 - Q, MC = 20, монополия. С чего начать?', [first + '\n\nЗатем приравняй MR к MC.']))
+        self.assertNotIn('приравняй', out['reply'])
         plan = '1. ' + first + '\n2. Приравняй MR и MC.'
         self.assertNotIn('Приравняй', self.done(self.ask('не понял, дай ещё намёк', [plan]))['reply'])
         for text in ('объясни, как это решать', 'реши полностью'):

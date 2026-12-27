@@ -963,7 +963,7 @@ class Toolbox:
     def one_step(self):
         """Намёк к задаче: ответ на один шаг. «С чего начать подготовку» и намёк без условия сюда не относятся."""
         return self.hint and not self._only_olympiad() and (
-            self.problem is not None or len(self.text) > 200 or re.search(r'\bещ[её]\b', self.text, re.I) is not None)
+            self.problem is not None or len(self.text) > 200 or '=' in self.text or re.search(r'\bещ[её]\b', self.text, re.I) is not None)
 
     def lore_ahead(self):
         """Вопрос об олимпиаде: две лучшие карточки справочника и слова сленга сразу кладём перед моделью, круг на
