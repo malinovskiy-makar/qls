@@ -304,6 +304,11 @@ class ToolTests(_Agent):
         self.assertEqual(self.state()['server_checked'], ['сервер проверил: неверно: 120/4 = 30, а не 40'])
         self.ask('что такое MR?', ['Предельная выручка.'])
         self.assertNotIn('server_checked', self.state())
+        self.ask('Спрос Q = 60 - 2P, MC = 10. Мой ход: MR = 60 - 4Q. Проверь.', ['MR берут от P(Q).'])
+        self.assertEqual(self.state()['server_checked'],
+                         ['сервер проверил: формула «MR = 60 - 4Q» спорит с определением: MR = -Q + 30'])
+        for text in ('P = 100 - Q, MR = 100 - 2Q, TC = Q^2, MC = 2Q', 'P = 100 - Q, введён налог 5, MR = 95 - 2Q', 'MC1 = 2Q, MC2 = 3Q'):
+            self.assertEqual(tools.Toolbox.formulas_ahead(text), [], text)
 
     def test_hint_is_one_step_not_the_plan(self):
         # Бесплатный прогон 27.12.2026: на «дай намёк» приходил план по всем пунктам
@@ -374,8 +379,10 @@ class StandardTests(_Agent):
         task = 'монополист, P = 120 - Q, MC = 20'
         self.ask('Реши полностью: ' + task, ['Выпуск 50.'])
         self.assertEqual(self.state()['server_solution']['answer']['оптимум'], [{'Q': '50', 'P': '70'}])
+        self.assertIn('пример с числами', self.state()['read_condition'], 'к полному разбору просим сверить чтение условия')
         out = self.done(self.ask('Дай намёк, не ответ: ' + task, ['Сравни MR и MC. Тогда выпуск 50. Дальше сам.'], ['Приравняй MR к 20.']))
         self.assertNotIn('server_solution', self.state())
+        self.assertNotIn('read_condition', self.state())
         self.assertNotIn('50', out['reply'], 'модель посчитала в уме: число закрыто и без вызова calculate')
         self.ask('объясни, что такое монополист, P = 120 - Q, MC = 20', ['Один продавец.'])
         self.assertNotIn('server_solution', self.state())

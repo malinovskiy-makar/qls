@@ -954,6 +954,22 @@ class Toolbox:
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
 
+    @staticmethod
+    def formulas_ahead(text):
+        """Формулы MR, MC, TR, TC, AC из слов ученика против остальных его же строк: «Q = 60 - 2P, MR = 60 - 4Q»."""
+        gate = guard.Gate()
+        gate.learn(text)                # налог, второй период, две фирмы: формулы меняются законно, молчим
+        out = []
+        try:
+            with algebra.budget(0.5):
+                for i, row in enumerate(gate.rows):
+                    wrong = algebra.misfit(row, gate.rows[:i] + gate.rows[i + 1:])
+                    if wrong:
+                        out.append('сервер проверил: формула «%s» спорит с определением: %s' % wrong)
+        except calc.CalcError:
+            return out[:2]
+        return out[:2]
+
     def standard_ahead(self):
         """Типовую задачу из слов ученика решает сервер. Просили разбор: ответ уходит модели для сверки. Просили намёк или
         проверку без решения: модели его не даём, а ворота закрывают эти числа."""
