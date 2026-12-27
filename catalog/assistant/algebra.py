@@ -10,9 +10,12 @@
 
 Границы: до 12 равенств, до 300 слагаемых, степень до 12, числа до 1e30, поиск на отрезке 2 000 точек.
 """
+import contextlib
+import contextvars
 import itertools
 import math
 import re
+import time
 from fractions import Fraction
 
 from .calc import REAL_FUNCS, WORD, CalcError, _norm, _Parser, _sqrt, _tokens, fmt
@@ -35,7 +38,7 @@ _SLOPE_LONG = re.compile(r'\bd\s*(\((?:[^()]|\([^()]*\))*\))\s*/\s*d\s?([A-Za-z]
 
 
 #: «TC(Q)» и «P(5)»: функция от буквы или числа, а не умножение.
-_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,12}\d?|[A-Za-z]_[A-Za-z\d])\(\s*([A-Za-z]\d?|-?\d+(?:[.,]\d+)?(?:\s*[-+]\s*\d+)*)\s*\)')
+_APPLIED = re.compile(r'(?<![A-Za-z\d_])([A-Za-z]{1,12}\d?|[A-Za-z]_[A-Za-z\d])\(\s*([A-Za-z](?:_[A-Za-z\d]{1,8}|\d)?|-?\d+(?:[.,]\d+)?(?:\s*[-+]\s*\d+)*)\s*\)')
 
 
 def _value_of_function(m):
@@ -61,6 +64,17 @@ def _named(text):
     return re.sub(r'(?<![А-Яа-яЁё])[АВСЕКМНОРТХаеорсху](?![А-Яа-яЁё])', lambda m: m.group(0).translate(_TWINS), text)
 
 
+#: «23\\frac{1}{3}»: в школьной записи это 23 и одна треть, в формуле может быть и произведением. Не гадаем.
+_MIXED = re.compile(r'\d\s*\\[dt]?frac\s*\{\s*\d+\s*\}\s*\{\s*\d+\s*\}')
+
+
+def _digits(text):
+    """Числа как их набирают в решениях: 1{,}05 и 980 000."""
+    text = text.replace('{,}', ',').replace('\u00a0', ' ').replace('\u202f', ' ')
+    text = re.sub(r'(?<=\d)(?:\\[,; ]|\{\s\}|~)(?=\d{3}(?!\d))', ' ', text)
+    return re.sub(r'(?<![\d.,_^])\d{1,3}(?: \d{3})+(?!\d)', lambda m: m.group(0).replace(' ', ''), text)
+
+
 # ─── Разбор ──────────────────────────────────────────────────────────────
 
 def parse(text):
@@ -69,9 +83,12 @@ def parse(text):
         raise CalcError('Слишком длинная запись: раздели её на части.')
     # Производную модель пишет по-разному: d(TR)/dQ, dTC/dQ. Обе записи это diff(…; Q).
     text = _SLOPE_LONG.sub(r'diff(\1; \2)', _SLOPE.sub(r'diff(\1; \2)', text))
+    text = re.sub(r'\bπ\b|\\pi\b', 'pi', _digits(text))
+    if _MIXED.search(text):
+        raise CalcError('2\\frac{1}{3} это смешанное число или произведение? Напиши 2+1/3 или 2*(1/3).')
     text = _APPLIED.sub(_value_of_function, _named(text))
     # «min(20, P)»: запятая с пробелом разделяет, «2,5» остаётся десятичной дробью.
-    text = re.sub(r',(?=\s)', ';', re.sub(r'\bπ\b|\\pi\b', 'pi', text))
+    text = re.sub(r',(?=\s)', ';', text)
     return _split(_Parser(_tokens(_norm(text), funcs=True, limit=MAX_TEXT)).parse())
 
 
@@ -143,7 +160,24 @@ def _add(a, b, sign=1):
     return _clean(out)
 
 
+#: Когда пора бросить счёт (время по часам процесса): редкие системы с корнями и буквами считались бы секундами.
+_UNTIL = contextvars.ContextVar('algebra_until', default=None)
+
+
+@contextlib.contextmanager
+def budget(seconds):
+    """Внутри блока точный счёт длится не дольше `seconds`: дальше CalcError, как у непонятной записи."""
+    token = _UNTIL.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _UNTIL.reset(token)
+
+
 def _mul(a, b):
+    until = _UNTIL.get()
+    if until is not None and time.monotonic() > until:
+        raise CalcError('Счёт слишком долгий: раздели задачу на части.')
     if len(a) * len(b) > MAX_TERMS * 20:
         raise CalcError('Слишком много слагаемых.')
     out = {}
@@ -856,6 +890,7 @@ def same(left, right):
 # ─── Выкладки ученика по строкам ─────────────────────────────────────────
 
 MAX_STEPS = 25
+STEPS_SECONDS = 1.5
 
 
 def _standard(rows):
@@ -898,7 +933,7 @@ def split_lines(lines):
     """Строки ученика → равенства по одному: «90 - 3P = 20 ⇒ P = 70/3, Q = 20» это три равенства."""
     out = []
     for line in lines:
-        for part in _ARROW.split(str(line)):
+        for part in _ARROW.split(_digits(str(line))):
             for row in re.split(r'[,;.]\s+(?=[^,;=]{1,30}=)', part.replace('\\ ', ' ')):
                 row = re.sub(r'^\(?\d{1,2}[):.]\s+(?=\D)', '', row.strip(' .,;$'))      # «2) Q = 20»
                 if '=' in row or _ABOUT.search(row):
@@ -962,19 +997,24 @@ def steps(lines, given=()):
     """Строки ученика по порядку до первой ошибки.
 
     → {'lines': [{'line', 'verdict', 'must'?}], 'first_error': номер с единицы или None}.
+    «неверно» это ошибка в самой строке, «не сходится» спорит с прежними строками.
     Верна строка, которая следует из условия и прежних строк. Новое равенство (условие максимума,
     обозначение) принимаем и помечаем: из данных оно не следует, смысл проверяет помощник.
     """
-    known = [str(x) for x in given if str(x).strip()]
+    with budget(STEPS_SECONDS):
+        return _steps(split_lines(lines), [str(x) for x in given if str(x).strip()])
+
+
+def _steps(lines, known):
     out = []
-    for n, line in enumerate(split_lines(lines), 1):
+    for n, line in enumerate(lines, 1):
         row = {'line': line}
         out.append(row)
         try:
             row.update(_step(line, known))
         except (CalcError, ZeroDivisionError, OverflowError, RecursionError):
             row['verdict'] = 'не разобрал'
-        if row['verdict'] == 'неверно':
+        if row['verdict'] in ('неверно', 'не сходится'):
             return {'lines': out, 'first_error': n}
         if row['verdict'] == 'переписано':
             # Та же буква с другой формулой: налог сдвинул предложение либо ошибка в раскрытии скобок. Дальше идём с новой.
@@ -1041,12 +1081,11 @@ def _step(line, known):
     if state == 'new':
         if solve(known + [_head(line)])['solutions']:
             return {'verdict': 'верно', 'keep': True} if fact else dict({'verdict': 'новое'}, **_rule(sides, known))
-        return {'verdict': 'неверно', 'must': 'противоречит прежним строкам и условию'}
+        return {'verdict': 'не сходится', 'must': 'противоречит прежним строкам и условию'}
     before = [x for x in known if name and x.split('=')[0].strip() == line.split('=')[0].strip()]
     if before and _vars(exact(sides[1])[0]) | _vars(exact(sides[1])[1]):
         return {'verdict': 'переписано', 'was': before[-1]}
-    out = {'verdict': 'неверно'}
     values = sorted({show(s[name]) for s in solutions if name in s})
-    if values:
-        out['must'] = '%s = %s' % (name, ' или '.join(values))
-    return out
+    if values:       # у той же буквы было другое число: ошибка счёта либо уже другой случай, фирма, период
+        return {'verdict': 'не сходится', 'must': '%s = %s' % (name, ' или '.join(values))}
+    return {'verdict': 'неверно'}

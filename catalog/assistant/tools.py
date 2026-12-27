@@ -640,7 +640,8 @@ class Toolbox:
 
     @staticmethod
     def _steps_said(got):
-        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], '. Должно быть: ' + x['must'] if x.get('must')
+        out = {'lines': ['%d) %s: %s%s' % (n, x['line'], x['verdict'], ('. Должно быть: ' if x['verdict'] == 'неверно' else
+                                                                       '. Из прежних строк: ') + x['must'] if x.get('must')
                                            else ', ' + x['rule'] if x.get('rule') else ', раньше было ' + x['was'] if x.get('was') else '')
                          for n, x in enumerate(got['lines'], 1)], 'first_error': got['first_error']}
         if any(x['verdict'] == 'новое' for x in got['lines']):
@@ -653,8 +654,10 @@ class Toolbox:
         if any(x['verdict'] == 'не разобрал' for x in got['lines']):
             out['unread_means'] = 'Сервер не понял запись, это не ошибка ученика: проверь сам.'
         if got['first_error']:
-            out['note'] = ('Дальше первой ошибки не проверено. Строка сверялась с условием и прежними строками: если это уже '
-                           'другой пункт или случай, проверь её отдельным вызовом.')
+            out['note'] = 'Дальше этой строки не проверено.'
+            if got['lines'][-1]['verdict'] == 'не сходится':
+                out['note'] += (' Ошибка это или уже другой случай, пункт, фирма, период с той же буквой? Реши по словам ученика: '
+                                'ошибку назови, другой случай проверь отдельным вызовом, замечания из него не делай.')
         return out
 
     def steps_ahead(self):

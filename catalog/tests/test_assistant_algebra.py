@@ -1,6 +1,7 @@
 """Точная алгебра помощника и проверка его собственного счёта перед показом (27.12.2026)."""
 import json
 import tempfile
+import time
 from fractions import Fraction
 from pathlib import Path
 
@@ -125,13 +126,23 @@ class StepsTests(SimpleTestCase):
         got = algebra.steps(lines, given)
         return [x['verdict'] for x in got['lines']], got['first_error'], got['lines'][-1].get('must')
 
+    def test_school_notation_from_the_bank(self):
+        # Живые записи решений банка (замер 27.12.2026 на 9 362 решениях): сервер называл их ошибкой
+        for line in (r'500 \cdot 1{,}05^3 = 578{,}81', r'15/1{,}1 + 15/1{,}21 = 26{,}03', '1{,}25^8 = 5{,}9605',
+                     '980 000 / 980 = 1000', r'125\,000 + 61\,000 = 186\,000'):
+            self.assertEqual(self.verdicts([line])[0], ['верно'], line)
+        self.assertEqual(self.verdicts(['980 000 / 980 = 100'])[0], ['неверно'])
+        self.assertEqual(self.verdicts([r'70/3 = 23\frac{1}{3}'])[0], ['не разобрал'])
+        self.assertEqual(algebra.show(algebra.exact(algebra.parse(r'\frac{1{,}5}{3}'))), '0,5')
+        self.assertNotIn('не сходится', self.verdicts(['p_f = 60', 'π(q_f) = p_f*q_f - q_f^2/2', 'q_f = p_f'])[0])
+
     def test_right_monopoly(self):
         got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 40', 'P = 60'], 'P = 100 - Q', 'MC = 20')
         self.assertEqual(got, (['верно', 'новое', 'верно', 'верно'], None, None))
 
     def test_first_error_stops(self):
         got = self.verdicts(['MR = 100 - 2Q', '100 - 2Q = 20', 'Q = 45', 'P = 55'], 'P = 100 - Q', 'MC = 20')
-        self.assertEqual(got, (['верно', 'новое', 'неверно'], 3, 'Q = 40'))
+        self.assertEqual(got, (['верно', 'новое', 'не сходится'], 3, 'Q = 40'))
 
     def test_wrong_marginal_revenue_and_cost(self):
         self.assertEqual(self.verdicts(['MR = 100 - Q'], 'Q = 100 - P', 'MC = 20')[1], 1)
@@ -150,7 +161,7 @@ class StepsTests(SimpleTestCase):
 
     def test_equilibrium(self):
         given = ('Qd = 100 - P', 'Qs = P - 20')
-        self.assertEqual(self.verdicts(['Qd = Qs', 'P = 50'], *given), (['новое', 'неверно'], 2, 'P = 60'))
+        self.assertEqual(self.verdicts(['Qd = Qs', 'P = 50'], *given), (['новое', 'не сходится'], 2, 'P = 60'))
         self.assertEqual(self.verdicts(['100 - P = P - 20', 'P = 60', 'Qs = 40'], *given)[1], None)
 
     def test_rounding_and_strange_lines_are_not_errors(self):
@@ -189,7 +200,7 @@ class ToolTests(_Agent):
     def test_steps_tool(self):
         out = self.count(lines=['100 - P = P - 20', 'P = 50'], given=['Qd = 100 - P', 'Qs = P - 20'])
         self.assertEqual(out['first_error'], 2)
-        self.assertEqual(out['lines'][1], '2) P = 50: неверно. Должно быть: P = 60')
+        self.assertEqual(out['lines'][1], '2) P = 50: не сходится. Из прежних строк: P = 60')
 
     def test_names_instead_of_expression(self):
         out = self.count(find='solve', expression='Q, P', given=['Q = 100 - P', 'Q = P - 20'])
@@ -263,6 +274,15 @@ class DefinitionTests(_Agent):
                                  ['Предельные издержки растут. Издержки: $TC = 2Q \\cdot Q$. Дальше прибыль.'], ['Издержки: $TC = Q^2$.']))
         self.assertNotIn('2Q \\cdot Q', out['reply'])
         self.assertIn('площадь под MC', self.rounds[1][0][-1]['content'])
+
+    def test_long_count_is_dropped_not_waited(self):
+        began = time.monotonic()
+        with algebra.budget(0.0):
+            time.sleep(0.01)
+            with self.assertRaises(calc.CalcError):
+                algebra.exact(algebra.parse('(P + 1)*(Q + 2)'))
+        self.assertLess(time.monotonic() - began, 1)
+        self.assertTrue(algebra.exact(algebra.parse('(P + 1)*(Q + 2)')))
 
     def test_misfit_is_careful(self):
         rows = ['P = 100 - Q', 'TC = Q^2 + 10']
