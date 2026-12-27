@@ -626,7 +626,19 @@ def solve(rows, find=()):
     return {'solutions': good, 'free': free}
 
 
-def roots(rows):
+def at(text, sol):
+    """Выражение в найденном решении системы."""
+    node = parse(text)
+    if any(isinstance(sol.get(n), float) for n in names(node)):
+        return fmt(_tidy(number(node, {n: float(x) for n, x in sol.items() if not isinstance(x, tuple)})))
+    node = replace(node, {n: tree(x) if isinstance(x, tuple) else ('num', Fraction(x)) for n, x in sol.items()})
+    try:
+        return show(exact(node))
+    except NotExact:
+        return fmt(number(node, {}))
+
+
+def roots(rows, goals=()):
     """Положительные корни уравнения с корнем, логарифмом или min: одно неизвестное после подстановки определений.
     → [{имя: значение, …}], пусто, если неизвестных больше одного."""
     defs, rest = definitions(rows)
@@ -654,7 +666,7 @@ def roots(rows):
                 abs(float(x) - float(o[0])) < 1e-6 * max(1.0, abs(float(x))) for o in out):
             continue
         row = {var: fmt(x)}
-        for name, node in defs.items():
+        for name, node in list(defs.items()) + [(g, parse(g)) for g in goals]:
             try:
                 row[name] = fmt(_tidy(number(unfold(node, defs), {var: float(x)}), 1000, 1e-8))
             except CalcError:

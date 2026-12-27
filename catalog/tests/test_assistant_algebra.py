@@ -402,6 +402,13 @@ class EntryTests(_Agent):
         self.assertEqual(self.count(find='solve', given=['Q* = 30', 'P* = 100 - Q*'], expression='TR = P* * Q*')['solutions'][0]['TR'], '2100')
         self.assertEqual(self.count(find='value', given=['Q = 3'], expression='Q**2')['value'], '9')
 
+    def test_quantity_next_to_a_system(self):
+        got = self.count(find='solve', given=['U + 10 = 0.4*(E + 10)', 'U + 20 = 0.5*(E + 20)'], unknowns=['E', 'U'], expression='U/E')
+        self.assertEqual(got['solutions'], [{'Ans': '0,25', 'E': '40', 'U': '10'}])
+        self.assertEqual(self.count(find='solve', expression='100 - 2Q')['solutions'], [{'Q': '50'}])
+        self.assertEqual(self.count(find='solve', given=['P = 5'], expression='2P; P/2')['solutions'], [{'2P': '10', 'P/2': '2,5', 'P': '5'}])
+        self.assertEqual(self.count(find='solve', given=['x + y = a', 'x - y = 0'], unknowns=['x', 'y'], expression='x*y')['solutions'][0]['Ans'], '0,25*a^2')
+
     def test_maximum_with_the_goal_in_given(self):
         got = self.count(find='max', variable='L', given=['Q = 10*sqrt(L)', 'TR = 4*Q', 'TC = 5L', 'profit = TR - TC'], to='100')
         self.assertEqual((got['at'], got['value']), ({'L': '16'}, '80'))
@@ -416,6 +423,7 @@ class EntryTests(_Agent):
     def test_equation_with_a_root(self):
         got = self.count(find='solve', given=['Q = 10*sqrt(L)', 'profit = 4*Q - 5*L', 'd(profit)/dL = 0'])
         self.assertEqual((got['solutions'][0]['L'], got['solutions'][0]['profit']), ('16', '80'))
+        self.assertEqual(self.count(find='solve', given=['20/sqrt(L) = 5'], expression='5*L')['solutions'][0]['5*L'], '80')
         with self.assertRaises(tools.Denied):
             self.count(find='solve', given=['sqrt(x) + sqrt(y) = 5'])
 

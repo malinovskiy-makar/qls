@@ -582,7 +582,7 @@ class Toolbox:
         defs, rest = algebra.definitions(given)
         if rest:
             # Условия связаны системой: сначала решаем её, потом подставляем.
-            return self._count_solve('Ans = ' + text, given, dict(a, unknowns=[]))
+            return self._count_solve(text, given, dict(a, unknowns=[]))
         several = entry.pieces(text)
         if len(several) > 1:
             return {'values': {x: self._count_value(x, given, a)['value'] for x in several[:8]},
@@ -614,18 +614,24 @@ class Toolbox:
         if given and re.fullmatch(r'[A-Za-z]\w*(?:\s*[,;]\s*[A-Za-z]\w*)*', text):
             # Вместо уравнения названы искомые: «Q, P, profit».
             a, text = dict(a, unknowns=a.get('unknowns') or re.findall(r'\w+', text)), ''
+        goals = []
+        if given and '=' not in text:
+            # Уравнения в given, а «U/E» это то, что найти; «U/E = 0» давало ложное «решений нет».
+            goals, text = entry.pieces(text), ''
         rows = given + [x for x in text.split(';') if x.strip()]
         rows = [x if '=' in x else x + ' = 0' for x in rows]
         try:
             got = algebra.solve(rows, a.get('unknowns') or ())
         except algebra.NotExact:
-            near = algebra.roots(rows)
+            near = algebra.roots(rows, goals)
             if near:
                 return {'solutions': near, 'note': 'Найдено числом среди положительных значений, а не выведено.'}
             raise Denied('В уравнении корень, ln, min или дробная степень: возведи в степень сам или ищи max и min на отрезке.')
         if not got['solutions']:
             return {'solutions': [], 'meaning': 'решений нет: условия противоречат друг другу'}
         out = {'solutions': [{name: algebra.show(r) for name, r in sorted(sol.items())} for sol in got['solutions']]}
+        for shown, sol in zip(out['solutions'], got['solutions']):
+            shown.update({'Ans' if len(goals) == 1 else x: algebra.at(x, sol) for x in goals})
         if got['free']:
             out['through'] = got['free']
         elif len(rows) == 1 and '=' in rows[0] and not any(got['solutions']):
