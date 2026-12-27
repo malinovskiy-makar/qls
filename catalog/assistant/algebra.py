@@ -782,6 +782,8 @@ def _edge(value, defs):
     """Край отрезка: число или None."""
     if value in (None, ''):
         return None
+    if isinstance(value, (int, float, Fraction)) and not isinstance(value, bool):
+        return Fraction(value)
     got = value_of(exact(unfold(parse(value), defs)))
     if got is None:
         raise CalcError('Край отрезка нужен числом.')

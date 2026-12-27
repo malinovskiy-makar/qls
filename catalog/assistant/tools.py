@@ -6,13 +6,14 @@
 которых не было в результатах, на экран не попадёт.
 """
 import json
+import math
 import re
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError as FutureTimeout, as_completed, wait
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, policy, quota, site, standard, web
+from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, limits, policy, quota, site, standard, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -106,8 +107,8 @@ SPECS = {s['function']['name']: s for s in (
         'lines': _l('Для steps: только написанные учеником строки по порядку, каждая с «=», своих не добавляй. Один пункт и один случай за вызов; данные задачи клади в given'),
         'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для same: (a-c)^2/4 = (c-a)^2/4. '
                          'Умеет + - * / ^ √ ln exp min(x; y) max(x; y)'),
-        'given': _l('Условия равенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC»'),
-        'variable': _s('По какой букве ищем max, min или площадь: Q'),
+        'given': _l('Условия равенствами и неравенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC», «Q <= 12»'),
+        'variable': _s('По какой букве ищем max, min или площадь: Q. Перебор целых наборов: a, b, c и whole=true, сам не перебирай. Число заводов и выпуск: n, Q'),
         'unknowns': _l('Для solve с буквами: что выразить, например Q и P'),
         'from': _s('Нижний край, по умолчанию 0'), 'to': _s('Верхний край: число'),
         'whole': {'type': 'boolean', 'description': 'Только целые значения'}}),
@@ -260,6 +261,10 @@ _ECONOMY = re.compile(r'\bцен[аыуеой]|спрос|предложени|�
 _MEANS = re.compile(r'что (?:такое|за|значит|означает)|расшифр|как понять слов', re.I)
 #: Рядом с такими словами это уже задача, а не вопрос об олимпиаде.
 _COUNTS = re.compile(r'=|\b(?:найд|посчита|вычисл|докаж|максимиз|постро)\w*|\b(?:MC|MR|TC|TR|AC)\b|\d\D+\d\D+\d')
+
+
+#: Буквы, которыми пишут число заводов или фирм: они целые, даже если выпуск любой.
+_COUNT = {'n', 'N', 'k', 'm'}
 
 
 class Toolbox:
@@ -567,7 +572,8 @@ class Toolbox:
         if not text and not given and not lines:
             raise Denied('Напиши, что посчитать, в expression или given.')
         try:
-            out = getattr(self, '_count_' + find)(text, given, a)
+            given, bounds = limits.split(given)
+            out = getattr(self, '_count_' + find)(text, given, dict(a, bounds=bounds))
             if self.hint or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
                 # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
                 self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given + lines))
@@ -629,6 +635,9 @@ class Toolbox:
             raise Denied('В уравнении корень, ln, min или дробная степень: возведи в степень сам или ищи max и min на отрезке.')
         if not got['solutions']:
             return {'solutions': [], 'meaning': 'решений нет: условия противоречат друг другу'}
+        got['solutions'] = [sol for sol in got['solutions'] if limits.allowed(sol, a.get('bounds') or ())]
+        if not got['solutions']:
+            return {'solutions': [], 'meaning': 'уравнения решаются, но ни одно решение не проходит неравенства из given'}
         out = {'solutions': [{name: algebra.show(r) for name, r in sorted(sol.items())} for sol in got['solutions']]}
         for shown, sol in zip(out['solutions'], got['solutions']):
             shown.update({'Ans' if len(goals) == 1 else x: algebra.at(x, sol) for x in goals})
@@ -641,13 +650,29 @@ class Toolbox:
         return out
 
     def _count_max(self, text, given, a, least=False):
-        var = str(a.get('variable') or 'Q').strip()
+        names = re.findall(r'[A-Za-z]\w*', str(a.get('variable') or 'Q'))
         defs, rest = algebra.definitions(given)
-        if rest:
-            defs = algebra.along(defs, rest, var)
         if not text:
             raise Denied('Что максимизировать? Напиши в expression, например P*Q-TC.')
-        got = algebra.extremum(text, var, defs, a.get('from'), a.get('to'), a.get('whole') is True, least)
+        low, high = (algebra._edge(a.get(k), defs) for k in ('from', 'to'))
+        bounds, integer = a.get('bounds') or [], a.get('whole') is True
+        if len(names) == 2 and not integer and not bounds and not rest and len(set(names) & _COUNT) == 1:
+            var, count = sorted(names, key=_COUNT.__contains__)
+            return limits.mixed(text, count, var, defs, low, high, least)
+        if len(names) > 1 and not integer:
+            raise Denied('Несколько букв перебираю только в целых (whole=true). Иначе вырази одну через другую.')
+        var = names[0] if names else 'Q'
+        if len(names) == 1 and bounds:
+            low, high, hard = limits.edges(var, bounds, defs, low, high)
+            if hard and not integer:
+                raise Denied('Это ограничение не прямая: найди его край через solve и дай в from или to.')
+            bounds = hard
+        if len(names) > 1 or bounds:
+            return limits.whole(algebra.parse(text), names, defs, rest, bounds, math.ceil(low or 0),
+                                None if high is None else math.floor(high), least)
+        if rest:
+            defs = algebra.along(defs, rest, var)
+        got = algebra.extremum(text, var, defs, low, high, integer, least)
         if got['value'] is None:
             return {'meaning': got['note']}
         env = {}

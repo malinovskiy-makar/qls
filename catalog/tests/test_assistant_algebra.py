@@ -420,6 +420,39 @@ class EntryTests(_Agent):
             with self.assertRaises(tools.Denied):
                 self.count(find='max', to='10', **bad)
 
+    def test_maximum_under_limits(self):
+        got = self.count(find='max', given=['P = 40 - Q', 'MC = 5', 'Q <= 12'], expression='P*Q - MC*Q')
+        self.assertEqual((got['at'], got['value'], got['there']['P']), ({'Q': '12'}, '276', '28'))
+        got = self.count(find='solve', given=['x^2 - 5x + 6 = 0', 'x > 2'])
+        self.assertEqual(got['solutions'], [{'x': '3'}])
+        self.assertIn('неравенства', self.count(find='solve', given=['x = 1', 'x >= 2'])['meaning'])
+
+    def test_whole_sets_are_searched_by_the_server(self):
+        got = self.count(find='max', variable='x, y', whole=True, given=['x + y = 13'], to='13', expression='x^2*(13-x) + y^2*(13-y)')
+        self.assertEqual((got['best'], got['value']), ([{'x': '6', 'y': '7'}, {'x': '7', 'y': '6'}], '546'))
+        got = self.count(find='max', variable='a, b, d', whole=True, expression='a + b + d',
+                         given=['a*(25 + 5a) + b*(10 + 7b) + d*(35 + 4d) <= 200'])
+        self.assertEqual(got['value'], '5', 'край перебора взят из ограничения')
+        got = self.count(find='max', variable='x, y', whole=True, given=['2x + 3y <= 12', 'x >= 1'], expression='x*y')
+        self.assertEqual(got['best'], [{'x': '3', 'y': '2'}])
+        self.assertEqual(self.count(find='min', variable='n', whole=True, given=['n^2 >= 50'], expression='3n + 2', to='30')['best'], [{'n': '8'}])
+        self.assertEqual(self.count(find='max', variable='x', whole=True, given=['x >= 6', 'x^2 <= 25'], to='9', expression='x')['best'], [])
+        began = time.monotonic()
+        for bad in (dict(expression='x + y + z', variable='x, y, z', to='100'), dict(expression='x*y', variable='x, y', given=['x + y >= 5']),
+                    dict(expression='a*x*y', variable='x, y', to='5')):
+            with self.assertRaises(tools.Denied):
+                self.count(find='max', whole=True, **bad)
+        with self.assertRaises(tools.Denied):
+            self.count(find='max', variable='x, y', given=['x + y <= 5'], expression='x*y')
+        self.assertLess(time.monotonic() - began, 2)
+
+    def test_number_of_plants_and_output(self):
+        # Настоящая задача отборочного этапа: бесплатная модель думала над ней дольше 280 секунд и не ответила
+        got = self.count(find='max', variable='n, Q', given=['P = sqrt(13824/Q)', 'TC = 36*n + Q^2/n'], expression='P*Q - TC', to='200')
+        self.assertEqual(got['best'], [{'n': '4', 'Q': '24', 'value': '288'}])
+        with self.assertRaises(tools.Denied):
+            self.count(find='max', variable='n, Q', expression='100*Q - Q^2/n')
+
     def test_equation_with_a_root(self):
         got = self.count(find='solve', given=['Q = 10*sqrt(L)', 'profit = 4*Q - 5*L', 'd(profit)/dL = 0'])
         self.assertEqual((got['solutions'][0]['L'], got['solutions'][0]['profit']), ('16', '80'))
