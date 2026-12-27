@@ -22,6 +22,7 @@ from collections import Counter
 from django.db.models import Case, IntegerField, Q, Value, When
 from django.urls import reverse
 
+from problems.problem_types import TEST_TYPE_VALUES
 from problems.sections import V2_TOPIC_NAMES
 
 #: Слова ученика → номер темы v2. Только явные термины, без общих слов.
@@ -54,6 +55,11 @@ TOPIC_WORDS = {
     28: r'производн|парабол|вероятност|комбинатор',
 }
 _TOPIC_RX = {n: re.compile(rx, re.I) for n, rx in TOPIC_WORDS.items()}
+
+#: Слово ученика уже темы: «субсидии» это не любые налоги, «Курно» не любая олигополия. Корень, который ищем в самой задаче.
+NARROW = ('субсид', 'акциз', 'квот', 'пошлин', 'курно', 'бертран', 'штакельберг', 'картел', 'монопсон', 'профсоюз', 'лоренц', 'джини',
+          'дискримин', 'двухчаст', 'загрязн', 'страхов', 'импорт', 'экспорт', 'облигац', 'ипотек', 'аннуит', 'вклад')
+_GAMES = re.compile(r'теори\w* игр', re.I)
 
 NUMBERS = {'одну': 1, 'одна': 1, 'пару': 2, 'две': 2, 'два': 2, 'три': 3, 'четыре': 4,
            'пять': 5, 'шесть': 6, 'семь': 7, 'восемь': 8, 'девять': 9, 'десять': 10,
@@ -176,6 +182,24 @@ def parse(text):
             'stage': stage, 'olympiad': olympiad, 'similar': bool(SIMILAR.search(text))}
 
 
+def topical(req, text):
+    """Просьба с одной темой для поиска без модели: (разбор, узкие слова темы).
+
+    Слова самой темы из поиска убираем: тему задаёт отметка, а «внешние эффекты» по корню «эффект» приводили
+    «эффективнее». Этап и олимпиаду ищем по отметке, а не по слову «регион» в условии."""
+    low = text.lower()
+    narrow = [w for w in NARROW if w in low and w not in req['avoid']] + (['игр'] if _GAMES.search(text) else [])
+    plain = text
+    for rx in [_TOPIC_RX[n].pattern for n in req['topics']] + [rx for _, rx in STAGE + OLYMPIAD]:
+        plain = re.sub(r'(?:%s)\w*' % rx, ' ', plain, flags=re.I)
+    rest = parse(plain)
+    left = set(rest['terms'])
+    # Соседнее прилагательное темы («ценовая дискриминация», «теория игр») тоже часть её названия.
+    name = ' '.join(V2_TOPIC_NAMES[n] for n in req['topics'] if n in V2_TOPIC_NAMES).lower()
+    must = [m for m in req['must'] if m in rest['must']]       # «с региона» это этап, а не слово условия
+    return dict(req, must=must, terms=[t for t in req['terms'] if t in left and t[:5] not in name]), narrow
+
+
 def _has(problem_text, stem):
     return stem in problem_text
 
@@ -221,6 +245,10 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
     want = count or req['count']
     notes = []
     qs = base_queryset('catalog')
+    if any(a.startswith('тест') for a in req['avoid']):
+        # «Без тестов» это вид задачи, а не слово в условии: «верно или неверно» слова «тест» не содержит.
+        qs = qs.exclude(problem_type__in=TEST_TYPE_VALUES)
+        req = dict(req, avoid=[a for a in req['avoid'] if not a.startswith('тест')])
     if current is not None:
         qs = qs.exclude(pk=current.pk)
     low, high = req.get('level') or (None, None)
@@ -384,6 +412,8 @@ def select(req, *, user=None, current=None, count=None, minutes=None, shown=None
     if req.get('broad') and topic_names and req['order'] == 'ladder' and len(chosen) >= 4:
         chosen = _with_joint(chosen, scored, set(topic_names), req['topics'])
     if minutes:
+        if req['order'] == 'ladder':
+            chosen = sorted(chosen, key=_difficulty_key('ladder', None))     # сначала короткие: длинная съедала всё время
         chosen = _fit(chosen, minutes)
     if req['order'] == 'ladder':
         chosen = sorted(chosen, key=_difficulty_key('ladder', None))

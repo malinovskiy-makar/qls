@@ -408,6 +408,10 @@ class Toolbox:
         out = {'id': p.pk, 'title': finder.title(p), 'difficulty': p.difficulty,
                'topics': [t.name for t in p.topics.all()][:3],
                'start': ' '.join((p.statement or '').split())[:START_CHARS]}
+        if len(out['start']) < 80:
+            # Всё содержание бывает в пунктах, а в условии одна общая фраза: по ней не понять, о чём задача.
+            parts = ' '.join('%s) %s' % (x.label, x.statement) for x in p.parts.all().order_by('pk')[:4])
+            out['start'] = ' '.join(('%s %s' % (out['start'], parts)).split())[:START_CHARS]
         source = context.source_of(p)
         if source:
             out['source'] = source
@@ -424,7 +428,7 @@ class Toolbox:
         want = max(1, min(int(a.get('count') or 3), 10))
         current = self._task(a['similar_to']) if a.get('similar_to') else None
         order = a.get('order') if a.get('order') in ('ladder', 'easy', 'hard') else ''
-        if not a.get('order') and not a.get('minutes'):
+        if not a.get('order'):
             order = 'ladder'       # без просьбы об уровне нужны разные, а не случайные пятёрки
         compare = {'easier': 'easy', 'harder': 'hard'}.get(a.get('compare'), '')
         shown = {t['id']: t.get('difficulty') for t in self.shown} if (a.get('only_new') or compare) else {}
@@ -466,9 +470,18 @@ class Toolbox:
         if len(req['topics']) != 1 or req['similar']:
             return None                          # тема неясна или их несколько: пусть решает модель
         minutes, want = finder.minutes_of(text), req['count']
-        found, req, notes = finder.select(dict(req, order=req['order'] or ('' if minutes else 'ladder'), broad=True), user=self.user,
-                                          minutes=minutes, shown={}, count=want if minutes or want >= 6 else want * 2)
-        return self._found_out(found, req, notes, want) if len(found) >= want else None
+        req, narrow = finder.topical(dict(req, order=req['order'] or 'ladder', broad=True), text)
+        if minutes and not finder.COUNT.search(text):
+            want, need = 8, 1                    # назвали время, а не число: сколько влезет
+        else:
+            need = want
+        # Узкое слово («субсидии», «Курно») должно стоять в самой задаче; столько не нашлось, тогда оно только поднимает выше.
+        for own in ([dict(req, must=req['must'] + narrow)] if narrow else []) + [dict(req, terms=narrow + req['terms'])]:
+            found, seen, notes = finder.select(own, user=self.user, minutes=minutes, shown={},
+                                               count=want if minutes or want >= 6 else want * 2)
+            if len(found) >= need:
+                return self._found_out(found, seen, notes, len(found) if minutes and need == 1 else want)
+        return None
 
     def task_payload(self, problem):
         """Условие для модели и закрытые числа эталона. Числа условия раскрытием не считаются."""

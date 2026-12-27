@@ -14,11 +14,12 @@ from unittest import mock
 
 from django.test import TestCase, override_settings
 
-from catalog.assistant import guard, knowledge, prompts, tools, web
+from catalog.assistant import guard, knowledge, policy, prompts, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
 from problems.ai import providers
-from problems.models import AiUsageLog, AssistantReservation
+from problems.models import AiUsageLog, AssistantReservation, Topic
 from problems.models_platform import ChatTurn
+from problems.sections import V2_TOPIC_NAMES
 from problems.tests.factories import make_problem
 
 from .test_assistant_agent import _Agent, begun, call
@@ -82,6 +83,7 @@ class TasksAheadTests(_Agent):
     def setUp(self):
         super().setUp()
         self.found = [make_problem('Монополист выбирает выпуск, задача %d.' % n, answer='5', difficulty=n) for n in (1, 2, 3)]
+        self.topic(8, *self.found)
 
     def test_plain_request_is_searched_before_the_model(self):
         ask = [call('show_tasks', intro='Две задачи про монополию.', items=[{'id': p.pk, 'why': 'главная тема'} for p in self.found[:2]])]
@@ -96,6 +98,48 @@ class TasksAheadTests(_Agent):
                      'когда регион и дай 2 задачи на монополию'):
             self.ask(text)
             self.assertNotIn('search_tasks', self.state(), text)
+
+    def topic(self, number, *problems, **fields):
+        topic = Topic.objects.get_or_create(name=V2_TOPIC_NAMES[number], defaults={'slug': 'v2-%d' % number})[0]
+        for p in problems:
+            p.topics.add(topic)
+            for key, value in fields.items():
+                setattr(p, key, value)
+            p.save()
+        return {p.pk for p in problems}
+
+    def ahead(self, text):
+        self.ask(text)
+        ready = self.state().get('search_tasks')
+        return ready and {t['id'] for t in ready['found']}
+
+    def test_topic_name_is_not_searched_as_words(self):
+        """Копия банка 27.12.2026: на «внешние эффекты» пришёл вклад, который «эффективнее»."""
+        ours = self.topic(11, *[make_problem('Завод %d загрязняет реку.' % n, answer='1') for n in range(2)])
+        make_problem('Какой вклад эффективнее?', answer='1')
+        make_problem('В своём регионе завод один.', answer='1')
+        self.assertEqual(self.ahead('подбери 2 задачи с региона на внешние эффекты'), ours)
+
+    def test_narrow_word_stands_in_the_task(self):
+        subsidy = self.topic(10, *[make_problem('Государство платит субсидию %d.' % n, answer='1') for n in range(3)])
+        tax = self.topic(10, make_problem('Подоходный налог 13.', answer='1'))
+        self.assertEqual(self.ahead('дай 3 задачи на субсидии'), subsidy)
+        self.assertEqual(self.ahead('дай 4 задачи на субсидии'), subsidy | tax, 'не хватило: добираем темой')
+
+    def test_no_tests_means_the_kind_of_task(self):
+        kept = self.topic(6, *[make_problem('Издержки фирмы, номер %d.' % n, answer='1') for n in range(2)])
+        self.topic(6, make_problem('Верно ли, что издержки растут?', answer='да'), problem_type='верно_неверно')
+        self.assertEqual(self.ahead('дай 2 задачи на издержки без тестов'), kept)
+
+    def test_minutes_without_a_number_start_from_the_short(self):
+        self.topic(8, *[make_problem('Монополия, вариант %d.' % n, answer='1', difficulty=5) for n in range(2)])
+        found = self.ahead('подбери задачи на монополию на 25 минут')
+        self.assertEqual(found, {p.pk for p in self.found[:2]}, '8 и 12 минут, а не одна на 35')
+
+    def test_need_with_number_and_adjective(self):
+        self.topic(8, *self.found)
+        self.assertEqual(self.ahead('нужны 3 простые задачи на монополию'), {p.pk for p in self.found})
+        self.assertIsNone(policy._RX['find'].search('хочу решить эту задачу с тобой'))
 
     def test_too_few_found(self):
         self.ask('подбери 9 задач на монополию')
