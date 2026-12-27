@@ -470,7 +470,7 @@ class Toolbox:
             req['topics'] = [15]                 # пошлины и квоты в торговле: тема одна, слово держит `NARROW`
         if len(req['topics']) != 1 or req['similar']:
             return None                          # тема неясна или их несколько: пусть решает модель
-        if finder.unclear_ban(text):
+        if finder.unclear_ban(text) or finder.loose_narrow(text):
             return None                          # запрет понят не целиком: «без ценовой дискриминации» приводило её же
         minutes, want = finder.minutes_of(text), req['count']
         req, narrow = finder.topical(dict(req, order=req['order'] or 'ladder', broad=True), text)
