@@ -15,7 +15,7 @@ from django.core.cache import cache
 from django.test import override_settings, tag
 from django.urls import reverse
 
-from catalog.assistant import finder
+from catalog.assistant import agent, finder
 from problems.models_platform import ChatTurn
 from problems.tests.factories import make_problem, make_user
 
@@ -68,8 +68,11 @@ class AssistantStreamBrowserTest(StaticLiveServerTestCase):
         self.client.force_login(user)
         env = dict(os.environ, S_BASE=self.live_server_url, S_SESSION=self.client.cookies['sessionid'].value,
                    S_CARD=reverse('catalog:problem_detail', args=[self.problem.pk]))
+        # Здесь проверяем экран: как он рисует текст кусками. Сколько текста сервер держит до проверки, решает
+        # `Turn._hold_for`, это проверяет `test_assistant_speed.HoldTests`, а на карточке он держит ответ целиком.
         with override_settings(**AGENT, ASSISTANT_PILOT_USER_IDS=[user.pk], AI_FAKE_SCRIPT=self.script), \
-                mock.patch.object(finder, 'select', slow_select):
+                mock.patch.object(finder, 'select', slow_select), \
+                mock.patch.object(agent.Turn, '_hold_for', lambda turn: 0):
             res = subprocess.run([node, RUNNER], env=env, cwd=str(settings.BASE_DIR), capture_output=True,
                                  text=True, encoding='utf-8', errors='replace', timeout=240)
         out = (res.stdout or '') + (res.stderr or '')
