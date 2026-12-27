@@ -446,13 +446,16 @@ class Turn:
             raise
         finally:
             cell['all'] = round(time.monotonic() - began, 2)
+            if self.gate.bad:
+                cell['cut'] = self.gate.bad     # круг оборван воротами: по этой метке считаем цену переписываний
             pieces.close()  # прерванный круг пишет расход по оценке, см. core.converse
             meter.close(hold, settled=settled)
         if got is not None:
             self.row.input_tokens += got.input_tokens + got.cache_read_tokens
             self.row.output_tokens += got.output_tokens
             if not meter.is_free(self.provider.name):
-                self.row.cost_usd += Decimal(str(got.usage.get('cost_usd', 0)))
+                cell['cost'] = got.usage.get('cost_usd', 0)
+                self.row.cost_usd += Decimal(str(cell['cost']))
             if got.finish == 'sensitive' and not self.reply.strip():
                 raise core.AiUnavailable('На это сервис ИИ отвечать отказался. Спроси иначе.', kind='refused')
         return got

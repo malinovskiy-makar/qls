@@ -4,6 +4,7 @@ from fractions import Fraction
 from django.test import SimpleTestCase
 
 from catalog.assistant import algebra, calc, guard, prompts, tools
+from problems.models_platform import ChatTurn
 
 from .test_assistant_agent import _Agent, call
 
@@ -199,6 +200,8 @@ class ToolTests(_Agent):
         self.assertIn('1200', out['reply'])
         self.assertIn('1200', self.rounds[1][0][-1]['content'])
         self.assertEqual(self.rounds[1][0][-1]['content'].split('(')[0], prompts.AGENT_RETRY['math'].split('(')[0])
+        cut, _ = ChatTurn.objects.get().envelope['timing']
+        self.assertEqual(cut['cut'], 'math')
 
     def test_second_wrong_sum_does_not_cut_the_answer(self):
         out = self.done(self.ask('посчитай', ['Вот $2 + 2 = 5$. Конец.'], ['Вот $2 + 2 = 6$. Конец.']))
