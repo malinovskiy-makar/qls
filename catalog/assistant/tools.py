@@ -970,13 +970,11 @@ class Toolbox:
     @staticmethod
     def formulas_ahead(text):
         """Формулы MR, MC, TR, TC, AC из слов ученика против остальных его же строк: «Q = 60 - 2P, MR = 60 - 4Q»."""
-        gate = guard.Gate()
-        gate.learn(text)                # налог, второй период, две фирмы: формулы меняются законно, молчим
-        out = []
+        rows, out = guard.Gate.before_shift(text), []       # после налога или второй фирмы формулы меняются законно, молчим
         try:
             with algebra.budget(0.5):
-                for i, row in enumerate(gate.rows):
-                    wrong = algebra.misfit(row, gate.rows[:i] + gate.rows[i + 1:])
+                for i, row in enumerate(rows):
+                    wrong = algebra.misfit(row, rows[:i] + rows[i + 1:])
                     if wrong:
                         out.append('сервер проверил: формула «%s» спорит с определением: %s' % wrong)
         except calc.CalcError:

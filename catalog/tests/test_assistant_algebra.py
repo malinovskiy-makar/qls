@@ -133,11 +133,36 @@ class SlipTests(SimpleTestCase):
         for text in ('Прибыль фирмы 1 = 50·20 − 400 = 700', 'Выручка 120·90 = 10.900'):
             self.assertEqual(len(calc.plain_slips(text)), 1, text)
 
+    def test_foreign_ways_to_write_numbers(self):
+        """Записи из решений банка, которые проверка считала неверным счётом (прогон 27.12.2026)."""
+        for text in (r'$153*100=15 \ 300$', r'$500 \cdot 1500 = 750{,}000$', 'НДФЛ $2024=5*0,13+(15-5)*0,15$', '$160*840 = 134,4$ тыс. руб.',
+                     '($45$ мин $*9$ руб/мин) $+20=405+20=425$', '75 + 124 – $146 = 53$', '$(700/300)/(-295/395) = 2,333/(-0,747)$'):
+            self.assertEqual(calc.slips(text), [], text)
+        for text in ('2%*12*4000=960', r'1600\*(44-34)/100=160', 'Ц*2000 – 209000 – 100000 = 0', 'Pн2/4=1', '1144х4 + 6500 = 11076', '10∙5+5+15∙15+10=290',
+                     '200 — 15 * 5 = 125', '1⁄2 + 1/3 = 5/6', '98 / 1,87$^2$ = 98 / 3,4969', r'100 % $\times$ (0,2 – 0) = 20', '$S_L$ = 400 + 4*500',
+                     '1000 облигаций * (990 – 980) = 150 000', '1279 422,84 + 1 = 1279 423,84', r'цена \$700 = 7*100', r'\( 20{,}5 \cdot 2 = 41 \)', r'итого 20{,}5 * 2 = 41'):
+            self.assertEqual(calc.plain_slips(text), [], text)
+        for text in (r'\( 20{,}5 \cdot 2 = 42 \)', r'$153*100=15 \ 400$', r'$500 \cdot 1500 = 760{,}000$', '$2,333/0,747 = 3,5$', '$0,5*24 = 13$', 'итог $120/4 = 40$.'):
+            self.assertEqual(len(calc.slips(text)), 1, text)
+        for text in (r'итого 20{,}5 * 2 = 42', '**6 × 30 = 190**', '10∙5+5 = 65', '1144х4 = 4577', 'сборы 2 * (3 + 4) = 15'):
+            self.assertEqual(len(calc.plain_slips(text)), 1, text)
+
+    def test_one_strange_line_does_not_stop_the_check(self):
+        ahead = tools.Toolbox.formulas_ahead
+        for text in ('1) P = 100 − 2Q\n2) MR = 100 − 2Q\n3) MC = 20\n4) 100 − 2Q = 20\n5) Q = 40', 'P = 100 - 2Q\n100-2Q=)20\nMR = 100 - 2Q',
+                     'P = 100 - 2Q. MR = 100 - 2Q.\nБ) Если введут налог 10, то MC = 30.'):
+            self.assertEqual(len(ahead(text)), 1, text)
+        for text in ('Две фирмы, P = 100 - Q, TC = 10Q, MR = 100 - 2Q - 10', 'Совершенная дискриминация: P = 100 - Q, MR = 100 - Q',
+                     'P = 100 - Q. У второй фирмы MR = 60 - Q', 'Если спрос вырос: P = 100 - Q, MR = 100 - Q', 'P = 100 - 2Q\nMR = 100 - 4Q'):
+            self.assertEqual(ahead(text), [], text)
+
     def test_label_before_equals_is_not_a_sum(self):
         for text in ('получим 15 % от 400 = 60', 'Год 1 = 30, Год 2 = 40', 'прибыль 3*3000 = 9 тысяч'):
             self.assertEqual([x['verdict'] for x in algebra.steps(algebra.written(text) or ['1 = 1'])['lines'] if x['verdict'] == 'неверно'], [], text)
         self.assertEqual(algebra.written('Фирма 1 = 50*20 - 400 = 600'), ['50*20 - 400 = 600'])
         self.assertEqual(algebra.written('40 = 100 - 60'), ['40 = 100 - 60'])
+        for text in ('50-0.5L=5+0.5L: L=45', r'U_1^0 = 10 \cdot 5 = 50', r'\pi^{\text{И}}_2 = 25 \cdot 2=50', r'C = \frac{11{,}000}{1.1} = 10{,}000', '- 10 *3000=30000', '4) 100 - 2*40 = 20'):
+            self.assertEqual([x['verdict'] for x in algebra.steps(algebra.written(text))['lines'] if x['verdict'] == 'неверно'], [], text)
 
     def test_students_own_mistake_may_be_quoted(self):
         gate = guard.Gate(known='у меня вышло 120/4 = 40')

@@ -83,7 +83,7 @@ def keys_of(problem):
     return out
 
 
-_SHIFTS = re.compile(r'налог|субсид|пошлин|квот|\bесли\b|случа[йея]|картел|сговор|объедин|втор\w+|кажд\w+|друг\w+|нов\w+|теперь|стал\w*|\b[бв]\)', re.I)
+_SHIFTS = re.compile(r'налог|субсид|пошлин|квот|\bесли\b|случа[йея]|картел|сговор|объедин|втор\w+|кажд\w+|друг\w+|нов\w+|теперь|стал\w*|дискримин\w+|\bдв(?:а|е|ух|умя|ум)\b|\bоб(?:а|е|оих|еих)\b|\b[бв]\)', re.I)
 
 
 #: Второй шаг списка или следующий пункт задачи с начала строки: в намёке это уже план всего решения.
@@ -119,6 +119,13 @@ class Gate:
     def learn(self, text):
         """Условие задачи: спрос, издержки. Два случая или налог в тексте: формулы законно меняются, не сверяем."""
         self.rows = [] if _SHIFTS.search(text) else algebra.written(text)[:12]
+
+    @staticmethod
+    def before_shift(text):
+        """Равенства до первого слова о налоге, втором случае или другой фирме: там формулы ещё об одном и том же."""
+        m = _SHIFTS.search(text)
+        text = text[:m.start()] if m else text
+        return algebra.written(text if not m else text[:max(text.rfind(x) for x in '.;\n') + 1])[:12]
 
     def feed(self, text):
         self._buf += text

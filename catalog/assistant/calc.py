@@ -472,6 +472,19 @@ def facts(text):
 # ─── Арифметика самого помощника ─────────────────────────────────────────
 
 _FORMULA = re.compile(r'\$\$([^$]+)\$\$|\$([^$\n]+)\$')
+#: Единица после счёта: «160·840 = 134,4 тыс. руб.» последнюю часть меняет, судить её нельзя.
+_SCALE = re.compile(r'\s*(?:тыс|млн|млрд|миллион|миллиард|трлн|проц)', re.I)
+#: «750{,}000», «10.800»: в чужой записи это и дробь, и тысячи.
+DOTTED = re.compile(r'(?<![\d.,])[1-9]\d{0,2}(?:(?:\.\d{3})+|(?:(?:,|\{,\})\d{3})+)(?![\d.,])')
+
+
+def _tidy(text):
+    """Одна запись вместо многих: \\( … \\) как доллары, «15 \\ 300» и «1 279 422» слитно, «\\*», «⁄» и «х» между числами знаками."""
+    text = str(text or '').replace('\\$', ' ').replace('\\*', '*').replace('⁄', '/').replace('\u202f', ' ').replace('\u00a0', ' ')
+    text = re.sub(r'(?<!\\)\\[()]', '$', re.sub(r'(?<!\\)\\[\[\]]', '$$$$', text)).replace('{,}', ',')
+    text = re.sub(r'(?<=\d)\s*(?:\\[,;:! ]|\{\s\}|~)\s*(?=\d{3}(?!\d))', '', text)
+    text = re.sub(r'(?<![\d.,])\d{1,4}(?: \d{3})+(?!\d)', lambda m: m.group(0).replace(' ', ''), text)
+    return re.sub(r'(?<=\d)\s*[хХxX]\s*(?=\d)', '*', text)
 _STEP = re.compile(r'\\(?:quad|qquad|Rightarrow|Longrightarrow|implies|iff|to|\\)(?![A-Za-z])|;|,\s|&|\n')
 _NOT_EQUAL = re.compile(r'[<>≈≠≤≥~!|]|\\(?:approx|ne|neq|le|leq|ge|geq|lt|gt|sim|in|text)(?![A-Za-z])|\d\s*\\[dt]?frac|\d\s+\d')
 
@@ -482,13 +495,34 @@ def slips(text):
     Смотрим только формулы в долларах и только соседние части цепочки, где обе стороны числа. Округление
     ошибкой не считаем, записи с буквами, словами и знаком «≈» пропускаем.
     """
-    out = []
-    for m in _FORMULA.finditer(str(text or '')):
-        for step in _STEP.split(m.group(1) or m.group(2)):
+    text, out = _tidy(text), []
+    for m in _FORMULA.finditer(text):
+        steps = _STEP.split(m.group(1) or m.group(2))
+        before, after = text[:m.start()].rstrip(), text[m.end():]
+        for i, step in enumerate(steps):
             if '=' not in step or _NOT_EQUAL.search(step):
                 continue
-            out += _wrong([p.strip(' .:') for p in step.split('=')])
+            parts = [p.strip(' .:') for p in step.split('=')]
+            # Счёт начат или закончен за долларами: «75 + 124 – $146 = 53$», «$160·840 = 134,4$ тыс.», «НДФЛ $2024 = 5·0,13$».
+            if i == 0 and (_AFTER_SIGN.search(before) or re.match(r'[+*/]|\\(?:cdot|times)', parts[0]) or (
+                    re.search(r'[А-Яа-яЁё]$', before) and _PLAIN.match(parts[0]))):
+                parts = parts[1:]
+            if i == len(steps) - 1 and (_SCALE.match(after) or _MORE.match(after)):
+                parts = parts[:-1]
+            out += _judge(parts)
     return out
+
+
+#: Слева от куска счёт уже идёт: «Ц*», «1000 облигаций * (», «2%*», «200 — ». Жирный шрифт ** сюда не относится.
+_AFTER_SIGN = re.compile(r'(?:[+−–×·∙⋅/^√_]|[\d)%$]\s*[-—]|[\w)%$]\s*(?<!\*)\*)\s*$')
+_MORE = re.compile(r'\s*(?:[+×·∙⋅/^%]|\*(?!\*)\s*[\d(A-Za-zА-Яа-яЁё]|[-−–]\s*[\d(])')
+
+
+def _judge(parts):
+    """«10.800» и «750,000» бывают и дробью, и тысячами: ошибка, только если не сходится ни так, ни так."""
+    wrong = _wrong(parts)
+    thousands = [DOTTED.sub(lambda m: re.sub(r'[.,]', '', m.group(0)), p) for p in parts]
+    return wrong if thousands == parts or not wrong or _wrong(thousands) else []
 
 
 def _wrong(parts):
@@ -499,41 +533,45 @@ def _wrong(parts):
             continue        # «TC(0) = 36» это значение функции, а не TC·0
         a, b = _try(left), _try(right)
         a, b = a and _const(a), b and _const(b)
-        if a is None or b is None or _rounded(a, right, b) or _rounded(b, left, a):
+        if a is None or b is None or _rounded(a, right, b) or _rounded(b, left, a) or abs(a - b) <= _blur(left, a) + _blur(right, b):
             continue
         out.append((left, right, fmt(a)))
     return out
 
 
-_COUNT = r'[-−]?[(\d][\d ()+\-−–*×·/.,]*'
+def _blur(written, value):
+    """На сколько могли увести округлённые числа внутри счёта: «2,333/(−0,747)». Дроби с одним знаком считаем точными."""
+    written, out = _norm(written), Fraction(0)
+    for m in re.finditer(r'\d+[.,](\d{2,})', written):
+        near = Fraction(m.group(0).replace(',', '.')) + Fraction(1, 2 * 10 ** len(m.group(1)))
+        moved = _try('%s(%d/%d)%s' % (written[:m.start()], near.numerator, near.denominator, written[m.end():]))
+        moved = moved and _const(moved)
+        out += abs(moved - value) if moved is not None else 0
+    return out * Fraction(51, 50)
+
+
+_COUNT = r'[-−]?[(\d][\d ()+\-−–*×·∙⋅/.,]*'
 #: Счёт обычным текстом: «Q = 50 - 24 = 30». Слева должно быть действие, иначе «1 = 2» из нумерации.
 _CHAIN = re.compile(r'%s(?:=\s*%s)+' % (_COUNT, _COUNT))
-
-
-_DOTTED = re.compile(r'(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?![\d.,])')
 
 
 def plain_slips(text):
     """То же, что `slips`, но для счёта вне долларов. Кусок большего выражения («P - 5 - 3 = 2») и числа с множителем
     («15 000 × 2 = 30 тыс.») не судим."""
-    text, out = _FORMULA.sub(' ', str(text or '')), []
-    text = re.sub(r'(?<![\d.,])\d{1,3}(?:[ \u00a0]\d{3})+(?!\d)', lambda m: re.sub(r'\s', '', m.group(0)), text)
+    text, out = _FORMULA.sub('$', _tidy(text)), []
     for m in _CHAIN.finditer(text):
-        before, after = text[:m.start()].rstrip(' *')[-1:], text[m.end():].lstrip(' *')
-        parts = [p.strip(' .,:').replace('–', '-') for p in m.group(0).split('=')]
+        before, after = text[:m.start()], text[m.end():]
+        parts = [p.strip(' .,:*').replace('–', '-') for p in m.group(0).split('=')]
         # Крайняя часть приклеена к букве или знаку: она обрывок, а середина цепочки цела.
-        if re.match(r'[A-Za-z\d)+\-−–×·/^√_,.]', before):
+        if re.search(r'(?:[A-Za-z\d)+\-−–×·∙/^√_,.%$]\s*|[А-Яа-яЁё])$', before.rstrip(' *') if before.endswith('**') else before) or _AFTER_SIGN.search(before):
             parts = parts[1:]
-        if re.match(r'[A-Za-z\d(^%√²³]|тыс|млн|млрд|проц', after):
+        if re.match(r'\s*[A-Za-z\d(^%√²³$]', after.lstrip(' *')) or _SCALE.match(after) or _MORE.match(after):
             parts = parts[:-1]
         # Одно число в начале это номер или аргумент: «Прибыль фирмы 1 = 50·20 − 400», «Q(9) = 40 − 36», «2025 = 0,3 + 0,4».
         if parts and re.fullmatch(r'[-−(]*\d+(?:[.,]\d+)?\)*', parts[0]):
             parts = parts[1:]
-        if any(re.search(r'\d\s*[+\-−–*×·/]', p) for p in parts) and not any(re.search(r'\d\s+\d(?!\d\d)|,\s', p) for p in parts):
-            wrong = _wrong(parts)
-            # «10.800» бывает и числом 10,8, и записью 10 800: ошибка, только если не сходится ни так, ни так.
-            thousands = [_DOTTED.sub(lambda m: m.group(0).replace('.', ''), p) for p in parts]
-            out += wrong if thousands == parts or _wrong(thousands) else []
+        if any(re.search(r'\d\s*[+\-−–*×·∙⋅/]', p) for p in parts) and not any(re.search(r'\d\s+\d|,\s', p) for p in parts):
+            out += _judge(parts)
     return out
 
 
