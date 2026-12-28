@@ -79,7 +79,7 @@ class GateTests(SimpleTestCase):
         gate = self.gate(keys=())
         run(gate, 'Сдвиг на $MC$ lawful только при постоянных издержках. ')
         self.assertEqual(gate.bad, 'language')
-        for piece in ('Потолок связывающий: monopoly price $P$ выше 45. ', 'Урожай ограничен, поэтому Optimization идёт сразу по двум рынкам. '):
+        for piece in ('Вот это и есть «регионalная» часть. ', 'Потолок связывающий: monopoly price $P$ выше 45. ', 'Урожай ограничен, поэтому Optimization идёт сразу по двум рынкам. '):
             gate = self.gate(keys=())
             run(gate, piece)
             self.assertEqual(gate.bad, 'language', piece)

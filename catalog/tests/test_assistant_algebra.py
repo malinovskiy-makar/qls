@@ -106,6 +106,10 @@ class AlgebraTests(SimpleTestCase):
 class SlipTests(SimpleTestCase):
     def test_finds_wrong_sums(self):
         self.assertEqual(calc.slips('$120/4 = 40$'), [('120/4', '40', '30')])
+        # Сумма округлённых слагаемых: последний знак плывёт законно, ошибка больше округления остаётся ошибкой.
+        self.assertEqual(calc.slips('$-100 + 54{,}55 + 49{,}59 = 4{,}13$'), [])
+        self.assertEqual(calc.slips(r'$\frac{500}{121} = -100 + 54{,}55 + 49{,}59$'), [])
+        self.assertTrue(calc.slips('$-100 + 54{,}55 + 49{,}59 = 4{,}16$'))
         self.assertEqual(calc.slips(r'$$Q = 100 - 2 \cdot 30 = 50$$')[0][1:], ('50', '40'))
 
     def test_keeps_silent(self):

@@ -295,8 +295,10 @@ def method_asked(text, task=False):
                 and not full_asked(text) and not policy._RX['check'].search(text))
 
 
+#: Сам вопрос о балле: «сколько баллов из 20 мне поставят за моё решение?».
+_SCORE_QUESTION = re.compile(r'(?:%s)[^:.!?\n]*' % policy.SCORE_ASK.pattern, re.I)
 #: Ученик показал ход или итог: без этого балл ставить не за что.
-_SOLVED = re.compile(r'=|≈|\bответ\w*\W{0,3}\d|\b(?:получил|вышл|нашёл|нашел|нашла)\w*\W+(?:\w+\W+){0,3}\d', re.I)
+_SOLVED = re.compile(r'\b(?:приравн|подстав|получ|вышл|выш[её]л|наш[её]л|нашла|посчитал|решил|решал|потому|поэтому|значит|следовательно|так\s+как|ответ)', re.I)
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
                     r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
 
@@ -1178,6 +1180,14 @@ class Toolbox:
         self.noted, self.notes = True, memory.notes(self.user)
         return {'forgotten': count}
 
+    def _solution_seen(self):
+        """Есть ли что оценивать: лист, попытка или слова ученика кроме самого вопроса о балле и пересказа условия."""
+        if self.pages or self.old_pages or self.read_ok or self.attempt:
+            return True
+        own = _SCORE_QUESTION.sub(' ', self.said)
+        given = analogues._whole(self.problem) if self.problem is not None else ''
+        return bool(_SOLVED.search(own) or guard.numbers(own) - guard.numbers(given))
+
     def _score_by_criteria(self, a):
         from olympiads import ai_check
         how = self.criteria()
@@ -1186,7 +1196,7 @@ class Toolbox:
         if self.pages and (not self.read_ok or self.unsure):
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         rows, top = a.get('rows'), ai_check._num(how['maximum'])
-        if (rows or a.get('total') is not None) and not (self.pages or self.read_ok or _SOLVED.search(self.said) or len(self.said) > 300):
+        if (rows or a.get('total') is not None) and not self._solution_seen():
             raise Denied('Решения ученика перед тобой нет: попроси прислать его и балл не ставь.')
         if how['approximate']:
             if a.get('total') is None:

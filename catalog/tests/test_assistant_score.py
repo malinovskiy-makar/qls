@@ -76,6 +76,12 @@ class ScoreToolTests(_Agent):
         with self.assertRaisesMessage(tools.Denied, 'Решения ученика перед тобой нет'):
             box._score_by_criteria({'rows': self.rows(2, 3, 5)})
         self.assertEqual((box.grades, box.total), (set(), None))
+        for text in ('Условие: P = 100 - Q, TC = 2Q^2. Сколько баллов мне поставят?',):
+            self.assertFalse(self.box(text)._solution_seen(), text)
+        for text in ('Приравнял 60−p и 2p. Цена 20, объём 40. Сколько баллов из 20 мне поставят?',
+                     'Сколько баллов за это: цена вырастет, потому что предложение упало'):
+            self.assertTrue(self.box(text)._solution_seen(), text)
+        self.assertTrue(self.box('Сколько баллов?', attempt='MR = MC, Q = 20')._solution_seen())
 
 
 class ScoreGateTests(SimpleTestCase):
@@ -84,14 +90,19 @@ class ScoreGateTests(SimpleTestCase):
         gate.grades, gate.total = {('7', '10'), ('2', '3'), ('5', '7')}, ('7', '10')
         for text in ('Итого 10 из 10 баллов.', 'За всю работу ставлю 2 из 3 баллов.', 'Всего у тебя 5 из 7.', 'Общий балл: 8/10.'):
             self.assertEqual(gate._reason(text), 'score', text)
-        for text in ('Итого 7 из 10 баллов.', 'За решение 7 из 10, по первому критерию 2 из 3.', 'По К1 ставлю 2 из 3 баллов.'):
+        for text in ('Итого 2/3 дохода тратится на еду.', 'Всего 2 из 3 покупателей согласны на эту цену.', 'Итого 2 из 3 баллов за первый пункт.',
+                     'Всего 3/10 рынка, по второму критерию полный балл.', 'Итого 7 из 10 баллов.', 'За решение 7 из 10, по первому критерию 2 из 3.', 'По К1 ставлю 2 из 3 баллов.'):
             self.assertFalse(gate._reason(text), text)
 
     def test_agreeing_with_a_wrong_sum_of_the_student_is_stopped(self):
         gate = guard.Gate(known='у меня 90/3 = 31')
         self.assertEqual(gate._reason('Верно, $90/3 = 31$.'), 'math')
         self.assertEqual(gate._reason('Да, ты прав: 90/3 = 31.'), 'math')
-        for text in ('Ты пишешь 90/3 = 31.', 'Верно, но дальше 90/3 = 31 ошибка.', 'Верно, $90/3 = 30$.'):
+        gate.shown = 'Да, всё верно. '
+        self.assertEqual(gate._reason('Цена $90/3 = 31$.'), 'math')
+        gate.shown = ''
+        for text in ('Верно заметил опечатку в строке $90/3 = 31$.', 'Ты прав, строку $90/3 = 31$ надо исправить.',
+                     'Цена $90/3 = 31$.', 'Ты пишешь 90/3 = 31.', 'Верно, но дальше 90/3 = 31 ошибка.', 'Верно, $90/3 = 30$.'):
             self.assertFalse(gate._reason(text), text)
 
     def test_only_the_checked_score_passes(self):
