@@ -166,10 +166,15 @@ error`. Окно, карточка задачи и главная читают �
 
 ## Другие модели
 
-Поток с инструментами умеют три поставщика (`problems/ai/providers.py`): `glm`, `deepseek`, `openrouter`. Модель
+Поток с инструментами умеют `glm`, `deepseek`, `openrouter` и `moonshot` (`problems/ai/providers.py`). Модель
 меняется двумя переменными, `ASSISTANT_PROVIDER` и `ASSISTANT_AGENT_MODEL`; ключ берётся из окружения, цена обязана
 быть в `AI_PRICES`. Это для сравнения на копии базы: ученикам другую модель включать нельзя, согласие `ai` называет
 только Z.ai. DeepSeek и OpenRouter сверены по документации 27.12.2026, живого вызова ещё не было.
+
+Kimi напрямую у Moonshot (28.12.2026, живым ключом не проверено): `MOONSHOT_API_KEY` в `.env`, затем
+`ASSISTANT_READ_MODEL=moonshot:kimi-k3.1-pro`, `ASSISTANT_CHECK_MODEL=moonshot:kimi-k3.1-pro`, `ASSISTANT_CHECK_EFFORT=low`.
+С московского сервера адрес отвечает (401 без ключа). Почерк: 7,7 % неверных слов против 6,2 % у Sonnet и 52 % у GLM-5.4.
+Условия Moonshot требуют согласия родителя для несовершеннолетних и разрешают ему учиться на присланном.
 
 ## Живой замер
 
