@@ -94,3 +94,27 @@ class ScoreTurnTests(_Agent):
                           ['Ход верный до выпуска.'], problem_id=self.task.pk)
         self.assertNotIn('7 баллов', self.text_of(events))
         self.assertNotIn('score_by_criteria', {s['function']['name'] for s in self.rounds[0][1]})
+
+
+class ScoreByTextTests(_Agent):
+    """Критерии текстом, без кодов K1…: один общий балл в пределах максимума суммы названных баллов нет, значит и балла нет."""
+    LOOSE = ('Решение.\n\n' + CRITERIA_HEADING + '\nРавновесная цена найдена — **1 балл**.\n**2 балла** — за верный выпуск.\n')
+
+    def box(self, solution, maximum=None):
+        problem = make_problem('Найди равновесие.', solution=solution)
+        box = tools.Toolbox(user=self.user, turn=None, text='Сколько баллов за моё решение?', problem=problem)
+        if maximum is not None:
+            from olympiads import ai_check
+            box._criteria = ai_check.plan(problem, maximum)
+        return box
+
+    def test_without_maximum_there_is_no_score(self):
+        self.assertIsNone(self.box(self.LOOSE).criteria())
+
+    def test_one_total_within_the_maximum(self):
+        box = self.box(self.LOOSE, maximum=3)
+        self.assertIn('1 балл', box._score_by_criteria({})['criteria_text'])
+        with self.assertRaises(tools.Denied):
+            box._score_by_criteria({'total': 4})
+        self.assertEqual(box._score_by_criteria({'total': 2.5})['total'], '2,5 из 3')
+        self.assertEqual(box.grades, {'2,5', '3'})

@@ -138,8 +138,9 @@ SPECS = {s['function']['name']: s for s in (
     _fn('open_files', 'Снова посмотреть страницы, которые ученик присылал раньше в этом разговоре.', {
         'ids': _l('Номера из earlier_pages', 'integer')}, ['ids']),
     _fn('score_by_criteria', 'Балл за решение ученика по критериям жюри этой задачи. Только когда ученик сам попросил '
-        'балл и его решение перед тобой. Первый вызов без rows вернёт критерии. Второй, с rows, ставит балл: каждый '
-        'критерий ровно один раз.', {
+        'балл и его решение перед тобой. Первый вызов без rows и total вернёт критерии и скажет, что передать вторым: '
+        'rows (каждый критерий ровно один раз) или total (один общий балл).', {
+            'total': {'type': 'number', 'description': 'Общий балл за задачу, кратный 0,5: только если первый вызов попросил total'},
             'rows': {'type': 'array', 'description': 'Оценка по каждому критерию', 'items': {
                 'type': 'object', 'properties': {
                     'code': _s('Код критерия, как в списке: K1'),
@@ -1026,7 +1027,10 @@ class Toolbox:
         return {'asked': True}
 
     def criteria(self):
-        """План проверки по критериям жюри или None: задача с карточки, критерии разобраны по баллам, не тур и не домашка."""
+        """План проверки по критериям жюри или None: задача с карточки, у неё есть критерии и максимум, не тур и не домашка.
+
+        Критерии разобраны по баллам и сходятся с максимумом: балл по каждому. Иначе один общий балл по тексту критериев
+        (`approximate`): в банке построчно разбираются десятки задач, а критерии текстом есть почти у двух тысяч."""
         if self._criteria is False:
             self._criteria = None
             p = self.problem
@@ -1035,8 +1039,8 @@ class Toolbox:
                 scored, _ = ai_check.parse_criteria(ai_check.split_solution(p.solution)[1])
                 item = p.olympiad_items.exclude(max_score=None).first()
                 maximum = item.max_score if item else sum(c['max'] for c in scored)
-                how = ai_check.plan(p, maximum) if scored else None
-                if how and not how['approximate']:
+                how = ai_check.plan(p, maximum or None)
+                if how and not how.get('no_criteria') and how['maximum'] > 0:
                     self._criteria = how
         return self._criteria
 
@@ -1047,7 +1051,20 @@ class Toolbox:
             raise Denied('У этой задачи нет критериев жюри по баллам: балл не ставь, разбери ход решения.')
         if self.pages and not self.read_ok:
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
-        rows = a.get('rows')
+        rows, top = a.get('rows'), ai_check._num(how['maximum'])
+        if how['approximate']:
+            if a.get('total') is None:
+                return {'maximum': top, 'criteria_text': how['text'][:6000],
+                        'note': 'Критерии жюри даны текстом. Сверь с ними решение ученика и вызови ещё раз с total: один общий '
+                                'балл. Решения нет перед тобой: попроси его прислать и балл не ставь.'}
+            done = ai_check.validate({'score': a['total'], 'summary': ''}, how)
+            if done is None:
+                raise Denied('Балл должен быть кратен 0,5 и не больше %s.' % top)
+            total = ai_check._num(done['score'])
+            self.grades = {total, top}
+            return {'total': '%s из %s' % (total, top),
+                    'note': 'Назови ученику ровно этот балл и по критериям объясни, за что он снят. Скажи одной фразой, что '
+                            'это ориентир по критериям жюри, а не решение жюри.'}
         if not rows:
             return {'maximum': ai_check._num(how['maximum']),
                     'criteria': ['%s (до %s): %s' % (c['code'], ai_check._num(c['max']), c['text']) for c in how['criteria']],
@@ -1057,7 +1074,7 @@ class Toolbox:
         done = ai_check.validate({'criteria': rows, 'summary': ''}, how)
         if done is None:
             raise Denied('Баллы не по критериям: каждый код ровно один раз, балл кратен 0,5 и не больше максимума критерия.')
-        total, top = ai_check._num(done['score']), ai_check._num(how['maximum'])
+        total = ai_check._num(done['score'])
         self.grades = {total, top} | {ai_check._num(r[k]) for r in done['criteria'] for k in ('score', 'max')}
         return {'total': '%s из %s' % (total, top),
                 'lines': ['%s: %s из %s. %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max']), r['why'])
