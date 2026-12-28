@@ -29,12 +29,19 @@ const check = (name, ok, extra = '') => {
 
 const browser = await playwright.chromium.launch();
 const errors = [];
+const labelCalls = [];
+let labelAnswer = [{ labels: {} }];
 const open = async (room, viewport = { width: 1280, height: 860 }) => {
   const ctx = await browser.newContext({ viewport });
   await ctx.route('**/catalog/**', (route) => {
     const u = new URL(route.request().url());
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (u.pathname === '/catalog/api/board-search/') return json({ results: [{ id: 7, title: 'Налог на монополиста', snippet: 'Спрос', difficulty: 4, topics: [], is_test: false }] });
+    if (u.pathname === '/catalog/api/board-labels/') {
+      labelCalls.push(JSON.parse(route.request().postData()));
+      const answer = labelAnswer;
+      return new Promise((r) => setTimeout(r, 300)).then(() => json(...answer));
+    }
     if (u.pathname === '/catalog/api/problem/7/') return json({ id: 7, title: 'Налог на монополиста', statement: 'Спрос $Q_d = 100 - P$, $TC = Q^2$. Найдите $P^*$.', statement_html: '', parts: [], difficulty: 4, is_test: false });
     return json({ error: 'nf' }, 404);
   });
@@ -271,6 +278,52 @@ try {
   check('ровный график: пустая и закрашенная точки встали на доску', pts.filter((i) => i.shape === 'ellipse').length === 1 && pts.filter((i) => i.kind === 'pt').length === 1 && !pts.some((i) => i.tool === 'pen' && i.kind !== 'shape' && i.kind !== 'pt'), pts.map((i) => i.shape || i.kind || i.tool).join());
   await g.keyboard.press('Escape');
   await g.screenshot({ path: path.join(shotsDir, 'field-points-neat.png') });
+
+  // Подписи: буква у оси P и буква у линии. Сначала без входа, потом с ответом.
+  const lab = await open('fieldroom10');
+  await lab.evaluate(() => window.__board.setTool('pen'));
+  const pen = async (points) => {
+    await lab.mouse.move(...points[0]);
+    await lab.mouse.down();
+    for (const [x, y] of points.slice(1)) await lab.mouse.move(x, y, { steps: 6 });
+    await lab.mouse.up();
+  };
+  await pen([[400, 200], [402, 600]]);
+  await pen([[400, 600], [850, 598]]);
+  await pen([[430, 250], [780, 570]]);
+  await pen([[430, 560], [790, 260]]);
+  await pen([[352, 250], [353, 215], [368, 214], [372, 224], [366, 232], [353, 233]]); // P
+  await pen([[822, 250], [806, 238], [820, 230], [826, 236]]); // S
+  await count(lab, 6);
+  const neaten = async () => {
+    await lab.evaluate(() => window.__board.setTool('lasso'));
+    await drag(lab, 330, 150, 900, 680);
+    await lab.click('.selmenu button[aria-label="Ровный график"]');
+  };
+  const texts = async () => (await items(lab)).filter((i) => i.kind === 'text').map((i) => i.text).sort().join();
+  labelAnswer = [{ error: 'login' }, 403];
+  await neaten();
+  await lab.waitForFunction(() => /войдите на сайте/.test(document.body.textContent), null, { timeout: 4000 }).catch(() => {});
+  const plain = await items(lab);
+  check('подписи без входа: линии ровные, буквы остались от руки', plain.filter((i) => i.tool === 'pen').length === 2 && plain.some((i) => i.shape === 'axes') && (await texts()) === '');
+  await lab.keyboard.press('Control+z');
+  await count(lab, 6);
+  const sent = labelCalls.at(-1);
+  labelAnswer = [{ labels: Object.fromEntries(Array.from({ length: sent.count }, (_, i) => [i + 1, ['P', 'S_1'][i]])) }];
+  await neaten();
+  await lab.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((i) => i.kind === 'text'), null, { timeout: 4000 }).catch(() => {});
+  check('подписи: рукописные буквы стали текстом', (await texts()) === 'P,S_1' && !(await items(lab)).some((i) => i.tool === 'pen'), `${await texts()}; рамок ${sent.count}`);
+  check('подписи: на сервер ушли только две картинки и число', Object.keys(sent).sort().join() === 'count,scene,tiles' && sent.scene.startsWith('data:image/png'));
+  fs.writeFileSync(path.join(shotsDir, 'labels-scene.png'), Buffer.from(sent.scene.split(',')[1], 'base64'));
+  fs.writeFileSync(path.join(shotsDir, 'labels-tiles.png'), Buffer.from(sent.tiles.split(',')[1], 'base64'));
+  await lab.keyboard.press('Escape');
+  await lab.screenshot({ path: path.join(shotsDir, 'field-labels.png') });
+  await lab.keyboard.press('Control+z');
+  check('подписи: одно «Отменить» вернуло и линии, и буквы', (await items(lab)).length === 6 && (await items(lab)).every((i) => i.tool === 'pen'));
+  await neaten();
+  await lab.keyboard.press('Control+z');
+  await lab.waitForTimeout(600);
+  check('подписи: отменил, пока читали, и ничего лишнего не появилось', (await items(lab)).length === 6 && (await items(lab)).every((i) => i.tool === 'pen'));
 
   // ---------- PDF ----------
   const d = await open('fieldroom4');
