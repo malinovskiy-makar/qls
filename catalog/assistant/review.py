@@ -41,7 +41,8 @@ READ = ('Ты переписчик. На картинке одна страни�
         'индекс через _. Зачёркнутое: ~~так~~. Знак читается двояко: дай варианты, первым более вероятный: ⟦16|76⟧. '
         'Не разобрать совсем: ⟦?⟧. Не прячь сомнение: лучше лишняя пометка, чем неверная цифра. График: строка «номер| ГРАФИК: '
         'подписи осей, линии и их концы, отмеченные точки». Печатное или переписанное учеником условие задачи: '
-        '«номер| УСЛОВИЕ: текст». Имя, школу, шифр, баллы и отметки проверяющего пропусти. Пустой лист: одно слово ПУСТО.')
+        '«номер| УСЛОВИЕ: текст». Шапку и правила бланка (название олимпиады, «писать запрещено», номер варианта) пропусти: '
+        'это не условие. Имя, школу, шифр, баллы и отметки проверяющего пропусти. Пустой лист: одно слово ПУСТО.')
 SOLVE = ('Ты призёр заключительного этапа Всероссийской олимпиады по экономике. Реши задачу сам, аккуратно и до конца. До расчёта '
          'определи по словам условия: кто решает и что выбирает, что целое, что ограничено, за какой срок и в чём измерено. '
          'Проверь края: ноль, предел мощности, цену не выше максимальной, все случаи знака и все режимы. Каждое число условия '
@@ -71,16 +72,17 @@ def model_for(setting, provider, model):
 class Job:
     """Один отдельный вызов в своём потоке. База и деньги остаются в главном."""
 
-    def __init__(self, pool, user, turn, provider, model, system, text, images=(), limit=READ_TOKENS, seconds=READ_SECONDS):
+    def __init__(self, pool, user, turn, provider, model, system, text, images=(), limit=READ_TOKENS, seconds=READ_SECONDS,
+                 effort=''):
         self.user, self.provider, self.model, self.limit = user, provider, model, limit
         self.chars = len(system) + len(text) + IMAGE_CHARS * len(images)
         self.hold = None if meter.is_free(provider.name) else meter.reserve(model, limit, self.chars, turn=turn)
-        self.began, self.closed, self.cost = time.monotonic(), False, 0.0
-        self.future = pool.submit(self._run, system, text, list(images), seconds)
+        self.began, self.closed, self.cost, self.seconds = time.monotonic(), False, 0.0, None
+        self.future = pool.submit(self._run, system, text, list(images), seconds, effort)
 
-    def _run(self, system, text, images, seconds):
+    def _run(self, system, text, images, seconds, effort=''):
         try:
-            with providers.no_retries(), providers.reasoning(settings.ASSISTANT_EFFORT), providers.plain_text():
+            with providers.no_retries(), providers.reasoning(effort or settings.ASSISTANT_EFFORT), providers.plain_text():
                 got = core.run(meter.PROFILE, text, None, self.user, max_tokens=self.limit, check_limit=False, check_budget=False,
                                timeout=seconds, images=images, provider=self.provider, model=self.model, system=[system],
                                parse=lambda reply: {'text': reply}, log=False, private=True)
@@ -113,6 +115,7 @@ class Job:
 
     def _spent(self, usage, seconds):
         meter.close(self.hold)
+        self.seconds = round(seconds, 1)
         if not meter.is_free(self.provider.name):
             self.cost = core.record_usage(meter.PROFILE, self.provider.name, self.model, [usage], seconds, user=self.user)['cost_usd']
 
@@ -124,7 +127,7 @@ def pool():
 # ─── Чтение листа ──────────────────────────────────────────────────────────
 
 def read_key(page, model):
-    return 'assistant:read:1:%s:%s' % (page.pk, model)
+    return 'assistant:read:2:%s:%s' % (page.pk, model)
 
 
 def lines(raw):

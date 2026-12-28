@@ -20,11 +20,13 @@ MODES = {
 CANNED = {text for text, _ in MODES.values()}
 #: Своими словами: «ask» и вопрос в `question`.
 ASK = 'ask'
+#: Перед условием, которое прислала доска: по этим словам его узнаёт и проверка (`condition`).
+STATEMENT = '\n\nУсловие задачи с доски: '
 QUESTION_MAX, STATEMENT_MAX = 1000, 3000
 #: Кнопки и карточки, которых в окне доски нет.
 OFF = {'confirm_reading', 'ask_choice', 'site_links', 'draw_graph', 'search_tasks', 'show_tasks', 'own_condition'}
 USE = ('Ученик рисует на онлайн-доске и обвёл кусок листа: он на приложенной картинке. Ответ читают в небольшом окне рядом с рисунком: '
-       'до 700 знаков, без заголовков и таблиц, формулы в $...$. Кнопок здесь нет: место, которое читается двояко, назови словами и скажи, '
+       'до 700 знаков (в задаче несколько пунктов: до 1200), без заголовков и таблиц, формулы в $...$. Кнопок здесь нет: место, которое читается двояко, назови словами и скажи, '
        'как прочитал. Опирайся на то, что видно; чего не видно, не додумывай. Просят объяснить теорию: сначала search_knowledge словами с '
        'картинки. Просят конспект: только то, что есть на картинке, в порядке чтения, заметную ошибку назови отдельной строкой. '
        'Не видно условия, а без него не проверить: попроси обвести вместе с условием.')
@@ -33,6 +35,11 @@ USE = ('Ученик рисует на онлайн-доске и обвёл к�
 def enabled(user):
     """Новый ход доски там же, где весь помощник; у остальных остаётся прежний путь `catalog.board_ask`."""
     return policy.enabled(user) and files.enabled()
+
+
+def condition(text):
+    """Условие, которое доска прислала вместе с куском. Верим ему и без чисел: бывают качественные задачи."""
+    return text.partition(STATEMENT)[2].strip()
 
 
 def _question(data):
@@ -74,7 +81,7 @@ def open_turn(user, data, decode):
     problem = context.visible(int(pk)) if pk.isdigit() else None
     statement = str(data.get('statement') or '').strip()[:STATEMENT_MAX]
     if problem is None and statement:
-        text += '\n\nУсловие задачи с доски: ' + statement
+        text += STATEMENT + statement
     turn = {'text': text, 'explicit_action': action, 'turn_uuid': str(key), 'thread_id': str(thread)}
     fresh = []
     if not ChatTurn.objects.filter(user=user, client_uuid=key).exists():      # повтор картинку второй раз не кладёт
