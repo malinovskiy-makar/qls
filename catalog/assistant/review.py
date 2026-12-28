@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 READ_TOKENS, SOLVE_TOKENS = 6000, 9000
 #: Сколько секунд от начала хода ждём каждый из шагов.
-READ_SECONDS, SOLVE_SECONDS = 45, 45
+READ_SECONDS, SOLVE_SECONDS = 30, 45
 WORKERS = 5
 #: Верхняя оценка входа за картинку до 1600 px, в знаках для meter (как в fragment.py).
 IMAGE_CHARS = 4200
@@ -157,6 +157,8 @@ def corrected(text, shown, said):
 
     Строку узнаём по показанной раньше, а без неё по буквам: исправляют обычно цифру («16» → «76»)."""
     was, now = ([x.strip() for x in part.splitlines() if x.strip()] for part in (shown or '', said or ''))
+    if was and len(was) != len(now):                 # поправил одной строкой: «p = 76 − q, q = 16»
+        now = [x.strip() for x in re.split(r'[;\n]|,(?!\d)', said or '') if x.strip()]
     pairs = dict(zip(was, now, strict=True)) if len(was) == len(now) else {}
     fresh = {_bare(x): x for x in now if len(_bare(x)) > 2}
 
@@ -172,7 +174,11 @@ def corrected(text, shown, said):
         return m.group(0) if new is None else '%s| %s%s' % (m.group(1), 'УСЛОВИЕ: ' if head else '', new)
 
     out = _LINE.sub(fix, text)
-    return out, (guard.numbers(shown) - guard.numbers(said)) if shown else set()
+    gone = guard.numbers(shown) - guard.numbers(said) if shown else set()
+    if shown and guard.numbers(said) - guard.numbers(out):
+        # Правку не удалось связать со строкой: она стоит рядом с переписью, а по прежним числам ничего не решаем.
+        return '%s\nПравка ученика, она важнее строк выше: %s' % (out, said.strip()), gone | guard.numbers(shown)
+    return out, gone
 
 
 def condition(text):

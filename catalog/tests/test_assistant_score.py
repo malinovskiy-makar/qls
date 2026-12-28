@@ -49,7 +49,7 @@ class ScoreToolTests(_Agent):
 
     def test_points_for_a_missed_criterion_are_refused(self):
         rows = self.rows(2, 3) + [{'code': 'K3', 'score': 5, 'verdict': 'miss', 'why': 'Цены нет.'}]
-        box = self.box('Сколько баллов за моё решение?')
+        box = self.box('Сколько баллов за моё решение? Q = 20')
         with self.assertRaisesMessage(tools.Denied, 'K3'):
             box._score_by_criteria({'rows': rows})
         self.assertEqual(box.grades, set())
@@ -64,14 +64,36 @@ class ScoreToolTests(_Agent):
         self.assertEqual(box.grades, {('3,5', '10'), ('2', '2'), ('1,5', '3'), ('0', '5')})
 
     def test_scores_outside_criteria_are_refused(self):
-        box = self.box('Сколько баллов?')
+        box = self.box('Сколько баллов? Q = 20')
         for rows in (self.rows(2, 3), self.rows(3, 3, 5), self.rows(2, 3, 5.25), self.rows(2, 3, 5) + self.rows(1)):
             with self.assertRaises(tools.Denied):
                 box._score_by_criteria({'rows': rows})
         self.assertEqual(box.grades, set())
 
 
+    def test_no_score_for_a_solution_we_have_not_seen(self):
+        box = self.box('Сколько баллов из 20 мне поставят?')
+        with self.assertRaisesMessage(tools.Denied, 'Решения ученика перед тобой нет'):
+            box._score_by_criteria({'rows': self.rows(2, 3, 5)})
+        self.assertEqual((box.grades, box.total), (set(), None))
+
+
 class ScoreGateTests(SimpleTestCase):
+    def test_points_for_a_part_are_not_the_total(self):
+        gate = guard.Gate()
+        gate.grades, gate.total = {('7', '10'), ('2', '3'), ('5', '7')}, ('7', '10')
+        for text in ('Итого 10 из 10 баллов.', 'За всю работу ставлю 2 из 3 баллов.', 'Всего у тебя 5 из 7.', 'Общий балл: 8/10.'):
+            self.assertEqual(gate._reason(text), 'score', text)
+        for text in ('Итого 7 из 10 баллов.', 'За решение 7 из 10, по первому критерию 2 из 3.', 'По К1 ставлю 2 из 3 баллов.'):
+            self.assertFalse(gate._reason(text), text)
+
+    def test_agreeing_with_a_wrong_sum_of_the_student_is_stopped(self):
+        gate = guard.Gate(known='у меня 90/3 = 31')
+        self.assertEqual(gate._reason('Верно, $90/3 = 31$.'), 'math')
+        self.assertEqual(gate._reason('Да, ты прав: 90/3 = 31.'), 'math')
+        for text in ('Ты пишешь 90/3 = 31.', 'Верно, но дальше 90/3 = 31 ошибка.', 'Верно, $90/3 = 30$.'):
+            self.assertFalse(gate._reason(text), text)
+
     def test_only_the_checked_score_passes(self):
         gate = guard.Gate()
         self.assertEqual(gate._reason('Я бы поставил 7 баллов.'), 'score')
@@ -113,7 +135,7 @@ class ScoreByTextTests(_Agent):
 
     def box(self, solution, maximum=None):
         problem = make_problem('Найди равновесие.', solution=solution)
-        box = tools.Toolbox(user=self.user, turn=None, text='Сколько баллов за моё решение?', problem=problem)
+        box = tools.Toolbox(user=self.user, turn=None, text='Сколько баллов за моё решение? P = 20', problem=problem)
         if maximum is not None:
             from olympiads import ai_check
             box._criteria = ai_check.plan(problem, maximum)

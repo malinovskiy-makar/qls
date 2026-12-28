@@ -211,12 +211,20 @@ _WORK = re.compile(r'\b(?:мо[йеёя]\w*\s+(?:решени|ответ|ход)
 _LABEL = re.compile(r'^\s*(?:\d{1,2}|[а-яa-z])\s*\)\s*', re.I | re.M)
 
 
+#: Ограничения словами: число в условии то же, а ответ у целого выпуска другой.
+_LIMITS = re.compile(r'\bцел(?=ы[йемх]|ое|ого|ой|ую|очисл)|\bнедели\w|\bделим|\bдробн|\bнатуральн|\bкратн', re.I)
+
+
+def _limits(text):
+    return {m.lower() for m in _LIMITS.findall(text)}
+
+
 def _numbers_match(problem, text):
     """Те же числа в том же порядке и ни одного лишнего: переставили числа или добавили ограничение, ответ уже другой.
 
     Ошибиться в эту сторону дёшево: помощник решит задачу сам. В другую сторону он сверял бы работу с чужим ответом."""
-    ours, theirs = (guard.sequence(_LABEL.sub('', part)) for part in (_whole(problem), _WORK.split(text, maxsplit=1)[0]))
-    return ours == theirs
+    ours, theirs = (_LABEL.sub('', part) for part in (_whole(problem), _WORK.split(text, maxsplit=1)[0]))
+    return guard.sequence(ours) == guard.sequence(theirs) and _limits(ours) == _limits(theirs)
 
 
 def _twins(a, b):

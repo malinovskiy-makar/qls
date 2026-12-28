@@ -434,6 +434,15 @@ class EntryTests(_Agent):
     def count(self, **a):
         return tools.Toolbox(user=self.user, turn=None, text='')._calculate(a)
 
+    def test_gini_counts_the_shares_itself(self):
+        self.assertEqual(self.count(find='gini', expression='40 : 10; 40 : 40; 20 : 50')['gini'], '0,42')
+        got = self.count(find='gini', expression='0,4 : 0,1; 0,4 : 0,4')           # третья группа ушла: доли от оставшихся
+        self.assertEqual((got['gini'], got['lorenz']), ('0,3', ['(0; 0)', '(0,5; 0,2)', '(1; 1)']))
+        self.assertEqual(self.count(find='gini', expression='1 : 3; 1 : 1')['gini'], '0,25', 'порядок групп не важен')
+        for bad in ('40 : 10', '40, 10; 40, 40', '0 : 10; 1 : 1'):
+            with self.assertRaises(tools.Denied):
+                self.count(find='gini', expression=bad)
+
     def test_what_the_model_really_wrote(self):
         self.assertEqual(self.count(find='value', given=['Q2 = 30 - P'], expression='Q2 when P=25')['value'], '5')
         self.assertEqual(self.count(find='value', given=['Q = 10 - P - t'], expression='Q при P = 3 и t = 2')['value'], '5')

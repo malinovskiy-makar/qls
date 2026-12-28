@@ -73,8 +73,9 @@ class GlmStreamTests(_StreamTests):
         self.assertEqual(reply.tool_calls, [{'id': 'c1', 'name': 'search_tasks', 'arguments': '{"count": 3}'},
                                             {'id': 'c2', 'name': 'calculate', 'arguments': '{}'}])
         self.assertEqual(reply.reasoning, 'думаю дальше')
-        # Рассуждение наружу не идёт: видно только, что модель думает.
-        self.assertNotIn('думаю', str([p for p in out[:-1]]))
+        # Рассуждение идёт только отдельным видом кусков и в текст ответа не попадает.
+        self.assertEqual({kind for kind, value in out[:-1] if 'думаю' in str(value)}, {'think'})
+        self.assertNotIn('думаю', reply.text)
 
     def test_request_follows_the_documented_contract(self):
         self.talk([chunk(content='а', finish='stop')], tools=[{'type': 'function'}], effort='high', timeout=9)
@@ -105,6 +106,22 @@ TOOLS = [{'type': 'function'}]
 HISTORY = [{'role': 'system', 'content': 'с'}, {'role': 'user', 'content': 'в'},
            {'role': 'assistant', 'content': 'прошлый ответ'},
            {'role': 'assistant', 'content': '', 'reasoning_content': 'мысль', 'tool_calls': []}]
+
+
+class MoonshotStreamTests(_StreamTests):
+    provider, model = providers.MoonshotProvider, 'kimi-k3.1-pro'
+
+    def test_request_follows_the_documented_contract(self):
+        usage = NS(prompt_tokens=1000, cached_tokens=600, completion_tokens=200, completion_tokens_details=None)
+        out = self.talk([chunk(reasoning='думаю'), chunk(content='ответ', finish='stop'), NS(choices=[], usage=usage)],
+                        messages=HISTORY, tools=TOOLS, effort='medium')
+        self.assertEqual(self.client_kwargs['base_url'], 'https://api.moonshot.ai/v1')
+        self.assertEqual(self.kwargs['extra_body'], {'reasoning_effort': 'low'})
+        self.assertEqual(self.kwargs['max_completion_tokens'], 500)
+        self.assertFalse({'max_tokens', 'temperature'} & set(self.kwargs))
+        self.assertEqual([m.get('reasoning_content') for m in self.kwargs['messages']], [None, None, '', 'мысль'])
+        reply = out[-1][1]
+        self.assertEqual((reply.text, reply.input_tokens, reply.cache_read_tokens, reply.output_tokens), ('ответ', 400, 600, 200))
 
 
 class DeepSeekStreamTests(_StreamTests):
