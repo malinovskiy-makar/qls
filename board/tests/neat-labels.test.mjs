@@ -45,9 +45,10 @@ test('прочитанное становится текстом того же �
   const [p, q] = [T.find((t) => t.text === '30'), T.find((t) => t.text === '40')];
   assert.equal(p.color, '#2563eb');
   assert.equal(p.fs, q.fs);
-  assert.ok(Math.abs(p.y + 0.56 * p.fs - 300) < 1, 'число напротив пунктира');
-  assert.ok(p.x + 2 * 0.58 * p.fs < 100, 'слева от оси');
-  assert.ok(Math.abs(q.x + 0.58 * q.fs - 300) < 1, 'число под пунктиром');
+  assert.ok(T.every((t) => t.font === 'hand'), 'доска узнаёт шрифт графика');
+  assert.ok(Math.abs(p.y + 0.51 * p.fs - 300) < 1, 'число напротив пунктира');
+  assert.ok(p.x + 2 * 0.7 * p.fs < 100, 'слева от оси');
+  assert.ok(Math.abs(q.x + 0.7 * q.fs - 300) < 1, 'число под пунктиром');
   for (const id of ['ax', 'a1', 'a2', 'b1', 'b2', 'tick']) assert.ok(r.remove.includes(id), id);
   assert.ok(r.add.some((a) => a.shape === 'line' && !a.dash && a.y0 === 300 && a.y1 === 300 && Math.abs(a.x1 - a.x0) < 20), 'ровная засечка');
   assert.ok(T.every((t) => !('id' in t) && !('page' in t)));
