@@ -885,3 +885,28 @@ test('кривая, начатая у самого угла, выходит из
   const [o] = of(r, 'axes');
   assert.ok(c && Math.min(Math.hypot(c.pts[0] - o.x0, c.pts[1] - o.y0), Math.hypot(c.pts.at(-3) - o.x0, c.pts.at(-2) - o.y0)) < 1);
 });
+
+test('точка на самой оси держит начало крутой линии', () => {
+  const ring = pen('o', arc((t) => [108 + 6 * Math.cos(t), 150 + 6 * Math.sin(t)], 0, 6.4, 24), { wob: 0 });
+  const r = neatGraph([...frame(), ring, pen('mr', [[111, 157], [215, 498]], { wob: 0.4 }), pen('d', [[102, 240], [330, 498]], { wob: 0.4 })]);
+  const [o] = of(r, 'axes');
+  const steep = of(r, 'line').sort((a, b) => Math.abs(slope(b)) - Math.abs(slope(a)))[0];
+  assert.ok(Math.abs(Math.min(steep.x0, steep.x1) - o.x0) < 1, JSON.stringify([steep, o]));
+});
+
+test('конец линии, дорисованный отдельным штрихом, доводит её до оси', () => {
+  const r = neatGraph([...frame(), pen('d', [[102, 150], [408, 470]], { wob: 0.4 }), pen('e', [[408, 468], [421, 492], [416, 474], [430, 493]], { wob: 0.2 })]);
+  const [d] = of(r, 'line');
+  const [o] = of(r, 'axes');
+  near(Math.max(d.y0, d.y1), o.y0, 1, 'линия дошла до оси');
+});
+
+test('вертикальный пунктир идёт к пересечению, где кончается горизонтальный', () => {
+  const lines = [pen('a', [[108, 150], [215, 498]], { wob: 0.4 }), pen('b', [[102, 215], [290, 498]], { wob: 0.4 }), pen('c', [[102, 290], [290, 498]], { wob: 0.4 })];
+  const at = crossing(lines[0], lines[2]);
+  const r = neatGraph([...frame(), ...lines, ...dashes('h', [102, at[1] + 6], [at[0] - 14, at[1] + 7]), ...dashes('v', [at[0] - 10, at[1] + 14], [at[0] - 12, 498])]);
+  const D = of(r, 'line', true);
+  assert.equal(D.length, 2);
+  const [h, v] = Math.abs(D[0].y1 - D[0].y0) < Math.abs(D[0].x1 - D[0].x0) ? D : [D[1], D[0]];
+  near(Math.min(v.y0, v.y1), h.y0, 1, 'пунктиры сошлись углом');
+});

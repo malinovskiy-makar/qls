@@ -1191,7 +1191,7 @@ function buildNodes(geos, S, points = []) {
   const [low, left] = [V.P.reduce((m, p) => (p[1] > m[1] ? p : m)), H.P.reduce((m, p) => (p[0] < m[0] ? p : m))];
   const corner = zero && dist(low, left) < 0.1 * S && dist(mid(low, left), zero) < 0.12 * S ? mid(low, left) : null;
   const fromCorner = (g) => corner && g.kind === 'line' && !g.axis && !g.fixed && Math.min(dist(g.a, corner), dist(g.b, corner)) < T.touch * S;
-  const reach = (g) => (g.axis ? 0.06 : g.kind === 'dash' ? 0.11 : fromZero(g) || fromCorner(g) ? 0.1 : T.touch) * S;
+  const reach = (g) => (g.axis ? 0.06 : g.kind === 'dash' ? 0.11 : fromZero(g) || fromCorner(g) ? 0.1 : g.trail ? T.touch + Math.min(0.05, g.trail / S + 0.015) : T.touch) * S;
   for (const g of geos) {
     const P = g.kind === 'curve' ? resample(g.P, 40) : g.kind === 'dash' || g.axis || g.fixed ? [g.a, g.b] : resample(g.P, 9);
     g.ext = extended(P, reach(g));
@@ -1225,6 +1225,19 @@ function buildNodes(geos, S, points = []) {
     }
     found.push({ p: zero, g: V, h: H, rank: 0 }, { p: zero, g: V, h: g, rank: 2 }, { p: zero, g: H, h: g, rank: 2 });
   }
+  // Точка нарисована на самой оси, и линия выходит из неё: у крутой линии
+  // пересечение с осью ушло бы далеко вверх.
+  for (const q of points) {
+    for (const A of [V, H]) {
+      if (Math.abs(offLine(A.L, q.c)) > q.r + 0.01 * S || Math.abs(along(A.L, q.c)) > A.L.len / 2) continue;
+      for (const g of geos) {
+        if (g.axis || g.fixed || g.kind !== 'line' || !endAt(g, q.c, q.r + 0.02 * S) || found.some((f) => (f.g === g || f.h === g) && (f.g === A || f.h === A))) continue;
+        const t = along(A.L, q.c);
+        const p = [A.L.c[0] + A.L.u[0] * t, A.L.c[1] + A.L.u[1] * t];
+        if (apart(A, g, p)) found.push({ p, g: A, h: g, rank: 2 });
+      }
+    }
+  }
   found.sort((x, y) => x.rank - y.rank);
   const nodes = [];
   // Две прямые встречаются один раз. Без этого проекция, задевшая две соседние
@@ -1237,7 +1250,11 @@ function buildNodes(geos, S, points = []) {
   const marked = (g, p) => {
     const e = dist(g.a, p) < dist(g.b, p) ? g.a : g.b;
     const near = points.filter((q) => !q.soft || q.full).map((q) => ({ q, d: dist(q.c, e) })).sort((x, y) => x.d - y.d)[0];
-    if (!near || near.d > near.q.r + 0.04 * S) return null;
+    if (!near || near.d > near.q.r + 0.04 * S) {
+      const at = nodes.filter((n) => [...n.members].filter((m) => !m.axis && m.kind !== 'dash').length > 1 && dist(n.p, e) < 0.05 * S && Math.abs(offLine(g.L, n.p)) < 0.03 * S)
+        .sort((x, y) => dist(x.p, e) - dist(y.p, e))[0];
+      return at && apartAll(at, g) ? at : null;
+    }
     const on = nodes.filter((n) => [...n.members].filter((m) => !m.axis && m.kind !== 'dash').length > 1 && dist(n.p, near.q.c) < near.q.r + 0.03 * S)
       .sort((x, y) => dist(x.p, near.q.c) - dist(y.p, near.q.c))[0];
     return on && apartAll(on, g) ? on : null;
@@ -1815,9 +1832,20 @@ function neatOne(ax, strokes, fixed) {
     const base = up ? H.L.c[1] - hi : lo - V.L.c[0];
     return base > -0.05 * S && base < 0.22 * S;
   };
+  // Конец линии дорисовали отдельными штрихами до самой оси.
+  const loose = strokes.filter((s) => !s.used && s.box.ext < 0.2 * S && !geos.some((g) => (g.strokes || []).includes(s)));
+  for (const g of geos) {
+    if (g.kind !== 'line' || g.axis || g.fixed || g.L.len < 0.2 * S) continue;
+    for (const s of loose) {
+      if (s.P.some((p) => Math.abs(offLine(g.L, p)) > 0.035 * S)) continue;
+      const far = Math.max(...s.P.map((p) => Math.abs(along(g.L, p)))) - g.L.len / 2;
+      if (far > 0.012 * S && far < 0.12 * S && s.P.some((p) => Math.min(dist(p, g.a), dist(p, g.b)) < 0.05 * S)) g.trail = Math.max(g.trail || 0, far);
+    }
+  }
   let nodes = [];
   // Насколько ровная линия ушла от рисунка, в долях допустимого.
-  const strain = (g) => Math.max(...resample(g.P, 12).map((p) => dist(p, project(g.par, p)))) / (0.05 * g.L.len + (g.kind !== 'dash' ? 0.025 : g.aimed ? 0.055 : 0.035) * S);
+  const firm = (g) => (g.kind === 'line' ? clamp(0.45 + g.L.spread / (0.015 * g.L.len), 0.45, 1) : 1); // ровно проведённую линию двигаем меньше
+  const strain = (g) => Math.max(...resample(g.P, 12).map((p) => dist(p, project(g.par, p)))) / (0.05 * g.L.len + (g.kind !== 'dash' ? 0.025 : g.aimed ? 0.055 : 0.035) * S) / firm(g);
   const freed = [];
   for (let round = 0; round < 6; round++) {
     nodes = buildNodes(live, S, points);
@@ -1980,6 +2008,12 @@ function neatOne(ax, strokes, fixed) {
     // Точка встаёт на пересечение или на линию, у которой нарисована.
     let to = null;
     for (const nd of nodes) if (dist(nd.p, c) < 0.9 * r + 0.015 * S && (!to || dist(nd.p, c) < to.d) && (full || dist(nd.p, c) < 0.6 * r + 0.01 * S)) to = { q: nd.q, d: dist(nd.p, c), firm: [...nd.members].filter((m) => !m.axis && m.kind !== 'dash').length > 1 };
+    // Проекции ведут к точке: она стоит там, где они кончаются.
+    if (full && !to?.firm) {
+      const led = nodes.filter((nd) => [...nd.members].some((m) => m.kind === 'dash') && [...nd.members].some((m) => !m.axis && m.kind !== 'dash') && dist(nd.p, c) < r + 0.025 * S)
+        .sort((p, q) => dist(p.p, c) - dist(q.p, c))[0];
+      if (led) to = { q: led.q, d: 0, firm: true };
+    }
     if (!to) {
       for (const g of live) {
         // Буква или цифра у оси — подпись, а не точка.
