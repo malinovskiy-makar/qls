@@ -378,15 +378,16 @@ function findAxes(strokes, minLen, loose = false) {
 // номера точек от и до. Крюк стрелки длины не добавляет, а в сторону уводит,
 // поэтому сам остаётся снаружи; провисшая середина оси — внутри.
 function axisRun(P, dir) {
-  const n = P.length - 1;
-  const step = Math.max(1, Math.round(n / 50));
+  // Ищем по редким точкам: на длинном штрихе перебор всех пар долог.
+  const step = Math.max(1, Math.floor((P.length - 1) / 40));
+  const Q = P.filter((_, i) => i % step === 0);
   let best = null;
-  for (let i = 0; i < n; i += step) {
-    for (let j = n; j - i >= 3; j -= step) {
-      if (best && pathLength([P[i], P[j]]) < 0.5 * best.score) continue;
-      const L = fitLine(P.slice(i, j + 1));
+  for (let i = 0; i < Q.length; i++) {
+    for (let j = Q.length - 1; j - i >= 3; j--) {
+      if (best && dist(Q[i], Q[j]) < 0.5 * best.score) continue;
+      const L = fitLine(Q.slice(i, j + 1));
       const score = L.len - 3 * L.spread;
-      if ((!best || score > best.score) && L.spread <= T.looseBow * L.len && angleBetween(L.ang, dir) <= T.looseTilt) best = { i, j, score, L };
+      if ((!best || score > best.score) && L.spread <= T.looseBow * L.len && angleBetween(L.ang, dir) <= T.looseTilt) best = { i: i * step, j: j === Q.length - 1 ? P.length - 1 : j * step, score, L };
     }
   }
   return best;
