@@ -63,6 +63,18 @@ class BoardAskTests(TestCase):
             self.assertNotIn(absent, seen['text'])
             self.assertNotIn(absent, seen['system'])
 
+    def test_own_question_without_the_main_assistant(self):
+        # Основной помощник человеку закрыт: доска всё равно шлёт turn_uuid и ask.
+        self.client.force_login(self.user)
+        seen = {}
+        with override_settings(AI_FAKE_REPLY=_capture(seen)):
+            r = self.post(mode='ask', question='Почему MR круче спроса?' + 'я' * 2000,
+                          turn_uuid='989c96a2-18a2-4493-84e7-0e3502b45187', stream=True)
+        self.assertEqual(r.json()['reply'], 'Во второй строке MR записан неверно.')
+        self.assertIn('Почему MR круче спроса?', seen['text'])
+        self.assertLess(seen['text'].count('я'), 1100)
+        self.assertEqual(self.post(mode='ask').status_code, 400)
+
     def test_hidden_problem_text_is_not_sent(self):
         self.client.force_login(self.user)
         seen = {}

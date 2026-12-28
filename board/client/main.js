@@ -12,7 +12,7 @@ import {
   placeBelowLast,
 } from './model.js';
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
-import { inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, problemLayout, smoothInk } from './render.js';
+import { inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, loadHandFont, HAND_FAMILY, problemLayout, smoothInk } from './render.js';
 import {
   SYMBOLS, axesAt, nextLabels, paintArea, paintPoint, snapLines, snapPoint,
 } from './econ.js';
@@ -2038,6 +2038,7 @@ function placeEditor() {
   el.style.fontSize = `${fs}px`;
   el.style.lineHeight = String(TEXT_LINE);
   el.style.color = item.color;
+  if (item.font === 'hand') el.style.fontFamily = HAND_FAMILY;
   const lines = el.value.split('\n');
   el.style.width = `${Math.max(4, ...lines.map((l) => l.length + 2)) * fs * 0.58}px`;
   el.style.height = `${lines.length * fs * TEXT_LINE + 8}px`;
@@ -3430,6 +3431,7 @@ function openAskWin() {
   const a = askBox;
   askPanel.hidden = true;
   a.log = openSide('Помощник ИИ', a.pid ? `Задача №${a.pid}` : 'По обведённому куску', closeAsk, a);
+  for (const type of ['wheel', 'touchmove', 'pointerdown']) a.log.addEventListener(type, () => { a.free = true; }, { passive: true });
   const form = el('form', 'side-ask');
   const input = el('textarea');
   input.rows = 1;
@@ -3495,7 +3497,8 @@ async function runAsk(mode, question = '') {
   paintSend(a);
   a.log.appendChild(t.el);
   drawTurn(a, t);
-  t.el.scrollIntoView({ block: 'start' });
+  a.free = false;
+  followTurn(a, t);
   let timer = 0;
   const later = () => {
     timer ||= setTimeout(() => {
@@ -3526,8 +3529,9 @@ async function runAsk(mode, question = '') {
       else if (r.status !== 200) t.error = data.message || `Сайт ответил ${r.status}`;
       else if (data.error) t.error = data.message || 'Помощник сейчас недоступен.';
       else {
+        // Прежний помощник отвечает одним куском и разговора не помнит:
+        // картинка нужна ему с каждым вопросом, поэтому a.sent не ставим.
         applyEvent(t, 'done', data);
-        a.sent = true;
       }
     }
   } catch (err) {
@@ -3547,7 +3551,7 @@ function drawTurn(a, t) {
   if (!t) return;
   t.el.textContent = '';
   fillText(t.el.appendChild(el('div', 'askq')), askTitle(t), { inline: true });
-  if (t.text) fillText(t.el.appendChild(el('div', 'rich')), texSource(t.done ? t.text : cutOpenMath(t.text)), { sources: t.sources });
+  if (t.text) fillText(t.el.appendChild(el('div', 'rich')), texSource(t.done ? t.text : cutOpenMath(t.text)), { sources: t.sources, onDraw: () => followTurn(a, t) });
   if (!t.done && !t.error) {
     const s = el('div', 'askstatus');
     s.append(el('i'), Object.assign(el('span'), { textContent: t.text ? 'Пишу…' : t.status }));
@@ -3592,6 +3596,17 @@ function drawTurn(a, t) {
     }));
     t.el.appendChild(put);
   }
+  followTurn(a, t);
+}
+
+// Окно едет за растущим ответом, пока его вопрос не дойдёт до верха: дальше
+// человек читает сам. Прокрутил рукой — не мешаем до следующего вопроса.
+function followTurn(a, t) {
+  if (a.free || a.turns[a.turns.length - 1] !== t || !a.log) return;
+  const log = a.log.getBoundingClientRect();
+  const turn = t.el.getBoundingClientRect();
+  const move = Math.min(turn.top - log.top - 14, turn.bottom - log.bottom + 18);
+  if (move > 0) a.log.scrollTop += move;
 }
 
 // Ответ на лист — карточкой справа от обведённого, а если там занято или не
@@ -4302,6 +4317,7 @@ async function openPlayer(meta) {
 
 // Дождаться картинок листов, иначе в PDF и снимок уйдут серые прямоугольники.
 async function waitImages(pages, items) {
+  if (items.some((it) => it.font === 'hand')) await loadHandFont();
   const srcs = new Set();
   for (const id of pages) if (pageMeta(doc, id).img) srcs.add(pageMeta(doc, id).img.src);
   for (const it of items) if (kindOf(it) === 'image') srcs.add(it.src);

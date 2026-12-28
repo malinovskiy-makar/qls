@@ -47,6 +47,12 @@
 | `fullcalendar-6.1.11/` | `fullcalendar` + `@fullcalendar/core` | 6.1.11 | MIT | `index.global.min.js`, `locales/ru.global.js`, `LICENSE.md` |
 | `html2canvas-1.4.1/` | `html2canvas` | 1.4.1 | MIT | `html2canvas.min.js` |
 
+Шрифт подписей на ровных графиках доски лежит не здесь, а рядом с остальными
+шрифтами: `static/fonts/shantell-{lat,cyr,extra}.woff2` — пакет
+`@fontsource/shantell-sans` 6.0.1, начертание 400, лицензия **OFL 1.1**
+(`static/fonts/shantell-LICENSE.txt`, удалять нельзя). Ширины букв из него
+записаны в `board/client/neat-labels.js`: сменили файл — пересчитайте их.
+
 ⚠️ **Лицензии не у всех MIT.** D3 — ISC, Math.js — **Apache-2.0**. Apache-2.0
 требует сохранять уведомления: поэтому рядом с `math.min.js` лежит
 `math.js.LICENSE.txt` — на него прямо ссылается первая строка самого бандла

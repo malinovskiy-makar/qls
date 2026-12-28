@@ -285,13 +285,34 @@ export function paintShape(ctx, it) {
   ctx.restore();
 }
 
-export function paintText(ctx, it) {
+// Подписи «Ровного графика» (font: 'hand') — ровным рукописным шрифтом. Холст сам
+// шрифт не ждёт: первая такая подпись начинает загрузку, потом лист рисуется заново.
+export const HAND_FAMILY = '"Shantell Sans", system-ui, sans-serif';
+let handLoad = null;
+const handWaiting = new Set();
+let handReady = false;
+export function loadHandFont() {
+  // По знаку из каждого файла: латиница, кириллица, индексы.
+  handLoad ||= Promise.resolve(globalThis.document?.fonts?.load('20px "Shantell Sans"', 'PЦ₁')).catch(() => {}).then(() => {
+    handReady = true;
+    for (const fn of handWaiting) fn();
+    handWaiting.clear();
+  });
+  return handLoad;
+}
+
+export function paintText(ctx, it, onLoad) {
+  const hand = it.font === 'hand';
+  if (hand && !handReady) {
+    if (onLoad) handWaiting.add(onLoad);
+    loadHandFont();
+  }
   ctx.save();
   ctx.fillStyle = it.color;
   ctx.textBaseline = 'top';
   // Q_d и P^* — индекс и степень (econ.js, richRuns).
   String(it.text || '').split('\n').forEach((line, i) => {
-    fillRich(ctx, richRuns(line), it.x, it.y + i * it.fs * TEXT_LINE + it.fs * 0.1, it.fs, 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif');
+    fillRich(ctx, richRuns(line), it.x, it.y + i * it.fs * TEXT_LINE + it.fs * 0.1, it.fs, hand ? HAND_FAMILY : FONT_FAMILY);
   });
   ctx.restore();
 }
@@ -394,6 +415,9 @@ export function paintProblem(ctx, it, onLoad) {
       ctx.textBaseline = 'top';
     } else if (op.t === 'math') {
       paintMath(ctx, op.piece, it.x + op.x, it.y + op.y, op.fs, op.color);
+    } else if (op.t === 'rule') {
+      ctx.fillStyle = op.color;
+      ctx.fillRect(it.x + op.x, it.y + op.y, op.w, op.h);
     } else if (op.t === 'fig') {
       const rec = imageFor(op.src, onLoad);
       if (rec.ok) ctx.drawImage(rec.img, it.x + op.x, it.y + op.y, op.w, op.h);
@@ -419,7 +443,7 @@ export function paintItem(ctx, it, pathFor, onLoad) {
       paintShape(ctx, it);
       break;
     case 'text':
-      paintText(ctx, it);
+      paintText(ctx, it, onLoad);
       break;
     case 'image':
       paintImage(ctx, it, onLoad);

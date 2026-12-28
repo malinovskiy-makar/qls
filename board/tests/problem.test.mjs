@@ -1,7 +1,7 @@
 // Задача из каталога на листе: формулы в читаемый текст, вёрстка карточки.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { texToText, texMath, texSource, cutOpenMath, richSegments, flowRich, figureUrls, problemFromApi, optionLabels, layoutProblem, layoutAi, roughMeasure, FIGURE_SRC } from '../client/problem.js';
+import { texToText, texMath, texSource, cutOpenMath, richSegments, tableAt, flowRich, figureUrls, problemFromApi, optionLabels, layoutProblem, layoutAi, roughMeasure, FIGURE_SRC } from '../client/problem.js';
 import { transformItem, itemBBox } from '../client/geom.js';
 
 test('формулы становятся читаемым текстом', () => {
@@ -108,4 +108,25 @@ test('ответ помощника на листе: заголовок и вы�
   const a = layoutAi(it, roughMeasure);
   assert.match(a.ops[0].text, /Проверка решения/);
   assert.ok(layoutAi({ ...it, text: 'слово '.repeat(200) }, roughMeasure).h > a.h + 100);
+});
+
+test('таблица: столбцы делит только черта вне формулы, без строки-линейки это текст', () => {
+  const src = texSource('Данные:\n\n| $P$ | $|E|$ |\n|:--|---|\n| 10 | 80 \\| 90 |\n| 30 |\n\nДальше');
+  const lines = src.split('\n');
+  const grid = tableAt(lines, lines.findIndex((l) => l.startsWith('|')));
+  assert.deepEqual(grid.rows, [['$P$', '$|E|$'], ['10', '80 | 90'], ['30', '']]);
+  assert.equal(lines.slice(grid.next).join('').trim(), 'Дальше');
+  assert.equal(tableAt(['| P | Q |', '| 1 | 2 |'], 0), null);
+  assert.equal(tableAt(['a | b', '---'], 0), null);
+});
+
+test('таблица на листе: узкая не растянута, широкая не вылезает за карточку', () => {
+  const opts = { fs: 10, font: () => '10px x', color: '#000', measure: (s) => s.length * 5 };
+  const small = flowRich('| P | Q |\n|---|---|\n| 10 | 80 |', { ...opts, width: 400 });
+  assert.equal(small.ops.filter((o) => o.t === 'run').length, 4);
+  assert.ok(small.w < 80, String(small.w));
+  const big = flowRich(`| Год | Что было |\n|---|---|\n| 2020 | ${'длинное слово '.repeat(20)}|`, { ...opts, width: 200 });
+  assert.ok(big.w <= 200.01, String(big.w));
+  for (const o of big.ops.filter((q) => q.t === 'run')) assert.ok(o.x + o.text.length * 5 <= 201 && o.y < big.h);
+  assert.equal(big.ops.filter((o) => o.t === 'rule').length, 1);
 });

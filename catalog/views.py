@@ -1247,7 +1247,8 @@ def api_board_ask(request):
     """Синий ящик доски `/board/`: вопрос помощнику про обведённый кусок.
 
     Только вошедшему и с согласием на помощника. Тело JSON: `mode`
-    (`explain` / `mistake` / `notes`), `image` (data URL PNG или JPEG куска),
+    (`explain` / `mistake` / `notes`, `ask` с текстом в `question`), `image`
+    (data URL PNG или JPEG куска),
     `problem_id` (необязательно: карточка задачи рядом). Ответ — `{reply}`;
     отказ модели — 200 с `error` и человеческим текстом, как у чата.
 
@@ -1272,7 +1273,8 @@ def api_board_ask(request):
     if data.get('turn_uuid') and board.enabled(request.user):
         return _board_turn(request, data)
     try:
-        reply = board_ask.ask(request.user, data.get('mode'), data.get('image'), problem)
+        reply = board_ask.ask(request.user, data.get('mode'), data.get('image'), problem,
+                              data.get('question'))
     except board_ask.BadRequest as exc:
         return JsonResponse({'error': 'bad', 'message': str(exc)}, status=400)
     except ai.AiUnavailable as exc:
