@@ -5,7 +5,7 @@
 // невидимом блоке, а мы снимаем с неё точные места: знаки, черту дроби, корни.
 // Получается список «что где нарисовать» в долях кегля, без картинок.
 
-import { richSegments, texMath } from './problem.js';
+import { richSegments, tableAt, texMath } from './problem.js';
 
 const EM = 100; // кегль невидимого блока: чем крупнее, тем точнее места
 const SCALE = 1.12; // формула чуть крупнее строки: у шрифта KaTeX низкие строчные
@@ -208,13 +208,28 @@ export function paintMath(ctx, piece, x, y, fs, color) {
 
 // Текст с формулами в обычный DOM: ответ помощника, предпросмотр задачи,
 // строки поиска. Текст идёт только через textContent, формулы — через KaTeX.
-export function fillText(el, src, { inline = false, sources = null } = {}) {
+export function fillText(el, src, { inline = false, sources = null, onDraw = null } = {}) {
   const draw = () => {
     el.textContent = '';
     let list = null;
-    for (const raw of String(src).split('\n')) {
-      const line = raw.trim();
+    const lines = String(src).split('\n');
+    for (let at = 0; at < lines.length; at++) {
+      const line = lines[at].trim();
       if (!line) continue;
+      const grid = inline ? null : tableAt(lines, at);
+      if (grid) {
+        list = null;
+        at = grid.next - 1;
+        const box = document.createElement('div');
+        box.className = 'tablebox';
+        const table = box.appendChild(document.createElement('table'));
+        grid.rows.forEach((row, n) => {
+          const tr = table.appendChild(document.createElement('tr'));
+          for (const cell of row) fillLine(tr.appendChild(document.createElement(n ? 'td' : 'th')), cell, true, sources);
+        });
+        el.appendChild(box);
+        continue;
+      }
       const bullet = /^(?:•|\d{1,2}[.)])\s+/.exec(line);
       let box = el;
       if (!inline) {
@@ -237,23 +252,42 @@ export function fillText(el, src, { inline = false, sources = null } = {}) {
           el.appendChild(box);
         }
       } else if (el.childNodes.length) el.appendChild(document.createTextNode(' '));
-      for (const seg of richSegments(bullet && !inline ? line.slice(bullet[0].length) : line)) {
-        if (seg.t === 'math') {
-          const span = document.createElement(seg.disp && !inline ? 'div' : 'span');
-          if (seg.disp && !inline) span.className = 'dispmath';
-          if (lib) lib.render(seg.s, span, { ...OPTIONS, displayMode: seg.disp && !inline, macros: {} });
-          else span.textContent = texMath(seg.s);
-          box.appendChild(span);
-        } else {
-          const node = seg.b ? document.createElement('b') : null;
-          addWords(node || box, seg.s, sources);
-          if (node) box.appendChild(node);
-        }
-      }
+      fillLine(box, bullet && !inline ? line.slice(bullet[0].length) : line, inline, sources);
     }
   };
   draw();
-  if (!lib && String(src).includes('$')) loadMath().then((ok) => ok && el.isConnected && draw());
+  if (!lib && String(src).includes('$')) loadMath().then((ok) => ok && el.isConnected && (draw(), onDraw?.()));
+}
+
+// Одна строка: слова, жирное, формулы. Знак препинания сразу после формулы
+// кладём внутрь её последнего куска: иначе браузер переносит точку на новую строку.
+function fillLine(box, line, inline, sources) {
+  let last = null; // последний кусок формулы в строке
+  for (const seg of richSegments(line)) {
+    if (seg.t === 'math') {
+      const disp = seg.disp && !inline;
+      const span = document.createElement(disp ? 'div' : 'span');
+      if (disp) span.className = 'dispmath';
+      if (lib) lib.render(seg.s, span, { ...OPTIONS, displayMode: disp, macros: {} });
+      else span.textContent = texMath(seg.s);
+      box.appendChild(span);
+      last = disp ? null : [...span.querySelectorAll('.katex-html > .base')].pop();
+      continue;
+    }
+    let words = seg.s;
+    const tail = last && /^[.,;:!?)»%]+/.exec(words)?.[0];
+    if (tail) {
+      const mark = document.createElement('span');
+      mark.className = 'mtail';
+      mark.textContent = tail;
+      last.appendChild(mark);
+      words = words.slice(tail.length);
+    }
+    last = null;
+    const node = seg.b ? document.createElement('b') : null;
+    addWords(node || box, words, sources);
+    if (node) box.appendChild(node);
+  }
 }
 
 // Слова со сносками: [1] — ссылка на источник ответа.

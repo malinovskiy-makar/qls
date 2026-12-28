@@ -251,15 +251,71 @@ export function richSegments(line) {
   return out;
 }
 
+// Таблица Markdown: строка с «|», под ней черта «|---|---|». Возвращает
+// { rows, next } или null. Палочка внутри формулы ($|E|$) столбцы не делит.
+const TABLE_RULE = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/;
+export function tableAt(lines, from) {
+  const head = String(lines[from] || '').trim();
+  const rule = String(lines[from + 1] || '').trim();
+  if (!head.includes('|') || !rule.includes('|') || !TABLE_RULE.test(rule)) return null;
+  const rows = [cells(head)];
+  let next = from + 2;
+  while (next < lines.length && lines[next].trim().startsWith('|')) rows.push(cells(lines[next++].trim()));
+  const n = Math.max(...rows.map((r) => r.length));
+  if (n > 12) return null;
+  for (const r of rows) while (r.length < n) r.push('');
+  return { rows, next };
+}
+
+function cells(line) {
+  const s = line.replace(/^\|/, '').replace(/([^\\]|^)\|$/, '$1');
+  const out = [''];
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\' && s[i + 1] === '|') {
+      out[out.length - 1] += '|';
+      i++;
+      continue;
+    }
+    const pair = s.startsWith('\\$', i) ? null : PAIRS.find(([open]) => s.startsWith(open, i));
+    const end = pair ? mathEnd(s, i + pair[0].length, pair[1]) : -1;
+    if (end > 0) {
+      out[out.length - 1] += s.slice(i, end + pair[1].length);
+      i = end + pair[1].length - 1;
+    } else if (s.startsWith('\\$', i)) {
+      out[out.length - 1] += '\\$';
+      i++;
+    } else if (s[i] === '|') out.push('');
+    else out[out.length - 1] += s[i];
+  }
+  return out.map((c) => c.trim());
+}
+
+// Столбцы по содержимому; не влезают — узкие остаются, широкие делят остаток.
+function columnWidths(natural, room) {
+  const w = natural.slice();
+  let left = room;
+  let open = w.map((_, i) => i).sort((a, b) => natural[a] - natural[b]);
+  while (open.length) {
+    const i = open[0];
+    w[i] = Math.min(natural[i], left / open.length);
+    left -= w[i];
+    open = open.slice(1);
+  }
+  return w;
+}
+
 // Разложить текст с формулами по строкам ширины width. Возвращает
-// { ops, h }: ops — { t: 'run', text, font, color, x, y } и { t: 'math', piece, fs,
-// color, x, y }, где y — базовая линия от верха блока.
+// { ops, h, w }: ops — { t: 'run', text, font, color, x, y } и { t: 'math', piece, fs,
+// color, x, y }, где y — базовая линия от верха блока, и { t: 'rule', x, y, w, h } —
+// линейки таблицы.
 //   font(жирный) — строка шрифта; measure(text, font); math(tex, disp) — куски
 //   формулы (math.js, mathPieces) или null, тогда формула идёт простым текстом.
 export function flowRich(src, { fs, width, font, color, measure, math = () => null, bold = false, line: lead = 1.42 }) {
   const ops = [];
   let y = 0;
+  let wide = 0;
   const flushRow = (row) => {
+    wide = Math.max(wide, ...row.map((a) => a.x + a.w));
     let asc = fs * 0.95;
     let desc = fs * 0.28;
     for (const a of row) {
@@ -274,9 +330,38 @@ export function flowRich(src, { fs, width, font, color, measure, math = () => nu
     }
     y += h;
   };
-  for (const para of String(src || '').split('\n')) {
+  const table = (rows) => {
+    const gapX = fs * 0.6;
+    const gapY = fs * 0.22;
+    const flow = (text, w, head) => flowRich(text, { fs, width: w, font, color, measure, math, bold: bold || head, line: lead });
+    const natural = rows[0].map((_, c) => Math.max(fs, ...rows.map((r, n) => flow(r[c], 1e6, !n).w)));
+    const cols = columnWidths(natural, width - gapX * 2 * natural.length);
+    const all = cols.reduce((sum, w) => sum + w + gapX * 2, 0);
+    wide = Math.max(wide, all);
+    y += fs * 0.3;
+    rows.forEach((r, n) => {
+      const done = r.map((text, c) => flow(text, cols[c] + 0.5, !n));
+      let x = gapX;
+      done.forEach((d, c) => {
+        for (const op of d.ops) ops.push({ ...op, x: op.x + x, y: op.y + y + gapY });
+        x += cols[c] + gapX * 2;
+      });
+      y += Math.max(fs * lead, ...done.map((d) => d.h)) + gapY * 2;
+      if (n < rows.length - 1) ops.push({ t: 'rule', color: n ? '#d5dae1' : '#6b7280', x: 0, y, w: all, h: fs / 15 });
+    });
+    y += fs * 0.3;
+  };
+  const paras = String(src || '').split('\n');
+  for (let at = 0; at < paras.length; at++) {
+    const para = paras[at];
     if (!para.trim()) {
       y += fs * 0.6;
+      continue;
+    }
+    const grid = tableAt(paras, at);
+    if (grid) {
+      table(grid.rows);
+      at = grid.next - 1;
       continue;
     }
     // Пункт списка: перенесённые строки — под текстом, а не под точкой.
@@ -334,7 +419,7 @@ export function flowRich(src, { fs, width, font, color, measure, math = () => nu
     }
     if (row.length) flushRow(row);
   }
-  return { ops, h: y };
+  return { ops, h: y, w: wide };
 }
 
 // Кусок шире строки: формулу уменьшаем, длинное слово режем по знакам.

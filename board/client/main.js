@@ -3430,6 +3430,7 @@ function openAskWin() {
   const a = askBox;
   askPanel.hidden = true;
   a.log = openSide('Помощник ИИ', a.pid ? `Задача №${a.pid}` : 'По обведённому куску', closeAsk, a);
+  for (const type of ['wheel', 'touchmove', 'pointerdown']) a.log.addEventListener(type, () => { a.free = true; }, { passive: true });
   const form = el('form', 'side-ask');
   const input = el('textarea');
   input.rows = 1;
@@ -3495,7 +3496,8 @@ async function runAsk(mode, question = '') {
   paintSend(a);
   a.log.appendChild(t.el);
   drawTurn(a, t);
-  t.el.scrollIntoView({ block: 'start' });
+  a.free = false;
+  followTurn(a, t);
   let timer = 0;
   const later = () => {
     timer ||= setTimeout(() => {
@@ -3526,8 +3528,9 @@ async function runAsk(mode, question = '') {
       else if (r.status !== 200) t.error = data.message || `Сайт ответил ${r.status}`;
       else if (data.error) t.error = data.message || 'Помощник сейчас недоступен.';
       else {
+        // Прежний помощник отвечает одним куском и разговора не помнит:
+        // картинка нужна ему с каждым вопросом, поэтому a.sent не ставим.
         applyEvent(t, 'done', data);
-        a.sent = true;
       }
     }
   } catch (err) {
@@ -3547,7 +3550,7 @@ function drawTurn(a, t) {
   if (!t) return;
   t.el.textContent = '';
   fillText(t.el.appendChild(el('div', 'askq')), askTitle(t), { inline: true });
-  if (t.text) fillText(t.el.appendChild(el('div', 'rich')), texSource(t.done ? t.text : cutOpenMath(t.text)), { sources: t.sources });
+  if (t.text) fillText(t.el.appendChild(el('div', 'rich')), texSource(t.done ? t.text : cutOpenMath(t.text)), { sources: t.sources, onDraw: () => followTurn(a, t) });
   if (!t.done && !t.error) {
     const s = el('div', 'askstatus');
     s.append(el('i'), Object.assign(el('span'), { textContent: t.text ? 'Пишу…' : t.status }));
@@ -3592,6 +3595,17 @@ function drawTurn(a, t) {
     }));
     t.el.appendChild(put);
   }
+  followTurn(a, t);
+}
+
+// Окно едет за растущим ответом, пока его вопрос не дойдёт до верха: дальше
+// человек читает сам. Прокрутил рукой — не мешаем до следующего вопроса.
+function followTurn(a, t) {
+  if (a.free || a.turns[a.turns.length - 1] !== t || !a.log) return;
+  const log = a.log.getBoundingClientRect();
+  const turn = t.el.getBoundingClientRect();
+  const move = Math.min(turn.top - log.top - 14, turn.bottom - log.bottom + 18);
+  if (move > 0) a.log.scrollTop += move;
 }
 
 // Ответ на лист — карточкой справа от обведённого, а если там занято или не

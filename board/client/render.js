@@ -394,6 +394,9 @@ export function paintProblem(ctx, it, onLoad) {
       ctx.textBaseline = 'top';
     } else if (op.t === 'math') {
       paintMath(ctx, op.piece, it.x + op.x, it.y + op.y, op.fs, op.color);
+    } else if (op.t === 'rule') {
+      ctx.fillStyle = op.color;
+      ctx.fillRect(it.x + op.x, it.y + op.y, op.w, op.h);
     } else if (op.t === 'fig') {
       const rec = imageFor(op.src, onLoad);
       if (rec.ok) ctx.drawImage(rec.img, it.x + op.x, it.y + op.y, op.w, op.h);

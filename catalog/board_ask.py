@@ -32,6 +32,8 @@ MODES = {
     'notes': 'Перепиши этот кусок в аккуратный короткий конспект: определения, '
              'формулы, вывод. Ничего не добавляй от себя.',
 }
+#: Свой вопрос человека: доска шлёт `mode: ask` и текст в `question`.
+QUESTION_MAX = 1000
 #: Потолок картинки после base64: доска шлёт PNG куска не больше 1600 px.
 IMAGE_MAX_BYTES = 3 * 1024 * 1024
 SCHEMA = chat.CHAT_SCHEMA
@@ -72,12 +74,19 @@ def decode_png(data_url):
     raise BadRequest('Нужна картинка обведённого куска.')
 
 
-def ask(user, mode, image, problem=None):
+def ask(user, mode, image, problem=None, question=''):
     """Один вопрос синего ящика. Возвращает текст ответа или бросает AiUnavailable."""
-    if mode not in MODES:
+    question = str(question or '').strip()[:QUESTION_MAX]
+    if mode == 'ask' and question:
+        todo = 'Ответь на вопрос ученика про этот кусок, не решая задачу за него. Вопрос: ' + question
+    elif mode in MODES:
+        todo = MODES[mode]
+    elif mode == 'ask':
+        raise BadRequest('Напишите вопрос.')
+    else:
         raise BadRequest('Не понял, что сделать с куском.')
     media, body, digest = decode_png(image)
-    lines = [MODES[mode]]
+    lines = [todo]
     if problem is not None:
         lines.append('УСЛОВИЕ ЗАДАЧИ (№%d):\n%s' % (problem.pk, problem.statement or ''))
         for part in problem.parts.all():

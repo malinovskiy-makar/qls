@@ -131,6 +131,10 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .rich li .lead { color: var(--wb-text3); }
 .rich .dispmath { overflow-x: auto; overflow-y: hidden; padding: 2px 0; } .rich .dispmath .katex-display { margin: .4em 0; text-align: left; }
 .rich .katex { font-size: 1.12em; }
+.rich .mtail { font: 400 calc(1em / 1.12)/1 var(--wb-font-ui); }
+.rich .tablebox { overflow-x: auto; margin: 0 0 .65em; }
+.rich table { border-collapse: collapse; font-size: 15px; } .rich th, .rich td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--wb-border); }
+.rich th { font-weight: 600; } .rich tr:last-child td { border-bottom: 0; }
 .rich .ref { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; margin: 0 1px 0 3px; border-radius: 9px; background: var(--wb-accent-tint); color: var(--wb-accent-ink); font-size: 11px; font-weight: 600; text-decoration: none; vertical-align: 2px; }
 /* Кнопка «⋯» в углу карточки задачи. */
 .cardbtns { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
