@@ -1082,7 +1082,12 @@ function buildNodes(geos, S) {
   }
   found.sort((x, y) => x.rank - y.rank);
   const nodes = [];
-  const fits = (n, g) => n.members.has(g) || [...n.members].every((m) => m.par === g.par || apart(m, g, n.p));
+  // Две прямые встречаются один раз. Без этого проекция, задевшая две соседние
+  // точки, стягивала их в одну, и две параллельные линии сливались.
+  const straightIn = (n, q) => [...n.members].some((m) => m.par === q && m.kind !== 'curve');
+  const again = (n, m, g) => m.kind !== 'curve' && g.kind !== 'curve' && m.par !== g.par
+    && nodes.some((o) => o !== n && straightIn(o, m.par) && straightIn(o, g.par));
+  const fits = (n, g) => n.members.has(g) || [...n.members].every((m) => m.par === g.par || (apart(m, g, n.p) && !again(n, m, g)));
   for (const f of found) {
     // Пунктир кончается у точки приблизительно: его концу запас больше.
     const dash = [f.g, f.h].some((g) => g.kind === 'dash' && endAt(g, f.p, 0.08 * S));
@@ -1120,7 +1125,7 @@ function makePar(g, snap) {
   const steep = Math.abs(g.L.u[1]) > Math.abs(g.L.u[0]);
   const [i, j] = steep ? [1, 0] : [0, 1];
   const m = snap ? 0 : g.L.u[j] / g.L.u[i];
-  return { steep, i, j, m, c: g.L.c[j], r: g.L.c[i], cos: 1 / Math.hypot(1, m), freeM: !snap && !g.fixed, freeC: !g.fixed, L: g.L };
+  return { steep, i, j, m, m0: m, c: g.L.c[j], c0: g.L.c[j], r: g.L.c[i], cos: 1 / Math.hypot(1, m), freeM: !snap && !g.fixed, freeC: !g.fixed, L: g.L };
 }
 
 const parPoint = (q, v) => (q.steep ? [q.m * (v - q.r) + q.c, v] : [v, q.m * (v - q.r) + q.c]);
@@ -1243,6 +1248,69 @@ function gauss(A, b) {
     x[k] = v / A[k][k];
   }
   return x;
+}
+
+// Линия g на самом деле не проходит через общую точку в p: у неё там своя
+// встреча — с осью или с одной из линий, а не со всеми сразу.
+function release(nodes, { g, p }, S) {
+  const nd = nodes.find((n) => n.members.has(g) && n.members.size > 2 && dist(n.p, p) < 0.03 * S);
+  if (!nd) return;
+  const rest = [...nd.members].filter((m) => m !== g && m.par !== g.par);
+  const other = rest.find((m) => m.axis) || rest.find((m) => m.kind === 'line') || rest[0];
+  const end = nd.ends.get(g);
+  nd.members.delete(g);
+  nd.ends.delete(g);
+  const t = along(g.L, nd.p);
+  const own = { p: [g.L.c[0] + g.L.u[0] * t, g.L.c[1] + g.L.u[1] * t], members: new Set([g, other]), ends: new Map(), axis: !!other.axis };
+  if (end) own.ends.set(g, end);
+  if (nd.ends.has(other)) own.ends.set(other, nd.ends.get(other));
+  nodes.push(own);
+}
+
+// Ложная встреча трёх линий тянет хорошую прямую прочь от рисунка. Ищем, какую
+// линию из какой точки отпустить, чтобы все остались на месте. Что не помогло,
+// отпускать незачем: такую линию вызвавший уберёт сам.
+function relax(lines, pars, nodes, pairs, strain, freed, S) {
+  const start = pars.map((q) => [q.m0, q.c0]);
+  const copy = () => nodes.map((n) => ({ ...n, members: new Set(n.members), ends: new Map(n.ends) }));
+  const attempt = (free) => {
+    const all = copy();
+    release(all, free, S);
+    for (const n of all) n.pars = [...new Set([...n.members].filter((g) => g.par).map((g) => g.par))];
+    pars.forEach((q, i) => {
+      [q.m, q.c] = start[i];
+      q.cos = 1 / Math.hypot(1, q.m);
+    });
+    return solve(pars, all, pairs) ? all : null;
+  };
+  const cost = () => lines.reduce((v, g) => v + Math.max(0, strain(g) - 0.7) ** 2, 0);
+  for (let step = 0; step < 4; step++) {
+    const off = new Set(lines.filter((g) => strain(g) > 1).map((g) => g.par));
+    if (!off.size) return nodes;
+    const now = cost();
+    let best = null;
+    for (const nd of nodes) {
+      if (nd.pars.length < 3) continue;
+      for (const g of nd.members) {
+        if (g.axis || g.fixed || g.kind === 'curve' || !g.par) continue;
+        const all = attempt({ g, p: nd.p });
+        const c = all && cost();
+        if (all && (!best || c < best.c)) best = { c, free: { g, p: nd.p } };
+      }
+    }
+    const good = best && best.c < 0.5 * now;
+    const all = good ? attempt(best.free) : null;
+    if (!all) {
+      pars.forEach((q, i) => {
+        [q.m, q.c] = start[i];
+        q.cos = 1 / Math.hypot(1, q.m);
+      });
+      return solve(pars, nodes, pairs) ? nodes : null;
+    }
+    freed.push(best.free);
+    nodes = all;
+  }
+  return nodes;
 }
 
 // ---------- 5. Кривые ----------
@@ -1528,8 +1596,12 @@ function neatOne(ax, strokes, fixed) {
     return base > -0.05 * S && base < 0.22 * S;
   };
   let nodes = [];
+  // Насколько ровная линия ушла от рисунка, в долях допустимого.
+  const strain = (g) => Math.max(...resample(g.P, 12).map((p) => dist(p, project(g.par, p)))) / (0.05 * g.L.len + (g.kind === 'dash' ? 0.035 : 0.025) * S);
+  const freed = [];
   for (let round = 0; round < 6; round++) {
     nodes = buildNodes(live, S);
+    for (const free of freed) release(nodes, free, S);
     for (const nd of nodes) nd.pars = [...new Set([...nd.members].filter((g) => g.par).map((g) => g.par))];
     const met = (g) => nodes.filter((nd) => nd.members.has(g));
     const drop = new Set(live.filter((g) => {
@@ -1558,6 +1630,8 @@ function neatOne(ax, strokes, fixed) {
         }
       }
       if (!solve(used, nodes, pairs)) return null;
+      nodes = relax(live.filter((g) => !g.axis && !g.fixed && g.kind !== 'curve'), used, nodes, pairs, strain, freed, S);
+      if (!nodes) return null;
       for (const g of live) {
         if (g.axis || g.fixed) continue;
         if (g.kind === 'curve') {
@@ -1565,8 +1639,7 @@ function neatOne(ax, strokes, fixed) {
           if (!g.smooth) drop.add(g);
           continue;
         }
-        const off = Math.max(...resample(g.P, 12).map((p) => dist(p, project(g.par, p))));
-        if (off > 0.05 * g.L.len + (g.kind === 'dash' ? 0.035 : 0.025) * S) drop.add(g);
+        if (strain(g) > 1) drop.add(g);
       }
     }
     if (!drop.size) break;
