@@ -56,8 +56,11 @@ FINAL_SECONDS = 30
 #: Осталось меньше: круг идёт на коротком рассуждении. На трудной задаче два длинных круга съедали все 90 секунд.
 HURRY_SECONDS = 45
 #: Осталось меньше, а круг всё рассуждает: обрываем и просим ответ по черновику. Меньше 25 секунд на сам ответ мало.
-WRITE_SECONDS = 28
-DRAFT_CHARS = 9000
+WRITE_SECONDS = 30
+DRAFT_CHARS = 14000
+#: Кто пишет ответ по черновику у Z.AI: glm-5.4 рассуждение не выключает и второй раз додумалась до самого конца хода
+#: (задача финала ВсОШ на dev, 28.12.2026). glm-5.2 пишет сразу.
+DRAFT_WRITER = 'glm-5.2'
 #: Чужое слово в ответе: столько фраз переписываем на ходу и столько секунд ждём каждую.
 MENDS_MAX, MEND_SECONDS = 4, 8
 BEAT_SECONDS = 10
@@ -118,6 +121,8 @@ _NO_CONDITION = 'Условия задачи не видно ни в разго�
 HINT_END = 'Сделай этот шаг и напиши, что вышло.'
 SLIP_SECONDS = 25
 SLIP_NOTE = 'Пересчитай это место: сервер проверил, %s.'
+SCORE_NOTE = 'Сверено с критериями: %s из %s%s. Это ориентир, а не решение жюри.'
+SUM_NOTE = 'Сервер пересчитал твою строку: %s это %s, а не %s.'
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
 
 
@@ -431,6 +436,12 @@ class Turn:
             return 'low'
         return (self.box.pages and settings.ASSISTANT_CHECK_EFFORT) or settings.ASSISTANT_EFFORT
 
+    def _draft_writer(self, messages):
+        """Модель без рассуждения для ответа по черновику. Картинки она не читает: с ними пишет прежняя."""
+        can = getattr(self.provider, 'CAN_SKIP_THINKING', ())
+        seen = any(isinstance(m.get('content'), list) and any(x.get('type') != 'text' for x in m['content']) for m in messages)
+        return '' if not can or seen else self.row.model if self.row.model.startswith(can) else DRAFT_WRITER
+
     def _russian(self, parts):
         """Фразу с чужим словом переписывает короткий вызов, а ответ идёт дальше. Раньше из-за одного слова модель писала
         ответ заново: в проверке по фото это стоило 31 секунду (dev, 28.12.2026)."""
@@ -561,7 +572,7 @@ class Turn:
                 got = yield from self._round(messages, specs)
                 if self.draft is not None:
                     messages.append({'role': 'user', 'content': prompts.AGENT_DRAFT_NOTE % (self.draft[-DRAFT_CHARS:] or 'пуст')})
-                    self.draft, rounds = None, MAX_ROUNDS
+                    self.draft, rounds, self.writer = None, MAX_ROUNDS, self._draft_writer(messages)
                     continue
                 if self.gate.bad == 'enough':
                     # Намёк дан, дальше пошёл план решения: ответ готов, остаток не ждём и за него не платим.
@@ -630,14 +641,27 @@ class Turn:
         left = [why for piece, why in self.gate.unproved if piece in self.reply]
         if left:
             self.env['notes'].append(SLIP_NOTE % left[0])
+        self._facts()
         self._deliver()
+
+    def _facts(self):
+        """Балл и счёт ученика сервер называет сам. Все слова, какими модель может ошибиться в них, фильтром не поймать."""
+        box, reply = self.box, guard.numbers(self.reply)
+        if box.total and self.reply.strip():
+            self.env['notes'].append(SCORE_NOTE % (*box.total, ' (%s)' % box.split if box.split else ''))
+        secret = {guard._norm(x) for x in box.secret}
+        for left, said, real in calc.slips(self.text) + calc.plain_slips(self.text):
+            if guard.numbers(str(real)) & (reply | secret) or not self.reply.strip():
+                continue                         # верное число уже названо или пока закрыто
+            self.env['notes'].append(SUM_NOTE % (left, real, said))
+            break
 
     def _round(self, messages, specs):
         """Один круг модели: резерв денег, поток, проверка текста по предложениям."""
-        limit, hold = MAX_TOKENS, None
+        limit, hold, model = MAX_TOKENS, None, self.writer or self.row.model
         if not meter.is_free(self.provider.name):
             try:
-                hold = meter.reserve(self.row.model, limit, talk.chars_of(messages, specs), turn=self.row)
+                hold = meter.reserve(model, limit, talk.chars_of(messages, specs), turn=self.row)
             except meter.UnknownPrice:
                 raise core.AiUnavailable(service.PRICE_TEXT, kind='price')
             except meter.OverBudget:
@@ -651,8 +675,8 @@ class Turn:
         # Секунды круга для разбора скорости: первый байт, конец рассуждения, первый текст, весь круг. Слов здесь нет.
         began, cell = time.monotonic(), {}
         self.env['timing'].append(cell)
-        pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, self.row.model, limit,
-                               effort=self._effort(), timeout=max(5, self._left()), tick=0.5)
+        pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, model, limit,
+                               effort='none' if self.writer else self._effort(), timeout=max(5, self._left()), tick=0.5)
         try:
             for kind, value in pieces:
                 self._watch()
@@ -715,6 +739,7 @@ class Turn:
         return got
 
     held, hold, unchecked = (), 0, False
+    writer = ''                          # модель, которая пишет ответ по черновику; пусто: та же, что вела ход
     rushed, draft = False, None          # рассуждение оборвано раз за ход; его черновик живёт до следующего круга
 
     def _hold_for(self):

@@ -55,7 +55,8 @@ class AnaloguesTests(_Agent):
         for text, same in ((TAX, True), ('Проверь. ' + TAX + ' Моё решение: P = 40, Q = 40.', True),
                            (TAX.replace('2P', '6P').replace('налог 6', 'налог 2'), False),
                            (TAX + ' Завод выпускает не больше 20 единиц.', False),
-                           (TAX + ' Объём должен быть целым.', False)):
+                           (TAX + ' Объём должен быть целым.', False),
+                           (TAX + ' Продавать можно только поштучно.', False)):
             with self.subTest(text[-60:]):
                 self.assertIn((self.tax, same), analogues.find(text))
 

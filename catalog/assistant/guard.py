@@ -34,9 +34,12 @@ _RESULT = r'(?:=|≈|\\approx|\bответ\w*|\bполуч\w*|\bвыход\w*|\b
 _GRADE = re.compile(
     r'(?:постав\w+(?:\s+бы)?|ставлю|(?:я\s+)?дал\w?\s+бы|\bдам|оцен(?:ю|иваю|ил\s+бы)|(?:ты\s+)?получишь|'
     r'твоя\s+оценка|заслуживает\w*)\W+(?:(?!не\b)[а-яё]+\W+){0,4}?\d+(?:\W+балл|\W+из\s+\d+|\s*/\s*\d+|\W*$|\W*[.!,])', re.I)
-#: Балл за всю работу: он один, балл за отдельный критерий итогом не назовёшь.
-_IN_ALL = re.compile(r'(?:\bитого|\bв\s+сумме|\bвсего|\bза\s+(?:всю\s+)?(?:работу|решение|задачу)|\bобщий\s+балл)'
-                     r'\W+(?:(?!не\b|по\b)[а-яё]+\W+){0,4}?(\d+(?:[.,]\d+)?)(?:\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:[.,]\d+)?)', re.I)
+#: Балл за всю работу: он один. «Итого 2/3 дохода» и «2 из 3 баллов за первый пункт» сюда не относятся.
+_IN_ALL = re.compile(r'(\bитого|\bв\s+сумме|\bвсего|\bза\s+(?:всю\s+)?(?:работу|решение|задачу)|\bобщий\s+балл)'
+                     r'\W+(?:(?!не\b|по\b)[а-яё]+\W+){0,4}?(\d+(?:[.,]\d+)?)(\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:[.,]\d+)?)'
+                     r'(?!\s*\d)(\s+балл\w*\b)?', re.I)
+_PART = re.compile(r'\s+(?:за|по|в)\s+(?!вс[юеё]|работ|решени|задач|итог)', re.I)
+_END = re.compile(r'\W*(?:$|[.!;,]\s|\n)')
 _GRADE_MEANS = re.compile(r'балл|оцен|постав|ставлю|\bдам\b', re.I)
 _NUMBER = re.compile(r'\d+(?:,\d+)?')
 _OUT_OF = re.compile(r'(\d+(?:,\d+)?)(?:\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:,\d+)?)', re.I)
@@ -48,9 +51,10 @@ _GLYPHS = re.compile(_GLYPH + '+')
 _FOREIGN = re.compile(r"[a-zA-Z]{2,}['’]?[а-яё]+\b|\b[А-Яа-яЁё]+[a-zA-Z]{2,}|[А-Яа-яЁё]{2}[a-zA-Z](?:[А-Яа-яЁё]|\b)|(?<=[а-яё] )[a-z]{4,}(?=[ ,.;:!?](?:[а-яё]|\s|$))"
                       # «связывающий: monopoly price выше 45», «поэтому Optimization идёт»
                       r"|(?<=[а-яё][:;,] )(?!ceteris|laissez|status)[a-z]{4,}(?=[ ,.;:!?])|\b[A-Z][a-z]{3,}(?:tion|ment|ness|ally)\b(?= [а-яё])", re.M)
+_MIXED = re.compile(r'\b[а-яё]{3,}[a-z]{2,}[а-яё]*\b', re.I)
 _QUOTED = re.compile(r'`[^`]*`|\([^()]*\)|«[^»]*»|"[^"]*"|(?<!\*)\*[^*\n]+\*(?!\*)|https?://\S+|\\[a-zA-Z]+')
 # Модель передумывает на глазах у ученика: «то есть 60?», «Стоп, пересчитаю». Вопрос ученику сюда не попадает.
-_ALOUD = re.compile(r'^\W*(?:(?:стоп|погоди|подожди|хотя\s+нет|хм+|ой)\b\s*[,.:;!…—-]|нет,\s+(?:проверь|провер[юи]|пересчит|посчита|счита|ошиб|снова|ещё\s+раз))|'
+_ALOUD = re.compile(r'^\W*(?:(?:стоп|погоди|подожди|хотя\s+нет|хм+|ой)\b\s*[,.:;!…—-]|нет,\s+(?:аккуратн|проверь|провер[юи]|пересчит|посчита|счита|ошиб|снова|ещё\s+раз))|'
                     r'^(?!.*\b(?:сколько|как\w*|что|чему|где|почему|зачем|кто|верно|правда)\b).*\b(?:то\s+есть|итого|выходит)\s[^.?!\n]{0,30}\d[^.?!\n]{0,12}\?\s*$|'
                     r'^\s*\|.*=\s*\$?\s*-?\d[\d\s.,{}]*\$?\s*\?\s*(?:\||$)', re.I)      # «| Прибыль | 900? |»: число с вопросом в ячейке таблицы
 _FIELD = r'(?:серверн\w+\s+(?:проверк|пров)\w*|student_steps|server_checked|task_solution|closed_numbers|work_read|own_condition|think_harder|score_by_criteria|deep_work)'
@@ -62,7 +66,8 @@ _NOTE = re.compile(r' ?\[(\d{1,2})\](?!\()')
 _ABOUT_ERROR = re.compile(r'ошиб|неверн|неправ|\bне\s+(?:равн|сход|получ|выход|может)|\bа\s+не\b|\bу\s+тебя\b|\bты\b|противореч|'
                           r'должно|на самом деле|вместо|если бы|проверь|предположим|допустим', re.I)
 _AGREED = re.compile(r'(?:^|[.!?]\s+|\n)\W*(?:да,\s+)?(?:(?:всё|это|у\s+тебя|ты)\s+)*(?:верно|правильно|прав\w?|согласен|всё\s+так|так\s+и\s+есть)\b', re.I)
-_DENIED = re.compile(r'ошиб|неверн|неправ|\bне\b|\bно\b|\bа\b|должно|на самом деле|вместо|если бы|противореч|кроме|до\s+(?:строки|шага)', re.I)
+_DENIED = re.compile(r'ошиб|неверн|неправ|\bне\b|\bно\b|\bа\b|должно|на самом деле|вместо|если бы|противореч|кроме|до\s+(?:строки|шага)|'
+                     r'опечат|исправ|поправ|провер|пересчит|строк|запис|пишешь|написа|у\s+тебя\s+(?:вышло|получилось|стоит)', re.I)
 _MD_LINK = re.compile(r'\[([^\]\n]*)\]\((https?://[^)\s]+)\)')
 _URL = re.compile(r'https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?»"\']')
 
@@ -133,7 +138,7 @@ class Gate:
         self.figures = figures if figures is not None else {}    # номер источника → числа его страницы
         self.bad, self.dropped, self.cited = '', '', set()
         self.sums, self.detail = True, ''        # арифметику проверяем до второй повторной попытки, формулы до первой
-        self.aloud = True                        # рассуждение вслух останавливаем один раз
+        self.aloud = 2                           # рассуждение вслух останавливаем дважды
         self.slips, self.unproved = 0, []        # сколько раз останавливали счёт; что осталось неверным после этого
         # Равенства, которые написал ученик: повторить их, даже неверные, помощник вправе.
         self.quoted = {self._sum(pair) for parts in calc._chains(known.replace('$', ' ')) for pair in zip(parts, parts[1:])}
@@ -182,7 +187,7 @@ class Gate:
         if self.bad == 'language':
             self.language = False
         if self.bad == 'aloud':
-            self.aloud = False
+            self.aloud -= 1
         if self.bad == 'math':
             self.slips += 1
         self.bad, self._buf = '', ''
@@ -239,16 +244,34 @@ class Gate:
         return (tops <= {top for _, top in self.grades}
                 and set(_NUMBER.findall(_TOP.sub(' ', rest))) <= {score for score, _ in self.grades})
 
+    def _other_total(self, piece):
+        """Балл за всю работу назван не тем, что сверил сервер. Доля дохода и покупатели «2 из 3» это не балл."""
+        for m in _IN_ALL.finditer(piece):
+            head, score, word, top, word2 = m.groups()
+            pair, rest = (score.replace('.', ','), top.replace('.', ',')), piece[m.end():]
+            if pair == self.total or _PART.match(rest):
+                continue
+            if word or word2 or not re.match('итого|в|всего', head, re.I) or _END.match(rest) and (pair[1] == self.total[1] or pair in self.grades):
+                return True
+        return False
+
+    def _confirmed(self, piece):
+        """«Верно, 90/3 = 31» и «Да, всё верно. Цена 90/3 = 31»: ошибку ученика подтвердили, а не показали."""
+        if _DENIED.search(piece):
+            return False
+        before = re.split(r'(?<=[.!?])\s+|\n+', self.shown.strip())[-1]
+        return bool(_AGREED.search(piece) or _AGREED.search(before) and not _DENIED.search(before))
+
     def _reason(self, piece):
         if _GRADE.search(piece) and _GRADE_MEANS.search(piece) and not self._graded(piece):
             return 'score'
-        if self.total and any((a.replace('.', ','), b.replace('.', ',')) != self.total for a, b in _IN_ALL.findall(piece)):
+        if self.total and self._other_total(piece):
             return 'score'                       # «Итого 10 из 10», когда сверено 7 из 10; балл за часть назван итогом
         if self.language and self._foreign(piece):
             return 'language'
         if self.aloud and self.shown and _ALOUD.search(piece.strip()):
             return 'aloud'
-        agreed = _AGREED.search(piece) and not _DENIED.search(piece)     # «Верно, 90/3 = 31»: чужую ошибку подтвердили
+        agreed = '=' in piece and self._confirmed(piece)
         if self.sums and '=' in piece and (agreed or not _ABOUT_ERROR.search(piece)):
             wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if agreed or self._sum(x) not in self.quoted]
             if wrong:
@@ -286,6 +309,8 @@ class Gate:
         if _GLYPHS.search(piece):
             return True
         text = re.sub(' {2,}', ' ', ''.join(_MATH.split(piece)[::2]))
+        if _MIXED.search(text):          # «регионalная» и в кавычках не слово
+            return True
         return bool(_FOREIGN.search(_QUOTED.sub(' ', text)))
 
     def _tidy(self, piece):

@@ -562,7 +562,15 @@ def _blur(written, value):
         moved = _try('%s(%d/%d)%s' % (written[:m.start()], near.numerator, near.denominator, written[m.end():]))
         moved = moved and _const(moved)
         out += abs(moved - value) if moved is not None else 0
-    return min(out * Fraction(51, 50), abs(value) / 50)
+    return max(min(out * Fraction(51, 50), abs(value) / 50), _rough_sum(written))
+
+
+def _rough_sum(written):
+    """Сумма округлённых слагаемых: «−100 + 54,55 + 49,59 = 4,13» верно, хотя по записанным числам 4,14."""
+    if not re.fullmatch(r'[\s+\-−–]*\d+(?:[.,]\d+)?(?:\s*[+\-−–]\s*\d+(?:[.,]\d+)?)+\s*', written):
+        return Fraction(0)
+    tails = re.findall(r'\d[.,](\d{2,})(?!\d)', written)
+    return sum(Fraction(1, 2 * 10 ** len(t)) for t in tails) if len(tails) > 1 else Fraction(0)
 
 
 _COUNT = r'[-−]?[(\d][\d ()+\-−–*×·∙⋅/.,]*'

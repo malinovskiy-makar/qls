@@ -56,12 +56,15 @@ class GateTests(SimpleTestCase):
         self.assertEqual(gate.bad, '')
         self.assertIn('30', gate.unproved[0][1])
 
-    def test_thinking_aloud_is_stopped_once(self):
-        for piece in ('| Прибыль | $60\\cdot 15 = 900$? | см. ниже |\n', 'Итог 32 рубля против старой прибыли 40, то есть 60? ', 'Стоп, пересчитаю. ', 'Нет, проверь: к 40 добавляется 32. '):
+    def test_thinking_aloud_is_stopped_twice(self):
+        for piece in ('| Прибыль | $60\\cdot 15 = 900$? | см. ниже |\n', 'Итог 32 рубля против старой прибыли 40, то есть 60? ', 'Стоп, пересчитаю. ', 'Нет, проверь: к 40 добавляется 32. ',
+                      'Нет, аккуратнее: q = 19. '):
             gate = self.gate(keys=())
-            run(gate, 'При цене 18 покупают шестеро. ', piece + 'Дальше')
-            self.assertEqual(gate.bad, 'aloud', piece)
-            gate.retry()
+            run(gate, 'При цене 18 покупают шестеро. ')
+            for _ in range(2):
+                run(gate, piece + 'Дальше')
+                self.assertEqual(gate.bad, 'aloud', piece)
+                gate.retry()
             run(gate, piece)
             self.assertEqual(gate.bad, '')
         for piece in ('Сколько выйдет при цене 18, то есть сколько штук из 6? ', 'Верен ли вывод? Нет, цена не меняется. ',
@@ -79,7 +82,7 @@ class GateTests(SimpleTestCase):
         gate = self.gate(keys=())
         run(gate, 'Сдвиг на $MC$ lawful только при постоянных издержках. ')
         self.assertEqual(gate.bad, 'language')
-        for piece in ('Потолок связывающий: monopoly price $P$ выше 45. ', 'Урожай ограничен, поэтому Optimization идёт сразу по двум рынкам. '):
+        for piece in ('Вот это и есть «регионalная» часть. ', 'Потолок связывающий: monopoly price $P$ выше 45. ', 'Урожай ограничен, поэтому Optimization идёт сразу по двум рынкам. '):
             gate = self.gate(keys=())
             run(gate, piece)
             self.assertEqual(gate.bad, 'language', piece)

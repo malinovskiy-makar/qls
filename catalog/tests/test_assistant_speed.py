@@ -18,7 +18,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 
 from catalog.assistant import agent, guard, knowledge, policy, prompts, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
-from problems.ai import providers, talk
+from problems.ai import core, providers, talk
 from problems.models import AiUsageLog, AssistantReservation, ProblemPart, Topic
 from problems.models_platform import ChatTurn
 from problems.sections import V2_TOPIC_NAMES
@@ -498,6 +498,19 @@ class TimingTests(_Agent):
         row = ChatTurn.objects.get()
         self.assertEqual(row.envelope['timing'][0]['cut'], 'late')
         self.assertNotIn('уже видно', json.dumps(row.envelope, ensure_ascii=False) + self.text_of(events))
+
+    def test_draft_is_written_without_thinking(self):
+        # glm-5.4 рассуждение не выключает: второй круг на ней тоже ушёл в раздумье, и ответа не было (финал ВсОШ, dev, 28.12.2026).
+        real, used = core.converse, []
+
+        def spy(profile, messages, specs, user, provider, model, limit, **kw):
+            used.append((model, kw['effort']))
+            return real(profile, messages, specs, user, provider, model, limit, **kw)
+        with mock.patch.object(agent.Turn, '_left', lambda self: 20), mock.patch.object(core, 'converse', spy), \
+                mock.patch.object(providers.FakeProvider, 'CAN_SKIP_THINKING', ('glm-5.2',), create=True):
+            self.ask('реши трудную задачу: Q=100-P', [{'think': 'r = 1,5'}, call('calculate', expression='2+2')], ['Ответ: 0,1.'])
+        self.assertEqual(used[1], (agent.DRAFT_WRITER, 'none'))
+        self.assertNotEqual(used[0][1], 'none')
 
     def test_seconds_of_every_round_are_kept_and_not_sent(self):
         events = self.ask('2+2?', [{'think': 'тайная мысль'}, call('calculate', expression='2+2')], ['Четыре.'])
