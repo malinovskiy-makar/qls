@@ -3,7 +3,8 @@
 //
 //   pages    Y.Array<string>         идентификаторы страниц по порядку
 //   pageMeta Y.Map<pageId, Meta>     фон страницы: { bg: 'grid'|'lines'|'dots'|'blank',
-//                                    img?: { src, w, h } } — например, страница PDF
+//                                    img?: { src, w, h } } — например, страница PDF;
+//                                    field: true — поле без границ (см. field.js)
 //   strokes  Y.Map<id, Item>         всё, что на листах: линии, фигуры, текст,
 //                                    картинки (вид — поле kind, см. geom.js).
 //                                    Элемент не правят по частям: правка = новый
@@ -45,9 +46,14 @@ export function pageList(doc) {
   return out;
 }
 
-export function ensureFirstPage(doc, origin) {
+// field — новая доска: одно поле без границ вместо листа. Доска, у которой
+// листы уже есть, не меняется.
+export function ensureFirstPage(doc, origin, field = false) {
   if (pagesOf(doc).length === 0) {
-    doc.transact(() => pagesOf(doc).push([FIRST_PAGE]), origin);
+    doc.transact(() => {
+      pagesOf(doc).push([FIRST_PAGE]);
+      if (field) pageMetaOf(doc).set(FIRST_PAGE, { bg: 'grid', field: true });
+    }, origin);
   }
 }
 

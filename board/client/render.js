@@ -424,6 +424,41 @@ export function paintItem(ctx, it, pathFor, onLoad) {
   }
 }
 
+// Фон поля без границ: видимый кусок rect разлинован от общего начала координат.
+export function paintField(ctx, meta, z, rect) {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  const bg = meta.bg || 'grid';
+  if (bg === 'blank') return;
+  let step = bg === 'lines' ? 40 : 25;
+  while (step * z < 9) step *= 4; // издали клетка крупнее, иначе сплошная серая рябь
+  const x0 = Math.ceil(rect.x / step) * step;
+  const y0 = Math.ceil(rect.y / step) * step;
+  const right = rect.x + rect.w;
+  const bottom = rect.y + rect.h;
+  ctx.beginPath();
+  if (bg === 'dots') {
+    const r = Math.max(1, 1.4 / z) / 2 + 0.6;
+    ctx.fillStyle = '#cfd6df';
+    for (let x = x0; x < right; x += step) for (let y = y0; y < bottom; y += step) ctx.rect(x - r, y - r, r * 2, r * 2);
+    ctx.fill();
+    return;
+  }
+  ctx.strokeStyle = '#e3e8ef';
+  ctx.lineWidth = 1 / z;
+  if (bg === 'grid') {
+    for (let x = x0; x < right; x += step) {
+      ctx.moveTo(x, rect.y);
+      ctx.lineTo(x, bottom);
+    }
+  }
+  for (let y = y0; y < bottom; y += step) {
+    ctx.moveTo(rect.x, y);
+    ctx.lineTo(right, y);
+  }
+  ctx.stroke();
+}
+
 // Фон страницы: белый лист, разлиновка, картинка (страница PDF).
 export function paintPage(ctx, meta, z, onLoad, shadow = true) {
   ctx.fillStyle = '#ffffff';

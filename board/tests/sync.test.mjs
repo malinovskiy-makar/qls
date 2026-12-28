@@ -332,3 +332,34 @@ test('страницу доски нельзя встроить в чужой с
     await board.close();
   }
 });
+
+test('с BOARD_PASS в комнату пускает только кука, выданная страницей', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-pass-'));
+  let board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir: dir, pass: true });
+  let port = await board.listen();
+  const attempt = (headers) => new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/board/ws/passroom1`, { headers });
+    ws.on('open', () => { ws.close(); resolve('open'); });
+    ws.on('unexpected-response', (req, res) => { req.destroy(); resolve(res.statusCode); });
+    ws.on('error', () => {});
+  });
+  assert.equal(await attempt({}), 403);
+  assert.equal(await attempt({ cookie: `weco_board=${'0'.repeat(64)}` }), 403);
+  assert.equal(board.rooms.size, 0, 'отказ не должен заводить комнату');
+
+  const page = await fetch(`http://127.0.0.1:${port}/board/`);
+  const setCookie = page.headers.get('set-cookie');
+  assert.match(setCookie, /HttpOnly; Secure; SameSite=Lax/);
+  const cookie = `a=1; ${setCookie.split(';')[0]}; b=2`;
+  assert.equal(await attempt({ cookie }), 'open');
+  // Секрета и куки нет среди того, что сервер раздаёт без страницы.
+  const health = await fetch(`http://127.0.0.1:${port}/board/healthz`);
+  assert.equal(health.headers.get('set-cookie'), null);
+  await board.close();
+
+  // Перезапуск сервера не отключает уже открытые доски.
+  board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir: dir, pass: true });
+  port = await board.listen();
+  assert.equal(await attempt({ cookie }), 'open');
+  await board.close();
+});

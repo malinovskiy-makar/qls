@@ -250,6 +250,8 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
   #bar button { min-width: 33px; padding: 0 4px; }
   #bar .shelfbtn { max-width: 104px; }
   #options button { min-width: 30px; padding: 0 4px; }
+  #options .wide-only { display: none; }
+  #options .chip-btn { padding: 0 6px; }
   #options .swatch::before { width: 18px; height: 18px; }
 }
 
@@ -304,7 +306,13 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .shelf-new label { flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--wb-text2); }
 .shelf-new .shelf-input { padding: 9px 10px; background: var(--wb-surface); color: var(--wb-text); }
 
+.fieldnav { position: absolute; z-index: 4; right: 12px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 50px); display: flex; gap: 6px; }
+.fieldnav[hidden] { display: none; }
+.fieldnav button { height: 36px; padding: 0 12px; background: var(--wb-surface); border: 1px solid var(--wb-border); border-radius: 999px;
+  box-shadow: var(--wb-shadow-pop); font-family: var(--wb-font-ui); font-size: 13px; color: var(--wb-accent-ink); }
+.fieldnav button:hover { background: var(--wb-accent-tint); }
 .zoomctl { position: absolute; z-index: 4; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center;
   background: var(--wb-surface); border: 1px solid var(--wb-border); border-radius: 999px; box-shadow: var(--wb-shadow-pop); }
 .zoomctl button { justify-content: center; height: 40px; min-width: 40px; border-radius: 999px; font-family: var(--wb-font-ui); font-size: 18px; color: var(--wb-text2); }
 .zoomctl button:nth-child(2) { min-width: 56px; padding: 0 2px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 800px) and (min-width: 701px) { #options .seg svg + .txt2 { display: none; } }

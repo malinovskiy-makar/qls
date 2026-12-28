@@ -7,12 +7,12 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import { Awareness } from 'y-protocols/awareness';
 import { BoardProvider } from './provider.js';
 import {
-  PAGE_W, PAGE_H, PAGE_GAP, pageList, ensureFirstPage, addPage, newStrokeId, addItem, eraseStrokes,
+  PAGE_W, PAGE_H, PAGE_GAP, FIRST_PAGE, pageList, ensureFirstPage, addPage, newStrokeId, addItem, eraseStrokes,
   replaceItems, makeUndoManager, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
   placeBelowLast,
 } from './model.js';
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
-import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor, problemLayout, smoothInk } from './render.js';
+import { inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, problemLayout, smoothInk } from './render.js';
 import {
   SYMBOLS, axesAt, nextLabels, paintArea, paintPoint, snapLines, snapPoint,
 } from './econ.js';
@@ -22,6 +22,10 @@ import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.j
 import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
 import { buildPdf } from './pdf-export.js';
 import * as Shelf from './shelf.js';
+import { neatGraph } from './neat.js';
+import {
+  isField, findSpot, alignLeft, fieldTiles, axesTemplate, AXES_TEMPLATES, TEMPLATE_W, TEMPLATE_H, SOLVE_GAP,
+} from './field.js';
 
 // localStorage бывает запрещён (встроенные окна, приватный режим) — не падаем и
 // держим значения в памяти: список досок и настройки живут, пока открыта вкладка.
@@ -93,13 +97,22 @@ function loadBoard(r) {
   // браузере (IndexedDB) и на сервер не уходит никогда — учитель его не видит.
   const priv = new Y.Doc();
   const b = {
-    room: r, doc: d, priv, awareness: new Awareness(d), ready: Promise.resolve(), cam: null,
+    room: r, doc: d, priv, awareness: new Awareness(d), stored: Promise.resolve(true), cam: null,
+    page: FIRST_PAGE, fieldCam: null, touched: false, // поле: какой лист на экране, где стояли на общем, двигал ли человек экран
     sharedUndo: makeUndoManager(d, LOCAL), privUndo: makeUndoManager(priv, LOCAL),
   };
   // Своё присутствие появляется, только когда доска открыта (useBoard).
   b.awareness.setLocalState(null);
   try {
-    b.ready = new IndexeddbPersistence(`weco-board-${r}`, d).whenSynced;
+    const idb = new IndexeddbPersistence(`weco-board-${r}`, d);
+    // Прочитали ли мы, что сохранено: true — да (или хранилища нет вовсе),
+    // false — хранилище молчит. Во втором случае пустую доску полем не делаем:
+    // вдруг это старая доска из листов, которая ещё не прочиталась.
+    b.stored = Promise.race([
+      idb.whenSynced.then(() => true),
+      idb._db.then(() => new Promise(() => {}), () => true),
+      new Promise((ok) => setTimeout(() => ok(false), 4000)),
+    ]);
     new IndexeddbPersistence(`weco-board-private-${r}`, priv);
   } catch {
     /* в некоторых встроенных окнах IndexedDB запрещён — доска живёт в памяти */
@@ -113,9 +126,11 @@ function loadBoard(r) {
 // ждать сохранённое незачем.
 function connectBoard(b, fresh = false) {
   if (LOCAL_ONLY) {
-    if (fresh) ensureFirstPage(b.doc, FIRST);
-    // Если IndexedDB недоступен (встроенное окно), whenSynced может не наступить.
-    else Promise.race([b.ready, new Promise((ok) => setTimeout(ok, 800))]).then(() => ensureFirstPage(b.doc, FIRST));
+    if (fresh) ensureFirstPage(b.doc, FIRST, true);
+    else b.stored.then((read) => {
+      ensureFirstPage(b.doc, FIRST, read);
+      openView(b);
+    });
     return null;
   }
   const base = location.pathname.replace(/\/[^/]*$/, '');
@@ -123,8 +138,11 @@ function connectBoard(b, fresh = false) {
   p.on('status', updateStatus);
   p.on('rtt', updateStatus);
   p.on('live', (msg) => provider === p && onRemoteLive(msg)); // с прежней доски живое уже не нужно
-  p.on('synced', () => {
-    ensureFirstPage(b.doc, FIRST);
+  b.stored.then(() => openView(b)); // до ответа сервера показываем то, что сохранено здесь
+  p.on('synced', async () => {
+    const read = await b.stored;
+    ensureFirstPage(b.doc, FIRST, read && !EMBED);
+    openView(b);
     embedPrefill().catch(() => toast('Условие не загрузилось — решайте на чистом листе', 4000));
   });
   return p;
@@ -221,6 +239,7 @@ let selection = null; // { page, ids: Set } — выделенное лассо
 let editing = null; // { id, el } — текст, который сейчас набирают
 let following = null; // clientID того, за кем следую
 let baseDirty = true;
+let camDirty = false; // сдвинулся только экран, доска та же
 let liveDirty = true;
 const redraw = () => {
   baseDirty = liveDirty = true;
@@ -228,8 +247,17 @@ const redraw = () => {
 
 // ---------- Геометрия ----------
 
+// Доска-поле показывает одну страницу: общее поле или, в режиме «Класс», лист
+// ученика (он тоже поле). Доска из листов — ленту страниц, как раньше.
+const onField = () => isField(doc);
+
+function shownPage() {
+  const pages = pageList(doc);
+  return pages.includes(board.page) ? board.page : pages[0] || null;
+}
+
 function pageTop(index) {
-  return index * (PAGE_H + PAGE_GAP);
+  return onField() ? 0 : index * (PAGE_H + PAGE_GAP);
 }
 
 let stageRect = { left: 0, top: 0 };
@@ -250,6 +278,10 @@ function toScreen(page, x, y) {
 
 function locate(wx, wy) {
   const pages = pageList(doc);
+  if (onField()) {
+    const page = shownPage();
+    return page ? { page, index: pages.indexOf(page), x: wx, y: wy } : null;
+  }
   const index = Math.floor(wy / (PAGE_H + PAGE_GAP));
   if (index < 0 || index >= pages.length) return null;
   const ly = wy - pageTop(index);
@@ -263,7 +295,9 @@ function onPage(page, e) {
   return { x: w.x, y: w.y - pageTop(pageIndex(page)) };
 }
 
+// Номер страницы; −1 — её нет или, на доске-поле, она сейчас не на экране.
 function pageIndex(pageId) {
+  if (onField() && pageId !== shownPage()) return -1;
   return pageList(doc).indexOf(pageId);
 }
 
@@ -271,6 +305,7 @@ function pageIndex(pageId) {
 function currentPage() {
   const pages = pageList(doc);
   if (!pages.length) return null;
+  if (onField()) return shownPage();
   const cy = cam.y + viewH / cam.z / 2;
   const idx = Math.max(0, Math.min(pages.length - 1, Math.floor(cy / (PAGE_H + PAGE_GAP))));
   return pages[idx];
@@ -283,7 +318,196 @@ function fitWidth() {
   cam.y = -12 / z;
 }
 
+// Рамка элемента: элемент не правят по частям, поэтому рамку считаем один раз.
+const boxes = new WeakMap();
+function boxOf(it) {
+  let b = boxes.get(it);
+  if (!b) boxes.set(it, (b = itemBBox(it)));
+  return b;
+}
+
+// Всё видимое в порядке рисования; пересобираем, только когда доска изменилась.
+let drawList = { ver: -1 };
+function paintOrder() {
+  if (drawList.ver !== docVer || drawList.priv !== showPrivate || drawList.board !== board) {
+    const items = showPrivate ? [...sortedStrokes(doc), ...sortedStrokes(privDoc)] : sortedStrokes(doc);
+    drawList = { ver: docVer, priv: showPrivate, board, items, extents: new Map() };
+  }
+  return drawList.items;
+}
+
+// Что занято на странице: { box, last } — общая рамка и последняя запись.
+function extentOf(page) {
+  const items = paintOrder();
+  let e = drawList.extents.get(page);
+  if (!e) {
+    e = { box: null, last: null };
+    const own = items.filter((it) => it.page === page);
+    if (own.length) {
+      e.box = unionBox(own.map(boxOf));
+      e.last = own.reduce((a, b) => ((b.t || 0) >= (a.t || 0) ? b : a));
+    }
+    drawList.extents.set(page, e);
+  }
+  return e;
+}
+
+function viewRect() {
+  return { x: cam.x, y: cam.y, w: viewW / cam.z, h: viewH / cam.z };
+}
+const crosses = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+// ---------- Поле: не потеряться ----------
+
+const CAM_KEY = 'weco-board-cam';
+let camTimer = 0;
+
+function savedCams() {
+  try {
+    return JSON.parse(store.get(CAM_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+// Где стояли на этой доске — на этом устройстве. Храним середину экрана, чтобы
+// место совпало и в окне другого размера.
+function saveCam() {
+  clearTimeout(camTimer);
+  camTimer = 0;
+  if (!onField() || !board.touched || shownPage() !== FIRST_PAGE || !viewW) return;
+  const all = savedCams();
+  const v = viewRect();
+  all[room] = { cx: Math.round(v.x + v.w / 2), cy: Math.round(v.y + v.h / 2), z: Math.round(cam.z * 1000) / 1000, t: Date.now() };
+  const keep = Object.entries(all).sort((a, b) => b[1].t - a[1].t).slice(0, 60);
+  store.set(CAM_KEY, JSON.stringify(Object.fromEntries(keep)));
+}
+window.addEventListener('pagehide', saveCam);
+
+function centerOn(cx, cy, z = cam.z) {
+  cam.z = clampZoom(z);
+  cam.x = cx - viewW / cam.z / 2;
+  cam.y = cy - viewH / cam.z / 2;
+}
+
+// Первый показ доски: где закрыли, иначе у последней записи, иначе пустое поле.
+// Пока человек сам не двигал экран и не писал.
+function openView(b) {
+  if (b !== board || b.touched || !viewW || !onField()) return;
+  const at = savedCams()[room];
+  if (at && Number.isFinite(at.cx) && Number.isFinite(at.cy) && at.z > 0) {
+    centerOn(at.cx, at.cy, at.z);
+    clampCam();
+  } else if (extentOf(FIRST_PAGE).last) lookAtLast();
+  else {
+    cam.z = Math.max(0.5, Math.min(1.25, viewW / 1200));
+    cam.x = cam.y = -40 / cam.z;
+  }
+  cameraMoved();
+}
+
+function lookAtLast() {
+  const { last } = extentOf(shownPage());
+  if (!last) return;
+  const b = boxOf(last);
+  const z = Math.max(0.5, Math.min(1.5, cam.z));
+  // Большая карточка — с левого верхнего угла, строчка — чуть ниже середины.
+  const v = { w: viewW / z, h: viewH / z };
+  centerOn(b.w > v.w * 0.9 ? b.x + v.w / 2 - 24 / z : b.x + b.w / 2, b.h > v.h * 0.8 ? b.y + v.h / 2 - 24 / z : b.y + b.h / 2 - v.h * 0.1, z);
+  clampCam();
+}
+
+function overview() {
+  const { box } = extentOf(shownPage());
+  if (!box) return;
+  const pad = 48;
+  centerOn(box.x + box.w / 2, box.y + box.h / 2, Math.min(1, (viewW - pad) / box.w, (viewH - pad) / box.h));
+}
+
+// Кнопки в углу поля. На пустой доске их нет: появляются, когда есть куда вернуться.
+const fieldNav = document.createElement('div');
+fieldNav.className = 'fieldnav';
+fieldNav.hidden = true;
+stage.appendChild(fieldNav);
+let navKey = '';
+let backCam = null; // откуда ушли смотреть всю доску
+
+function updateFieldNav() {
+  const page = shownPage();
+  const show = [];
+  if (onField() && page) {
+    const { box, last } = extentOf(page);
+    const v = viewRect();
+    if (page !== FIRST_PAGE) show.push('home');
+    if (last && !crosses(boxOf(last), v)) show.push('last');
+    if (backCam) show.push('back');
+    else if (box && (box.x < v.x || box.y < v.y || box.x + box.w > v.x + v.w || box.y + box.h > v.y + v.h)) show.push('all');
+  }
+  const key = show.join();
+  if (key === navKey) return;
+  navKey = key;
+  fieldNav.innerHTML = '';
+  fieldNav.hidden = !show.length;
+  const go = (text, title, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.title = title;
+    b.addEventListener('click', () => {
+      backCam = null;
+      fn();
+      cameraMoved(true);
+    });
+    fieldNav.appendChild(b);
+  };
+  if (show.includes('home')) go('← Общая доска', 'Вернуться с отдельного листа на общую доску', () => showPage(FIRST_PAGE));
+  if (show.includes('last')) go('К последней записи', 'Показать то, что написали последним', lookAtLast);
+  if (show.includes('all')) {
+    go('Вся доска', 'Показать всю доску целиком', () => {
+      const from = { ...cam };
+      overview();
+      backCam = from;
+    });
+  }
+  if (show.includes('back')) {
+    const from = backCam;
+    go('Обратно', 'Вернуться туда, где были', () => Object.assign(cam, from));
+  }
+}
+
+// Доска-поле: сменить страницу на экране (общее поле ↔ лист ученика).
+function showPage(id) {
+  if (!pageList(doc).includes(id) || id === shownPage()) return;
+  commitEditor();
+  if (areaDraft) commitArea();
+  closeAsk();
+  clearSelection();
+  if (shownPage() === FIRST_PAGE) {
+    saveCam();
+    board.fieldCam = { ...cam };
+  }
+  board.page = id;
+  backCam = null;
+  if (id === FIRST_PAGE && board.fieldCam) Object.assign(cam, board.fieldCam);
+  else {
+    const from = pageMeta(doc, id).from || extentOf(id).box;
+    if (from) centerOn(from.x + from.w / 2, from.y + from.h / 2, Math.min(1.5, viewW / from.w, viewH / from.h));
+  }
+  renderToolbar();
+}
+
 function clampCam() {
+  if (onField()) {
+    // Писать можно в любую сторону, но уйти дальше экрана от записей нельзя:
+    // иначе по пустому полю не найти дорогу назад.
+    const b = extentOf(shownPage()).box || { x: 0, y: 0, w: 0, h: 0 };
+    const v = viewRect();
+    const px = v.w + 2000;
+    const py = v.h + 2000;
+    cam.x = Math.max(b.x - px, Math.min(b.x + b.w + px - v.w, cam.x));
+    cam.y = Math.max(b.y - py, Math.min(b.y + b.h + py - v.h, cam.y));
+    return;
+  }
   const pages = Math.max(1, pageList(doc).length);
   const total = pageTop(pages) - PAGE_GAP;
   const minY = -viewH / cam.z + 80 / cam.z;
@@ -295,6 +519,11 @@ function clampCam() {
 }
 
 function scrollToPage(id) {
+  if (onField()) {
+    showPage(id);
+    cameraMoved();
+    return;
+  }
   const idx = pageIndex(id);
   if (idx < 0) return;
   cam.y = pageTop(idx) - 12 / cam.z;
@@ -326,7 +555,103 @@ function hiddenOnBase(it) {
   return current && current.kind === 'move' && selection && selection.ids.has(it.id);
 }
 
+// ---------- Большое поле: двигаем готовую картинку, а не рисуем заново ----------
+//
+// На доске в тысячи линий полная отрисовка дольше кадра. Пока меняется только
+// экран: при сдвиге картинку сдвигаем и дорисовываем открывшуюся полосу, при
+// масштабе растягиваем последнюю чёткую и перерисовываем, когда жест замер.
+
+let drawn = null; // { x, y, z, count, ms } — экран, для которого нарисован базовый слой
+let crisp = null; // { canvas, x, y, z } — последняя чёткая картинка на время масштаба
+let settleAt = 0;
+
+const heavy = () => drawn && (drawn.count > 500 || drawn.ms > 8);
+
+function moveBase() {
+  if (!onField() || !heavy()) return void drawBase();
+  const w = baseCanvas.width;
+  const h = baseCanvas.height;
+  if (cam.z === drawn.z && !crisp) {
+    const s = cam.z * dpr;
+    const dx = Math.round((cam.x - drawn.x) * s);
+    const dy = Math.round((cam.y - drawn.y) * s);
+    if (Math.abs(dx) >= w * 0.8 || Math.abs(dy) >= h * 0.8) return void drawBase();
+    if (!dx && !dy) return;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.drawImage(baseCanvas, -dx, -dy);
+    drawn.x += dx / s;
+    drawn.y += dy / s;
+    if (dy) paintPart(0, dy > 0 ? h - dy : 0, w, Math.abs(dy));
+    if (dx) paintPart(dx > 0 ? w - dx : 0, 0, Math.abs(dx), h);
+    return;
+  }
+  if (!crisp) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(baseCanvas, 0, 0);
+    crisp = { canvas, x: drawn.x, y: drawn.y, z: drawn.z };
+  }
+  const k = cam.z / crisp.z;
+  // Отдалили или приблизили слишком сильно — картинка уже не похожа на доску.
+  if (k < 0.55 || k > 3) return void drawBase();
+  setWorldTransform(bctx, 0);
+  paintField(bctx, pageMeta(doc, shownPage()), cam.z, viewRect());
+  bctx.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.drawImage(crisp.canvas, (crisp.x - cam.x) * cam.z * dpr, (crisp.y - cam.y) * cam.z * dpr, w * k, h * k);
+  settleAt = performance.now() + 140;
+}
+
+// Дорисовать на базовом слое один прямоугольник (в точках холста).
+function paintPart(px, py, pw, ph) {
+  const s = drawn.z * dpr;
+  const page = shownPage();
+  const rect = { x: drawn.x + px / s, y: drawn.y + py / s, w: pw / s, h: ph / s };
+  bctx.save();
+  bctx.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.beginPath();
+  bctx.rect(px, py, pw, ph);
+  bctx.clip();
+  bctx.setTransform(s, 0, 0, s, -drawn.x * s, -drawn.y * s);
+  paintField(bctx, pageMeta(doc, page), drawn.z, rect);
+  for (const it of paintOrder()) {
+    if (it.page !== page || hiddenOnBase(it) || !crosses(drawnBox(it, 0), rect)) continue;
+    paintBaseItem(it);
+  }
+  bctx.restore();
+}
+
+// Издали перо тоньше точки экрана: вместо контура с нажимом хватает ломаной.
+const thinCache = new Map();
+function paintBaseItem(it) {
+  // Один испорченный элемент (его мог прислать кто угодно по ссылке) не
+  // должен гасить отрисовку всей доски.
+  try {
+    if (onField() && it.tool === 'pen' && it.pts && it.size * cam.z * dpr < 1.8) {
+      let path = thinCache.get(it.id);
+      if (!path || path.item !== it) {
+        path = new Path2D();
+        path.item = it;
+        const p = it.pts;
+        path.moveTo(p[0], p[1]);
+        for (let i = 6; i < p.length - 3; i += 6) path.lineTo(p[i], p[i + 1]);
+        path.lineTo(p[p.length - 3] + 0.01, p[p.length - 2]);
+        thinCache.set(it.id, path);
+      }
+      bctx.strokeStyle = it.color;
+      bctx.lineWidth = Math.max(it.size * 0.8, 0.7 / (cam.z * dpr));
+      bctx.stroke(path);
+    } else paintItem(bctx, it, pathFor, onAssetLoad);
+  } catch (err) {
+    reportOnce(err);
+  }
+}
+
 function drawBase() {
+  const started = performance.now();
+  let count = 0;
+  crisp = null;
+  settleAt = 0;
   bctx.setTransform(1, 0, 0, 1, 0, 0);
   bctx.fillStyle = '#eceef1';
   bctx.fillRect(0, 0, baseCanvas.width, baseCanvas.height);
@@ -334,26 +659,42 @@ function drawBase() {
   const top = cam.y;
   const bottom = cam.y + viewH / cam.z;
   const visible = new Map();
-  pages.forEach((id, i) => {
+  if (onField()) {
+    const id = shownPage();
+    visible.set(id, pages.indexOf(id));
+    setWorldTransform(bctx, 0);
+    paintField(bctx, pageMeta(doc, id), cam.z, viewRect());
+  } else pages.forEach((id, i) => {
     const y0 = pageTop(i);
     if (y0 > bottom || y0 + PAGE_H < top) return;
     visible.set(id, i);
     setWorldTransform(bctx, i);
     paintPage(bctx, pageMeta(doc, id), cam.z, onAssetLoad);
   });
-  const items = showPrivate ? [...sortedStrokes(doc), ...sortedStrokes(privDoc)] : sortedStrokes(doc);
-  for (const it of items) {
+  const v = viewRect();
+  for (const it of paintOrder()) {
     const idx = visible.get(it.page);
     if (idx === undefined || hiddenOnBase(it)) continue;
+    if (!crosses(drawnBox(it, idx), v)) continue; // за краем экрана не рисуем
     setWorldTransform(bctx, idx);
-    // Один испорченный элемент (его мог прислать кто угодно по ссылке) не
-    // должен гасить отрисовку всей доски.
-    try {
-      paintItem(bctx, it, pathFor, onAssetLoad);
-    } catch (err) {
-      reportOnce(err);
-    }
+    count++;
+    paintBaseItem(it);
   }
+  drawn = { x: cam.x, y: cam.y, z: cam.z, count, ms: performance.now() - started };
+}
+
+// Где элемент виден на экране: с запасом на толщину, подписи и проекции точки.
+function drawnBox(it, idx) {
+  const b = boxOf(it);
+  const top = pageTop(idx);
+  const pad = 60;
+  let { x, y, w, h } = b;
+  if (it.ox !== undefined) {
+    x = Math.min(x, it.ox);
+    w = Math.max(b.x + b.w, it.ox) - x;
+    h = Math.max(b.y + b.h, it.oy) - y;
+  }
+  return { x: x - pad, y: y + top - pad, w: w + pad * 2, h: h + pad * 2 };
 }
 
 function drawLiveItem(it, extra) {
@@ -509,9 +850,12 @@ function frame() {
 }
 
 function drawFrame() {
-  if (baseDirty) {
-    baseDirty = false;
-    drawBase();
+  if (settleAt && performance.now() > settleAt) baseDirty = true;
+  if (baseDirty || camDirty) {
+    if (baseDirty) drawBase();
+    else moveBase();
+    baseDirty = camDirty = false;
+    updateFieldNav();
     updateZoom();
     if (editing) placeEditor();
   }
@@ -726,6 +1070,8 @@ liveCanvas.addEventListener('pointerdown', (e) => {
   }
 
   if (editing) commitEditor();
+  board.touched = true;
+  backCam = null;
   const w = toWorld(...local(e));
   const at = locate(w.x, w.y);
   undo.stopCapturing();
@@ -1119,6 +1465,7 @@ function eraserRadiusPx() {
 const LINE_KINDS = new Set(['ink', 'shape', 'pt', 'area']);
 
 function erasable(it) {
+  if (it.pdf) return false; // страница PDF на поле — как лист: пишем и стираем поверх
   const f = settings.eraser.filter;
   const k = kindOf(it);
   if (k === 'shape' || k === 'pt' || k === 'area') return f.shape !== false;
@@ -1126,14 +1473,19 @@ function erasable(it) {
   return f.obj !== false;
 }
 
+const nearBox = (it, at, r) => {
+  const b = boxOf(it);
+  return at.x > b.x - r && at.x < b.x + b.w + r && at.y > b.y - r && at.y < b.y + b.h + r;
+};
+
 function eraseAt(at, gesture = current) {
   const radius = eraserRadiusPx() / cam.z;
   const part = settings.eraser.mode === 'part';
   const remove = [];
   const add = [];
   let obj = null;
-  for (const it of sortedStrokes(layer())) {
-    if (it.page !== at.page || !erasable(it) || !itemHit(it, at.x, at.y, radius)) continue;
+  for (const it of paintOrder()) {
+    if (it.page !== at.page || !nearBox(it, at, radius + 20) || !strokesOf(layer()).has(it.id) || !erasable(it) || !itemHit(it, at.x, at.y, radius)) continue;
     if (!LINE_KINDS.has(kindOf(it))) {
       obj = it; // верхний объект под ластиком (список идёт снизу вверх)
       continue;
@@ -1233,7 +1585,7 @@ function startLassoOrMove(e, at) {
 function topItemAt(at) {
   return sortedStrokes(layer())
     .reverse()
-    .find((it) => it.page === at.page && itemHit(it, at.x, at.y, 6 / cam.z));
+    .find((it) => it.page === at.page && !it.pdf && itemHit(it, at.x, at.y, 6 / cam.z));
 }
 
 function moveSelection(e) {
@@ -1267,12 +1619,17 @@ function finishLasso(c) {
     const ids = new Set();
     if ((x1 - x0) * cam.z >= 4 || (y1 - y0) * cam.z >= 4) {
       for (const it of strokesOf(layer()).values()) {
-        if (it.page !== c.page) continue;
+        if (it.page !== c.page || it.pdf) continue;
         const b = itemBBox(it);
         // Как в Excalidraw: рамка берёт то, что целиком внутри, — иначе
         // большие оси или фото цеплялись бы краем к любой рамке рядом.
         if (b.x >= x0 && b.x + b.w <= x1 && b.y >= y0 && b.y + b.h <= y1) ids.add(it.id);
       }
+    }
+    // Страницу PDF рамкой и перетаскиванием не цепляем: её выделяет нажатие.
+    if (!ids.size && Math.hypot(x1 - x0, y1 - y0) * cam.z < 4) {
+      const pdf = paintOrder().find((it) => it.page === c.page && it.pdf && strokesOf(layer()).has(it.id) && itemHit(it, x0, y0, 0));
+      if (pdf) ids.add(pdf.id);
     }
     selection = ids.size ? { page: c.page, ids } : null;
     renderOptions();
@@ -1343,10 +1700,18 @@ function pasteClip() {
   const page = currentPage();
   if (!page) return;
   clip.n += 1;
-  const shift = page === clip.page ? 24 * clip.n : 0;
+  let dx = page === clip.page ? 24 * clip.n : 0;
+  let dy = dx;
+  const from = unionBox(clip.items.map(itemBBox));
+  // На поле копия не должна лечь за экраном: если оригинал далеко, кладём в видимое место.
+  if (onField() && !(page === clip.page && crosses(from, viewRect()))) {
+    const to = freePlace(from.w, from.h);
+    dx = to.x - from.x;
+    dy = to.y - from.y;
+  }
   const t = Date.now();
   const copies = clip.items.map((it, i) => ({
-    ...transformItem(it, shift, shift), id: newStrokeId(doc), page, t: t + i, author: doc.clientID,
+    ...transformItem(it, dx, dy), id: newStrokeId(doc), page, t: t + i, author: doc.clientID,
   }));
   undo.stopCapturing();
   replaceItems(layer(), [], copies, LOCAL);
@@ -1403,6 +1768,29 @@ selMenu.className = 'selmenu';
 selMenu.hidden = true;
 stage.appendChild(selMenu);
 
+// «Ровный график»: рисунок от руки становится ровными осями, прямыми и кривыми.
+// Одно «Отменить» возвращает рисунок целиком.
+const drawnByHand = (it) => kindOf(it) === 'ink' && it.tool !== 'marker';
+
+function neatSelection() {
+  const items = selectedItems();
+  const page = selection?.page;
+  if (!page || frozenForMe(page)) return;
+  const res = neatGraph(items);
+  if (!res.ok) {
+    toast(res.reason === 'no-axes' ? 'Не вижу осей' : 'Не получилось выровнять', 2500);
+    return;
+  }
+  const t = Date.now();
+  const add = res.add.map((it, i) => ({ ...it, id: newStrokeId(doc), page, t: t + i }));
+  undo.stopCapturing();
+  replaceItems(layer(), res.remove, add, LOCAL);
+  undo.stopCapturing();
+  const gone = new Set(res.remove);
+  selection = { page, ids: new Set([...items.map((it) => it.id).filter((id) => !gone.has(id)), ...add.map((it) => it.id)]) };
+  redraw();
+}
+
 function buildSelectionMenu() {
   selMenu.innerHTML = '';
   const b = (html, title, fn) => {
@@ -1415,6 +1803,8 @@ function buildSelectionMenu() {
     el.addEventListener('click', fn);
     selMenu.appendChild(el);
   };
+  b(`${ICON.axes}<span class="txt2">Ровный график</span>`, 'Ровный график', neatSelection);
+  selMenu.lastChild.classList.add('neatbtn');
   b(ICON.copy, 'Копировать выделенное', duplicateSelection);
   // Перекрасить можно только линии, фигуры, текст, точки и заливки — у фото и
   // карточек задач цвета нет, поэтому кнопки цвета над ними прячем.
@@ -1436,6 +1826,7 @@ function placeSelectionMenu(box) {
   if (!selMenu.firstChild) buildSelectionMenu();
   const paintable = selectedItems().some(recolorable);
   for (const btn of selMenu.querySelectorAll('.colorbtn')) btn.hidden = !paintable;
+  selMenu.querySelector('.neatbtn').hidden = selectedItems().filter(drawnByHand).length < 3;
   selMenu.hidden = false;
   const w = selMenu.offsetWidth || 260;
   selMenu.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x - w / 2))}px`;
@@ -1915,11 +2306,11 @@ fileInput.addEventListener('change', () => {
   insertFiles(files);
 });
 
-async function insertFiles(files) {
+async function insertFiles(files, from = null) {
   for (const f of files) {
     try {
-      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await insertPdf(f);
-      else if (f.type.startsWith('image/')) await insertImage(f);
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await insertPdf(f, from);
+      else if (f.type.startsWith('image/')) await insertImage(f, from);
       else toast(`«${f.name}»: можно вставить картинку или PDF`, 4000);
     } catch (err) {
       toast(`Не получилось вставить «${f.name}»: ${err.message}`, 6000);
@@ -1934,7 +2325,36 @@ function movedAway(b) {
   return true;
 }
 
-async function insertImage(file) {
+const TOP_PX = 72; // сверху поверх поля лежит полоска настроек инструмента
+
+// Поле: видимое свободное место для блока, а если занято — ниже, до первого
+// свободного. tail — оставлять под чужими задачами и скриншотами место на решение.
+function freePlace(w, h, { from = null, tail = false } = {}) {
+  const v = viewRect();
+  const edge = 24 / cam.z;
+  const page = shownPage();
+  const own = paintOrder().filter((it) => it.page === page);
+  const block = (it) => ['problem', 'image'].includes(kindOf(it)) && !it.pdf;
+  const x = from ? from.x : alignLeft(own.filter((it) => block(it) && crosses(boxOf(it), v)).map(boxOf), v.x + edge, v.w * 0.35);
+  const taken = own.map((it) => ({ ...boxOf(it), tail: tail && block(it) ? SOLVE_GAP : 0 }));
+  let y = from ? from.y : v.y + TOP_PX / cam.z;
+  // В видимом столбце уже пишут — встаём под последней видимой записью, а не в
+  // просвет над ней: решаешь подряд, и следующая задача идёт под предыдущей.
+  if (!from) for (const b of taken) if (b.x < x + w && b.x + b.w > x && crosses(b, v)) y = Math.max(y, b.y + b.h);
+  return findSpot(taken, { x, y, w, h });
+}
+
+// Показать новый блок, если он лёг за экраном или торчит из него.
+function reveal(b) {
+  const v = viewRect();
+  const edge = 24 / cam.z;
+  if (b.y < v.y || b.y + Math.min(b.h, v.h * 0.6) > v.y + v.h) cam.y = b.y - TOP_PX / cam.z;
+  if (b.x < v.x || b.x + Math.min(b.w, v.w * 0.6) > v.x + v.w) cam.x = b.x - edge;
+  clampCam();
+  cameraMoved(true);
+}
+
+async function insertImage(file, from = null) {
   toast('Загружаю картинку…');
   const here = board;
   const img = await decodeFile(file);
@@ -1942,6 +2362,21 @@ async function insertImage(file) {
   const src = await storeImage(enc.blob, { local: LOCAL_ONLY, room: here.room });
   const page = currentPage();
   if (!page || movedAway(here)) return;
+  if (onField()) {
+    // Читаемый размер на экране: снимок с экрана Retina вдвое плотнее, чем выглядел.
+    const zoom = Math.max(0.5, Math.min(2, cam.z));
+    const size = Math.min(img.naturalWidth / (window.devicePixelRatio >= 2 ? 2 : 1), 960, viewW * 0.92) / zoom;
+    const iw = Math.max(Math.min(240 / zoom, img.naturalWidth), size);
+    const ih = (iw * enc.h) / enc.w;
+    const spot = freePlace(iw, ih, { from, tail: true });
+    undo.stopCapturing();
+    addItem(layer(), { kind: 'image', id: newStrokeId(doc), page, x: spot.x, y: spot.y, w: iw, h: ih, src }, LOCAL);
+    reveal({ ...spot, w: iw, h: ih });
+    // Инструмент не трогаем: вставил и сразу пишешь.
+    if (settings.kind === 'hand') setTool('pen');
+    toast('', 1);
+    return;
+  }
   // Вписываем в видимую часть страницы, не больше 80 % ширины листа.
   const k = Math.min((PAGE_W * 0.8) / enc.w, (PAGE_H * 0.5) / enc.h, 1);
   const w = enc.w * k;
@@ -1957,10 +2392,13 @@ async function insertImage(file) {
   redraw();
 }
 
-async function insertPdf(file) {
+async function insertPdf(file, from = null) {
   toast('Открываю PDF…');
   const here = board;
   const after = pageIndex(currentPage()) + 1;
+  const field = onField();
+  const fieldPage = shownPage();
+  let next = from; // на поле страницы идут одна под другой
   let first = null;
   undo.stopCapturing();
   await renderPdf(
@@ -1970,19 +2408,30 @@ async function insertPdf(file) {
       toast(`PDF: страница ${i} из ${n}${total > n ? ` (больше ${MAX_PDF_PAGES} не берём)` : ''}`);
       const src = await storeImage(img.blob, { local: LOCAL_ONLY, room: here.room });
       if (here !== board) throw new Error('вы открыли другую доску');
+      if (field) {
+        const box = { w: PAGE_W, h: Math.round((PAGE_W * img.h) / img.w) };
+        const spot = freePlace(box.w, box.h, { from: next });
+        next = { x: spot.x, y: spot.y + box.h + PAGE_GAP };
+        addItem(doc, { kind: 'image', pdf: true, id: newStrokeId(doc), page: fieldPage, ...spot, ...box, src }, LOCAL);
+        if (!first) first = { ...spot, ...box };
+        return;
+      }
       const id = addPage(doc, LOCAL, { bg: 'blank', img: { src, w: img.w, h: img.h } }, after + i - 1);
       if (!first) first = id;
     },
     { local: LOCAL_ONLY },
   );
-  if (first) scrollToPage(first);
+  if (field && first) reveal(first);
+  else if (first) scrollToPage(first);
   toast('', 1);
 }
 
 stage.addEventListener('dragover', (e) => e.preventDefault());
 stage.addEventListener('drop', (e) => {
   e.preventDefault();
-  if (e.dataTransfer?.files?.length) insertFiles([...e.dataTransfer.files]);
+  const w = toWorld(...local(e));
+  // На поле картинка ложится там, где её отпустили, а если занято — ниже.
+  if (e.dataTransfer?.files?.length) insertFiles([...e.dataTransfer.files], onField() ? w : null);
 });
 document.addEventListener('paste', (e) => {
   if (editing || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -2131,6 +2580,17 @@ async function insertProblem(pid) {
   const item = { ...base, id: newStrokeId(doc), page, x: 32, y: 0, h: 0 };
   item.h = measureLayout(item);
   undo.stopCapturing();
+  if (onField()) {
+    Object.assign(item, freePlace(item.w, item.h, { tail: true }));
+    addItem(layer(), item, LOCAL);
+    reveal(boxOf(item));
+    // Карточка выделена ради панели с ответом, инструмент прежний: первая же линия снимет выделение.
+    if (settings.kind === 'hand') setTool('pen');
+    selection = { page, ids: new Set([item.id]) };
+    toast('', 1);
+    redraw();
+    return;
+  }
   if (pageMeta(doc, page).owner) {
     // Лист режима «Класс»: как раньше, туда, куда смотрит экран.
     item.y = Math.max(16, Math.min(PAGE_H - item.h - 16, cam.y + 24 / cam.z - pageTop(pageIndex(page))));
@@ -2183,6 +2643,15 @@ function placeProblemPanel(box) {
   probPanel.hidden = false;
   const s = toScreen(selection.page, box.x, box.y + box.h);
   const w = probPanel.offsetWidth || 320;
+  if (settings.kind !== 'lasso') {
+    // Задачу только что положили, в руке перо: место под карточкой нужно для
+    // решения, поэтому панель справа. Не помещается — покажем по «Выделению».
+    const r = toScreen(selection.page, box.x + box.w, box.y);
+    probPanel.hidden = r.x + 12 + w > viewW - 4;
+    probPanel.style.left = `${r.x + 12}px`;
+    probPanel.style.top = `${Math.max(64, r.y)}px`;
+    return;
+  }
   probPanel.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x))}px`;
   probPanel.style.top = `${Math.min(viewH - (probPanel.offsetHeight || 80) - 4, s.y + 10)}px`;
 }
@@ -2523,10 +2992,13 @@ function placeAskReply() {
   }
   const text = (a.mode === 'notes' ? 'Конспект:\n' : '') + lines.join('\n');
   const right = a.box.x + a.box.w + 16;
-  const fits = right + 46 * fs * 0.56 < PAGE_W;
+  const size = textBox({ text, fs, x: 0, y: 0 });
+  const free = onField() && freePlace(size.w, size.h, { from: { x: right, y: a.box.y } });
+  const fits = onField() ? free.y === a.box.y : right + 46 * fs * 0.56 < PAGE_W;
+  const under = onField() ? freePlace(size.w, size.h, { from: { x: a.box.x, y: a.box.y + a.box.h + 12 } }).y : Math.min(PAGE_H - 40, a.box.y + a.box.h + 12);
   const item = {
     kind: 'text', id: newStrokeId(doc), page: a.page, x: fits ? right : a.box.x,
-    y: fits ? a.box.y : Math.min(PAGE_H - 40, a.box.y + a.box.h + 12), text, fs, color: '#1d4ed8',
+    y: fits ? a.box.y : under, text, fs, color: '#1d4ed8',
     ...(a.mode === 'notes' ? { note: true } : {}),
   };
   undo.stopCapturing();
@@ -2574,7 +3046,7 @@ function openSummary() {
   // Конспект.
   const notes = el('section');
   notes.appendChild(el('h3', null, 'Конспект'));
-  notes.appendChild(el('p', 'muted', `Листов: ${pageList(doc).length}. В PDF уходит всё, что на них.`));
+  notes.appendChild(el('p', 'muted', `Листов в PDF: ${printSheets(paintOrder()).length}. Уходит всё, что на доске.`));
   const marked = sortedStrokes(doc).filter((it) => kindOf(it) === 'text' && it.note);
   if (marked.length) {
     const list = el('ul', 'summary-notes');
@@ -2721,7 +3193,7 @@ function classMenu(box) {
   const round = latestRound();
   box.appendChild(el('div', 'pop-title', `Режим класса, на доске ${kids.length} ${kids.length === 1 ? 'ученик' : 'учеников'}`));
   const col = el('div', 'pop-col');
-  const give = button(col, `<span class="txt2">Раздать каждому копию этого листа</span>`, 'Раздать каждому копию этого листа', false, () => {
+  const give = button(col, `<span class="txt2">${onField() ? 'Раздать каждому то, что на экране' : 'Раздать каждому копию этого листа'}</span>`, 'Раздать каждому копию этого листа', false, () => {
     closePopover();
     distributePages();
   });
@@ -2753,13 +3225,16 @@ function distributePages() {
   if (!kids.length) return;
   const srcMeta = pageMeta(doc, src);
   const round = `r${Date.now().toString(36)}`;
-  const items = sortedStrokes(doc).filter((it) => it.page === src);
+  // С поля раздаём то, что видно на экране: лист ученика тоже поле, с теми же координатами.
+  const v = onField() ? viewRect() : null;
+  const items = sortedStrokes(doc).filter((it) => it.page === src && (!v || crosses(boxOf(it), v)));
   undo.stopCapturing();
   let at = pageList(doc).length;
   doc.transact(() => {
     for (const kid of kids) {
       const meta = { bg: srcMeta.bg || 'grid', owner: kid.id, ownerName: kid.name, round, roundAt: Date.now(), teacher: me.id };
       if (srcMeta.img) meta.img = srcMeta.img;
+      if (v) Object.assign(meta, { field: true, from: { x: Math.round(v.x), y: Math.round(v.y), w: Math.round(v.w), h: Math.round(v.h) } });
       const page = addPage(doc, LOCAL, meta, at++);
       const t = Date.now();
       replaceItems(doc, [], items.map((it, i) => {
@@ -2843,7 +3318,13 @@ function drawClassGrid() {
     c.height = Math.round(PAGE_W * 0.75 * k * 1.5);
     const g = c.getContext('2d');
     g.setTransform(k * 1.5, 0, 0, k * 1.5, 0, 0);
-    paintPage(g, m, k, () => {}, false);
+    if (m.field) {
+      // Поле целиком в рамку: и розданное, и то, что ученик дописал рядом.
+      const box = unionBox([m.from, extentOf(page).box].filter(Boolean));
+      const s = Math.min(c.width / box.w, c.height / box.h);
+      g.setTransform(s, 0, 0, s, -box.x * s, -box.y * s);
+      paintField(g, m, s, { x: box.x, y: box.y, w: c.width / s, h: c.height / s });
+    } else paintPage(g, m, k, () => {}, false);
     for (const it of sortedStrokes(doc)) if (it.page === page) paintItem(g, it, pathFor, () => {});
     c.setAttribute('aria-hidden', 'true');
     card.appendChild(c);
@@ -2865,7 +3346,7 @@ function drawClassGrid() {
     card.appendChild(acts);
     grid.appendChild(card);
   }
-  if (!pages.length) grid.appendChild(el('p', 'muted', 'Листов ещё нет: раздайте их из меню «Класс».'));
+  if (!pages.length) grid.appendChild(el('p', 'muted', 'Листов ещё нет: раздайте их: «Ещё» → «Лист каждому ученику».'));
   gridShade.appendChild(grid);
 }
 
@@ -3095,14 +3576,37 @@ async function openPlayer(meta) {
   let rate = 1;
   let lastTick = 0;
   let raf = 0;
+  let look = null; // запись поля: какой кусок на экране
   const draw = () => {
     const d = replay.seek(pos);
     const pages = pageList(d);
     const page = (replay.lastPage && pages.includes(replay.lastPage) ? replay.lastPage : pages[0]) || null;
     const w = stageBox.clientWidth;
     const h = stageBox.clientHeight;
-    const k = Math.min(w / PAGE_W, h / PAGE_H);
     const ratio = window.devicePixelRatio || 1;
+    const meta = page ? d.getMap('pageMeta').get(page) || { bg: 'grid' } : null;
+    if (meta?.field) {
+      // Поле не помещается на экран целиком: кадр идёт за последней записью.
+      const items = [...d.getMap('strokes').values()].filter((s) => s.page === page).sort((a, b) => (a.t || 0) - (b.t || 0));
+      const k = w / 1200;
+      const size = { w: 1200, h: h / k };
+      const last = items.length ? boxOf(items[items.length - 1]) : { x: 0, y: 0, w: 0, h: 0 };
+      if (!look || look.page !== page || !crosses(last, { ...look, ...size })) {
+        look = { page, x: last.x + last.w / 2 - size.w / 2, y: last.y + last.h / 2 - size.h / 2 };
+      }
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      const g = canvas.getContext('2d');
+      g.setTransform(k * ratio, 0, 0, k * ratio, -look.x * k * ratio, -look.y * k * ratio);
+      paintField(g, meta, k, { ...look, ...size });
+      for (const it of items) if (crosses(boxOf(it), { ...look, ...size })) paintItem(g, it, (s) => inkPath(s, true), () => {});
+      time.textContent = `${fmtTime(pos)} / ${fmtTime(dur)}`;
+      range.value = pos;
+      return;
+    }
+    const k = Math.min(w / PAGE_W, h / PAGE_H);
     canvas.width = Math.round(PAGE_W * k * ratio);
     canvas.height = Math.round(PAGE_H * k * ratio);
     canvas.style.width = `${PAGE_W * k}px`;
@@ -3197,22 +3701,62 @@ async function waitImages(pages, items) {
   );
 }
 
+// Листы для печати и снимков. Доска из листов — её листы; поле режется по
+// занятым местам. clip — какой кусок поля попадает на лист, ox и oy — отступ,
+// чтобы запись не липла к краю.
+function printSheets(items) {
+  const out = [];
+  for (const page of pageList(doc)) {
+    const own = items.filter((it) => it.page === page);
+    if (!pageMeta(doc, page).field) {
+      out.push({ page, items: own });
+      continue;
+    }
+    for (const t of fieldTiles(own.map(boxOf), PAGE_W, PAGE_H)) {
+      out.push({
+        page, clip: t, items: own.filter((it) => crosses(boxOf(it), t)),
+        ox: Math.min(32, (PAGE_W - t.w) / 2), oy: Math.min(32, (PAGE_H - t.h) / 2),
+      });
+    }
+  }
+  // Пустая доска — один пустой лист, а не файл без страниц.
+  return out.length ? out : [{ page: pageList(doc)[0], items: [] }];
+}
+
+function paintSheet(g, sheet, scale) {
+  const meta = pageMeta(doc, sheet.page);
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  if (!sheet.clip) {
+    paintPage(g, meta, scale, () => {}, false);
+    for (const it of sheet.items) paintItem(g, it, pathFor, () => {});
+    return;
+  }
+  const { clip, ox, oy } = sheet;
+  g.translate(ox - clip.x, oy - clip.y);
+  paintField(g, meta, scale, { x: clip.x - ox, y: clip.y - oy, w: PAGE_W, h: PAGE_H });
+  g.save();
+  g.beginPath();
+  g.rect(clip.x - 1, clip.y - 1, clip.w + 2, clip.h + 2);
+  g.clip();
+  for (const it of sheet.items) paintItem(g, it, pathFor, () => {});
+  g.restore();
+}
+
 async function exportPdf() {
   const pages = pageList(doc);
   const scale = 1.5;
   const items = showPrivate ? [...sortedStrokes(doc), ...sortedStrokes(privDoc)] : sortedStrokes(doc);
   toast('Готовлю PDF…');
   await waitImages(pages, items);
+  const sheets = printSheets(items);
   const out = [];
   const c = document.createElement('canvas');
   c.width = Math.round(PAGE_W * scale);
   c.height = Math.round(PAGE_H * scale);
   const g = c.getContext('2d');
-  for (let i = 0; i < pages.length; i++) {
-    toast(`Готовлю PDF: страница ${i + 1} из ${pages.length}`);
-    g.setTransform(scale, 0, 0, scale, 0, 0);
-    paintPage(g, pageMeta(doc, pages[i]), scale, () => {}, false);
-    for (const it of items) if (it.page === pages[i]) paintItem(g, it, pathFor, () => {});
+  for (let i = 0; i < sheets.length; i++) {
+    toast(`Готовлю PDF: страница ${i + 1} из ${sheets.length}`);
+    paintSheet(g, sheets[i], scale);
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
     out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
   }
@@ -3225,7 +3769,7 @@ async function exportPdf() {
     if (downloads) {
       try {
         await downloads.save({ filename, data: pdf });
-        toast(`PDF готов: ${pages.length} стр.`, 3000);
+        toast(`PDF готов: ${sheets.length} стр.`, 3000);
       } catch (err) {
         toast(err?.code === 'declined' ? 'Сохранение отменено' : `PDF не сохранился: ${err?.message || err}`, 4000);
       }
@@ -3240,7 +3784,7 @@ async function exportPdf() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  toast(`PDF готов: ${pages.length} стр.`, 3000);
+  toast(`PDF готов: ${sheets.length} стр.`, 3000);
 }
 
 // ---------- Встраивание в страницу сайта ----------
@@ -3281,6 +3825,17 @@ async function snapshotPages() {
   const items = sortedStrokes(doc);
   await waitImages(pages, items);
   const out = [];
+  if (onField()) {
+    for (const sheet of printSheets(items)) {
+      if (!sheet.clip) continue;
+      const c = document.createElement('canvas');
+      c.width = PAGE_W;
+      c.height = PAGE_H;
+      paintSheet(c.getContext('2d'), sheet, 1);
+      out.push({ index: out.length, png: c.toDataURL('image/png'), w: c.width, h: c.height });
+    }
+    return out;
+  }
   for (let i = 0; i < pages.length; i++) {
     const own = items.filter((it) => it.page === pages[i]);
     const meta = pageMeta(doc, pages[i]);
@@ -3359,6 +3914,7 @@ function startGesture() {
 
 function moveGesture() {
   if (!gesture) return;
+  backCam = null;
   const pts = Array.from(touches.values());
   const rect = liveCanvas.getBoundingClientRect();
   // Со стилусом лист сдвигается только от явного движения пальцем: рука, которая
@@ -3391,6 +3947,7 @@ stage.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
+    backCam = null;
     if (e.ctrlKey || e.metaKey) {
       // Щипок на тачпаде Mac приходит как wheel с ctrlKey.
       const [lx, ly] = local(e);
@@ -3413,14 +3970,18 @@ stage.addEventListener(
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const clampZoom = (z) => Math.max(0.2, Math.min(6, z));
+const clampZoom = (z) => Math.max(onField() ? 0.03 : 0.2, Math.min(6, z));
 
 // ---------- Камера: «следовать за» ----------
 
 let viewSendTimer = 0;
 function cameraMoved(byUser = false) {
   if (byUser && following != null) stopFollowing();
-  redraw();
+  if (byUser) {
+    board.touched = true;
+    if (!camTimer) camTimer = setTimeout(saveCam, 600);
+  }
+  camDirty = liveDirty = true;
   if (viewSendTimer) return;
   viewSendTimer = setTimeout(() => {
     viewSendTimer = 0;
@@ -3428,6 +3989,7 @@ function cameraMoved(byUser = false) {
       cx: Math.round(cam.x + viewW / cam.z / 2),
       cy: Math.round(cam.y + viewH / cam.z / 2),
       w: Math.round(viewW / cam.z),
+      ...(onField() ? { page: shownPage() } : {}),
     });
   }, 150);
 }
@@ -3453,10 +4015,11 @@ function applyFollow() {
     return;
   }
   if (!st.view) return;
+  if (onField() && st.view.page) showPage(st.view.page);
   cam.z = clampZoom(viewW / st.view.w);
   cam.x = st.view.cx - viewW / cam.z / 2;
   cam.y = st.view.cy - viewH / cam.z / 2;
-  clampCam();
+  if (!onField()) clampCam();
   redraw();
 }
 
@@ -3705,8 +4268,11 @@ function moreMenu(box) {
   const submenu = (fill) => () => togglePopover(bar.querySelector('.morebtn'), fill);
   const sheet = el('div', 'pop-col');
   item(sheet, 'image', 'Картинка или PDF', 'Вставить картинку или PDF', () => fileInput.click());
-  item(sheet, 'plus', 'Новая страница', 'Новая страница', () => newPageAfter(currentPage()));
-  item(sheet, 'page', 'Фон и страница…', 'Страница: фон, добавить, очистить', submenu(pageMenu), `${pageList(doc).length}`);
+  if (onField()) item(sheet, 'page', 'Фон доски…', 'Фон доски, очистить', submenu(pageMenu));
+  else {
+    item(sheet, 'plus', 'Новая страница', 'Новая страница', () => newPageAfter(currentPage()));
+    item(sheet, 'page', 'Фон и страница…', 'Страница: фон, добавить, очистить', submenu(pageMenu), `${pageList(doc).length}`);
+  }
   item(sheet, 'download', 'Скачать доску в PDF', 'Скачать всю доску в PDF', () => {
     exportPdf().catch((err) => toast(`PDF не получился: ${err.message}`, 5000));
   });
@@ -3883,8 +4449,13 @@ function renderOptions() {
     colorRow(optionsBar, INK, t);
     sizeRow(optionsBar, SIZES.shape, t);
   } else if (k === 'axes') {
+    const g = group(optionsBar, 'chips');
+    for (const [id, text, title] of AXES_TEMPLATES) {
+      button(g, `<span class="txt2">${text}</span>`, `Положить на доску: ${title}`, false, () => insertTemplate(id), (b) => b.classList.add('chip-btn'));
+    }
     colorRow(optionsBar, INK, t);
     sizeRow(optionsBar, SIZES.axes, t);
+    optionsBar.lastChild.classList.add('wide-only');
   } else if (k === 'text') {
     colorRow(optionsBar, INK, t);
     sizeRow(optionsBar, SIZES.text, t, 'Размер текста');
@@ -3895,6 +4466,31 @@ function renderOptions() {
   } else if (k === 'area') {
     areaOptions(t);
   }
+}
+
+// Заготовка — обычные линии и подписи. Ложится выделенной: её сразу двигают и
+// растягивают за угол.
+function insertTemplate(id) {
+  const page = currentPage();
+  if (!page || frozenForMe(page)) return;
+  const v = viewRect();
+  let at;
+  if (onField()) at = freePlace(TEMPLATE_W, TEMPLATE_H);
+  else {
+    const own = paintOrder().filter((it) => it.page === page).map(boxOf);
+    const y = Math.max(16, v.y + 24 / cam.z - pageTop(pageIndex(page)));
+    at = findSpot(own, { x: 48, y, w: TEMPLATE_W, h: TEMPLATE_H });
+    if (at.y + TEMPLATE_H > PAGE_H) at.y = Math.min(y, PAGE_H - TEMPLATE_H);
+  }
+  const t = Date.now();
+  const items = axesTemplate(id, settings.axes).map((it, i) => ({ ...transformItem(it, at.x, at.y), id: newStrokeId(doc), page, t: t + i }));
+  undo.stopCapturing();
+  replaceItems(layer(), [], items, LOCAL);
+  setTool('lasso');
+  selection = { page, ids: new Set(items.map((it) => it.id)) };
+  if (onField()) reveal({ ...at, w: TEMPLATE_W, h: TEMPLATE_H });
+  renderOptions();
+  redraw();
 }
 
 function newPageAfter(page) {
@@ -3908,7 +4504,11 @@ function pageMenu(box) {
   const page = currentPage();
   if (!page) return;
   const meta = pageMeta(doc, page);
-  box.appendChild(el('div', 'pop-title', `Страница ${pageIndex(page) + 1} из ${pageList(doc).length}`));
+  const field = onField();
+  const mainField = field && page === FIRST_PAGE;
+  box.appendChild(Object.assign(el('div', 'pop-title'), {
+    textContent: mainField ? 'Фон доски' : field ? `Лист: ${meta.ownerName || 'ученик'}` : `Страница ${pageIndex(page) + 1} из ${pageList(doc).length}`,
+  }));
   if (!meta.img) {
     const bgs = el('div', 'pop-row');
     for (const [bg, title] of [['grid', 'Клетка'], ['lines', 'Линейка'], ['dots', 'Точки'], ['blank', 'Чистый']]) {
@@ -3921,16 +4521,20 @@ function pageMenu(box) {
     box.appendChild(bgs);
   }
   const acts = el('div', 'pop-col');
-  button(acts, `${ICON.plus}<span class="txt2">Новая страница после этой</span>`, 'Новая страница после этой', false, () => {
+  if (!field) button(acts, `${ICON.plus}<span class="txt2">Новая страница после этой</span>`, 'Новая страница после этой', false, () => {
     closePopover();
     newPageAfter(page);
   });
-  button(acts, `${ICON.eraser}<span class="txt2">Очистить страницу</span>`, 'Очистить страницу', false, () => {
+  button(acts, `${ICON.eraser}<span class="txt2">${mainField ? 'Стереть всё с доски' : 'Очистить страницу'}</span>`, 'Очистить страницу', false, () => {
     closePopover();
     undo.stopCapturing();
     clearPage(doc, page, LOCAL);
-    toast('Страница очищена', 2000);
+    toast(mainField ? 'Доска очищена' : 'Страница очищена', 2000);
   });
+  if (mainField) {
+    box.appendChild(acts);
+    return;
+  }
   const del = button(acts, `${ICON.trash}<span class="txt2">Удалить страницу</span>`, 'Удалить страницу', false, () => {
     closePopover();
     undo.stopCapturing();
@@ -4050,12 +4654,16 @@ function switchBoard(r, { push = true, fresh = false } = {}) {
   liveCanvas.classList.remove('panning');
   gesture = taps = hover = lastPtId = snapCache = following = null;
   pathCache.clear();
+  thinCache.clear();
+  drawn = null;
   remoteLive.clear();
   laserTrails.clear();
   lastSummon = new Map();
   docVer++;
 
+  saveCam();
   board.cam = { ...cam };
+  backCam = null;
   awareness.setLocalState(null); // остальные видят, что мы ушли
   provider?.destroy();
   useBoard(loadBoard(r), fresh);
@@ -4072,7 +4680,10 @@ function switchBoard(r, { push = true, fresh = false } = {}) {
     /* адрес менять нельзя (файл, встроенное окно) — доска всё равно открыта */
   }
   if (board.cam) Object.assign(cam, board.cam);
-  else fitWidth();
+  else {
+    fitWidth();
+    openView(board);
+  }
   cameraMoved();
   closeShelf();
 }
@@ -4328,7 +4939,7 @@ document.addEventListener('pointerdown', (e) => {
 
 // ---------- Масштаб: минус, проценты, плюс ----------
 
-const ZOOMS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6];
+const ZOOMS = [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6];
 
 // Меняем масштаб, середина экрана остаётся на месте.
 function zoomCenter(z) {
@@ -4616,6 +5227,9 @@ window.__board = {
     return provider;
   },
   room: () => room,
+  field: () => onField(),
+  shownPage,
+  redraw,
   strokeCount: () => strokesOf(doc).size,
   pageCount: () => pageList(doc).length,
   camY: () => cam.y,

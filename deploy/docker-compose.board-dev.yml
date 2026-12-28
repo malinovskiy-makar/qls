@@ -25,6 +25,8 @@ services:
     # ports: НЕ ДОБАВЛЯТЬ — наружу ходит только nginx (см. docs/SERVER.md).
     environment:
       BOARD_BASE: /board
+      # Обмен линиями только с кукой, которую даёт страница под паролем dev.
+      BOARD_PASS: "1"
     volumes:
       - board_dev_data:/data
     networks: [backend]
