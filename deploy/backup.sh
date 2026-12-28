@@ -16,7 +16,8 @@ PROJECT_DIR=/srv/weconomics
 BACKUP_DIR="${PROJECT_DIR}/backups"
 ENV_FILE="${PROJECT_DIR}/.env"
 COMPOSE_DIR="${PROJECT_DIR}/app/deploy"
-KEEP=30
+# После загрузки олимпиад копия весит 1,5 ГБ: 30 штук на диск не помещаются (решение владельца 28.12.2026).
+KEEP=14
 
 # ⚠️ ФАЙЛ .env НЕ ВЫПОЛНЯЕТСЯ ОБОЛОЧКОЙ, И ЭТО ВАЖНО.
 # Через `. .env` оболочка ИСПОЛНЯЕТ файл: значение вида a(b)c — уже синтаксис,

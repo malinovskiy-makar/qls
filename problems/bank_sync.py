@@ -205,14 +205,14 @@ def _part_order(part_ids):
     return order
 
 
-def collect(ids, names, maps):
-    """Задачи `ids` в форме строки пакета, кусками по CHUNK, по возрастанию id.
+def collect(ids, names, maps, size=CHUNK):
+    """Задачи `ids` в форме строки пакета, кусками по `size`, по возрастанию id.
 
     Строки дочерних таблиц несут ещё и `pk` — по нему пишет apply; в пакет
     `pk` не попадает (`package_line`)."""
     pfields = [name for name in names if name in PROBLEM_FIELDS]
     children = [child for child in CHILDREN if child.name in names]
-    for chunk in chunks(sorted(ids)):
+    for chunk in chunks(sorted(ids), size):
         data = {}
         for row in Problem.objects.filter(id__in=chunk).values('id', *pfields):
             data[row['id']] = {'id': row['id'],
@@ -252,14 +252,14 @@ def used_refs(names):
                    if name in CHILD_BY_NAME and CHILD_BY_NAME[name].ref})
 
 
-def export(ids, names, out, scope='', head=''):
+def export(ids, names, out, scope='', head='', size=CHUNK):
     """Пишет пакет в `out` (каталог создаётся, существующий — ошибка)."""
     out = Path(out)
     out.mkdir(parents=True)
     maps = ref_maps()
     count = 0
     with (out / 'problems.jsonl').open('w', encoding='utf-8', newline='\n') as fh:
-        for entry in collect(ids, names, maps):
+        for entry in collect(ids, names, maps, size):
             fh.write(json.dumps(package_line(entry), ensure_ascii=False, sort_keys=True) + '\n')
             count += 1
     refs = {}
@@ -292,13 +292,13 @@ def read_manifest(package):
     return manifest
 
 
-def package_chunks(package):
+def package_chunks(package, size=CHUNK):
     batch = []
     with (Path(package) / 'problems.jsonl').open(encoding='utf-8') as fh:
         for raw in fh:
             if raw.strip():
                 batch.append(json.loads(raw))
-            if len(batch) == CHUNK:
+            if len(batch) == size:
                 yield batch
                 batch = []
     if batch:
