@@ -34,6 +34,9 @@ _RESULT = r'(?:=|≈|\\approx|\bответ\w*|\bполуч\w*|\bвыход\w*|\b
 _GRADE = re.compile(
     r'(?:постав\w+(?:\s+бы)?|ставлю|(?:я\s+)?дал\w?\s+бы|\bдам|оцен(?:ю|иваю|ил\s+бы)|(?:ты\s+)?получишь|'
     r'твоя\s+оценка|заслуживает\w*)\W+(?:(?!не\b)[а-яё]+\W+){0,4}?\d+(?:\W+балл|\W+из\s+\d+|\s*/\s*\d+|\W*$|\W*[.!,])', re.I)
+#: Балл за всю работу: он один, балл за отдельный критерий итогом не назовёшь.
+_IN_ALL = re.compile(r'(?:\bитого|\bв\s+сумме|\bвсего|\bза\s+(?:всю\s+)?(?:работу|решение|задачу)|\bобщий\s+балл)'
+                     r'\W+(?:(?!не\b|по\b)[а-яё]+\W+){0,4}?(\d+(?:[.,]\d+)?)(?:\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:[.,]\d+)?)', re.I)
 _GRADE_MEANS = re.compile(r'балл|оцен|постав|ставлю|\bдам\b', re.I)
 _NUMBER = re.compile(r'\d+(?:,\d+)?')
 _OUT_OF = re.compile(r'(\d+(?:,\d+)?)(?:\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:,\d+)?)', re.I)
@@ -55,6 +58,8 @@ _NOTE = re.compile(r' ?\[(\d{1,2})\](?!\()')
 #: Рядом с такими словами неверное равенство приводят как чужую ошибку, а не утверждают.
 _ABOUT_ERROR = re.compile(r'ошиб|неверн|неправ|\bне\s+(?:равн|сход|получ|выход|может)|\bа\s+не\b|\bу\s+тебя\b|\bты\b|противореч|'
                           r'должно|на самом деле|вместо|если бы|проверь|предположим|допустим', re.I)
+_AGREED = re.compile(r'(?:^|[.!?]\s+|\n)\W*(?:да,\s+)?(?:(?:всё|это|у\s+тебя|ты)\s+)*(?:верно|правильно|прав\w?|согласен|всё\s+так|так\s+и\s+есть)\b', re.I)
+_DENIED = re.compile(r'ошиб|неверн|неправ|\bне\b|\bно\b|\bа\b|должно|на самом деле|вместо|если бы|противореч|кроме|до\s+(?:строки|шага)', re.I)
 _MD_LINK = re.compile(r'\[([^\]\n]*)\]\((https?://[^)\s]+)\)')
 _URL = re.compile(r'https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?»"\']')
 
@@ -133,6 +138,7 @@ class Gate:
         self.shown = ''
         self.brief = False                       # намёк: показываем один шаг и останавливаем ответ
         self.grades = set()                      # (балл, максимум): что сервер сверил с критериями жюри, всего и по критериям
+        self.total = None                        # из них пара за всю работу
         self._buf = ''
 
     def allow(self, text):
@@ -233,12 +239,15 @@ class Gate:
     def _reason(self, piece):
         if _GRADE.search(piece) and _GRADE_MEANS.search(piece) and not self._graded(piece):
             return 'score'
+        if self.total and any((a.replace('.', ','), b.replace('.', ',')) != self.total for a, b in _IN_ALL.findall(piece)):
+            return 'score'                       # «Итого 10 из 10», когда сверено 7 из 10; балл за часть назван итогом
         if self.language and self._foreign(piece):
             return 'language'
         if self.aloud and self.shown and _ALOUD.search(piece.strip()):
             return 'aloud'
-        if self.sums and '=' in piece and not _ABOUT_ERROR.search(piece):
-            wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if self._sum(x) not in self.quoted]
+        agreed = _AGREED.search(piece) and not _DENIED.search(piece)     # «Верно, 90/3 = 31»: чужую ошибку подтвердили
+        if self.sums and '=' in piece and (agreed or not _ABOUT_ERROR.search(piece)):
+            wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if agreed or self._sum(x) not in self.quoted]
             if wrong:
                 self.detail = '; '.join('%s это %s, а не %s' % (left, real, said) for left, said, real in wrong[:3])
                 if self.slips < SLIPS_MAX:

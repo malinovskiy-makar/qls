@@ -643,7 +643,7 @@ class Turn:
             except meter.OverBudget:
                 raise core.AiUnavailable(service.BUDGET_TEXT, kind='budget')
         self.gate.keys = self.box.secret
-        self.gate.grades = self.box.grades
+        self.gate.grades, self.gate.total = self.box.grades, self.box.total
         for text in self.box.known + self.box.seen:
             self.gate.allow(text)
         self.gate.learn('\n'.join([self.text, self.row.quote or '', self.reading or ''] + list(self.box.known)))

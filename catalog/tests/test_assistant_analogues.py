@@ -54,7 +54,8 @@ class AnaloguesTests(_Agent):
         """Спрос Q = 120 - 2P и налог 6 против Q = 120 - 6P и налога 2: числа те же, ответ другой."""
         for text, same in ((TAX, True), ('Проверь. ' + TAX + ' Моё решение: P = 40, Q = 40.', True),
                            (TAX.replace('2P', '6P').replace('налог 6', 'налог 2'), False),
-                           (TAX + ' Завод выпускает не больше 20 единиц.', False)):
+                           (TAX + ' Завод выпускает не больше 20 единиц.', False),
+                           (TAX + ' Объём должен быть целым.', False)):
             with self.subTest(text[-60:]):
                 self.assertIn((self.tax, same), analogues.find(text))
 

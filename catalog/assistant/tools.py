@@ -295,6 +295,8 @@ def method_asked(text, task=False):
                 and not full_asked(text) and not policy._RX['check'].search(text))
 
 
+#: Ученик показал ход или итог: без этого балл ставить не за что.
+_SOLVED = re.compile(r'=|≈|\bответ\w*\W{0,3}\d|\b(?:получил|вышл|нашёл|нашел|нашла)\w*\W+(?:\w+\W+){0,3}\d', re.I)
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
                     r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
 
@@ -364,6 +366,7 @@ class Toolbox:
         # Балл ставим только по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026).
         self.score_asked = bool(policy.SCORE_ASK.search(text or ''))
         self._criteria, self.grades = False, set()      # план проверки (считаем один раз) и числа выставленного балла
+        self.total = None                        # балл за всю работу: (балл, максимум)
         # Память об ученике: заметки прошлых разговоров и было ли в этом ходе «запомнил» или «стёр».
         self.memory_on = memory.enabled() and getattr(user, 'is_authenticated', False)
         self.notes, self.noted = (memory.notes(user) if self.memory_on else []), False
@@ -1183,6 +1186,8 @@ class Toolbox:
         if self.pages and (not self.read_ok or self.unsure):
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         rows, top = a.get('rows'), ai_check._num(how['maximum'])
+        if (rows or a.get('total') is not None) and not (self.pages or self.read_ok or _SOLVED.search(self.said) or len(self.said) > 300):
+            raise Denied('Решения ученика перед тобой нет: попроси прислать его и балл не ставь.')
         if how['approximate']:
             if a.get('total') is None:
                 return {'maximum': top, 'criteria_text': how['text'][:6000],
@@ -1192,7 +1197,7 @@ class Toolbox:
             if done is None:
                 raise Denied('Балл должен быть кратен 0,5 и не больше %s.' % top)
             total = ai_check._num(done['score'])
-            self.grades = {(total, top)}
+            self.grades, self.total = {(total, top)}, (total, top)
             return {'total': '%s из %s' % (total, top),
                     'note': 'Назови ученику ровно этот балл и по критериям объясни, за что он снят. Скажи одной фразой, что '
                             'это ориентир по критериям жюри, а не решение жюри.'}
@@ -1209,6 +1214,7 @@ class Toolbox:
         if odd:
             raise Denied('Вердикт спорит с баллом у %s: miss это 0, засчитано частично это part.' % ', '.join(odd))
         total = ai_check._num(done['score'])
+        self.total = (total, top)
         self.grades = {(total, top)} | {(ai_check._num(r['score']), ai_check._num(r['max'])) for r in done['criteria']}
         return {'total': '%s из %s' % (total, top),
                 'lines': ['%s: %s из %s. %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max']), r['why'])

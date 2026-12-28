@@ -168,6 +168,14 @@ class ParsingTests(SimpleTestCase):
         self.assertEqual(stale, {'16'})
         self.assertEqual(review.corrected(text, '', 'Верно')[0], text)
 
+    def test_correction_in_one_line_and_correction_we_cannot_place(self):
+        text = '1| УСЛОВИЕ: спрос $p = 16 - q$\n2| $q = 16$'
+        fixed, _ = review.corrected(text, 'p = 16 - q\nq = 16', 'p = 76 - q, q = 16')
+        self.assertIn('p = 76 - q', fixed)
+        fixed, stale = review.corrected(text, 'p = 16 - q\nq = 16', 'там семьдесят шесть, то есть 76, а не 16')
+        self.assertIn('важнее строк выше: там семьдесят шесть', fixed)
+        self.assertIn('16', stale)               # по старому числу условие не решаем
+
     def test_unfinished_solution_is_not_used(self):
         self.assertIsNone(review.solution('1. MR = 100 - 2Q'))
         self.assertEqual(review.solution('1. ход\n**ОТВЕТ:** Q = 35')[1], 'Q = 35')
