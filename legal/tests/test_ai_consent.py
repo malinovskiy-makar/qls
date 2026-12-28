@@ -323,7 +323,7 @@ class CallSiteInventoryTests(SimpleTestCase):
         'catalog/assistant/service.py': (2, 'api_assistant_turn: @ai_consent_required; api_chat через chat.answer: @ai_consent_required; '
                                             'ответ по поиску (_web_answer) внутри того же turn'),
         'catalog/assistant/agent.py': (1, 'api_assistant_stream и api_assistant_turn: @ai_consent_required; '
-                                          'карточка через api_chat: @ai_consent_required'),
+                                          'карточка через api_chat и доска через api_board_ask: @ai_consent_required'),
         'catalog/assistant/review.py': (1, 'чтение листа и своё решение внутри хода agent.py: те же входы, @ai_consent_required'),
         'catalog/attachments.py': (1, 'api_attempt, api_attempt_file: @ai_consent_required'),
         'catalog/attempts.py': (1, 'api_attempt: @ai_consent_required'),
