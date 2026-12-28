@@ -28,6 +28,9 @@ VECTOR = ('embedding', 'embedding_version', 'embedding_model_build',
 #: С этого номера площадка заводит СВОИ задачи и источники: номера сайта до
 #: него не дойдут, и новая задача сайта не встретит на dev чужую.
 OWN_IDS_FROM = 10_000_000
+#: Задач за один проход. У олимпиад рисунки лежат в базе, и 500 задач разом
+#: занимали 878 МБ при пределе контейнера 900 (замер 28.12.2026).
+BATCH = 50
 
 
 def tables():
@@ -56,7 +59,7 @@ def export(out):
     names = _present(bank_sync.ALL_FIELDS)
     ids = list(Problem.objects.filter(owner_id__isnull=True).order_by('id').values_list('id', flat=True))
     owned = Problem.objects.filter(owner_id__isnull=False).count()
-    manifest = bank_sync.export(ids, names, out, scope='bank')
+    manifest = bank_sync.export(ids, names, out, scope='bank', size=BATCH)
     path = Path(out) / FILE
     with path.open('w', encoding='utf-8', newline='\n') as fh:
         for chunk in bank_sync.chunks(ids):
@@ -201,7 +204,7 @@ def run(package, snapshot, write=False):
         if write:
             _create(package, found['missing'])
             _set_born({**found['missing'], **found['adopted']})
-        for batch in bank_sync.package_chunks(package):
+        for batch in bank_sync.package_chunks(package, BATCH):
             plan = bank_sync.plan(package, names, [[line for line in batch if line['id'] not in skip]])
             if write and not bank_sync.is_empty(plan):
                 bank_sync.execute(plan, names, package, snapshot)
