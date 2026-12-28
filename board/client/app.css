@@ -36,7 +36,6 @@ button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke
 .sdot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 /* Словами — только когда связи нет; в остальное время точка с подсказкой. */
 .status:not(.off) .stxt { display: none; } .status:not(.off) { padding: 6px; }
-@media (max-width: 1000px) { .stxt { display: none; } .status { padding: 6px; } }
 .status.on { background: #e7f6ec; color: #166534; }
 .status.off { background: #fdecec; color: #991b1b; }
 .status.local { background: #f2f4f7; color: #4b5563; }
@@ -51,7 +50,6 @@ button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke
 #live[data-tool="lasso"] { cursor: default; }
 #live { cursor: crosshair; }
 #live.panning { cursor: grabbing !important; }
-@media (max-width: 1099px) { #bar .txt { display: none; } }
 @media (max-width: 700px) { .txt { display: none; } }
 /* Панель: одна заметная кнопка (задача из каталога), остальное спокойное. */
 #bar, #options, .popover { font-family: var(--wb-font-ui); }
@@ -95,34 +93,100 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 #live[data-tool="text"] { cursor: text; }
 
 /* Задача из каталога: поиск и панель под карточкой */
-.probsearch { width: min(420px, calc(100vw - 16px)); }
-.probsearch input { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
-.probresults { max-height: min(55vh, 420px); overflow: auto; margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
-.probresults .muted { padding: 8px 4px; color: #6b7280; font-size: 13px; }
-.probrow { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px; cursor: pointer; font: inherit; color: inherit; }
-.probrow:hover, .probrow:focus-visible { background: #eef2ff; }
-.probrow-head { display: flex; gap: 6px; align-items: baseline; font-size: 14px; }
-.probrow-snip { font-size: 12.5px; color: #4b5563; margin-top: 2px; line-height: 1.35; }
-.chip-test { font-size: 11px; color: #1d4ed8; background: #dbeafe; border-radius: 6px; padding: 0 6px; }
-.probpanel, .askpanel { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: #fff;
-  border: 1px solid #dde1e6; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.12); max-width: min(420px, calc(100vw - 8px)); font-size: 14px; }
+.popover.probsearch { width: min(560px, calc(100vw - 16px)); padding: 10px; display: flex; flex-direction: column; max-height: calc(100dvh - 76px); }
+.probfind, .probview { display: flex; flex-direction: column; min-height: 0; }
+.probfind[hidden], .probview[hidden] { display: none; }
+.probfind input { width: 100%; font: inherit; font-size: 16px; height: 44px; padding: 0 12px; border: 1px solid var(--wb-border); border-radius: 10px; color: var(--wb-text); }
+.probfind input:focus { outline: 2px solid var(--wb-accent); outline-offset: -1px; }
+.probresults { overflow: auto; margin-top: 8px; max-height: min(62dvh, 560px); display: flex; flex-direction: column; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.probresults > * { flex: none; }
+.probresults .muted, .probview .muted { padding: 12px 4px; color: var(--wb-text3); font-size: 14px; }
+/* Строка выдачи: слева вся задача (нажать — вставить), справа глазик. */
+.probrow { display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: stretch; border-top: 1px solid rgba(20,20,31,.1); }
+.probrow:first-child { border-top: 0; }
+.probrow .probrow-main { display: block; height: auto; min-width: 0; text-align: left; border: 0; border-radius: 10px; padding: 10px 8px; }
+.probrow .probrow-look { height: auto; min-width: 48px; justify-content: center; color: var(--wb-accent-ink); border-radius: 10px; }
+.probrow button:hover { background: var(--wb-accent-tint); }
+.probrow-head { font-size: 15px; line-height: 1.3; color: var(--wb-text); }
+.probrow-meta { font-size: 12.5px; line-height: 1.4; color: var(--wb-text3); margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.probrow-snip { font-size: 14px; line-height: 1.7; color: var(--wb-text2); margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.chip-test { font-size: 12px; font-weight: 600; color: var(--wb-accent-ink); background: var(--wb-accent-tint); border-radius: 6px; padding: 1px 7px; }
+.probview-top { display: flex; margin: -2px 0 4px; }
+.probback { color: var(--wb-accent-ink); font-weight: 600; padding-left: 4px; }
+.probview-body { overflow: auto; padding: 0 6px 8px; min-height: 80px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.probview-body h3 { font-size: 18px; line-height: 1.3; margin: 6px 0 8px; }
+.probview-body img, .side-body img { display: block; max-width: 100%; height: auto; margin: 10px 0; background: #fff; }
+.probpart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin-top: 8px; font-size: 16px; line-height: 1.5; }
+.probview-foot { display: flex; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(20,20,31,.1); }
+.primary, .probopts .probgo { background: var(--wb-accent-ink); border-color: var(--wb-accent-ink); color: #fff; font-weight: 600; }
+.primary { height: 44px; padding: 0 16px; border-radius: 10px; }
+.primary:hover, .probopts .probgo:hover { background: var(--wb-accent); }
+.linkbtn { display: inline-flex; align-items: center; height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--wb-border); color: var(--wb-accent-ink); font-weight: 600; text-decoration: none; }
+/* Текст с формулами: ответ помощника, условие, решение. */
+.rich { font-size: 16px; line-height: 1.55; color: var(--wb-text); overflow-wrap: break-word; -webkit-user-select: text; user-select: text; }
+.rich p { margin: 0 0 .65em; } .rich p:last-child, .rich ul:last-child { margin-bottom: 0; }
+.rich * { -webkit-user-select: text; user-select: text; }
+.rich ul { list-style: none; margin: 0 0 .65em; padding: 0; }
+.rich li { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); margin-bottom: .35em; }
+.rich li .lead { color: var(--wb-text3); }
+.rich .dispmath { overflow-x: auto; overflow-y: hidden; padding: 2px 0; } .rich .dispmath .katex-display { margin: .4em 0; text-align: left; }
+.rich .katex { font-size: 1.12em; }
+.rich .ref { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; margin: 0 1px 0 3px; border-radius: 9px; background: var(--wb-accent-tint); color: var(--wb-accent-ink); font-size: 11px; font-weight: 600; text-decoration: none; vertical-align: 2px; }
+/* Кнопка «⋯» в углу карточки задачи. */
+.cardbtns { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.cardbtns .cardbtn { position: absolute; left: 0; top: 0; width: 40px; height: 40px; min-width: 40px; padding: 0; justify-content: center; border-radius: 10px; pointer-events: auto; color: var(--wb-accent-ink); background: var(--wb-surface); }
+.cardbtns .cardbtn:hover { background: var(--wb-surface-2); }
+/* Окно помощника и решения. */
+/* Сверху остаётся полоска настроек пера: читают и сразу правят. */
+.sidewin { position: absolute; z-index: 8; top: 62px; right: 12px; bottom: 12px; width: clamp(380px, 40vw, 500px); display: flex; flex-direction: column;
+  background: var(--wb-surface); border: 1px solid var(--wb-border); border-radius: 16px; box-shadow: var(--wb-shadow-pop); font-family: var(--wb-font-ui); }
+.sidewin[hidden] { display: none; }
+.side-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 10px 18px; border-bottom: 1px solid rgba(20,20,31,.1); }
+.side-head b { display: block; font-size: 16px; } .side-head span { display: block; font-size: 13px; color: var(--wb-text3); margin-top: 2px; }
+.side-head button { width: 44px; height: 44px; justify-content: center; color: var(--wb-text2); }
+.side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 18px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.side-ask { display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px; border-top: 1px solid rgba(20,20,31,.1); }
+.side-ask textarea { flex: 1; min-width: 0; resize: none; font: inherit; font-size: 16px; line-height: 1.35; min-height: 44px; padding: 10px 12px; border: 1px solid var(--wb-border); border-radius: 12px; color: var(--wb-text); }
+.side-ask textarea:focus { outline: 2px solid var(--wb-accent); outline-offset: -1px; }
+.side-ask .primary { width: 44px; padding: 0; justify-content: center; border-radius: 12px; }
+.askturn + .askturn { margin-top: 20px; }
+.askq { width: fit-content; max-width: 90%; margin: 0 0 12px auto; padding: 8px 12px; border-radius: 12px; background: var(--wb-accent-tint); color: var(--wb-accent-ink); font-size: 15px; line-height: 1.35; font-weight: 500; }
+.askstatus { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--wb-text3); }
+.askstatus i { width: 8px; height: 8px; border-radius: 50%; background: var(--wb-accent); animation: askpulse 1.2s ease-in-out infinite; }
+@keyframes askpulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .askstatus i { animation: none; } }
+.asknote { margin-top: 10px; font-size: 14px; line-height: 1.4; color: var(--wb-text2); }
+.askerr { margin: 4px 0 10px; font-size: 15px; line-height: 1.45; color: var(--wb-error-ink); }
+.askerr + button, .askput { border: 1px solid var(--wb-border); color: var(--wb-accent-ink); font-weight: 600; padding: 0 14px; height: 44px; border-radius: 10px; }
+.askput { margin-top: 14px; }
+.asksrc { margin-top: 12px; font-size: 14px; } .asksrc summary { cursor: pointer; color: var(--wb-text2); min-height: 32px; line-height: 32px; }
+.asksrc a { display: block; padding: 6px 0; color: var(--wb-accent-ink); line-height: 1.35; }
+/* Предложение проверить решение. */
+.nudge { position: absolute; z-index: 6; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--wb-surface); border: 1px solid var(--wb-border); box-shadow: var(--wb-shadow-pop); font-family: var(--wb-font-ui); font-size: 15px; width: max-content; max-width: calc(100vw - 24px); }
+.nudge button { flex: none; }
+.nudge[hidden] { display: none; }
+@media (max-width: 700px) {
+  .popover.probsearch { max-height: calc(100dvh - 130px); }
+  .sidewin { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: min(68dvh, 620px); border-radius: 18px 18px 0 0; border-width: 1px 0 0; }
+  .nudge { bottom: 112px; }
+}
+
+.probpanel, .askpanel { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--wb-surface);
+  border: 1px solid var(--wb-border); border-radius: 14px; box-shadow: var(--wb-shadow-pop); max-width: min(560px, calc(100vw - 8px)); font-size: 15px; font-family: var(--wb-font-ui); }
 .probpanel[hidden], .askpanel[hidden] { display: none; }
+.askpanel .x { width: 44px; justify-content: center; padding: 0; }
 .probopts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.probopts button, .probopts a { font: inherit; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #111827; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
-.probopts input { font: inherit; min-height: 36px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; flex: 1 1 140px; min-width: 0; }
+.probopts button, .probopts a { font: inherit; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--wb-border); background: var(--wb-surface); color: var(--wb-text); font-weight: 500; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
 .probopts .probopt { min-width: 40px; justify-content: center; }
-.probopts .probopt.on { background: #2563eb; border-color: #2563eb; color: #fff; }
-.probopts .probgo { background: #111827; border-color: #111827; color: #fff; }
+.probopts .probopt.on { background: var(--wb-accent-ink); border-color: var(--wb-accent-ink); color: #fff; }
+.probopts .probgo { background: var(--wb-accent-ink); border-color: var(--wb-accent-ink); color: #fff; font-weight: 600; }
 .probnote { white-space: pre-wrap; color: #374151; font-size: 13px; max-height: 40vh; overflow: auto; }
 .probnote:empty { display: none; }
 .probnote.ok { color: #15803d; font-weight: 600; }
 .probnote.bad { color: #b91c1c; }
-.probnote.private { background: #fffbeb; border-radius: 8px; padding: 6px 8px; }
 .graphrow { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #374151; min-width: 280px; }
 .graphrow input { width: 100%; min-height: 28px; }
-.askpanel { border-color: #93c5fd; }
-.askpanel .probopts button.on { background: #2563eb; border-color: #2563eb; color: #fff; }
-.askpanel .probopts button:disabled { opacity: .5; }
 .summary-shade { position: fixed; inset: 0; z-index: 40; background: rgba(17,24,39,.45); display: flex; align-items: flex-start; justify-content: center; padding: 40px 12px; overflow: auto; }
 .summary { background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.3); padding: 20px 22px; width: min(920px, 100%); box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; }
 .summary-head { display: flex; justify-content: space-between; align-items: center; }
@@ -141,11 +205,6 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .summary .probgo { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #111827; color: #fff; font: inherit; cursor: pointer; }
 .summary .probgo:disabled { opacity: .5; }
 
-/* Панель инструментов — одной строкой: перенос на вторую строку двигал лист
-   под пером при смене инструмента. Вбок листается только на телефоне. */
-#bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-#bar::-webkit-scrollbar, #options::-webkit-scrollbar { display: none; }
-#bar > .group { flex: none; }
 .pop-note { font-size: 13px; color: #4b5563; padding: 2px 6px; max-width: 260px; }
 .classgrid { position: fixed; inset: 0; z-index: 35; background: #eceef1; overflow: auto; display: flex; flex-direction: column; }
 .classgrid-head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #dde1e6; font-size: 16px; }
@@ -196,20 +255,6 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .popover .symbols .sym { font-size: 16px; line-height: 1; }
 .selmenu button[hidden] { display: none; }
 #options > * { flex-shrink: 0; }
-/* На телефоне панель листается вбок, а «отменить» всегда под рукой у правого края. */
-@media (max-width: 700px) {
-  #bar .hist { position: sticky; right: 0; z-index: 2; background: #fff; box-shadow: -10px 0 10px -8px rgba(0, 0, 0, .18); }
-}
-
-/* Ноутбук: кнопки панели чуть уже, чтобы панель влезала целиком в 1366 px. */
-@media (max-width: 1600px) and (min-width: 701px) {
-  #bar button { min-width: 36px; padding: 0 6px; }
-  #bar .group.right { gap: 2px; }
-}
-/* Если панель всё же не влезла — правый край гаснет, видно, что её можно листать. */
-#bar.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
-
 /* ---------- «Мои доски» (полка с папками), 28.12.2026 ----------
    Новый экран — сразу в новой палитре и шрифтах сайта (решение 19.12).
    Значения из templates/_tokens.html (доска — отдельный сервис и шаблон сайта
@@ -242,19 +287,6 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
   background: var(--wb-accent-tint); border-color: var(--wb-accent-ring); max-width: 220px; }
 #bar .shelfbtn .bname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bar .shelfbtn svg { stroke: var(--wb-accent-ink); flex: none; }
-@media (max-width: 700px) { #bar .shelfbtn { max-width: 140px; } }
-/* iPad стоя: вся панель в одну строку без прокрутки. */
-@media (max-width: 1000px) and (min-width: 701px) {
-  #bar { gap: 3px; padding-left: 4px; padding-right: 4px; }
-  #bar .group { padding-right: 3px; gap: 0; }
-  #bar button { min-width: 33px; padding: 0 4px; }
-  #bar .shelfbtn { max-width: 104px; }
-  #options button { min-width: 30px; padding: 0 4px; }
-  #options .wide-only { display: none; }
-  #options .chip-btn { padding: 0 6px; }
-  #options .swatch::before { width: 18px; height: 18px; }
-}
-
 .shelf { position: fixed; inset: 0; z-index: 40; background: rgba(20,20,31,.32);
   display: flex; align-items: flex-start; justify-content: center;
   padding: max(24px, env(safe-area-inset-top)) 16px 24px; overflow-y: auto;
@@ -316,3 +348,70 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .zoomctl button { justify-content: center; height: 40px; min-width: 40px; border-radius: 999px; font-family: var(--wb-font-ui); font-size: 18px; color: var(--wb-text2); }
 .zoomctl button:nth-child(2) { min-width: 56px; padding: 0 2px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 800px) and (min-width: 701px) { #options .seg svg + .txt2 { display: none; } }
+
+/* ---------- Шапка, 28.12.2026 (порядок как в iDroo) ----------
+   Одна строка, без прокрутки на любой ширине: кнопки сжимаются от 44 до 38 px,
+   подписи укорачиваются, на телефоне инструменты живут в нижней строке. */
+#bar { flex-wrap: nowrap; gap: 0; padding: 4px 8px; padding-top: max(4px, env(safe-area-inset-top));
+  padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right));
+  overflow: hidden; border-bottom-color: var(--wb-border);
+  /* Высота есть и у пустой шапки: иначе доска открылась бы со сдвигом. */
+  min-height: calc(49px + max(4px, env(safe-area-inset-top))); }
+#bar .group { gap: 0; padding: 0 4px; border-color: var(--wb-border); min-width: 0; }
+#bar .group:first-child { padding-left: 0; border-right: 0; }
+#bar .group.shelfg { padding-left: 0; }
+#bar button, #tools button { flex: 1 1 44px; min-width: 0; width: 44px; max-width: 44px; height: 44px; padding: 0; justify-content: center; }
+#bar .hist { flex: 0 1 88px; }
+#bar .shelfg { flex: 0 1 auto; }
+#bar .tools { flex: 0 1 448px; }
+#bar .insert { flex: 0 0 auto; border-right: 0; gap: 4px; padding-left: 8px; }
+#bar .right { flex: 0 1 auto; padding-right: 0; gap: 0; }
+#bar .shelfbtn, #bar .findbtn, #bar .askbtn { flex: 0 0 auto; width: auto; max-width: 200px; padding: 0 10px; height: 40px; }
+#bar .shelfbtn { flex-shrink: 1; }
+#bar .txts { display: none; }
+#people { align-items: center; padding: 0 6px; min-height: 44px; cursor: pointer; }
+#people .person { cursor: pointer; }
+#people .person { flex: none; }
+#people .person.other { margin-left: -8px; box-shadow: 0 0 0 2px var(--wb-surface); }
+#people .person.other.following { box-shadow: 0 0 0 2px var(--wb-surface), 0 0 0 4px var(--c); }
+@media (max-width: 1159px) { #bar .txt { display: none; } #bar .txts { display: inline; } #bar .shelfbtn { max-width: 150px; } }
+@media (max-width: 1060px) { #bar .shelfbtn { max-width: 108px; } #bar .insert { padding-left: 2px; } #bar .shelfbtn, #bar .findbtn, #bar .askbtn { padding: 0 8px; } }
+/* Планшет стоя: названия и подписи уходят, все кнопки остаются. */
+@media (max-width: 1000px) {
+  #bar { padding-left: 4px; padding-right: 4px; }
+  #bar .bname, #bar .findbtn .txts, #bar .askbtn svg { display: none; }
+  /* Подложка только у выбранного инструмента, иначе непонятно, что сейчас в руке. */
+  #bar .shelfbtn, #bar .findbtn { background: none; border-color: transparent; }
+  #bar .group { padding: 0 2px; }
+  #bar .shelfbtn, #bar .findbtn, #bar .askbtn { flex: 1 1 44px; width: 44px; padding: 0; }
+  #bar .insert { flex: 0 1 92px; gap: 2px; padding-left: 2px; }
+  #people { padding: 0 3px; position: relative; }
+  #people .person.other { display: none; }
+  #people.many::after { content: attr(data-count); position: absolute; right: -2px; top: 1px; min-width: 16px; height: 16px;
+    border-radius: 8px; background: var(--wb-accent); color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
+  #options button { min-width: 30px; padding: 0 4px; }
+  #options .wide-only { display: none; }
+  #options .chip-btn { padding: 0 6px; }
+}
+#flags { position: absolute; z-index: 5; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 6px; align-items: center; }
+#flags button { height: 40px; padding: 0 12px; border-radius: 999px; background: var(--wb-surface); border: 1px solid var(--wb-border);
+  box-shadow: var(--wb-shadow-pop); font-family: var(--wb-font-ui); font-size: 13px; }
+#flags .status.on, #flags .status.local { display: none; }
+#tools { display: none; }
+.fold button { gap: 4px; }
+.cdot { width: 22px; height: 22px; border-radius: 50%; background: var(--c); }
+.caret { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); opacity: .6; }
+/* Телефон: сверху доска и действия, снизу под большим пальцем инструменты. */
+@media (max-width: 700px) {
+  #bar { justify-content: space-between; }
+  #bar .group { border-right: 0; padding: 0; }
+  #bar .group.right { margin-left: 0; }
+  #tools { display: block; min-height: calc(49px + max(4px, env(safe-area-inset-bottom))); background: var(--wb-surface); border-top: 1px solid var(--wb-border); padding: 4px 6px max(4px, env(safe-area-inset-bottom)); }
+  #tools .group { border: 0; padding: 0; gap: 0; justify-content: space-between; }
+  #tools button.on { background: var(--wb-accent-tint); border-color: var(--wb-accent-ring); color: var(--wb-accent-ink); }
+  #options { top: auto; bottom: 8px; flex-wrap: nowrap; }
+  .zoomctl { bottom: 64px; }
+  .fieldnav { bottom: 114px; }
+  #flags { bottom: 64px; }
+  #options .seg svg + .txt2 { display: none; }
+}

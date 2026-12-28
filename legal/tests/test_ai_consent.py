@@ -329,6 +329,7 @@ class CallSiteInventoryTests(SimpleTestCase):
         'catalog/attempts.py': (1, 'api_attempt: @ai_consent_required'),
         'problems/hw_generator.py': (1, 'assignment_generate: проверка перед parse_request'),
         'catalog/board_ask.py': (1, 'api_board_ask (синий ящик доски): @ai_consent_required'),
+        'catalog/board_labels.py': (1, 'api_board_labels (подписи ровного графика): @ai_consent_required'),
         'catalog/rerank.py': (1, 'умный поиск: согласие не требуется (решение 08.10.2026)'),
         'olympiads/ai_check.py': (1, 'run: только после eligible() — флаг OLYMPIAD_AI_CHECK '
                                      'и ai_consent_missing'),
@@ -350,7 +351,8 @@ class CallSiteInventoryTests(SimpleTestCase):
 
     def test_every_view_that_reaches_the_model_is_decorated(self):
         text = (Path(settings.BASE_DIR) / 'catalog' / 'views.py').read_text(encoding='utf-8')
-        for name in ('api_attempt_file', 'api_attempt', 'api_chat', 'api_chat_upload', 'api_board_ask'):
+        for name in ('api_attempt_file', 'api_attempt', 'api_chat', 'api_chat_upload', 'api_board_ask',
+                     'api_board_labels'):
             self.assertRegex(text, r'@ai_consent_required\ndef %s\(' % name)
         # И обратное: лишних защищённых нет, поиск и история чата согласия не требуют.
-        self.assertEqual(text.count('@ai_consent_required\n'), 5)
+        self.assertEqual(text.count('@ai_consent_required\n'), 6)

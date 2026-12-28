@@ -726,6 +726,10 @@ class GLMProvider(BaseProvider):
         extra_body = {'thinking': {'type': 'enabled'}}
         extra_body['reasoning_effort'] = effort if effort in (
             'low', 'high', 'max') else 'low'
+        # GLM-4.6V умеет отвечать сразу. Только по явной просьбе (`reasoning('none')`):
+        # общая настройка `AI_REASONING_EFFORT` поведение прежних вызовов не меняет.
+        if _EFFORT.get() == 'none' and model.startswith('glm-4.6v'):
+            extra_body = {'thinking': {'type': 'disabled'}}
 
         client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL,
                                **client_kwargs())

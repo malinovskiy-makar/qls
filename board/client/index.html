@@ -11,10 +11,12 @@
 <body>
 <header id="bar" role="toolbar" aria-label="Инструменты доски"></header>
 <main id="stage">
+  <div id="flags" aria-live="polite"></div>
   <nav id="options" aria-label="Настройки инструмента" hidden></nav>
   <canvas id="base" aria-hidden="true"></canvas>
   <canvas id="live" aria-label="Лист доски: рисуйте пером, стилусом или мышью"></canvas>
 </main>
+<nav id="tools" aria-label="Инструменты"></nav>
 <script src="app.js"></script>
 </body>
 </html>

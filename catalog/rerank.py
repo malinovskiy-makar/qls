@@ -585,6 +585,31 @@ def build_pool(query):
     return deduped[:cap], leg_sizes, rows
 
 
+def fused_search(query, limit=12):
+    """Умный поиск БЕЗ модели: те же две ноги, что у пула, порядок — по рангам.
+
+    Для поиска задачи на доске (28.12.2026): ждать переранжирование там
+    незачем, а `hybrid.search` ищет слова подстрокой и форм слова не знает
+    («налогом» не находит «налог»). Здесь слова ищет bm25 по леммам, смысл —
+    dense, ранги складывает RRF, копии схлопываются, как в пуле.
+    Возвращает id; пусто — ничего не нашла ни одна нога.
+    """
+    from django.conf import settings
+
+    from .hybrid import RRF_K
+
+    depth = settings.SMART_SEARCH_RERANK_LEG_DEPTH
+    index, rows = get_corpus()
+    score = {}
+    for leg in (_dense_leg(query, depth), _bm25_leg(query, depth, index)):
+        for rank, pid in enumerate(leg):
+            score[pid] = score.get(pid, 0.0) + 1.0 / (RRF_K + rank + 1)
+    ordered = sorted(score, key=lambda pid: (-score[pid], pid))
+    groups = {pid: (rows[pid]['dup_group'], rows[pid]['dup_is_best'])
+              for pid in ordered if pid in rows}
+    return collapse_dedup(ordered, groups)[0][:limit]
+
+
 # ─── Вызов модели: пачки параллельно, слияние по баллу ────────────────────
 
 # ⚠️ СВОЕЙ ТАБЛИЦЫ ЦЕН ЗДЕСЬ БОЛЬШЕ НЕТ (13.09.2026). Цена GLM переехала в

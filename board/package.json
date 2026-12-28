@@ -7,8 +7,8 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "node server/server.mjs",
-    "test": "node --test --test-timeout=20000 --test-force-exit tests/*.test.mjs",
-    "e2e": "node tests/e2e.mjs && node tests/field.e2e.mjs"
+    "test": "node --test --test-timeout=20000 tests/*.test.mjs",
+    "e2e": "node tests/e2e.mjs && node tests/field.e2e.mjs && node tests/touch.e2e.mjs"
   },
   "dependencies": {
     "lib0": "^0.2.121",
@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "katex": "^0.16.47",
     "pdfjs-dist": "^4.10.38"
   }
 }

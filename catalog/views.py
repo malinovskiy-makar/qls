@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import re
 import time
 
@@ -35,6 +36,8 @@ from problems.models import (
     CatalogAttempt, Collection, FileAsset, Problem, ProblemFigure, Source, Topic,
 )
 from problems.management.commands.apply_topic_mapping import CANONICAL
+
+logger = logging.getLogger(__name__)
 
 # Сколько карточек добавляет одно нажатие «Показать ещё».
 PAGE_STEP = 20
@@ -1278,6 +1281,35 @@ def api_board_ask(request):
     return JsonResponse({'reply': reply})
 
 
+@require_POST
+@ai_consent_required
+def api_board_labels(request):
+    """«Ровный график» доски `/board/`: прочитать рукописные подписи.
+
+    Только вошедшему и с согласием на помощника. Тело JSON: `scene` (рисунок с
+    номерами рамок), `tiles` (подписи крупно), `count`, `places` (где стоит
+    каждая). Ответ — `{labels: {n:
+    строка}}`; непрочитанных номеров в нём нет. Отказ модели — 200 с `error`.
+    """
+    from . import board_labels
+
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'login', 'message': 'Войдите на сайте, чтобы переписать подписи.'},
+                            status=403)
+    data = _json_body(request)
+    if not isinstance(data, dict):
+        data = {}
+    try:
+        labels = board_labels.read(request.user, data.get('scene'), data.get('tiles'),
+                                   data.get('count'), data.get('places'))
+    except board_labels.BadRequest as exc:
+        return JsonResponse({'error': 'bad', 'message': str(exc)}, status=400)
+    except ai.AiUnavailable as exc:
+        message = LIMIT_TEXT % ai.daily_limit() if exc.kind == 'limit' else str(exc)
+        return JsonResponse({'error': exc.kind, 'message': message})
+    return JsonResponse({'labels': labels})
+
+
 def last_attempt_for(user, problem):
     """Последняя попытка человека по задаче; прежние до «Решить заново» не в счёт."""
     rows = CatalogAttempt.objects.filter(user=user, problem=problem)
@@ -2212,8 +2244,9 @@ _BOARD_ID_QUERY = re.compile(r'^#?\s*(\d{1,9})$')
 def catalog_api_board_search(request):
     """Поиск задач для доски (`/board/`): JSON, только видимое каталогу.
 
-    Тот же поиск, что у каталога (`hybrid.search`: по словам, а где включено —
-    и по смыслу), но ответ — короткие строки для списка: номер, заголовок,
+    Умный поиск каталога без переранжирования моделью (`rerank.fused_search`:
+    слова по леммам и, где включено, смысл); он упал или пуст — прежний
+    `hybrid.search`. Ответ — короткие строки для списка: номер, заголовок,
     начало условия, сложность, темы, тест или нет. Полный текст доска берёт
     из `api/problem/<id>/`, где стоит счёт разных задач (ADR 0129); здесь
     условие обрезано, как на карточке каталога, поэтому счёта нет.
@@ -2224,17 +2257,11 @@ def catalog_api_board_search(request):
     отдаёт не Django, и куки `csrftoken` у человека может не быть. Без неё
     проверка теста с доски (`api/test-check/`, POST) получила бы 403.
     """
-    from . import hybrid
-
     query = (request.GET.get('q') or '').strip()[:200]
     if not query:
         return JsonResponse({'error': 'empty', 'results': []}, status=400)
     match = _BOARD_ID_QUERY.match(query)
-    if match:
-        ids = [int(match.group(1))]
-    else:
-        ids = [hit['id'] for hit in hybrid.search(query, limit=BOARD_SEARCH_LIMIT,
-                                                  content_kind='all')]
+    ids = [int(match.group(1))] if match else _board_search_ids(query)
     found = {p.pk: p for p in _visible(Problem.objects.filter(pk__in=ids))
              .prefetch_related('topics')}
     results = []
@@ -2244,6 +2271,18 @@ def catalog_api_board_search(request):
             continue
         results.append(_board_row(problem))
     return JsonResponse({'results': results})
+
+
+def _board_search_ids(query):
+    from . import hybrid, rerank
+
+    try:
+        ids = rerank.fused_search(query, limit=BOARD_SEARCH_LIMIT)
+    except Exception:                                       # noqa: BLE001
+        logger.warning('поиск доски: умный поиск не сработал, ищем по словам', exc_info=True)
+        ids = []
+    return ids or [hit['id'] for hit in hybrid.search(query, limit=BOARD_SEARCH_LIMIT,
+                                                      content_kind='all')]
 
 
 def _board_row(problem):

@@ -2,19 +2,24 @@
 // вкладками», — повтор, обрыв, перезапуск сервера, чужая отмена.
 // Запуск: npm test (node --test).
 
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import WebSocket from 'ws';
-import * as Y from 'yjs';
+import * as Yjs from 'yjs';
 import { createBoardServer } from '../server/server.mjs';
 import { BoardProvider } from '../client/provider.js';
 import {
   addStroke, eraseStrokes, makeUndoManager, strokesOf, newStrokeId, ensureFirstPage, pageList,
 } from '../client/model.js';
+
+// Незакрытый документ держит таймер присутствия, и процесс не завершается.
+const docs = [];
+const Y = { ...Yjs, Doc: class extends Yjs.Doc { constructor(...a) { super(...a); docs.push(this); } } };
+after(() => docs.forEach((d) => d.destroy()));
 
 const ROOM = 'testroom1';
 
@@ -395,4 +400,19 @@ test('через адрес канала не достать страницу, �
   for (const p of ['/board/ws/..\\ws/passroom1', '/board/ws/../ws/passroom1']) assert.equal((await raw(p, up)).status, 400, p);
   assert.equal(board.rooms.size, 0);
   assert.equal((await raw('/board/')).status, 200);
+});
+
+test('перенесённая без связи доска в 10+ МБ уходит на сервер одним сообщением', async () => {
+  const { board, url } = await startServer(null);
+  const a = client(url);
+  await waitFor(() => a.provider.synced);
+  const big = stroke(a.doc);
+  big.pts = Array.from({ length: 1500000 }, (_, i) => (i % 3 === 2 ? 0.5 : i / 7));
+  addStroke(a.doc, big, 'me');
+  const b = client(url);
+  await waitFor(() => strokesOf(b.doc).size === 1, 10000);
+  assert.ok(Y.encodeStateAsUpdate(b.doc).length > 9e6);
+  a.provider.destroy();
+  b.provider.destroy();
+  await board.close();
 });
