@@ -315,6 +315,14 @@ def _short(text, limit):
 #: Вопрос точно об олимпиаде, даже если рядом экономика: «снимут ли на всеросе, если не проверил максимум прибыли».
 _LORE_SURE = re.compile(r'апелляц|\bбви\b|перечнев|проходн\w* балл|жюри|балл\w* (?:вернут|снимут|сниз|потеря)|'
                         r'(?:снимут|вернут|потеряю|снизят)\w* балл', re.I)
+#: Вопрос о том, как проверяют: за что снимают баллы, нужен ли график, засчитают ли другой способ.
+_GRADED = re.compile(r'жюри|критери|(?:сним|вычт|вычит|теря|снижа|снят|сня)\w*\W+(?:\w+\W+){0,3}балл|балл\w*\W+(?:\w+\W+){0,3}(?:сним|вычт|снят|теря)|'
+                     r'засчит|зачт[её]|\b(?:нужно|надо|обязательно|можно) ли\W+(?:\w+\W+){0,3}(?:доказ|обоснов|пис|рис|график|черт|пояснен|переписыв)|'
+                     r'сколько\W+(?:\w+\W+){0,3}(?:сним|дадут|дают|стоит ошибк)', re.I)
+JURY_USE = ('Правила из официальных документов жюри, сверены с источником. Спросили, как проверяют: ответь по ним со сноской, назови олимпиаду '
+            'и сезон; о другом правиле, которого здесь нет, не догадывайся. Проверяешь работу: смотри по ним, какие шаги и '
+            'обоснования обязательны, самих правил не пересказывай. Балл за работу ученика по ним не ставь.')
+JURY_OTHER = ' Олимпиада не названа, это правила ВсОШ: скажи об этом, у других бывает иначе.'
 #: Слова олимпиадной жизни. Рядом с экономикой они значат другое: «второй тур торгов», «налог только на регион».
 _LORE = re.compile(r'(?:перед|какого числа|устроен) регион|(?:недел|дн|месяц)\w* до регион|на регионе\b|^регион (?:по|через)|'
                    r'международк|совбак|ранхигс|спбгу|плехановск|рэшев|\bзакл\b|дипломы?\b|дипломом|призёр|призер|олимпиад|'
@@ -1288,6 +1296,23 @@ class Toolbox:
                 self._keys[problem.pk] = guard.keys_of(problem)
             out.append(row)
         return out or None
+
+    def jury_ahead(self, judging=False):
+        """Правила жюри: к вопросу «снимут ли баллы» и к проверке работы. Олимпиада из слов ученика, иначе из источника
+        задачи, иначе ВсОШ с оговоркой."""
+        asked = _GRADED.search(self.text) is not None
+        if not library.evidence.enabled() or not (asked or judging):
+            return None
+        about = self.problem if self.problem is not None and not self.own else None
+        source = (context.source_of(about) or analogues.origin(about)) if about is not None else ''
+        named = knowledge.named_olympiad(self.text) or knowledge.named_olympiad(source)
+        found = library.jury(self.text[:400], named or 'ВсОШ', check=not asked)
+        for row in found:
+            url, checked = row.pop('url'), row.pop('checked')
+            if asked and url:
+                row['source'] = n = self._source('Правила жюри: %s' % row['olympiad'], url, 'сверено с документом', checked)
+                self.figures.setdefault(n, set()).update(guard.figures('%s %s' % (row['rule'], row['season'])))
+        return {'use': JURY_USE + ('' if named else JURY_OTHER), 'found': found} if found else None
 
     def closed_solution(self, problem):
         """Проверка и спор по задаче каталога: авторское решение для сверки, ученику его не показываем."""
