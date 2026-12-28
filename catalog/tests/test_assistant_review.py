@@ -4,7 +4,7 @@ import json
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
-from catalog.assistant import context, review
+from catalog.assistant import board, context, review
 from problems.ai.providers import ProviderError
 from problems.models_platform import ChatTurn
 from problems.tests.factories import make_problem
@@ -54,6 +54,12 @@ class ReviewTests(_Files):
         self.assertNotIn('MC = 30', json.dumps(out, ensure_ascii=False))
         self.assertIn('Страница 1', ChatTurn.objects.get().envelope['read'])
 
+    def test_check_button_is_careful_without_an_extra_round(self):
+        with self.helper():
+            self.done(self.talk(CONDITION, ['Ход верен.'], attachment_refs=[self.page()], explicit_action='check'))
+        self.assertIn('deep_work', self.state())
+        self.assertNotIn('think_harder', [t['function']['name'] for t in self.rounds[0][1]])
+
     def test_second_look_at_the_same_page_is_free(self):
         pk = self.page()
         with self.helper():
@@ -67,6 +73,13 @@ class ReviewTests(_Files):
             self.done(self.talk('проверь', ['Начало верное.'], attachment_refs=[self.page()]))
         self.assertIn('Монополист', dict(self.calls)['solve'])
         self.assertIn('own_solution', self.state())
+
+    def test_board_condition_without_numbers_is_solved(self):
+        told = 'Почему банку выгоднее безналичные расчёты вкладчиков? Назови две причины.'
+        with self.helper(work='1| УСЛОВИЕ: Олимпиада по экономике, писать запрещено\n2| Выгоднее вклады'):
+            self.done(self.talk('Найди ошибку в моём решении.' + board.STATEMENT + told, ['Верно.'], attachment_refs=[self.page()],
+                                explicit_action='check'))
+        self.assertEqual(dict(self.calls)['solve'], told)
 
     def test_without_condition_nothing_is_invented(self):
         with self.helper():

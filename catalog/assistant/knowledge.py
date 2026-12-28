@@ -299,7 +299,7 @@ def find(message, current=None, limit=3, user=None, topics=None, shown=None):
     from catalog.assistant import finder
     from catalog.filters import base_queryset
 
-    number = re.search(r'(?:№|номер|задач\w*|открой)\s*(\d{1,6})\b', message, re.I)
+    number = re.search(r'(?:№|номер|задач\w*|открой)\s*(\d{1,8})\b', message, re.I)
     missing = ''
     if number:
         pk = int(number.group(1))

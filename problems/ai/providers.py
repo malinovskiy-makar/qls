@@ -248,7 +248,7 @@ class BaseProvider(object):
         if tools:
             params['tools'] = tools
         client = _talk_client(openai.OpenAI, self.api_key(), self.BASE_URL)
-        got, usage = talk.Collector(), None
+        got, usage, stream = talk.Collector(), None, None
         try:
             stream = client.chat.completions.create(
                 model=model, max_tokens=max_tokens, messages=messages, stream=True,
@@ -281,6 +281,9 @@ class BaseProvider(object):
                              kind='no_key' if error.status_code in (401, 403) else 'refused')
         except Exception as error:  # сеть, таймаут, закрытое соединение
             raise self._fail(error, 'Связь с сервисом ИИ оборвалась.')
+        finally:
+            if stream is not None and hasattr(stream, 'close'):
+                stream.close()      # здесь, в потоке чтения: см. talk.hang_up
         if got.finish in self.BROKEN:
             raise ProviderError('Связь с сервисом ИИ оборвалась.')
         reply = self._reply_from(_Usage(usage))

@@ -9,6 +9,7 @@ import tempfile
 from datetime import timedelta
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from django.core.management import call_command
@@ -26,6 +27,11 @@ class BankMirrorTests(TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        # Счётчик номеров PostgreSQL откатом теста не возвращается: с настоящим порогом номера от десяти миллионов
+        # достались бы всем следующим тестам процесса.
+        near = mock.patch.object(bank_mirror, 'OWN_IDS_FROM', 1)
+        near.start()
+        self.addCleanup(near.stop)
         self.source = make_source('Сборник')
         topic = make_topic('Монополия', is_canonical=True)
         tag = Tag.objects.create(name='монопсония', slug='mps', kind='canonical')
