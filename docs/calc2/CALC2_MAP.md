@@ -335,7 +335,7 @@ AD–AS, кривая Филлипса, денежный рынок, рынок 
 
 <!-- AUTO:START -->
 
-*Автоматически собрано командой `manage.py calc2_map`. Дата: 2026-11-05. HEAD: `c222080`. Не редактировать руками — вся эта часть файла, от отметки начала автосекции и до отметки её конца, перезаписывается заново при каждом запуске команды.*
+*Автоматически собрано командой `manage.py calc2_map`. Дата: 2026-12-28. HEAD: `51383ec4`. Не редактировать руками — вся эта часть файла, от отметки начала автосекции и до отметки её конца, перезаписывается заново при каждом запуске команды.*
 
 ### Файлы (маршрут → представление → шаблон → статика)
 
@@ -344,7 +344,7 @@ AD–AS, кривая Филлипса, денежный рынок, рынок 
 | `calc2/urls.py` | 19 | 0.6 | python |
 | `calc2/views.py` | 227 | 13.7 | python |
 | `calc2/templates/calc2/calc2.html` | 2354 | 190.3 | шаблон |
-| `calc2/static/calc2/calc2.css` | 4420 | 334.4 | CSS |
+| `calc2/static/calc2/calc2.css` | 4425 | 334.9 | CSS |
 | `calc2/static/calc2/previews.json` | 46 | 33.7 | json |
 | `calc2/static/calc2/00-config.js` | 578 | 50.2 | JS |
 | `calc2/static/calc2/10-math-core.js` | 1179 | 77.4 | JS |
@@ -354,7 +354,7 @@ AD–AS, кривая Филлипса, денежный рынок, рынок 
 | `calc2/static/calc2/14-input-snap.js` | 95 | 5.2 | JS |
 | `calc2/static/calc2/20-plane.js` | 1030 | 70.2 | JS |
 | `calc2/static/calc2/30-curves.js` | 1610 | 115.4 | JS |
-| `calc2/static/calc2/40-scenes-market.js` | 3908 | 283.1 | JS |
+| `calc2/static/calc2/40-scenes-market.js` | 3908 | 283.2 | JS |
 | `calc2/static/calc2/41-market-policies.js` | 271 | 18.0 | JS |
 | `calc2/static/calc2/42-scenes-mono.js` | 2100 | 155.3 | JS |
 | `calc2/static/calc2/43-discrimination.js` | 182 | 9.9 | JS |
@@ -379,11 +379,11 @@ AD–AS, кривая Филлипса, денежный рынок, рынок 
 | `calc2/static/calc2/80-ui.js` | 857 | 54.3 | JS |
 | `calc2/static/calc2/82-input.js` | 2368 | 141.2 | JS |
 | `calc2/static/calc2/84-picker.js` | 603 | 45.6 | JS |
-| `calc2/static/calc2/86-workspace.js` | 2159 | 141.1 | JS |
+| `calc2/static/calc2/86-workspace.js` | 2159 | 141.2 | JS |
 | `calc2/static/calc2/88-params.js` | 2044 | 140.1 | JS |
 | `calc2/static/calc2/89-model-state.js` | 374 | 24.8 | JS |
 | `calc2/static/calc2/90-explain.js` | 389 | 69.3 | JS |
-| `calc2/static/calc2/91-session.js` | 517 | 27.8 | JS |
+| `calc2/static/calc2/91-session.js` | 606 | 31.7 | JS |
 | `calc2/static/calc2/92-ui-kit.js` | 1332 | 92.3 | JS |
 | `calc2/static/calc2/93-shell.js` | 284 | 17.4 | JS |
 | `calc2/static/calc2/94-answer.js` | 1095 | 72.1 | JS |
@@ -391,7 +391,7 @@ AD–AS, кривая Филлипса, денежный рынок, рынок 
 | `calc2/static/calc2/96-self.js` | 353 | 23.3 | JS |
 | `calc2/static/calc2/99-boot.js` | 112 | 9.5 | JS |
 
-**Итого: 49 файлов, 49633 строк, 3538.4 КБ.**
+**Итого: 49 файлов, 49727 строк, 3543.0 КБ.**
 
 ### Индекс функций (объявления верхнего уровня, по возрастанию строки)
 
@@ -1957,12 +1957,14 @@ AD–AS, кривая Филлипса, денежный рынок, рынок 
 - строка 323 — `showBackToProblem`
 - строка 330 — `hideBackToProblem`
 - строка 335 — `openFromProblem`
-- строка 346 — `b64urlEncode`
-- строка 350 — `b64urlDecode`
-- строка 387 — `openModelByUser`
-- строка 408 — `restoreOnLoad`
-- строка 447 — `viewDefaults`
-- строка 484 — `resetModelWithUndo`
+- строка 349 — `decodeFormulaLink`
+- строка 370 — `applyFormulaFields`
+- строка 421 — `b64urlEncode`
+- строка 425 — `b64urlDecode`
+- строка 462 — `openModelByUser`
+- строка 484 — `restoreOnLoad`
+- строка 536 — `viewDefaults`
+- строка 573 — `resetModelWithUndo`
 
 #### `calc2/static/calc2/92-ui-kit.js`
 
@@ -2122,6 +2124,6 @@ AD–AS, кривая Филлипса, денежный рынок, рынок 
 - строка 13 — `lockNumberFields`
 - строка 42 — `init`
 
-**Итого функций в индексе: 1594.**
+**Итого функций в индексе: 1596.**
 
 <!-- AUTO:END -->
