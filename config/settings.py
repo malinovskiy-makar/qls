@@ -358,6 +358,9 @@ AI_PRICES = {
     # Через OpenRouter, цена Alibaba без скидок посредника: журнал не занизит расход.
     'qwen/qwen3.8-flash': (0.15, 0.016, 0.47),
     'qwen/qwen3.7-plus': (0.40, 0.064, 1.60),
+    # Сверено 28.12.2026 на openrouter.ai: зрение есть у обеих, рассуждение у Kimi не отключается.
+    'qwen/qwen4-max': (1.50, 0.075, 4.50),
+    'moonshotai/kimi-k3.2-flash': (0.30, 0.006, 1.20),
     # Чтение фрагмента решения (catalog/assistant/fragment.py). Тариф Z.ai:
     # docs.z.ai/guides/overview/pricing, сверено 20.12.2026 (копия страницы от
     # 27.10.2026). GLM-4.6V-Flash бесплатна целиком; GLM-4.6V — запас.
