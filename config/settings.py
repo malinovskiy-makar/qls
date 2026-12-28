@@ -400,6 +400,10 @@ AI_DAILY_COST_CAPS = {
     # отвечает «до завтра», страница не ломается.
     'catalog_chat': float(
         os.environ.get('CATALOG_CHAT_DAILY_CAP_USD', '1.0').strip() or 1.0),
+    # Подписи «ровного графика» на доске: три чтения одной картинки на нажатие.
+    # Упёрлись — линии выпрямляются, подписи остаются почерком.
+    'board_labels': float(
+        os.environ.get('BOARD_LABELS_DAILY_CAP_USD', '0.5').strip() or 0.5),
     # Единый помощник (ADR 0182): свой суточный потолок рядом с месячным
     # ASSISTANT_MONTH_CAP_RUB. 3$ в сутки ≈ 9 000 ₽ в месяц при курсе 100.
     'assistant': float(

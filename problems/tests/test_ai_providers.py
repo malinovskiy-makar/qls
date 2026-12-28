@@ -555,7 +555,7 @@ class GLMReasoningEffortTests(TestCase):
     на 'low' кодом ниже. Это ЗАКРЕПЛЕНО тестом, а не задумано как надёжная
     защита: Фаза 2 сессии 2026-09-04 обошла это, поставив 'high'."""
 
-    def _run(self, effort):
+    def _run(self, effort, model='glm-5.3-flash'):
         completions = _FakeGLMCompletions()
         module = _fake_openai_module(None)
         module.OpenAI = lambda **kwargs: _FakeGLMClient(completions)
@@ -563,7 +563,7 @@ class GLMReasoningEffortTests(TestCase):
                 mock.patch.dict('os.environ', {'GLM_API_KEY': 'test-key'}), \
                 override_settings(AI_REASONING_EFFORT=effort):
             providers.GLMProvider().complete(['ядро'], 'текст', SCHEMA,
-                                             'glm-5.3-flash', 500)
+                                             model, 500)
         return completions.calls[0]['extra_body']
 
     def test_high_доезжает_как_есть(self):
@@ -584,6 +584,16 @@ class GLMReasoningEffortTests(TestCase):
 
     def test_thinking_всегда_enabled(self):
         self.assertEqual(self._run('high')['thinking'], {'type': 'enabled'})
+
+    def test_зрение_без_рассуждения_только_по_просьбе(self):
+        """Подписи доски (28.12.2026): GLM-4.6V отвечает сразу внутри `reasoning('none')`.
+
+        Общая настройка этого не включает, а 5.3-Flash такого запроса не принимает."""
+        off = {'thinking': {'type': 'disabled'}}
+        self.assertNotEqual(self._run('none', 'glm-4.6v'), off)
+        with providers.reasoning('none'):
+            self.assertEqual(self._run('high', 'glm-4.6v'), off)
+            self.assertEqual(self._run('high')['thinking'], {'type': 'enabled'})
 
 
 class GLMReasoningTokensTests(TestCase):
