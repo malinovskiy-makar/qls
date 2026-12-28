@@ -149,6 +149,10 @@ html:has(.ck-bar:not([hidden])){--aw-ck:var(--ck-h,64px)}
 .aw-tools [aria-pressed=true]{background:var(--accent-tint);color:var(--accent-ink)}
 .aw-tools svg{width:16px;height:16px}
 .aw-tools span{margin-left:8px}
+.aw-say{display:flex;gap:8px;max-width:520px;margin-top:6px}
+.aw-say input{box-sizing:border-box;flex:1;min-width:0;height:44px;padding:0 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);font:inherit;font-size:16px}
+.aw-say button{flex:none;min-height:44px}
+.aw-said{margin:6px 0 0;color:var(--text2);font-size:13px;overflow-wrap:anywhere}
 .aw-fail{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:center;padding:14px 18px;border:1px solid var(--error-border);border-radius:14px;background:var(--error-tint)}
 .aw-fail>div{flex:1 1 240px;min-width:0}
 .aw-fail b{display:block;font-weight:600}

@@ -154,6 +154,18 @@ await check('limit', async ({ p, open, ask, has }) => {
   must((await p.innerText('#aw-limit')).includes('10 из 10 вопросов на сегодня'), 'карточки лимита нет');
   must(await p.isHidden('#aw-form'), 'поле ещё открыто');
 });
+/* Оценка со словами: комментарий остаётся под ответом и после перезагрузки. */
+await check('rating_comment', async ({ p, open, ask, has, idle }) => {
+  await open();
+  await ask('оценю этот ответ'); await has('Ответ на реплику: оценю этот ответ.'); await idle();
+  await p.click('.aw-tools [aria-label="Не помогло"]');
+  await p.fill('.aw-say input', 'Не проверил край');
+  await p.press('.aw-say input', 'Enter');
+  await p.waitForSelector('.aw-said'); must(!(await p.$('.aw-say')), 'форма осталась');
+  await p.reload(); await p.waitForSelector('.aw-said');
+  must((await p.innerText('.aw-said')).includes('Не проверил край'), 'комментарий не сохранился');
+  must(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'страница едет вбок');
+}, { width: 390, height: 844 });
 /* Память: список заметок открывается из истории, одна стирается, потом все; на телефоне помещается. */
 await check('memory', async ({ p, open }) => {
   await open();

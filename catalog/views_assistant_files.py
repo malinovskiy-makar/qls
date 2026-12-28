@@ -109,7 +109,7 @@ def assistant_photo(request, token):
 
 @require_POST
 def api_rate(request):
-    """«Полезно» или «Не то» под своим ответом; пустая строка снимает отметку."""
+    """«Полезно» или «Не то» под своим ответом, можно с комментарием; пустая строка снимает и то и другое."""
     from problems.models_platform import ChatTurn
 
     stop = _gate(request)
@@ -119,6 +119,11 @@ def api_rate(request):
     key, rating = _thread(data.get('turn_uuid')), data.get('rating')
     if key is None or rating not in ('up', 'down', ''):
         return JsonResponse({'error': 'Не понял оценку.'}, status=400)
-    if not ChatTurn.objects.filter(user=request.user, client_uuid=key).update(rating=rating):
+    fields = {'rating': rating}
+    if not rating:
+        fields['rating_text'] = ''
+    elif isinstance(data.get('comment'), str):
+        fields['rating_text'] = data['comment'].strip()[:500]
+    if not ChatTurn.objects.filter(user=request.user, client_uuid=key).update(**fields):
         raise Http404
     return JsonResponse({'ok': True})

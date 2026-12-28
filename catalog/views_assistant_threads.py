@@ -82,7 +82,7 @@ def _turn(row):
     return {'id': row.pk, 'turn_uuid': str(row.client_uuid) if row.client_uuid else None,
             'text': row.user_text, 'quote': row.quote, 'reply': row.reply,
             'envelope': service._envelope(row), 'mode': row.effective_mode or row.mode,
-            'files': _alive_files(row), 'rating': row.rating,
+            'files': _alive_files(row), 'rating': row.rating, 'rating_text': row.rating_text,
             'created_at': row.created_at.isoformat(), 'failed': bool(row.error)}
 
 
