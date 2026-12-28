@@ -1,0 +1,336 @@
+// Браузерная проверка поля без границ (новая доска). Старые доски из листов
+// проверяет e2e.mjs. Запуск: npm run build && node tests/field.e2e.mjs
+
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createBoardServer } from '../server/server.mjs';
+
+const require = createRequire(import.meta.url);
+let playwright;
+try {
+  playwright = require('playwright');
+} catch {
+  playwright = createRequire('/usr/lib/node_modules/')('playwright');
+}
+
+const shotsDir = process.env.BOARD_SHOTS || path.join(os.tmpdir(), 'board-shots');
+fs.mkdirSync(shotsDir, { recursive: true });
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-field-'));
+const board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir });
+const port = await board.listen();
+
+const results = [];
+const check = (name, ok, extra = '') => {
+  results.push({ name, ok });
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${extra ? ` — ${extra}` : ''}`);
+};
+
+const browser = await playwright.chromium.launch();
+const errors = [];
+const open = async (room, viewport = { width: 1280, height: 860 }) => {
+  const ctx = await browser.newContext({ viewport });
+  await ctx.route('**/catalog/**', (route) => {
+    const u = new URL(route.request().url());
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (u.pathname === '/catalog/api/board-search/') return json({ results: [{ id: 7, title: 'Налог на монополиста', snippet: 'Спрос', difficulty: 4, topics: [], is_test: false }] });
+    if (u.pathname === '/catalog/api/problem/7/') return json({ id: 7, title: 'Налог на монополиста', statement: 'Спрос $Q_d = 100 - P$, $TC = Q^2$. Найдите $P^*$.', statement_html: '', parts: [], difficulty: 4, is_test: false });
+    return json({ error: 'nf' }, 404);
+  });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto(`http://127.0.0.1:${port}/board/?b=${room}`);
+  await ready(p);
+  return p;
+};
+const ready = (p) => p.waitForFunction(() => window.__board?.provider?.synced && window.__board.pageCount() >= 1);
+const items = (p) => p.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()));
+const count = (p, n) => p.waitForFunction((k) => window.__board.strokeCount() === k, n, { timeout: 10000 });
+const drag = async (p, x0, y0, x1, y1) => {
+  await p.mouse.move(x0, y0);
+  await p.mouse.down();
+  await p.mouse.move(x1, y1, { steps: 8 });
+  await p.mouse.up();
+};
+const boxOf = (it) => {
+  if (!it.pts) return { x: it.x ?? Math.min(it.x0, it.x1), y: it.y ?? Math.min(it.y0, it.y1), w: it.w || 0, h: it.h || 0 };
+  const xs = it.pts.filter((_, i) => i % 3 === 0);
+  const ys = it.pts.filter((_, i) => i % 3 === 1);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+};
+const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const overlaps = (list) => list.some((a, i) => list.some((b, j) => j > i && hit(a, b)));
+const tool = (p) => p.evaluate(() => window.__board.settings.kind);
+const fromMore = async (p, label) => {
+  await p.click('#bar .morebtn');
+  await p.click(`.popover button[aria-label="${label}"]`);
+};
+const nav = (p, text) => p.locator('.fieldnav button', { hasText: text });
+const makePng = (p, w, h, color) => p.evaluate(async ([w0, h0, c0]) => {
+  const c = document.createElement('canvas');
+  c.width = w0;
+  c.height = h0;
+  const g = c.getContext('2d');
+  g.fillStyle = c0;
+  g.fillRect(0, 0, w0, h0);
+  const b = await new Promise((r) => c.toBlob(r, 'image/png'));
+  return Array.from(new Uint8Array(await b.arrayBuffer()));
+}, [w, h, color]);
+// Настоящие события браузера «вставить» и «бросить файл».
+const paste = (p, png) => p.evaluate((bytes) => {
+  const dt = new DataTransfer();
+  dt.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }));
+  document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+}, png);
+const drop = (p, png, x, y) => p.evaluate(([bytes, cx, cy]) => {
+  const dt = new DataTransfer();
+  dt.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }));
+  document.getElementById('live').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, clientX: cx, clientY: cy, bubbles: true, cancelable: true }));
+}, [png, x, y]);
+
+try {
+  // ---------- Поле, место и второй участник ----------
+  const a = await open('fieldroom1');
+  const b = await open('fieldroom1');
+  check('новая доска — поле без страниц', await a.evaluate(() => window.__board.field() && window.__board.pageCount() === 1));
+  check('на пустом поле нет лишних кнопок в углу', !(await a.locator('.fieldnav').isVisible()));
+  await a.evaluate(() => window.__board.setTool('pen'));
+  const lb = await a.locator('#live').boundingBox();
+  const cx = lb.x + lb.width / 2;
+  const cy = lb.y + lb.height / 2;
+  for (const [x, y] of [[0, 0], [-1500, 0], [1500, 0], [0, -1500], [0, 1500]]) {
+    await a.evaluate(([px, py]) => window.__board.zoomTo(1, px, py), [x, y]);
+    await drag(a, cx - 60, cy, cx + 60, cy + 20);
+  }
+  await count(b, 5);
+  const five = (await items(b)).map(boxOf);
+  check('писать можно влево, вправо, вверх и вниз, второй участник видит', Math.min(...five.map((q) => q.x)) < -1400 && Math.max(...five.map((q) => q.x)) > 1400
+    && Math.min(...five.map((q) => q.y)) < -1400 && Math.max(...five.map((q) => q.y)) > 1400);
+
+  // Уходим колесом, ждём сохранения места, перезагружаем.
+  await a.evaluate(() => window.__board.zoomTo(0.8, -1500, 100));
+  await a.mouse.move(cx, cy);
+  await a.mouse.wheel(0, 60);
+  await a.waitForTimeout(300);
+  const before = await a.evaluate(() => window.__board.cam());
+  await a.reload();
+  await ready(a);
+  await count(a, 5);
+  await a.waitForFunction((c) => Math.abs(window.__board.cam().x - c.x) < 3 && Math.abs(window.__board.cam().y - c.y) < 3 && Math.abs(window.__board.cam().z - c.z) < 0.01, before, { timeout: 5000 }).then(
+    () => check('после перезагрузки записи целы, доска открылась на том же месте', true),
+    async () => check('после перезагрузки записи целы, доска открылась на том же месте', false, JSON.stringify([before, await a.evaluate(() => window.__board.cam())])),
+  );
+  const onScreen = async (p, q) => {
+    const c = await p.evaluate(() => window.__board.cam());
+    return hit(q, { x: c.x, y: c.y, w: lb.width / c.z, h: lb.height / c.z });
+  };
+  const c = await open('fieldroom1');
+  await count(c, 5);
+  await c.waitForTimeout(200);
+  check('на новом устройстве доска открылась у последней записи', await onScreen(c, five[4]));
+  await c.close();
+
+  await nav(a, 'К последней записи').click();
+  await a.waitForTimeout(100);
+  check('«К последней записи» привела к ней и пропала', (await onScreen(a, five[4])) && (await nav(a, 'К последней записи').count()) === 0);
+  await nav(a, 'Вся доска').click();
+  await a.waitForTimeout(100);
+  check('«Вся доска» показывает всё', (await Promise.all(five.map((q) => onScreen(a, q)))).every(Boolean));
+  const far = await a.evaluate(() => window.__board.cam().z);
+  await nav(a, 'Обратно').click();
+  await a.waitForTimeout(100);
+  check('«Обратно» вернула масштаб и место', (await a.evaluate(() => window.__board.cam().z)) > far && (await onScreen(a, five[4])));
+
+  // «Следить»: сосед видит то же место.
+  await b.evaluate(() => window.__board.zoomTo(1, 0, 1500));
+
+  // ---------- Задачи и скриншоты ----------
+  const s = await open('fieldroom2');
+  await s.evaluate(() => window.__board.setTool('pen'));
+  const insert = async () => {
+    const n = (await items(s)).length;
+    await s.click('button[aria-label="Найти задачу в каталоге и положить условие на лист"]');
+    await s.fill('.probsearch input', 'налог');
+    await s.waitForSelector('.probrow');
+    await s.locator('.probrow').first().click();
+    await count(s, n + 1);
+  };
+  // Линия под последним блоком: туда, где пишут решение.
+  const solve = async () => {
+    const last = boxOf((await items(s)).sort((p, q) => q.t - p.t)[0]);
+    await s.evaluate(([x, y]) => window.__board.zoomTo(1, x, y), [last.x + 300, last.y + last.h + 80]);
+    await drag(s, cx - 120, cy, cx + 160, cy + 30);
+  };
+  await insert();
+  check('после вставки задачи в руке та же ручка', (await tool(s)) === 'pen');
+  await solve();
+  await insert();
+  await solve();
+  await insert();
+  const png = await makePng(s, 700, 420, '#fde68a');
+  await paste(s, png);
+  await count(s, 6);
+  check('после Ctrl+V в руке та же ручка', (await tool(s)) === 'pen');
+  await solve();
+  await count(s, 7);
+  await paste(s, png);
+  await count(s, 8);
+  const all = await items(s);
+  check('три задачи, два скриншота и решения: ничего не накрыто', !overlaps(all.map(boxOf)), JSON.stringify(all.map((i) => Object.values(boxOf(i)).map(Math.round))));
+  const cards = all.filter((i) => i.kind === 'problem');
+  check('задачи стоят одним столбцом', Math.max(...cards.map((i) => i.x)) - Math.min(...cards.map((i) => i.x)) < 1);
+  const shot = all.filter((i) => i.kind === 'image')[0];
+  check('скриншот читаемого размера', shot.w >= 500 && shot.w <= 960, `ширина ${Math.round(shot.w)}`);
+  await s.waitForTimeout(150);
+  check('новый скриншот на экране', await onScreen(s, boxOf(all.filter((i) => i.kind === 'image')[1])));
+  // Перетаскивание: ложится там, где отпустили.
+  await s.evaluate(() => window.__board.zoomTo(1, 3000, 0));
+  await drop(s, png, lb.x + 100, lb.y + 120);
+  await count(s, 9);
+  const dropped = boxOf((await items(s)).sort((p, q) => q.t - p.t)[0]);
+  check('брошенная картинка легла под курсор', Math.abs(dropped.x - (3000 - lb.width / 2 + 100)) < 3 && Math.abs(dropped.y - (120 - lb.height / 2)) < 3, JSON.stringify(dropped));
+  await s.screenshot({ path: path.join(shotsDir, 'field-problems.png') });
+
+  // ---------- Заготовки ----------
+  const t = await open('fieldroom3');
+  await t.click('button[aria-label="Фигуры"]');
+  await t.click('#options button[aria-label="Оси с подписями"], button[aria-label^="Оси"]');
+  const seen = [];
+  for (const [label, n] of [['Оси P и Q', 3], ['Оси Y и X', 3], ['Оси, спрос и предложение', 7], ['Оси и кривые MC, AC, AVC, AFC', 11]]) {
+    const was = (await items(t)).length;
+    await t.evaluate(() => window.__board.setTool('axes'));
+    await t.click(`#options button[aria-label="Положить на доску: ${label}"]`);
+    await count(t, was + n);
+    const now = await items(t);
+    seen.push(unionOf(now.slice().sort((p, q) => q.t - p.t).slice(0, n).map(boxOf)));
+    if (!(await t.evaluate((k) => window.__board.selectionSize() === k, n))) seen.push(seen[0]); // не выделилось — проверка ниже покраснеет
+  }
+  check('четыре заготовки легли, выделены и не накрыли друг друга', seen.length === 4 && !overlaps(seen), JSON.stringify(seen.map((q) => Object.values(q).map(Math.round))));
+  await t.evaluate(() => window.__board.zoomTo(0.55, 300, 700));
+  await t.screenshot({ path: path.join(shotsDir, 'field-templates.png') });
+  await t.keyboard.press('Control+z');
+  await count(t, 13);
+  check('заготовка отменяется одним нажатием', true);
+  const line = (await items(t)).find((i) => i.shape === 'line');
+  await t.evaluate(() => window.__board.setTool('eraser'));
+  await t.click('button[aria-label="Ластик стирает линию целиком"]');
+  await t.evaluate(([x, y]) => window.__board.zoomTo(1, x, y), [line.x0 * 0.8 + line.x1 * 0.2, line.y0 * 0.8 + line.y1 * 0.2]);
+  await drag(t, cx - 2, cy - 2, cx + 2, cy + 2);
+  await t.waitForFunction((id) => !window.__board.doc.getMap('strokes').has(id), line.id, { timeout: 3000 }).then(
+    () => check('линию заготовки можно стереть отдельно', true),
+    () => check('линию заготовки можно стереть отдельно', false),
+  );
+
+  // ---------- PDF ----------
+  const d = await open('fieldroom4');
+  await d.evaluate(() => window.__board.setTool('pen'));
+  for (const [x, y] of [[0, 0], [3000, 50], [0, 6000]]) {
+    await d.evaluate(([px, py]) => window.__board.zoomTo(1, px, py), [x, y]);
+    await drag(d, cx - 60, cy, cx + 60, cy + 20);
+  }
+  const [download] = await Promise.all([d.waitForEvent('download', { timeout: 20000 }), fromMore(d, 'Скачать всю доску в PDF')]);
+  const out = fs.readFileSync(await download.path(), 'latin1');
+  check('PDF из поля: три занятых места — три листа, пустых нет', out.startsWith('%PDF-') && out.includes('/Count 3'), (out.match(/\/Count \d+/) || [])[0]);
+  const pdfPage = await d.context().newPage();
+  await pdfPage.setContent('<h1>Задача 1</h1><p>Спрос Q = 100 - P</p><div style="page-break-after:always"></div><h1>Задача 2</h1>');
+  const pdfBytes = await pdfPage.pdf({ format: 'A4' });
+  await pdfPage.close();
+  await d.setInputFiles('input[type=file]', { name: 'tasks.pdf', mimeType: 'application/pdf', buffer: pdfBytes });
+  await count(d, 5);
+  const pdf = (await items(d)).filter((i) => i.pdf).sort((p, q) => p.y - q.y);
+  check('PDF на поле: страницы одна под другой и ничего не накрыли', pdf.length === 2 && pdf[0].x === pdf[1].x && pdf[1].y >= pdf[0].y + pdf[0].h && !overlaps((await items(d)).map(boxOf)));
+  await d.evaluate(([x, y]) => { window.__board.zoomTo(1, x, y); window.__board.setTool('pen'); }, [pdf[0].x + 400, pdf[0].y + 500]);
+  await drag(d, cx - 60, cy, cx + 60, cy);
+  await count(d, 6);
+  await d.evaluate(() => window.__board.setTool('eraser'));
+  await drag(d, cx - 30, cy - 10, cx + 30, cy + 10);
+  await count(d, 5).then(() => check('поверх PDF можно писать, ластик стирает запись, а не страницу', true), () => check('поверх PDF можно писать, ластик стирает запись, а не страницу', false));
+  check('ластик не тронул страницы PDF', (await items(d)).filter((i) => i.pdf).length === 2);
+
+  // ---------- Класс на поле ----------
+  const teacher = await open('fieldroom5');
+  await teacher.evaluate(() => window.__board.setTool('pen'));
+  await teacher.evaluate(() => window.__board.zoomTo(1, 5000, 5000));
+  await drag(teacher, cx - 60, cy, cx + 60, cy);
+  await teacher.evaluate(() => window.__board.zoomTo(1, 0, 0));
+  await drag(teacher, cx - 60, cy, cx + 60, cy);
+  const pupil = await open('fieldroom5');
+  await count(pupil, 2);
+  await teacher.waitForTimeout(300);
+  await fromMore(teacher, 'Режим класса: лист каждому ученику');
+  await teacher.locator('.popover button', { hasText: 'Раздать каждому то, что на экране' }).click();
+  await pupil.waitForFunction(() => window.__board.currentMeta().owner === window.__board.me().id, null, { timeout: 8000 });
+  check('класс: ученик на своём листе, розданы только видимые записи', (await items(pupil)).length === 3 && (await onScreen(pupil, boxOf((await items(pupil)).find((i) => i.page !== 'p1')))));
+  await pupil.evaluate(() => window.__board.setTool('pen'));
+  await drag(pupil, cx - 60, cy + 100, cx + 60, cy + 120);
+  await count(teacher, 4);
+  check('класс: ученик пишет на своём листе, а не на общем поле', (await items(teacher)).filter((i) => i.page !== 'p1').length === 2);
+  await teacher.waitForSelector('.classcard');
+  await teacher.waitForTimeout(400);
+  await teacher.screenshot({ path: path.join(shotsDir, 'field-class.png') });
+  await nav(pupil, 'Общая доска').click();
+  await pupil.waitForTimeout(100);
+  check('класс: ученик вернулся на общую доску', await pupil.evaluate(() => window.__board.shownPage() === 'p1'));
+
+  // ---------- Большая доска ----------
+  const big = await open('fieldroom6');
+  await big.evaluate(() => {
+    const d0 = window.__board.doc;
+    let seed = 5;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    d0.transact(() => {
+      for (let i = 0; i < 5000; i++) {
+        const x = rnd() * 4400;
+        const y = rnd() * 15900;
+        const pts = [];
+        for (let k = 0; k < 20; k++) pts.push(Math.round(x + k * 4), Math.round(y + Math.sin(k) * 9), 0.5);
+        d0.getMap('strokes').set(`b${i}`, { id: `b${i}`, page: 'p1', author: 1, tool: 'pen', color: '#1d1d1f', size: 2.5, th: 0.45, sim: 1, q: 1, pts, t: i });
+      }
+    }, 'e2e');
+  });
+  const move = await big.evaluate(async () => {
+    window.__board.zoomTo(0.5, 2200, 3000);
+    await new Promise((r) => setTimeout(r, 300));
+    const live = document.getElementById('stage');
+    const gaps = [];
+    let last = performance.now();
+    for (let i = 0; i < 60; i++) {
+      live.dispatchEvent(new WheelEvent('wheel', { deltaY: 30, deltaX: 10, bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+      const now = performance.now();
+      gaps.push(now - last);
+      last = now;
+    }
+    gaps.sort((p, q) => p - q);
+    // После сдвигов картинка обязана совпасть с отрисованной заново.
+    const cv = document.getElementById('base');
+    const grab = () => cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+    const moved = grab();
+    window.__board.redraw();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const clean = grab();
+    let diff = 0;
+    for (let i = 0; i < clean.length; i += 4) if (Math.abs(clean[i] - moved[i]) > 90) diff++;
+    return { median: gaps[30], diff: diff / (clean.length / 4) };
+  });
+  // Порог с большим запасом: на машине проверки нет видеокарты. Замеры — в docs/BOARD.md.
+  check('5 000 линий: прокрутка без остановок', move.median < 60, `медиана кадра ${move.median.toFixed(1)} мс`);
+  check('5 000 линий: сдвинутая картинка совпала с нарисованной заново', move.diff < 0.002, `разница ${(move.diff * 100).toFixed(3)} %`);
+
+  check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));
+} finally {
+  await browser.close();
+  await board.close();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+}
+
+function unionOf(list) {
+  const x = Math.min(...list.map((q) => q.x));
+  const y = Math.min(...list.map((q) => q.y));
+  return { x, y, w: Math.max(...list.map((q) => q.x + q.w)) - x, h: Math.max(...list.map((q) => q.y + q.h)) - y };
+}
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\nитог поля: ${results.length - failed} из ${results.length}`);
+process.exit(failed ? 1 : 0);

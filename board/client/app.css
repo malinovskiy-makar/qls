@@ -297,3 +297,9 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
   border: 1px solid var(--wb-accent-ring); border-radius: 12px; background: var(--wb-accent-tint); }
 .shelf-new label { flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--wb-text2); }
 .shelf-new .shelf-input { padding: 9px 10px; background: var(--wb-surface); color: var(--wb-text); }
+
+.fieldnav { position: absolute; z-index: 4; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 6px; }
+.fieldnav[hidden] { display: none; }
+.fieldnav button { height: 36px; padding: 0 12px; background: var(--wb-surface); border: 1px solid var(--wb-border); border-radius: 999px;
+  box-shadow: var(--wb-shadow-pop); font-family: var(--wb-font-ui); font-size: 13px; color: var(--wb-accent-ink); }
+.fieldnav button:hover { background: var(--wb-accent-tint); }

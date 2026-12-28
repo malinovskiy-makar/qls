@@ -7,6 +7,10 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { WebSocket } from 'ws';
+import * as Y from 'yjs';
+import { BoardProvider } from '../client/provider.js';
+import { ensureFirstPage } from '../client/model.js';
 import { createBoardServer } from '../server/server.mjs';
 
 const require = createRequire(import.meta.url);
@@ -24,6 +28,18 @@ const board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir });
 const port = await board.listen();
 const url = `http://127.0.0.1:${port}/board/?b=e2eroom01`;
 
+// Доска из листов, как до шага 2: страница без признака поля. Такие доски
+// должны работать по-прежнему, поэтому старые проверки идут на них.
+async function seedSheets(room) {
+  const d = new Y.Doc();
+  const p = new BoardProvider(`ws://127.0.0.1:${port}/board/ws/${room}`, d, { WebSocketImpl: WebSocket });
+  await new Promise((ok) => p.on('synced', ok));
+  ensureFirstPage(d, 'seed');
+  await new Promise((ok) => setTimeout(ok, 150));
+  p.destroy();
+  d.destroy();
+}
+
 const results = [];
 const check = (name, ok, extra = '') => {
   results.push({ name, ok });
@@ -32,6 +48,7 @@ const check = (name, ok, extra = '') => {
 
 const browser = await playwright.chromium.launch();
 try {
+  await seedSheets('e2eroom01');
   const ctxA = await browser.newContext({ viewport: { width: 1100, height: 800 } });
   const ctxB = await browser.newContext({ viewport: { width: 1100, height: 800 } });
   const a = await ctxA.newPage();
