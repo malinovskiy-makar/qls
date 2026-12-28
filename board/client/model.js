@@ -129,6 +129,25 @@ export function eraseStrokes(doc, ids, origin) {
   }, origin);
 }
 
+// Долгая вставка кладёт на доску кусками, а человек в это время пишет. Куски с
+// одной меткой складываем в один шаг отмены, его линии между ними — в свои.
+export function sameStep(um, tag, fn) {
+  um.stopCapturing();
+  const top = um.undoStack.at(-1);
+  fn();
+  um.stopCapturing();
+  const step = um.undoStack.at(-1);
+  if (!step || step === top) return;
+  const first = um.undoStack.find((s) => s.meta.get('step') === tag);
+  if (!first) {
+    step.meta.set('step', tag);
+    return;
+  }
+  first.insertions = Y.mergeDeleteSets([first.insertions, step.insertions]);
+  first.deletions = Y.mergeDeleteSets([first.deletions, step.deletions]);
+  um.undoStack.pop();
+}
+
 // Отмена только своих действий: UndoManager следит лишь за транзакциями
 // с нашим origin, чужие линии и стирания ему не видны.
 export function makeUndoManager(doc, origin) {

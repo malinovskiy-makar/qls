@@ -12,7 +12,7 @@ import { encodeImage } from './assets.js';
 import { PAINT, readShapes } from './pdf-ink.js';
 import { cornersOf, inkItem, isHuge, parsePage, scaleFor, textItem } from './import-ink.js';
 
-const MAX_PAGES = 200;
+const MAX_PAGES = 200; // больше не берём, но человеку об этом говорим (over)
 const CHUNK = 300; // элементов за раз: одно сообщение серверу — десятки килобайт
 const MIN_INKS = 5; // меньше линий на весь файл — это не рукопись
 
@@ -155,32 +155,53 @@ async function paintSheet(page, vp, OPS, hide = null) {
   return { source: c, box: { x: 0, y: 0, w: vp.width, h: vp.height } };
 }
 
+// Лист с рекламой, который бесплатный iDroo кладёт после доски. Текст на нём
+// нарисован кривыми, узнать его можно только по ссылке на iDroo (так на всех
+// четырёх досках из восьми, где он есть). Любой другой небольшой лист после
+// полотна — часть урока.
+async function isAd(page) {
+  return (await page.getAnnotations()).some((a) => /^https?:\/\/([^/]*\.)?idroo\./i.test(a.url || ''));
+}
+
+// Что перенеслось не целиком — словами для человека. Пусто — перенеслось всё.
+export function importGaps({ pages = 0, over = 0, ads = 0, lost = 0 }) {
+  const out = [];
+  if (over) out.push(`Перенеслись первые ${pages + ads} страниц из ${pages + ads + over}. Остальные вставьте отдельным файлом.`);
+  if (lost) out.push(`Не перенеслось рисунков: ${lost}. Сверьте доску с исходным файлом.`);
+  return out.join(' ');
+}
+
 // lib — pdf.js, spot(w, h) — где на поле начинать, store(blob) — положить
 // картинку и вернуть адрес, step(текст) — строка для человека, alive() — доска
-// ещё та же, pause() — дождаться, пока сервер примет отправленное.
-export async function importPdf(file, { lib, doc, origin, page: field, spot, store, step = () => {}, alive = () => true, pause = frame, local = false }) {
+// ещё та же, pause() — дождаться, пока сервер примет отправленное,
+// put(fn) — выполнить запись на доску (там её собирают в один шаг отмены).
+export async function importPdf(file, { lib, doc, origin, page: field, spot, store, step = () => {}, alive = () => true, pause = frame, put = (fn) => fn(), local = false }) {
   const { OPS } = lib;
   const data = new Uint8Array(await file.arrayBuffer());
   const pdf = await lib.getDocument({ data, isEvalSupported: false }).promise;
   const check = () => {
     if (!alive()) throw new Error('вы открыли другую доску');
   };
+  let done = 0; // элементов уже на доске
   try {
     // Сначала весь файл разбираем, потом кладём: если линий нет, на доске не
     // останется половины страниц.
     const parsed = [];
     let inks = 0;
     let huge = false;
+    let ads = 0;
     const total = Math.min(pdf.numPages, MAX_PAGES);
     for (let n = 1; n <= total; n++) {
       const page = await pdf.getPage(n);
       const vp = page.getViewport({ scale: 1 });
-      // Бесплатный iDroo добавляет к полотну второй лист со своей рекламой.
       if (n === 1) huge = isHuge(vp.width, vp.height);
-      else if (huge && !isHuge(vp.width, vp.height)) continue;
+      else if (huge && !isHuge(vp.width, vp.height) && (await isAd(page))) {
+        ads += 1;
+        continue;
+      }
       const read = (part) => {
         check();
-        step(huge ? `Читаю доску: ${Math.round(part * 100)} %` : `Читаю доску: страница ${n} из ${total}`);
+        step(huge && n === 1 ? `Читаю доску: ${Math.round(part * 100)} %` : `Читаю доску: страница ${n} из ${total}`);
         return pause();
       };
       await read(0);
@@ -201,7 +222,6 @@ export async function importPdf(file, { lib, doc, origin, page: field, spot, sto
     let y = at.y;
     let lost = 0;
     let images = 0;
-    let done = 0;
     let moved = 0; // линий перенесено на самом деле
     let width = 0;
     let queue = [];
@@ -210,9 +230,9 @@ export async function importPdf(file, { lib, doc, origin, page: field, spot, sto
       check();
       const part = queue;
       queue = [];
-      doc.transact(() => {
+      put(() => doc.transact(() => {
         for (const it of part) map.set(it.id, it);
-      }, origin);
+      }, origin));
       done += part.length;
       step(`Переношу: ${Math.min(99, Math.round((done / Math.max(1, inks)) * 100))} %`);
       await pause();
@@ -273,19 +293,24 @@ export async function importPdf(file, { lib, doc, origin, page: field, spot, sto
             else lost += 1;
           }
         }
+        lost += got.skipped;
       }
       width = Math.max(width, vp.width * z);
       y += vp.height * z + PAGE_GAP;
       page.cleanup();
     }
     await flush();
+    const got = { inks: moved, images, lost, pages: parsed.length, over: pdf.numPages - total, ads };
     // Полотно iDroo в левом верхнем углу часто пустое: показываем место, где
     // писали последним.
     const last = huge && parsed[0].got.inks.filter((k) => k.axis.length > 15).pop();
     if (last) {
-      return { inks: moved, images, lost, pages: parsed.length, box: { x: at.x + last.axis[0] * z0 - 500, y: at.y + last.axis[1] * z0 - 250, w: 1000, h: 500 } };
+      return { ...got, box: { x: at.x + last.axis[0] * z0 - 500, y: at.y + last.axis[1] * z0 - 250, w: 1000, h: 500 } };
     }
-    return { inks: moved, images, lost, pages: parsed.length, box: { x: at.x, y: at.y, w: width, h: y - at.y - PAGE_GAP } };
+    return { ...got, box: { x: at.x, y: at.y, w: width, h: y - at.y - PAGE_GAP } };
+  } catch (err) {
+    err.partial = done > 0; // часть доски уже лежит на поле
+    throw err;
   } finally {
     await pdf.destroy();
   }

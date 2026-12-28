@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as Y from 'yjs';
 import { cutInk, inLasso, itemHit, transformItem, itemBBox, shapeSegments } from '../client/geom.js';
 import { buildPdf } from '../client/pdf-export.js';
-import { replaceItems, addItem, strokesOf, makeUndoManager, clearPage, addPage, pageList, pageMeta, setPageMeta } from '../client/model.js';
+import { replaceItems, addItem, strokesOf, makeUndoManager, sameStep, clearPage, addPage, pageList, pageMeta, setPageMeta } from '../client/model.js';
 
 const line = (x0, x1, y = 100, step = 5) => {
   const pts = [];
@@ -130,4 +130,26 @@ test('чужие адреса картинок доска не загружае�
   assert.equal(imageFor(`assets/${'a'.repeat(40)}.png`, () => {}).failed, false);
   assert.equal(imageFor('data:image/png;base64,AAAA', () => {}).failed, false);
   assert.deepEqual(seen, [`assets/${'a'.repeat(40)}.png`, 'data:image/png;base64,AAAA']);
+});
+
+test('вставка файла кусками отменяется одним шагом, даже если между кусками писали', () => {
+  const doc = new Y.Doc();
+  const undo = makeUndoManager(doc, 'я');
+  const add = (id) => addItem(doc, { kind: 'text', id, page: 'p', x: 0, y: 0, text: id }, 'я');
+  const file = {};
+  add('до');
+  sameStep(undo, file, () => { add('стр1'); });
+  add('линия');
+  sameStep(undo, file, () => { add('стр2'); });
+  sameStep(undo, file, () => { add('стр3'); });
+  const ids = () => [...strokesOf(doc).keys()].sort();
+  undo.undo();
+  assert.deepEqual(ids(), ['до', 'стр1', 'стр2', 'стр3']);
+  undo.undo();
+  assert.deepEqual(ids(), ['до']);
+  undo.redo();
+  assert.deepEqual(ids(), ['до', 'стр1', 'стр2', 'стр3']);
+  undo.undo();
+  undo.undo();
+  assert.deepEqual(ids(), []);
 });

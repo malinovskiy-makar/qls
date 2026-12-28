@@ -8,7 +8,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { BoardProvider } from './provider.js';
 import {
   PAGE_W, PAGE_H, PAGE_GAP, FIRST_PAGE, pageList, ensureFirstPage, addPage, newStrokeId, addItem, eraseStrokes,
-  replaceItems, makeUndoManager, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
+  replaceItems, makeUndoManager, sameStep, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
   placeBelowLast,
 } from './model.js';
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, dropRepeats, freshSamples, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
@@ -22,7 +22,7 @@ import { problemFromApi, figureUrls, optionLabels, texToText, texSource, cutOpen
 import { fillText, loadMath } from './math.js';
 import { applyEvent, dropRefs, readEvents } from './ask-stream.js';
 import { decodeFile, encodeImage, storeImage, renderPdf, loadPdfjs, MAX_PDF_PAGES } from './assets.js';
-import { importPdf } from './import-pdf.js';
+import { importGaps, importPdf } from './import-pdf.js';
 import { buildPdf } from './pdf-export.js';
 import * as Shelf from './shelf.js';
 import { neatGraph } from './neat.js';
@@ -2525,15 +2525,22 @@ fileInput.addEventListener('change', () => {
 });
 
 async function insertFiles(files, from = null) {
+  const to = target(); // один на всю пачку: слой могли переключить на втором файле
+  const gaps = []; // что перенеслось не целиком: показываем в конце, пока не закроют
   for (const f of files) {
     try {
-      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await insertPdf(f, from);
-      else if (f.type.startsWith('image/')) await insertImage(f, from);
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+        const gap = importGaps(await insertPdf(f, from, to));
+        if (gap) gaps.push(files.length > 1 ? `«${f.name}»: ${gap}` : gap);
+      }
+      else if (f.type.startsWith('image/')) await insertImage(f, from, to);
       else toast(`«${f.name}»: можно вставить картинку или PDF`, 4000);
     } catch (err) {
       toast(`Не получилось вставить «${f.name}»: ${err.message}`, 6000);
+      if (err.partial) gaps.push(`«${f.name}» перенёсся не до конца: ${err.message}. Часть уже лежит на доске: уберите её и вставьте файл ещё раз.`);
     }
   }
+  if (gaps.length) notice(gaps.join('\n'));
 }
 
 // Пока файл или задача загружались, человек мог открыть другую доску: туда их не кладём.
@@ -2572,9 +2579,8 @@ function reveal(b) {
   cameraMoved(true);
 }
 
-async function insertImage(file, from = null) {
+async function insertImage(file, from, to) {
   toast('Загружаю картинку…');
-  const to = target();
   // Личная картинка живёт в личном слое целиком и на сервер не уходит.
   const local = LOCAL_ONLY || to.priv;
   const img = await decodeFile(file);
@@ -2615,8 +2621,7 @@ async function insertImage(file, from = null) {
   redraw();
 }
 
-async function insertPdf(file, from = null) {
-  const to = target();
+async function insertPdf(file, from, to) {
   const local = LOCAL_ONLY || to.priv;
   if (!pageToWrite()) return;
   if (to.priv && !onField()) {
@@ -2629,7 +2634,7 @@ async function insertPdf(file, from = null) {
   const fieldPage = shownPage();
   let next = from; // на поле страницы идут одна под другой
   let first = null;
-  to.undo.stopCapturing();
+  const put = (fn) => sameStep(to.undo, file, fn); // весь файл — один шаг отмены
   if (field) {
     // Доска из iDroo или GoodNotes: переносим линиями, их можно стирать и двигать.
     // null — линий в файле нет, тогда PDF ложится картинками, как обычно.
@@ -2642,16 +2647,16 @@ async function insertPdf(file, from = null) {
       store: (blob) => storeImage(blob, { local, room: to.board.room }),
       step: (text) => toast(text, 60000),
       alive: () => to.board === board,
+      put,
       local,
     });
     if (got) {
-      to.undo.stopCapturing();
       reveal(got.box);
-      toast(`Перенёс линий: ${got.inks}${got.lost ? `, не перенеслось картинок: ${got.lost}` : ''}`, got.lost ? 8000 : 4000);
-      return;
+      toast(`Перенёс линий: ${got.inks}${got.ads ? '. Лист с рекламой iDroo пропустил' : ''}`, got.ads ? 8000 : 4000);
+      return got;
     }
   }
-  await renderPdf(
+  const got = await renderPdf(
     file,
     async (i, n, img, total) => {
       if (to.board !== board) throw new Error('вы открыли другую доску');
@@ -2662,18 +2667,24 @@ async function insertPdf(file, from = null) {
         const box = { w: PAGE_W, h: Math.round((PAGE_W * img.h) / img.w) };
         const spot = freePlace(box.w, box.h, { from: next });
         next = { x: spot.x, y: spot.y + box.h + PAGE_GAP };
-        addItem(to.at, { kind: 'image', pdf: true, id: newStrokeId(doc), page: fieldPage, ...spot, ...box, src }, LOCAL);
+        put(() => addItem(to.at, { kind: 'image', pdf: true, id: newStrokeId(doc), page: fieldPage, ...spot, ...box, src }, LOCAL));
         if (!first) first = { ...spot, ...box };
         return;
       }
-      const id = addPage(doc, LOCAL, { bg: 'blank', img: { src, w: img.w, h: img.h } }, after + i - 1);
-      if (!first) first = id;
+      put(() => {
+        const id = addPage(doc, LOCAL, { bg: 'blank', img: { src, w: img.w, h: img.h } }, after + i - 1);
+        first ||= id;
+      });
     },
     { local },
-  );
+  ).catch((err) => {
+    err.partial = !!first;
+    throw err;
+  });
   if (field && first) reveal(first);
   else if (first) scrollToPage(first);
   toast('', 1);
+  return got;
 }
 
 stage.addEventListener('dragover', (e) => e.preventDefault());
@@ -5864,6 +5875,25 @@ function peopleMenu(box) {
 }
 
 let toastTimer = 0;
+// Важное, что нельзя пропустить: висит, пока человек не нажмёт «Понятно».
+let noticeEl = null;
+function notice(text) {
+  noticeEl?.remove();
+  noticeEl = el('div', 'notice');
+  noticeEl.setAttribute('role', 'alert');
+  const p = el('p');
+  p.textContent = text;
+  const ok = el('button');
+  ok.type = 'button';
+  ok.textContent = 'Понятно';
+  ok.addEventListener('click', () => {
+    noticeEl?.remove();
+    noticeEl = null;
+  });
+  noticeEl.append(p, ok);
+  document.body.appendChild(noticeEl);
+}
+
 const toastEl = el('div', 'toast');
 toastEl.setAttribute('role', 'status');
 toastEl.hidden = true;

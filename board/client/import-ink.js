@@ -366,7 +366,7 @@ export function cornersOf(m) {
 // линией не стали (их рисуют картинкой). order — порядок рисования. На доске в 70 тысяч линий это секунды: каждую
 // тысячу фигур зовём pause, чтобы вкладка не замирала.
 export async function parsePage(shapes, W, H, pause = null) {
-  const page = { W, H, inks: [], rest: [], images: [], texts: [] };
+  const page = { W, H, inks: [], rest: [], images: [], texts: [], skipped: 0 };
   for (let i = 0; i < shapes.length; i++) {
     if (pause && i % 1000 === 999) await pause(i / shapes.length);
     readOne(page, shapes[i], i);
@@ -426,6 +426,10 @@ export const isHuge = (W, H) => Math.max(W, H) > 2500;
 
 function readOne(page, sh, order) {
   const { W, H } = page;
+  if (sh.t === 'skip') {
+    page.skipped += 1;
+    return;
+  }
   if (sh.t === 'image') {
     page.images.push({ ...sh, order });
     return;
