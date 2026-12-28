@@ -10,6 +10,8 @@
   иероглифы вырезаем, а остальное показываем, чтобы не обрывать ответ;
 * неверное числовое равенство в формуле («$120/4 = 40$»): один раз просим пересчитать, если это не цитата
   ученика и не разговор об ошибке;
+* рассуждение вслух («то есть 60? Нет, проверь»): один раз просим сказать начисто;
+* служебные слова («серверная проверка строк», имя поля) вырезаем;
 * сноска `[n]` без источника и адрес, которого сервер не давал, просто вырезаются.
 
 Длина ответа, число вопросов и нечётный `$` причиной отказа не бывают.
@@ -42,6 +44,13 @@ _GLYPHS = re.compile(_GLYPH + '+')
 # Английское слово среди русских: строчное, без скобок, кавычек, курсива, точки адреса и дефиса рядом.
 _FOREIGN = re.compile(r"[a-zA-Z]{2,}['’]?[а-яё]+\b|\b[А-Яа-яЁё]+[a-zA-Z]{2,}|[А-Яа-яЁё]{2}[a-zA-Z](?:[А-Яа-яЁё]|\b)|(?<=[а-яё] )[a-z]{4,}(?=[ ,.;:!?](?:[а-яё]|\s|$))", re.M)
 _QUOTED = re.compile(r'`[^`]*`|\([^()]*\)|«[^»]*»|"[^"]*"|(?<!\*)\*[^*\n]+\*(?!\*)|https?://\S+|\\[a-zA-Z]+')
+# Модель передумывает на глазах у ученика: «то есть 60?», «Стоп, пересчитаю». Вопрос ученику сюда не попадает.
+_ALOUD = re.compile(r'^\W*(?:(?:стоп|погоди|подожди|хотя\s+нет|хм+|ой)\b\s*[,.:;!…—-]|нет,\s+(?:проверь|провер[юи]|пересчит|посчита|счита|ошиб|снова|ещё\s+раз))|'
+                    r'^(?!.*\b(?:сколько|как\w*|что|чему|где|почему|зачем|кто|верно|правда)\b).*\b(?:то\s+есть|итого|выходит)\s[^.?!\n]{0,30}\d[^.?!\n]{0,12}\?\s*$', re.I)
+_FIELD = r'(?:серверн\w+\s+(?:проверк|пров)\w*|student_steps|server_checked|task_solution|closed_numbers|work_read|own_condition|think_harder|score_by_criteria|deep_work)'
+_FIELDS = re.compile(_FIELD, re.I)
+_INSIDE = re.compile(r'\s*\([^()\n]*' + _FIELD + r'[^()\n]*\)', re.I)
+_KITCHEN = re.compile(r'[^.!?\n]*' + _FIELD + r'[^.!?\n]*[.!?]?', re.I)
 _NOTE = re.compile(r' ?\[(\d{1,2})\](?!\()')
 #: Рядом с такими словами неверное равенство приводят как чужую ошибку, а не утверждают.
 _ABOUT_ERROR = re.compile(r'ошиб|неверн|неправ|\bне\s+(?:равн|сход|получ|выход|может)|\bа\s+не\b|\bу\s+тебя\b|\bты\b|противореч|'
@@ -116,6 +125,7 @@ class Gate:
         self.figures = figures if figures is not None else {}    # номер источника → числа его страницы
         self.bad, self.dropped, self.cited = '', '', set()
         self.sums, self.detail = True, ''        # арифметику проверяем до второй повторной попытки, формулы до первой
+        self.aloud = True                        # рассуждение вслух останавливаем один раз
         self.slips, self.unproved = 0, []        # сколько раз останавливали счёт; что осталось неверным после этого
         # Равенства, которые написал ученик: повторить их, даже неверные, помощник вправе.
         self.quoted = {self._sum(pair) for parts in calc._chains(known.replace('$', ' ')) for pair in zip(parts, parts[1:])}
@@ -162,6 +172,8 @@ class Gate:
         """Снова открыть ворота после повторной попытки: показанное остаётся."""
         if self.bad == 'language':
             self.language = False
+        if self.bad == 'aloud':
+            self.aloud = False
         if self.bad == 'math':
             self.slips += 1
         self.bad, self._buf = '', ''
@@ -212,6 +224,8 @@ class Gate:
             return 'score'
         if self.language and self._foreign(piece):
             return 'language'
+        if self.aloud and self.shown and _ALOUD.search(piece.strip()):
+            return 'aloud'
         if self.sums and '=' in piece and not _ABOUT_ERROR.search(piece):
             wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if self._sum(x) not in self.quoted]
             if wrong:
@@ -248,12 +262,14 @@ class Gate:
     def _foreign(piece):
         if _GLYPHS.search(piece):
             return True
-        text = ''.join(_MATH.split(piece)[::2])
+        text = re.sub(' {2,}', ' ', ''.join(_MATH.split(piece)[::2]))
         return bool(_FOREIGN.search(_QUOTED.sub(' ', text)))
 
     def _tidy(self, piece):
         if not self.own_glyphs:
             piece = _GLYPHS.sub('', piece)
+        if _FIELDS.search(piece):
+            piece = _KITCHEN.sub('', _INSIDE.sub('', piece))
         said = figures(_NOTE.sub('', piece)) if self.figures else set()
         parts = _MATH.split(piece)
         for i in range(0, len(parts), 2):

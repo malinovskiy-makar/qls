@@ -56,6 +56,30 @@ class GateTests(SimpleTestCase):
         self.assertEqual(gate.bad, '')
         self.assertIn('30', gate.unproved[0][1])
 
+    def test_thinking_aloud_is_stopped_once(self):
+        for piece in ('Итог 32 рубля против старой прибыли 40, то есть 60? ', 'Стоп, пересчитаю. ', 'Нет, проверь: к 40 добавляется 32. '):
+            gate = self.gate(keys=())
+            run(gate, 'При цене 18 покупают шестеро. ', piece + 'Дальше')
+            self.assertEqual(gate.bad, 'aloud', piece)
+            gate.retry()
+            run(gate, piece)
+            self.assertEqual(gate.bad, '')
+        for piece in ('Сколько выйдет при цене 18, то есть сколько штук из 6? ', 'Верен ли вывод? Нет, цена не меняется. ',
+                      'Что выходит при выпуске 5? ', 'Нет, это не так. '):
+            gate = self.gate(keys=())
+            run(gate, 'При цене 18 покупают шестеро. ', piece)
+            self.assertEqual(gate.bad, '', piece)
+
+    def test_inner_kitchen_is_cut_out(self):
+        text = ''.join(run(self.gate(keys=()), 'Всё верно, ответ 10 (серверную проверку строк не прикрепил). Дальше края.\n',
+                           'Поле student_steps пустое. Проверь край.'))
+        self.assertEqual(text, 'Всё верно, ответ 10. Дальше края.\n Проверь край.')
+
+    def test_english_word_next_to_a_formula_is_seen(self):
+        gate = self.gate(keys=())
+        run(gate, 'Сдвиг на $MC$ lawful только при постоянных издержках. ')
+        self.assertEqual(gate.bad, 'language')
+
     def test_clean_text_passes_byte_for_byte(self):
         text = 'Запиши $MR = 100 - 2Q$.\n\n1. Приравняй к $MC$.  \n2. Проверь\tграницу: $\\frac{a}{b}$!\n'
         for size in (1, 3, 7, 1000):
