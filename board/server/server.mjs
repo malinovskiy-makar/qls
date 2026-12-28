@@ -53,9 +53,15 @@ const ROOM_RE = /^[A-Za-z0-9_-]{6,64}$/;
 // Одно сообщение больше этого — признак ошибки или злоупотребления.
 // Доска, перенесённая из iDroo без связи, приходит одним сообщением: 30–40 МБ.
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
-// Не больше стольких сообщений в секунду с одного соединения (перо шлёт ~25).
+// Живые штрихи, курсоры и пинг: не больше стольких в секунду с одного
+// соединения (перо шлёт ~25), лишнее не страшно выбросить. Правки доски
+// выбрасывать нельзя: после заминки сети их сразу приходят сотни, а без одной
+// Yjs не применит и все следующие. Их слишком много — рвём связь, клиент
+// вернётся и досинхронизируется одним сообщением.
 const MAX_MESSAGES_PER_SECOND = 200;
+const MAX_EDITS_PER_SECOND = 5000;
 const SAVE_DEBOUNCE_MS = 1500;
+const SAVE_RETRY_MS = 5000;
 // Картинки: не больше 8 МБ за раз, не больше 120 загрузок за 10 минут с адреса
 // и не больше ASSETS_LIMIT_MB на диске всего — чтобы ссылку на доску нельзя
 // было превратить в бесплатный файлообменник и забить диск сервера.
@@ -84,8 +90,9 @@ const MIME = {
 };
 
 class Room {
-  constructor(name, dataDir, log) {
+  constructor(name, dataDir, log, onEmpty) {
     this.name = name;
+    this.onEmpty = onEmpty;
     this.dataDir = dataDir;
     this.log = log;
     this.doc = new Y.Doc();
@@ -138,23 +145,38 @@ class Room {
     }
   }
 
-  scheduleSave() {
+  scheduleSave(ms = SAVE_DEBOUNCE_MS) {
     this.dirty = true;
     if (!this.file || this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       this.save();
-    }, SAVE_DEBOUNCE_MS);
+      this.closeIfEmpty();
+    }, ms);
   }
 
+  // Диск не принял (кончилось место) — доска остаётся в памяти, пробуем снова.
   save() {
     if (!this.file || !this.dirty) return;
-    this.dirty = false;
     const tmp = `${this.file}.tmp`;
-    // Пишем во временный файл и переименовываем: при падении посреди записи
-    // на диске остаётся прежняя целая версия, а не обрезанная.
-    fs.writeFileSync(tmp, Y.encodeStateAsUpdate(this.doc));
-    fs.renameSync(tmp, this.file);
+    try {
+      // Пишем во временный файл и переименовываем: при падении посреди записи
+      // на диске остаётся прежняя целая версия, а не обрезанная.
+      fs.writeFileSync(tmp, Y.encodeStateAsUpdate(this.doc), { flush: true });
+      fs.renameSync(tmp, this.file);
+      this.dirty = false;
+    } catch (err) {
+      this.log(`room ${this.name}: не сохранилась, повторю: ${err.message}`);
+      this.scheduleSave(SAVE_RETRY_MS);
+    }
+  }
+
+  // Последний ушёл: сохранённую доску выгружаем, несохранённую держим.
+  closeIfEmpty() {
+    if (this.conns.size || (this.file && this.dirty)) return;
+    this.awareness.destroy();
+    this.doc.destroy();
+    this.onEmpty();
   }
 
   flush() {
@@ -173,6 +195,10 @@ function send(ws, data) {
   } catch {
     ws.close();
   }
+}
+
+function sendFile(res, file) {
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
 // new URL() молча меняет адрес: «\» становится «/», «..» и «%2e%2e» поднимают
@@ -231,7 +257,7 @@ export function createBoardServer({
   const getRoom = (name) => {
     let room = rooms.get(name);
     if (!room) {
-      room = new Room(name, dataDir, log);
+      room = new Room(name, dataDir, log, () => rooms.delete(name));
       rooms.set(name, room);
     }
     return room;
@@ -299,7 +325,7 @@ export function createBoardServer({
         ? { 'set-cookie': `weco_board=${passValue}; Path=${base}/; Max-Age=15552000; HttpOnly; Secure; SameSite=Lax` }
         : {}),
     });
-    fs.createReadStream(file).pipe(res);
+    sendFile(res, file);
   });
 
   function reply(res, status, body) {
@@ -375,7 +401,7 @@ export function createBoardServer({
       'cache-control': 'public, max-age=31536000, immutable',
       'x-content-type-options': 'nosniff',
     });
-    fs.createReadStream(file).pipe(res);
+    sendFile(res, file);
   }
 
   // ---------- Записи уроков ----------
@@ -481,12 +507,13 @@ export function createBoardServer({
       'cache-control': 'private, max-age=31536000, immutable',
       'x-content-type-options': 'nosniff',
     });
-    fs.createReadStream(full).pipe(res);
+    sendFile(res, full);
   }
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
 
   server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => socket.destroy()); // ушёл, не дождавшись ответа
     const target = isPlainTarget(req.url) ? new URL(req.url, 'http://x').pathname : '';
     const prefix = `${base}/ws/`;
     const name = target.startsWith(prefix) ? target.slice(prefix.length) : '';
@@ -530,19 +557,28 @@ export function createBoardServer({
       ws.isAlive = true;
     });
     room.conns.set(ws, new Set());
+    // Испорченный или слишком большой кадр: рвём только это соединение.
+    ws.on('error', () => ws.terminate());
     let windowStart = Date.now();
     let count = 0;
+    let edits = 0;
 
     ws.on('message', (raw) => {
       ws.isAlive = true;
       const now = Date.now();
       if (now - windowStart > 1000) {
         windowStart = now;
-        count = 0;
+        count = edits = 0;
       }
-      if (++count > MAX_MESSAGES_PER_SECOND) return; // лишнее молча отбрасываем
+      const data = new Uint8Array(raw);
+      if (data[0] === MSG_SYNC) {
+        if (++edits > MAX_EDITS_PER_SECOND) {
+          ws.terminate();
+          return;
+        }
+      } else if (++count > MAX_MESSAGES_PER_SECOND) return;
       try {
-        handleMessage(ws, room, new Uint8Array(raw));
+        handleMessage(ws, room, data);
       } catch (err) {
         log(`room ${room.name}: плохое сообщение: ${err.message}`);
       }
@@ -599,9 +635,7 @@ export function createBoardServer({
     if (ids && ids.size) awarenessProtocol.removeAwarenessStates(room.awareness, Array.from(ids), null);
     if (room.conns.size === 0) {
       room.flush();
-      room.awareness.destroy();
-      room.doc.destroy();
-      rooms.delete(room.name);
+      room.closeIfEmpty();
     }
   }
 
@@ -614,6 +648,7 @@ export function createBoardServer({
     async close() {
       clearInterval(heartbeat);
       for (const room of rooms.values()) room.flush();
+      for (const room of rooms.values()) clearTimeout(room.saveTimer);
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => server.close(resolve));
     },
