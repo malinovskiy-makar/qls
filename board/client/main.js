@@ -22,7 +22,7 @@ import { problemFromApi, figureUrls, optionLabels, texToText, texSource, cutOpen
 import { fillText, loadMath } from './math.js';
 import { applyEvent, dropRefs, readEvents } from './ask-stream.js';
 import { decodeFile, encodeImage, storeImage, renderPdf, loadPdfjs, MAX_PDF_PAGES } from './assets.js';
-import { importPdf } from './import-pdf.js';
+import { importGaps, importPdf } from './import-pdf.js';
 import { buildPdf } from './pdf-export.js';
 import * as Shelf from './shelf.js';
 import { neatGraph } from './neat.js';
@@ -2476,15 +2476,21 @@ fileInput.addEventListener('change', () => {
 });
 
 async function insertFiles(files, from = null) {
+  const gaps = []; // что перенеслось не целиком: показываем в конце, пока не закроют
   for (const f of files) {
     try {
-      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) await insertPdf(f, from);
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+        const gap = importGaps(await insertPdf(f, from));
+        if (gap) gaps.push(files.length > 1 ? `«${f.name}»: ${gap}` : gap);
+      }
       else if (f.type.startsWith('image/')) await insertImage(f, from);
       else toast(`«${f.name}»: можно вставить картинку или PDF`, 4000);
     } catch (err) {
       toast(`Не получилось вставить «${f.name}»: ${err.message}`, 6000);
+      if (err.partial) gaps.push(`«${f.name}» перенёсся не до конца: ${err.message}. Часть уже лежит на доске: уберите её и вставьте файл ещё раз.`);
     }
   }
+  if (gaps.length) notice(gaps.join('\n'));
 }
 
 // Пока файл или задача загружались, человек мог открыть другую доску: туда их не кладём.
@@ -2587,11 +2593,11 @@ async function insertPdf(file, from = null) {
     if (got) {
       undo.stopCapturing();
       reveal(got.box);
-      toast(`Перенёс линий: ${got.inks}${got.lost ? `, не перенеслось картинок: ${got.lost}` : ''}`, got.lost ? 8000 : 4000);
-      return;
+      toast(`Перенёс линий: ${got.inks}${got.ads ? '. Лист с рекламой iDroo пропустил' : ''}`, got.ads ? 8000 : 4000);
+      return got;
     }
   }
-  await renderPdf(
+  const got = await renderPdf(
     file,
     async (i, n, img, total) => {
       if (here !== board) throw new Error('вы открыли другую доску');
@@ -2610,10 +2616,14 @@ async function insertPdf(file, from = null) {
       if (!first) first = id;
     },
     { local: LOCAL_ONLY },
-  );
+  ).catch((err) => {
+    err.partial = !!first;
+    throw err;
+  });
   if (field && first) reveal(first);
   else if (first) scrollToPage(first);
   toast('', 1);
+  return got;
 }
 
 stage.addEventListener('dragover', (e) => e.preventDefault());
@@ -5747,6 +5757,25 @@ function peopleMenu(box) {
 }
 
 let toastTimer = 0;
+// Важное, что нельзя пропустить: висит, пока человек не нажмёт «Понятно».
+let noticeEl = null;
+function notice(text) {
+  noticeEl?.remove();
+  noticeEl = el('div', 'notice');
+  noticeEl.setAttribute('role', 'alert');
+  const p = el('p');
+  p.textContent = text;
+  const ok = el('button');
+  ok.type = 'button';
+  ok.textContent = 'Понятно';
+  ok.addEventListener('click', () => {
+    noticeEl?.remove();
+    noticeEl = null;
+  });
+  noticeEl.append(p, ok);
+  document.body.appendChild(noticeEl);
+}
+
 const toastEl = el('div', 'toast');
 toastEl.setAttribute('role', 'status');
 toastEl.hidden = true;
