@@ -487,6 +487,18 @@ class FreshCardTests(_Agent):
 
 
 class TimingTests(_Agent):
+    def test_long_thinking_ends_with_an_answer(self):
+        """Живой замер 28.12.2026: на трудной задаче рассуждение съедало все 90 секунд, и ученик не получал ничего."""
+        with mock.patch.object(agent.Turn, '_left', lambda self: 20):
+            events = self.ask('реши трудную задачу: Q=100-P', [{'think': 'уже видно, что r = 1,5'}, call('calculate', expression='2+2')], ['Ответ: 0,1.'])
+        self.assertIn('0,1', self.text_of(events))
+        self.assertEqual(len(self.rounds), 2)
+        self.assertIn('уже видно, что r = 1,5', json.dumps(self.rounds[1][0][-1], ensure_ascii=False))
+        self.assertIsNone(self.rounds[1][1] or None)
+        row = ChatTurn.objects.get()
+        self.assertEqual(row.envelope['timing'][0]['cut'], 'late')
+        self.assertNotIn('уже видно', json.dumps(row.envelope, ensure_ascii=False) + self.text_of(events))
+
     def test_seconds_of_every_round_are_kept_and_not_sent(self):
         events = self.ask('2+2?', [{'think': 'тайная мысль'}, call('calculate', expression='2+2')], ['Четыре.'])
         first, last = ChatTurn.objects.get().envelope['timing']

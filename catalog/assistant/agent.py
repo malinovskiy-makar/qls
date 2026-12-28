@@ -53,6 +53,13 @@ TURN_SECONDS = 90
 CHECK_SECONDS = 130
 #: Осталось меньше — новых инструментов не даём, модель пишет ответ.
 FINAL_SECONDS = 30
+#: Осталось меньше: круг идёт на коротком рассуждении. На трудной задаче два длинных круга съедали все 90 секунд.
+HURRY_SECONDS = 45
+#: Осталось меньше, а круг всё рассуждает: обрываем и просим ответ по черновику. Меньше 25 секунд на сам ответ мало.
+WRITE_SECONDS = 28
+DRAFT_CHARS = 9000
+#: Чужое слово в ответе: столько фраз переписываем на ходу и столько секунд ждём каждую.
+MENDS_MAX, MEND_SECONDS = 4, 8
 BEAT_SECONDS = 10
 TOUR_CHECK_SECONDS = 5
 #: Рассуждение и потолок ответа одного круга вместе с ним. На low glm-5.4 почти не рассуждает: живой замер
@@ -418,6 +425,33 @@ class Turn:
         except (meter.UnknownPrice, meter.OverBudget):
             return None
 
+    def _effort(self):
+        """Уровень рассуждения круга. Времени мало: думаем коротко, иначе ход кончится без ответа."""
+        if self._left() < HURRY_SECONDS:
+            return 'low'
+        return (self.box.pages and settings.ASSISTANT_CHECK_EFFORT) or settings.ASSISTANT_EFFORT
+
+    def _russian(self, parts):
+        """Фразу с чужим словом переписывает короткий вызов, а ответ идёт дальше. Раньше из-за одного слова модель писала
+        ответ заново: в проверке по фото это стоило 31 секунду (dev, 28.12.2026)."""
+        while self.gate.bad == 'language' and self.env.get('mended', 0) < MENDS_MAX:
+            self.env['mended'] = self.env.get('mended', 0) + 1
+            pool = review.pool()
+            try:
+                job = self._job(pool, (self.provider, self.row.model), prompts.RUSSIAN, self.gate.dropped.strip(), limit=600,
+                                seconds=MEND_SECONDS, effort='low' if self.provider.name == 'anthropic' else 'none')
+                if job is None:
+                    break
+                wait([job.future], timeout=MEND_SECONDS)
+                more = self.gate.mend(job.take())
+                self.row.cost_usd += Decimal(str(job.cost))
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+            if more is None:
+                break                    # замена не годится: модель скажет заново, как раньше
+            parts = parts + more
+        return parts
+
     def _condition(self, past):
         """Условие, которое решает ученик: карточка, эта реплика или последняя похожая на условие до неё."""
         if self.problem is not None and not self.box.own:
@@ -525,6 +559,10 @@ class Turn:
                 specs, mark = None if final else box.specs(), mark if self.held else len(self.reply)
                 self.hold = 0 if final else self._hold_for()
                 got = yield from self._round(messages, specs)
+                if self.draft is not None:
+                    messages.append({'role': 'user', 'content': prompts.AGENT_DRAFT_NOTE % (self.draft[-DRAFT_CHARS:] or 'пуст')})
+                    self.draft, rounds = None, MAX_ROUNDS
+                    continue
                 if self.gate.bad == 'enough':
                     # Намёк дан, дальше пошёл план решения: ответ готов, остаток не ждём и за него не платим.
                     self.gate.bad = ''
@@ -609,12 +647,12 @@ class Turn:
         for text in self.box.known + self.box.seen:
             self.gate.allow(text)
         self.gate.learn('\n'.join([self.text, self.row.quote or '', self.reading or ''] + list(self.box.known)))
-        got, settled, fresh = None, True, True
+        got, settled, fresh, thought = None, True, True, []
         # Секунды круга для разбора скорости: первый байт, конец рассуждения, первый текст, весь круг. Слов здесь нет.
         began, cell = time.monotonic(), {}
         self.env['timing'].append(cell)
         pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, self.row.model, limit,
-                               effort=(self.box.pages and settings.ASSISTANT_CHECK_EFFORT) or settings.ASSISTANT_EFFORT, timeout=max(5, self._left()), tick=0.5)
+                               effort=self._effort(), timeout=max(5, self._left()), tick=0.5)
         try:
             for kind, value in pieces:
                 self._watch()
@@ -623,20 +661,24 @@ class Turn:
                     cell.setdefault('first', now)
                     if kind == 'think':
                         cell['think'] = now
+                        thought.append(value or '')
                     if kind == 'text':
                         cell.setdefault('text', now)
                 if kind == 'text':
-                    for part in self.gate.feed(value):
+                    for part in self._russian(self.gate.feed(value)):
                         yield from self._say(part, fresh)
                         fresh = False
                     if self.gate.bad:
                         break
                 elif kind == 'end':
                     got = value
+                elif specs is not None and not self.rushed and 'text' not in cell and self._left() < WRITE_SECONDS:
+                    self.rushed, self.draft, cell['cut'] = True, ''.join(thought), 'late'
+                    break
                 if time.monotonic() - self.last_sent >= BEAT_SECONDS:
                     yield self._sent('beat', {})
             if not self.gate.bad:
-                for part in self.gate.flush():
+                for part in self._russian(self.gate.flush()):
                     yield from self._say(part, fresh)
                     fresh = False
             if got is not None and not got.tool_calls:
@@ -673,6 +715,7 @@ class Turn:
         return got
 
     held, hold, unchecked = (), 0, False
+    rushed, draft = False, None          # рассуждение оборвано раз за ход; его черновик живёт до следующего круга
 
     def _hold_for(self):
         """Сколько знаков круга не показывать: слова перед вызовом инструмента модель ещё может взять назад.

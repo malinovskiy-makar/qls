@@ -178,6 +178,17 @@ class Gate:
             self.slips += 1
         self.bad, self._buf = '', ''
 
+    def mend(self, text):
+        """Остановленная фраза, сказанная по-русски: идёт на её место, если это она же: те же числа и слова. None: замена не годится."""
+        was, now = (set(re.findall('[а-яё]{4,}', x.lower())) for x in (self.dropped, text))
+        if (not text or self._foreign(text) or sequence(text) != sequence(self.dropped)
+                or len(was & now) * 2 < len(was) or len(text) > 2 * len(self.dropped) + 40):
+            return None
+        out, tail = [], self.dropped[len(self.dropped.rstrip()):]
+        self.bad = ''
+        self._pass(text.strip() + tail, out)
+        return out + self.feed('')
+
     def _cut(self):
         last = 0
         for m in _EDGE.finditer(self._buf):

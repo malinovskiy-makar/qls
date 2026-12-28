@@ -73,8 +73,9 @@ class GlmStreamTests(_StreamTests):
         self.assertEqual(reply.tool_calls, [{'id': 'c1', 'name': 'search_tasks', 'arguments': '{"count": 3}'},
                                             {'id': 'c2', 'name': 'calculate', 'arguments': '{}'}])
         self.assertEqual(reply.reasoning, 'думаю дальше')
-        # Рассуждение наружу не идёт: видно только, что модель думает.
-        self.assertNotIn('думаю', str([p for p in out[:-1]]))
+        # Рассуждение идёт только отдельным видом кусков и в текст ответа не попадает.
+        self.assertEqual({kind for kind, value in out[:-1] if 'думаю' in str(value)}, {'think'})
+        self.assertNotIn('думаю', reply.text)
 
     def test_request_follows_the_documented_contract(self):
         self.talk([chunk(content='а', finish='stop')], tools=[{'type': 'function'}], effort='high', timeout=9)

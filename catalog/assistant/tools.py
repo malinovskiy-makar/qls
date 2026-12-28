@@ -12,6 +12,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError as FutureTimeout, as_completed, wait
 from datetime import datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
 
 from . import (
     algebra,
@@ -59,7 +60,7 @@ START_CHARS = 420
 INTRO_MAX = 400
 
 #: Что умеет calculate.
-FIND = ('value', 'solve', 'max', 'min', 'integral', 'same', 'steps')
+FIND = ('value', 'solve', 'max', 'min', 'integral', 'same', 'gini', 'steps')
 
 _TOPICS = '; '.join('%d %s' % (n, name) for n, name in finder.V2_TOPIC_NAMES.items())
 
@@ -125,9 +126,10 @@ SPECS = {s['function']['name']: s for s in (
         'можно оставить буквами. Модель целиком считай одним вызовом: все условия в given.', {
         'find': _s('Что сделать: value посчитать, solve решить уравнения из given и expression, max или min по variable, '
                    'integral площадь под графиком от from до to (TC из MC), same равны ли две записи, '
+                   'gini коэффициент Джини по группам из expression, '
                    'steps проверить выкладки ученика из lines до первой ошибки', enum=list(FIND)),
         'lines': _l('Для steps: только написанные учеником строки по порядку, каждая с «=», своих не добавляй. Один пункт и один случай за вызов; данные задачи клади в given'),
-        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для same: (a-c)^2/4 = (c-a)^2/4. '
+        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для gini группы «люди : доход группы» в любых единицах: 40 : 10; 40 : 40 ; для same: (a-c)^2/4 = (c-a)^2/4. '
                          'Умеет + - * / ^ √ ln exp min(x; y) max(x; y)'),
         'given': _l('Условия равенствами и неравенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC», «Q <= 12»'),
         'variable': _s('По какой букве ищем max, min или площадь: Q. Перебор целых наборов: a, b, c и whole=true, сам не перебирай. Число заводов и выпуск: n, Q'),
@@ -776,6 +778,25 @@ class Toolbox:
         if below:
             out['careful'] = 'Меньше нуля: %s. Объём и цена такими не бывают: в сумму спроса или предложения такая группа входит нулём.' % below
         return out
+
+    @staticmethod
+    def _count_gini(text, given, a):
+        """Джини по группам с равным доходом внутри. Доли считаем сами: модель забывала пересчитать их, когда группа исчезала."""
+        rows = [x.split(':') for x in re.split(r'[;\n]', text or ';'.join(given)) if x.strip()]
+        if len(rows) < 2 or any(len(x) != 2 for x in rows):
+            raise calc.CalcError('Для gini дай от двух групп вида «люди : доход группы» через «;».')
+        groups = [[Fraction(algebra.number(algebra.parse(x), {})).limit_denominator(10 ** 6) for x in row] for row in rows]
+        people, income = (sum(g[k] for g in groups) for k in (0, 1))
+        if income <= 0 or any(n <= 0 or m < 0 for n, m in groups):
+            raise calc.CalcError('Для gini число людей в группе больше нуля, доход не меньше нуля.')
+        x = y = under = Fraction(0)
+        points = ['(0; 0)']
+        for n, m in sorted(groups, key=lambda g: g[1] / g[0]):
+            under += n / people * (2 * y + m / income) / 2
+            x, y = x + n / people, y + m / income
+            points.append('(%s; %s)' % (calc.fmt(x), calc.fmt(y)))
+        return {'gini': calc.fmt(1 - 2 * under), 'lorenz': points,
+                'note': 'Группы по возрастанию дохода на человека, доли от суммы по названным группам, внутри группы доходы равны.'}
 
     @staticmethod
     def _below_zero(defs):

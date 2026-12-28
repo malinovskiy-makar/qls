@@ -265,7 +265,7 @@ class BaseProvider(object):
                     thought = getattr(delta, 'reasoning_content', None) or getattr(delta, 'reasoning', None)
                     if thought:
                         got.reasoning.append(thought)
-                        yield ('think', None)
+                        yield ('think', thought)
                     for call in getattr(delta, 'tool_calls', None) or []:
                         fn = getattr(call, 'function', None)
                         got.call(getattr(call, 'index', 0) or 0, getattr(call, 'id', None),
@@ -1230,7 +1230,7 @@ class FakeProvider(BaseProvider):
                 yield ('text', piece)
             elif 'think' in piece:
                 got.reasoning.append(piece['think'])
-                yield ('think', None)
+                yield ('think', piece['think'])
             else:
                 args = piece.get('args', {})
                 got.call(n, 'call_%d' % n, piece['tool'],
