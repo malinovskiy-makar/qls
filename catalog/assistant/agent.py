@@ -911,6 +911,9 @@ class Turn:
         solved = box.analogues_ahead(judging)
         if solved:
             state['solved_examples'] = {'use': tools.EXAMPLES_USE, 'found': solved}
+        jury = box.jury_ahead(deep and box.mode != 'solve' or self.explicit in quota.HEAVY)
+        if jury:
+            state['jury_rules'] = jury
         if self.problem is not None:
             # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
             # Иначе модель сама возьмёт его через get_task, и на посторонний вопрос оно не уходит.
