@@ -808,3 +808,37 @@ test('проекции двух соседних равновесий не см�
   near(flat[1] - flat[0], Math.abs(e[1] - f[1]), 5, 'расстояние между ценами');
   assert.equal(of(r, 'line', true).length, 4);
 });
+
+test('волна штриховки вдоль линии остаётся штриховкой', () => {
+  const wave = Array.from({ length: 22 }, (_, i) => [130 + 11 * i, 440 - 9 * i + (i % 2 ? -26 : 20)]);
+  const r = neatGraph([...frame(), pen('w', wave, { wob: 0.3, color: '#5fb336' })]);
+  assert.ok(!r.remove.includes('w'));
+  assert.equal(of(r, 'line').length, 0);
+});
+
+test('стрелка одним росчерком становится стрелкой', () => {
+  const r = neatGraph([...frame(), pen('a', [[180, 440], [320, 310], [286, 322], [320, 310], [308, 346]], { wob: 0.3 })]);
+  assert.ok(r.remove.includes('a'));
+  const [w] = r.add.filter((a) => a.shape === 'arrow');
+  assert.ok(w && Math.hypot(w.x1 - 320, w.y1 - 310) < 10 && Math.hypot(w.x0 - 180, w.y0 - 440) < 10, JSON.stringify(w));
+});
+
+test('косо стоящие оси не поворачивают уровень, проведённый ровно', () => {
+  const lean = (p) => { const a = 0.12; return [100 + (p[0] - 100) * Math.cos(a) - (p[1] - 500) * Math.sin(a), 500 + (p[0] - 100) * Math.sin(a) + (p[1] - 500) * Math.cos(a)]; };
+  const r = neatGraph([pen('ay', [[100, 120], [100, 500]].map(lean), { wob: 0.6 }), pen('ax', [[100, 500], [500, 500]].map(lean), { wob: 0.6 }), pen('p', [[122, 330], [500, 330]], { wob: 0.5 })]);
+  const [l] = of(r, 'line');
+  assert.ok(r.ok && l);
+  near(l.y0, l.y1, 0.5, 'уровень остался ровным');
+});
+
+test('пунктиры приходят в нарисованную точку, а не рядом с ней', () => {
+  const [d, s] = [pen('d', [[104, 180], [560, 470]], { bow: -0.03, wob: 0.4 }), pen('s', [[104, 498], [420, 130]], { bow: 0.035, wob: 0.4 })];
+  const at = crossing(d, s);
+  const dot = pen('dot', [[at[0] - 5, at[1] - 4], [at[0] + 5, at[1] - 3], [at[0] - 4, at[1] + 4], [at[0] + 5, at[1] + 5], [at[0] - 3, at[1] - 5]], { wob: 0 });
+  const r = neatGraph([...frame(), d, s, dot, ...dashes('h', [102, at[1] + 8], [at[0] - 6, at[1] + 7]), ...dashes('v', [at[0] + 13, at[1] + 8], [at[0] + 15, 498])]);
+  const [p] = r.add.filter((a) => a.kind === 'pt');
+  assert.ok(p, 'точка на месте');
+  const D = of(r, 'line', true);
+  assert.equal(D.length, 2);
+  for (const l of D) assert.ok(has(l, p.x, p.y, 1), JSON.stringify([l, p]));
+});
