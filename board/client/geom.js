@@ -20,10 +20,15 @@ export const kindOf = (it) => it.kind || 'ink';
 export const shapeWidth = (it) => it.size * 1.1;
 export const TEXT_LINE = 1.25;
 
-// Грубая оценка ширины строки текста без canvas (для рамки и попадания).
+// Ширина строки текста: в браузере её меряет canvas (main.js), в тестах — оценка.
+let lineWidth = (line, it) => plainText(line).length * it.fs * 0.56;
+export function measureTextWith(fn) {
+  lineWidth = fn;
+}
+
 export function textBox(it) {
   const lines = String(it.text || '').split('\n');
-  const w = Math.max(1, ...lines.map((l) => plainText(l).length)) * it.fs * 0.56;
+  const w = Math.max(it.fs * 0.56, ...lines.map((l) => lineWidth(l, it)));
   return { x: it.x, y: it.y, w: it.w || w, h: lines.length * it.fs * TEXT_LINE };
 }
 

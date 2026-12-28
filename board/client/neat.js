@@ -40,6 +40,7 @@ const T = {
   loneLine: 0.35, // короче и ни с чем не встречается — подчёркивание, дробь
   touch: 0.045, // конец линии ближе этого к другой линии — касается
   node: 0.03, // встречи ближе этого — одна точка
+  turned: 3.5 * DEG, // обе оси повёрнуты заодно на столько — повёрнут весь рисунок
   minConfidence: 0.5,
   spare: 0.3, // если больше на листе ничего нет
 };
@@ -378,15 +379,16 @@ function findAxes(strokes, minLen, loose = false) {
 // номера точек от и до. Крюк стрелки длины не добавляет, а в сторону уводит,
 // поэтому сам остаётся снаружи; провисшая середина оси — внутри.
 function axisRun(P, dir) {
-  const n = P.length - 1;
-  const step = Math.max(1, Math.round(n / 50));
+  // Ищем по редким точкам: на длинном штрихе перебор всех пар долог.
+  const step = Math.max(1, Math.floor((P.length - 1) / 40));
+  const Q = P.filter((_, i) => i % step === 0);
   let best = null;
-  for (let i = 0; i < n; i += step) {
-    for (let j = n; j - i >= 3; j -= step) {
-      if (best && pathLength([P[i], P[j]]) < 0.5 * best.score) continue;
-      const L = fitLine(P.slice(i, j + 1));
+  for (let i = 0; i < Q.length; i++) {
+    for (let j = Q.length - 1; j - i >= 3; j--) {
+      if (best && dist(Q[i], Q[j]) < 0.5 * best.score) continue;
+      const L = fitLine(Q.slice(i, j + 1));
       const score = L.len - 3 * L.spread;
-      if ((!best || score > best.score) && L.spread <= T.looseBow * L.len && angleBetween(L.ang, dir) <= T.looseTilt) best = { i, j, score, L };
+      if ((!best || score > best.score) && L.spread <= T.looseBow * L.len && angleBetween(L.ang, dir) <= T.looseTilt) best = { i: i * step, j: j === Q.length - 1 ? P.length - 1 : j * step, score, L };
     }
   }
   return best;
@@ -1733,6 +1735,40 @@ function neatOne(ax, strokes, fixed) {
 
 // ---------- Вход ----------
 
+// Лист или рука были повёрнуты: обе оси ушли в одну сторону на один угол. Тогда
+// и линии повёрнуты вместе с ними, и наклон у них надо считать от осей.
+// Поворачиваем рисунок вокруг начала координат; ответ — как вернуть точку назад.
+function upright(ax, strokes) {
+  const lean = (p, q, dir) => {
+    const a = Math.atan2(q[1] - p[1], q[0] - p[0]) - dir;
+    return Math.atan2(Math.sin(a), Math.cos(a));
+  };
+  const v = lean(ax.bottom, ax.top, -Math.PI / 2);
+  const h = lean(ax.left, ax.right, 0);
+  // Выгнутая ось уходит в сторону сама по себе, это ещё не поворот.
+  const bent = [ax.V.L, ax.H.L].some((L) => L.spread > 0.045 * L.len);
+  if (bent || v * h <= 0 || Math.min(Math.abs(v), Math.abs(h)) < T.turned || Math.abs(v - h) > 5 * DEG) return null;
+  const by = (v + h) / 2;
+  const o = mid(ax.top, ax.right);
+  const spin = (a) => {
+    const [c, n] = [Math.cos(a), Math.sin(a)];
+    return ([x, y]) => [o[0] + (x - o[0]) * c - (y - o[1]) * n, o[1] + (x - o[0]) * n + (y - o[1]) * c];
+  };
+  const turn = spin(-by);
+  for (const s of strokes) {
+    s.P = s.P.map(turn);
+    s.box = boxOf(s.P);
+  }
+  for (const k of ['V', 'H']) {
+    const P = ax[k].P.map(turn);
+    ax[k] = { ...ax[k], P, L: fitLine(P) };
+  }
+  for (const k of ['bottom', 'top', 'left', 'right']) ax[k] = turn(ax[k]);
+  ax.tilt = Math.max(angleBetween(ax.V.L.ang, Math.PI / 2), angleBetween(ax.H.L.ang, 0));
+  frame(ax);
+  return spin(by);
+}
+
 function frame(ax) {
   const { S } = ax;
   const x0 = Math.min(ax.left[0], ax.o[0]);
@@ -1843,7 +1879,9 @@ export function neatGraph(items) {
     // Длинный штрих целиком выше оси — уже оттуда: чаще всего его ось.
     const above = (s) => s.box.ext > 0.3 * ax.S && s.box.y1 < ax.top[1] - 0.01 * ax.S;
     const mine = left.filter((s) => ax.V.strokes.includes(s) || ax.H.strokes.includes(s) || (ax.inside(s.box.cx, s.box.cy, 0.2 * ax.S) && !above(s)));
+    const back = ax.fixed || fixed.length ? null : upright(ax, mine);
     const res = neatOne(ax, mine, fixed);
+    if (res && back) for (const m of res.moved) m.from = m.from.map(back);
     left = left.filter((s) => !mine.includes(s));
     if (!res || !res.changed) return;
     if (res.confidence >= T.minConfidence) take(res, ax);

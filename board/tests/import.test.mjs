@@ -5,19 +5,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getStroke } from 'perfect-freehand';
+import * as Y from 'yjs';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { readShapes } from '../client/pdf-ink.js';
 import { centerline, inkItem, parsePage, scaleFor, textItem } from '../client/import-ink.js';
+import { importGaps, importPdf } from '../client/import-pdf.js';
 
 const f = (v) => v.toFixed(3);
 
-// Самый простой PDF: один лист и поток команд.
-function makePdf(W, H, content) {
+// Самый простой PDF: у каждого листа размер, поток команд и, если надо, ссылка.
+const makePdf = (W, H, content) => makePages([[W, H, content]]);
+function makePages(sheets) {
   const objs = [
     '<</Type/Catalog/Pages 2 0 R>>',
-    '<</Type/Pages/Count 1/Kids[3 0 R]>>',
-    `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Contents 4 0 R/Resources<</ExtGState<</M<</CA 0.5/ca 0.5>>>>/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>`,
-    `<</Length ${content.length}>>\nstream\n${content}\nendstream`,
+    `<</Type/Pages/Count ${sheets.length}/Kids[${sheets.map((_, i) => `${3 + i * 2} 0 R`).join(' ')}]>>`,
+    ...sheets.flatMap(([W, H, content, link], i) => [
+      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Contents ${4 + i * 2} 0 R${link ? `/Annots[<</Type/Annot/Subtype/Link/Rect[0 0 ${W} ${H}]/A<</S/URI/URI(${link})>>>>]` : ''}/Resources<</ExtGState<</M<</CA 0.5/ca 0.5>>>>/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 100 0]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>>>>>>>>>`,
+      `<</Length ${content.length}>>\nstream\n${content}\nendstream`,
+    ]),
   ];
   let out = '%PDF-1.4\n';
   const at = objs.map((o, i) => {
@@ -26,7 +31,7 @@ function makePdf(W, H, content) {
     return pos;
   });
   const xref = out.length;
-  out += `xref\n0 5\n0000000000 65535 f \n${at.map((p) => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size 5/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((p) => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
   return new TextEncoder().encode(out);
 }
 
@@ -161,4 +166,50 @@ test('сотня клякс на полотне не превращается в
   const area = w * Math.hypot(a[0] - a[a.length - 3], a[1] - a[a.length - 2]) + (Math.PI * w * w) / 4;
   assert.ok(Math.abs(area - 1.6 * 1.4) < 0.5, `площадь кляксы стала ${area}`);
   assert.ok(page.inks.every((k, i, all) => !i || all[i - 1].order <= k.order));
+});
+
+// ---------- Ничего не пропадает молча ----------
+
+const lib = { ...pdfjs, getDocument: (o) => pdfjs.getDocument({ ...o, verbosity: 0 }) };
+async function bring(sheets) {
+  const doc = new Y.Doc();
+  const bytes = makePages(sheets);
+  const got = await importPdf({ arrayBuffer: async () => bytes.buffer }, { lib, doc, origin: 'я', page: 'p', spot: () => ({ x: 0, y: 0 }), store: async () => 'x', pause: async () => {} });
+  return { got, items: [...doc.getMap('strokes').values()] };
+}
+const scrawl = (n, y = 100) => `0 0 0 rg ${Array.from({ length: n }, (_, i) => fillPath(outline(wave(60 + i * 5, y + i * 20), 1.2))).join(' ')}`;
+
+test('после полотна iDroo второй лист с записями переносится, а не пропадает', async () => {
+  const { got, items } = await bring([[5000, 14000, scrawl(20)], [455, 588, scrawl(8)]]);
+  assert.equal(items.length, 28);
+  assert.equal(got.pages, 2);
+  assert.equal(importGaps(got), '');
+});
+
+test('реклама iDroo после полотна не переносится, и об этом известно', async () => {
+  const { got, items } = await bring([[5000, 14000, scrawl(20)], [600, 420, scrawl(8), 'https://idroo.com/']]);
+  assert.equal(items.length, 20);
+  assert.equal(got.ads, 1);
+});
+
+test('больше двухсот листов: перенеслись первые, человек узнаёт про остальные', async () => {
+  const { got, items } = await bring(Array.from({ length: 203 }, () => [455, 588, scrawl(1)]));
+  assert.equal(items.length, 200);
+  assert.equal(got.over, 3);
+  assert.match(importGaps(got), /первые 200 страниц из 203/);
+});
+
+test('градиент перенести нельзя — он попадает в счёт потерь', async () => {
+  const { got } = await bring([[455, 588, `${scrawl(8)} q 300 300 80 80 re W n /S sh Q`]]);
+  assert.equal(got.lost, 1);
+  assert.match(importGaps(got), /Не перенеслось рисунков: 1/);
+});
+
+test('обрыв на середине помечен: часть доски уже на поле', async () => {
+  const doc = new Y.Doc();
+  const map = doc.getMap('strokes');
+  // Связь с доской пропала, когда первая порция уже легла.
+  const run = importPdf({ arrayBuffer: async () => makePages([[5000, 14000, scrawl(650)]]).buffer }, { lib, doc, origin: 'я', page: 'p', spot: () => ({ x: 0, y: 0 }), store: async () => 'x', pause: async () => {}, alive: () => !map.size });
+  await assert.rejects(run, (err) => err.partial === true);
+  assert.equal(map.size, 300);
 });
