@@ -155,11 +155,12 @@ async function paintSheet(page, vp, OPS, hide = null) {
   return { source: c, box: { x: 0, y: 0, w: vp.width, h: vp.height } };
 }
 
-// Лист с рекламой, который бесплатный iDroo кладёт после доски. Пропускаем
-// только его: любой другой небольшой лист после полотна — часть урока.
-async function isAd(page, got) {
-  if (/idroo/i.test(got.texts.map((t) => t.text).join(' '))) return true;
-  return (await page.getAnnotations()).some((a) => /idroo\.com/i.test(a.url || ''));
+// Лист с рекламой, который бесплатный iDroo кладёт после доски. Текст на нём
+// нарисован кривыми, узнать его можно только по ссылке на iDroo (так на всех
+// четырёх досках из восьми, где он есть). Любой другой небольшой лист после
+// полотна — часть урока.
+async function isAd(page) {
+  return (await page.getAnnotations()).some((a) => /^https?:\/\/([^/]*\.)?idroo\./i.test(a.url || ''));
 }
 
 // Что перенеслось не целиком — словами для человека. Пусто — перенеслось всё.
@@ -193,6 +194,10 @@ export async function importPdf(file, { lib, doc, origin, page: field, spot, sto
       const page = await pdf.getPage(n);
       const vp = page.getViewport({ scale: 1 });
       if (n === 1) huge = isHuge(vp.width, vp.height);
+      else if (huge && !isHuge(vp.width, vp.height) && (await isAd(page))) {
+        ads += 1;
+        continue;
+      }
       const read = (part) => {
         check();
         step(huge && n === 1 ? `Читаю доску: ${Math.round(part * 100)} %` : `Читаю доску: страница ${n} из ${total}`);
@@ -203,10 +208,6 @@ export async function importPdf(file, { lib, doc, origin, page: field, spot, sto
       check();
       // Точность кривых — от размера листа: у полотна iDroo почерк мельче точки.
       const got = await parsePage(readShapes(list, OPS, vp.transform, { tol: huge ? 0.01 : 0.02 }), vp.width, vp.height, read);
-      if (huge && !isHuge(vp.width, vp.height) && (await isAd(page, got))) {
-        ads += 1;
-        continue;
-      }
       if (!got.asImage) inks += got.inks.length;
       parsed.push({ page, vp, got });
     }

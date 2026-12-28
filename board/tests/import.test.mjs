@@ -13,14 +13,14 @@ import { importGaps, importPdf } from '../client/import-pdf.js';
 
 const f = (v) => v.toFixed(3);
 
-// Самый простой PDF: у каждого листа размер и поток команд.
+// Самый простой PDF: у каждого листа размер, поток команд и, если надо, ссылка.
 const makePdf = (W, H, content) => makePages([[W, H, content]]);
 function makePages(sheets) {
   const objs = [
     '<</Type/Catalog/Pages 2 0 R>>',
     `<</Type/Pages/Count ${sheets.length}/Kids[${sheets.map((_, i) => `${3 + i * 2} 0 R`).join(' ')}]>>`,
-    ...sheets.flatMap(([W, H, content], i) => [
-      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Contents ${4 + i * 2} 0 R/Resources<</ExtGState<</M<</CA 0.5/ca 0.5>>>>/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 100 0]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>>>>>>>>>`,
+    ...sheets.flatMap(([W, H, content, link], i) => [
+      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Contents ${4 + i * 2} 0 R${link ? `/Annots[<</Type/Annot/Subtype/Link/Rect[0 0 ${W} ${H}]/A<</S/URI/URI(${link})>>>>]` : ''}/Resources<</ExtGState<</M<</CA 0.5/ca 0.5>>>>/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 100 0]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>>>>>>>>>`,
       `<</Length ${content.length}>>\nstream\n${content}\nendstream`,
     ]),
   ];
@@ -187,7 +187,7 @@ test('после полотна iDroo второй лист с записями 
 });
 
 test('реклама iDroo после полотна не переносится, и об этом известно', async () => {
-  const { got, items } = await bring([[5000, 14000, scrawl(20)], [595, 842, 'BT /F 14 Tf 60 780 Td (Made with iDroo) Tj ET']]);
+  const { got, items } = await bring([[5000, 14000, scrawl(20)], [600, 420, scrawl(8), 'https://idroo.com/']]);
   assert.equal(items.length, 20);
   assert.equal(got.ads, 1);
 });
