@@ -971,3 +971,47 @@ test('пометка из штрихов внахлёст внутри обла�
     pen('n1', [[300, 215], [304, 246]], { wob: 0.1 }), pen('n2', [[307, 224], [301, 248]], { wob: 0.1 }), pen('n3', [[302, 176], [303, 178]], { wob: 0 })]);
   assert.equal(of(r, 'line', true).length, 0);
 });
+
+// Спрос и предложение; области под спросом и над предложением — для штриховки.
+const plain = () => [...frame(), pen('d', [[102, 130], [470, 498]], { wob: 0.4 }), pen('s', [[102, 470], [450, 122]], { wob: 0.4 })];
+const kept = (r, list) => list.map((h) => h.id).filter((id) => r.remove.includes(id));
+
+test('редкая штриховка не становится линиями: четыре чёрных штриха или три цветных', () => {
+  const black = [0, 1, 2, 3].map((i) => pen(`h${i}`, [[118 + 38 * i, 162 + 38 * i], [122 + 38 * i, 295]], { seed: i + 1, wob: 0.4 }));
+  const blue = [0, 1, 2].map((i) => pen(`b${i}`, [[106, 200 + 54 * i], [126 + 30 * i, 180 + 24 * i]], { seed: i + 1, wob: 0.4, color: '#2563eb' }));
+  for (const h of [black, blue]) {
+    const r = neatGraph([...plain(), ...h]);
+    assert.deepEqual(kept(r, h), []);
+    assert.equal(of(r, 'line').length, 2);
+  }
+});
+
+test('штриховка в клетку остаётся целиком', () => {
+  const h = [0, 1, 2, 3, 4].flatMap((i) => [
+    pen(`u${i}`, [[106 + 30 * i, 190 + 30 * i], [170 + 22 * i, 252 + 14 * i]], { seed: i + 1, wob: 0.4, color: '#2563eb' }),
+    pen(`f${i}`, [[104, 210 + 32 * i], [126 + 16 * i, 186 + 18 * i]], { seed: i + 9, wob: 0.4, color: '#2563eb' }),
+  ]);
+  assert.deepEqual(kept(neatGraph([...plain(), ...h]), h), []);
+});
+
+test('ступеньки вдоль линии спроса — штриховка, а не обводка', () => {
+  const steps = Array.from({ length: 24 }, (_, i) => [112 + 14 * Math.ceil(i / 2), 158 + 14 * Math.floor(i / 2)]);
+  const r = neatGraph([...plain(), pen('w', steps, { wob: 0.2, color: '#2563eb' })]);
+  assert.ok(!r.remove.includes('w'));
+});
+
+test('линия, набросанная туда-сюда одним росчерком, остаётся линией', () => {
+  const go = [];
+  for (let i = 0; i < 9; i++) go.push([120 + 36 * i, 150 + 30 * i], [180 + 36 * i, 203 + 30 * i]);
+  const r = neatGraph([...frame(), pen('d', go, { wob: 0.4 })]);
+  assert.ok(r.remove.includes('d'));
+  assert.equal(of(r, 'line').length, 1);
+});
+
+test('закраска маркером туда-сюда не превращается в ломаную', () => {
+  const zig = Array.from({ length: 16 }, (_, i) => (i % 2 ? [250, 288 + 6 * i] : [112, 146 + 6 * i]));
+  const m = { ...pen('m', zig, { wob: 0.4 }), tool: 'marker' };
+  const r = neatGraph([...plain(), m]);
+  const got = r.add.find((a) => a.tool === 'marker');
+  assert.equal(got.pts.length, m.pts.length);
+});
