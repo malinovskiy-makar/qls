@@ -100,7 +100,7 @@ export function loadPdfjs() {
 }
 
 // Каждую страницу PDF — в картинку шириной ~2000 px. onPage(i, n, image) вызывается
-// по мере готовности, чтобы показывать прогресс.
+// по мере готовности, чтобы показывать прогресс. over — сколько страниц не взяли.
 export async function renderPdf(file, onPage, { local = false } = {}) {
   const lib = await loadPdfjs();
   const data = new Uint8Array(await file.arrayBuffer());
@@ -122,5 +122,7 @@ export async function renderPdf(file, onPage, { local = false } = {}) {
     page.cleanup();
     await onPage(i, n, img, pdf.numPages);
   }
+  const over = pdf.numPages - n;
   await pdf.destroy();
+  return { pages: n, over };
 }

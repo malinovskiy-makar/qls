@@ -84,6 +84,8 @@ export class BoardProvider {
       syncProtocol.writeSyncStep1(enc, this.doc);
       this.send(encoding.toUint8Array(enc));
       if (this.awareness.getLocalState() !== null) {
+        // Новый номер состояния: прежний сервер и соседи уже видели и пропустят.
+        this.awareness.setLocalState(this.awareness.getLocalState());
         const a = encoding.createEncoder();
         encoding.writeVarUint(a, MSG_AWARENESS);
         encoding.writeVarUint8Array(a, awarenessProtocol.encodeAwarenessUpdate(this.awareness, [this.doc.clientID]));
@@ -104,6 +106,9 @@ export class BoardProvider {
       // Чужие курсоры и живые штрихи после обрыва убираем: они устарели.
       const others = Array.from(this.awareness.getStates().keys()).filter((id) => id !== this.doc.clientID);
       awarenessProtocol.removeAwarenessStates(this.awareness, others, this);
+      // И забываем их номера, иначе после возвращения те же состояния кажутся
+      // старыми, и до 15 секунд никого не видно.
+      for (const id of others) this.awareness.meta.delete(id);
       if (wasConnected || this.retry === 0) this.emit('status', 'offline');
       if (this.destroyed) return;
       const delay = Math.min(5000, 300 * 2 ** this.retry++);

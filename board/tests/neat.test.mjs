@@ -682,3 +682,18 @@ test('ось и линия одним движением: линия не тер
   assert.equal(of(r, 'axes').length, 1, r.reason);
   assert.equal(of(r, 'line').length, 2);
 });
+
+test('повёрнутый рисунок: наклон линий считается от осей', () => {
+  const angles = (deg) => {
+    const [c, n] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    const spin = (it) => ({ ...it, pts: it.pts.map((v, i, p) => (i % 3 === 0 ? 300 + (v - 300) * c - (p[i + 1] - 300) * n : i % 3 === 1 ? 300 + (p[i - 1] - 300) * n + (v - 300) * c : v)) });
+    const r = neatGraph([
+      pen('v', [[100, 120], [100, 500]], { wob: 0.8 }), pen('h', [[100, 500], [520, 500]], { wob: 0.8 }),
+      pen('d', [[100, 200], [480, 500]], { wob: 0.8 }), pen('s', [[108, 490], [470, 210]], { wob: 0.8 }),
+    ].map(spin));
+    assert.equal(of(r, 'line').length, 2, `${deg}: ${r.reason}`);
+    return of(r, 'line').map(slope).sort((a, b) => a - b);
+  };
+  const flat = angles(0);
+  for (const deg of [-12, 10]) angles(deg).forEach((k, i) => near(k, flat[i], 0.04, `поворот ${deg}`));
+});

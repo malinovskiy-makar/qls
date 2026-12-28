@@ -377,6 +377,9 @@ try {
   const board30 = await maker.pdf({ width: '700px', height: '540px' });
   await maker.setContent('<h1>Задача 1</h1><p>Спрос Q = 100 - P</p><table border="1"><tr><td>P</td><td>10</td></tr><tr><td>Q</td><td>90</td></tr></table><svg width="300" height="300"><path d="M20 10V280H290M20 20L280 270M20 270L280 20" fill="none" stroke="#000"/></svg>');
   const printed = await maker.pdf({ format: 'A4' });
+  const sheet201 = '<svg style="display:block;break-after:page" width="600" height="700"><polyline points="60,60 90,90 120,60 150,90" fill="none" stroke="#1a56db" stroke-width="2"/></svg>';
+  await maker.setContent(`<body style="margin:0">${sheet201.repeat(203)}</body>`);
+  const thick = await maker.pdf({ width: '700px', height: '760px' });
   await maker.close();
   await imp.setInputFiles('input[type=file]', { name: 'idroo.pdf', mimeType: 'application/pdf', buffer: board30 });
   await count(imp, 30).catch(() => {});
@@ -391,6 +394,17 @@ try {
   await count(imp, 1).catch(() => {});
   const sheet = await items(imp);
   check('печатный лист с таблицей и графиком остался картинкой', sheet.length === 1 && sheet[0].pdf === true, sheet.map((i) => i.tool || i.kind).join());
+
+  // Больше 200 листов не берём, но молчать об этом нельзя.
+  const long = await open('fieldroom11');
+  await long.setInputFiles('input[type=file]', { name: 'long.pdf', mimeType: 'application/pdf', buffer: thick });
+  const said = await long.waitForSelector('.notice', { timeout: 60000 }).then((n) => n.textContent(), () => '');
+  check('PDF на 203 листа: перенеслись первые 200, и доска об этом говорит', /первые 200 страниц из \d+/.test(said) && (await items(long)).length === 200, `${(await items(long)).length}: ${said}`);
+  await long.waitForTimeout(5000);
+  check('предупреждение не исчезает само', await long.isVisible('.notice'));
+  await long.screenshot({ path: path.join(shotsDir, 'field-import-notice.png') });
+  await long.click('.notice button');
+  check('предупреждение закрывается кнопкой', (await long.locator('.notice').count()) === 0);
 
   // Настоящая доска iDroo бывает 170 × 490 тысяч единиц: «Вся доска» показывает и её.
   const vast = await open('fieldroom9');
