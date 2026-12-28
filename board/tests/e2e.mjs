@@ -556,7 +556,7 @@ try {
   const dragOn = async (p0, p1) => { await e1.mouse.move(...S(...p0)); await e1.mouse.down(); await e1.mouse.move(...S(...p1), { steps: 10 }); await e1.mouse.up(); };
   const tapAt = async (p0) => { await e1.mouse.move(...S(...p0)); await e1.mouse.down(); await e1.mouse.up(); };
   const itemsOf = (p, kind) => p.evaluate((k) => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === k), kind);
-  const order = await e1.evaluate(() => Array.from(document.querySelectorAll('#bar .group:first-child button')).map((b) => b.getAttribute('aria-label')));
+  const order = await e1.evaluate(() => Array.from(document.querySelectorAll('#bar .group.tools button')).map((b) => b.getAttribute('aria-label')));
   const axesIdx = order.findIndex((t) => t.startsWith('Оси координат'));
   check('оси — своя кнопка сверху, прямо перед точкой', axesIdx >= 0 && order[axesIdx + 1].startsWith('Точка'), order.join(' | '));
   await e1.click('button[aria-label="Оси координат: тяните от начала координат"]');
@@ -736,6 +736,93 @@ try {
   await e1.evaluate(() => window.__board.setPrivate(false));
   await e1.screenshot({ path: path.join(shotsDir, 'board-econ.png') });
 
+  // «Мои доски» (28.12): папки и доски хранятся в браузере, задача ложится под последней записью.
+  const ctxS = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await ctxS.route('**/catalog/**', (route) => {
+    const u = new URL(route.request().url());
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (u.pathname === '/catalog/api/board-search/') return json({ results: [{ id: 7, title: 'Налог на монополиста', snippet: 'Спрос', difficulty: 4, topics: [], is_test: false }] });
+    if (u.pathname === '/catalog/api/problem/7/') return json({ id: 7, title: 'Налог на монополиста', statement: 'Спрос $Q_d = 100 - P$, $TC = Q^2$. Найдите $P^*$.', statement_html: '', parts: [], difficulty: 4, is_test: false });
+    return json({ error: 'nf' }, 404);
+  });
+  let s = await ctxS.newPage();
+  s.on('pageerror', (err) => errors.push(err.message));
+  await s.goto(`http://127.0.0.1:${port}/board/`);
+  await s.waitForFunction(() => window.__board.provider?.synced && window.__board.pageCount() === 1);
+  const room1 = new URL(s.url()).searchParams.get('b') || '';
+  check('полка: доска без адреса получила свою комнату', /^[A-Za-z0-9_-]{6,64}$/.test(room1), room1.length);
+  check('полка: название доски — первая кнопка панели', (await s.locator('#bar .group:first-child .shelfbtn').count()) === 1);
+
+  const sCards = () => s.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'problem').sort((p, q) => p.t - q.t));
+  const sInsert = async () => {
+    const n = (await sCards()).length;
+    await s.click('button[aria-label="Найти задачу в каталоге и положить условие на лист"]');
+    await s.fill('.probsearch input', 'налог');
+    await s.waitForSelector('.probrow');
+    await s.locator('.probrow').first().click();
+    await s.waitForFunction((k) => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'problem').length > k, n);
+  };
+  await sInsert();
+  // Решение под первой задачей — настоящим пером.
+  const [c1] = await sCards();
+  await s.evaluate((y) => { window.__board.setTool('pen'); window.__board.zoomTo(1, 500, y); }, c1.y + c1.h + 60);
+  const sBox = await s.locator('#live').boundingBox();
+  const mid = [sBox.x + sBox.width / 2, sBox.y + sBox.height / 2];
+  await s.mouse.move(mid[0] - 150, mid[1]);
+  await s.mouse.down();
+  await s.mouse.move(mid[0] + 150, mid[1] + 30, { steps: 12 });
+  await s.mouse.up();
+  await s.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'ink' || (!it.kind && it.pts)));
+  await sInsert();
+  const [k1, k2] = await sCards();
+  const ink = await s.evaluate(() => {
+    const it = Array.from(window.__board.doc.getMap('strokes').values()).find((x) => x.pts && x.tool);
+    const ys = it.pts.filter((_, i) => i % 3 === 1);
+    return { page: it.page, top: Math.min(...ys), bottom: Math.max(...ys) };
+  });
+  check('две задачи легли одна под другой и не накрыли запись между ними',
+    k1.page === ink.page && k2.page === ink.page && k1.y + k1.h < ink.top && k2.y > ink.bottom,
+    `1: ${Math.round(k1.y)}–${Math.round(k1.y + k1.h)}, линия ${Math.round(ink.top)}–${Math.round(ink.bottom)}, 2: ${Math.round(k2.y)}`);
+  const camTop = await s.evaluate(() => window.__board.camY());
+  check('экран приехал к новой задаче', Math.abs(camTop - (k2.y - 24)) < 40, `${Math.round(camTop)} против ${Math.round(k2.y)}`);
+  await s.keyboard.press('Escape');
+
+  // Полка: папка, переименовать, переложить, новая доска.
+  await s.click('#bar .shelfbtn');
+  await s.waitForSelector('.shelf:not([hidden]) .shelf-panel');
+  check('полка открылась и честно говорит, где хранится список', /на этом устройстве/.test(await s.textContent('.shelf-note')));
+  await s.click('.shelf-secondary');
+  await s.fill('.shelf-card.folder .shelf-input', 'Уроки');
+  await s.press('.shelf-card.folder .shelf-input', 'Enter');
+  await s.click('.shelf-card.board.current .shelf-more');
+  await s.click('.shelf-menu button:has-text("Переименовать")');
+  await s.fill('.shelf-card.board .shelf-input', 'Монополия');
+  await s.press('.shelf-card.board .shelf-input', 'Enter');
+  await s.click('.shelf-card.board.current .shelf-more');
+  check('в меню доски написано, что «убрать» не удаляет доску', /не удаляется/.test(await s.textContent('.shelf-menu')));
+  await s.click('.shelf-menu button.sub:has-text("Уроки")');
+  check('доска переехала в папку', (await s.locator('.shelf-card.board').count()) === 0 && /досок: 1/.test(await s.textContent('.shelf-card.folder')));
+  check('имя комнаты на полке не показано', !(await s.textContent('.shelf')).includes(room1));
+  await s.screenshot({ path: path.join(shotsDir, 'board-shelf.png') });
+  await Promise.all([s.waitForURL((u) => u.searchParams.get('b') !== room1), s.click('.shelf-primary')]);
+  await s.waitForFunction(() => window.__board.provider?.synced);
+  const room2 = new URL(s.url()).searchParams.get('b');
+  check('«Новая доска» открыла чистую доску', room2 !== room1 && (await s.evaluate(() => window.__board.strokeCount())) === 0);
+
+  // «Закрыл браузер»: новая вкладка без адреса открывает последнюю доску, полка на месте.
+  await s.close();
+  s = await ctxS.newPage();
+  s.on('pageerror', (err) => errors.push(err.message));
+  await s.goto(`http://127.0.0.1:${port}/board/`);
+  await s.waitForFunction(() => window.__board.provider?.synced);
+  check('без адреса открылась последняя доска', new URL(s.url()).searchParams.get('b') === room2);
+  await s.click('#bar .shelfbtn');
+  await s.click('.shelf-card.folder');
+  check('после перезагрузки папка и доска на месте', (await s.textContent('.shelf-card.board')).includes('Монополия'));
+  await Promise.all([s.waitForURL((u) => u.searchParams.get('b') === room1), s.click('.shelf-card.board')]);
+  await s.waitForFunction(() => window.__board.provider?.synced && window.__board.strokeCount() === 3);
+  check('доска из папки открылась со своими записями', (await s.textContent('#bar .shelfbtn')).includes('Монополия'));
+
   // Встроенная доска: страница сайта с доской под задачей.
   const hostPage = await ctxE.newPage();
   hostPage.on('pageerror', (err) => errors.push(err.message));
@@ -755,8 +842,9 @@ try {
     () => check('встроенная доска: условие задачи на листе', true),
     () => check('встроенная доска: условие задачи на листе', false),
   );
-  check('встроенная доска: нет режима класса, записи и ссылки',
+  check('встроенная доска: нет режима класса, записи, ссылки и полки',
     (await embFrame.locator('button[aria-label="Режим класса: лист каждому ученику"]').count()) === 0
+    && (await embFrame.locator('.shelfbtn').count()) === 0
     && (await embFrame.locator('button[aria-label="Скопировать ссылку на эту доску"]').count()) === 0);
   const embBox = await embFrame.locator('#live').boundingBox();
   await embFr.evaluate(() => window.__board.setTool('pen'));

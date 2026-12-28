@@ -9,6 +9,7 @@ import { BoardProvider } from './provider.js';
 import {
   PAGE_W, PAGE_H, PAGE_GAP, pageList, ensureFirstPage, addPage, newStrokeId, addItem, eraseStrokes,
   replaceItems, makeUndoManager, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
+  placeBelowLast,
 } from './model.js';
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
 import { inkPath, paintInk, paintItem, paintPage, paintShape, imageFor, problemLayout } from './render.js';
@@ -20,6 +21,7 @@ import { encodeRec, encodeLog, decodeRec, Replay } from './recording.js';
 import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.js';
 import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
 import { buildPdf } from './pdf-export.js';
+import * as Shelf from './shelf.js';
 
 // localStorage бывает запрещён (встроенные окна, приватный режим) — не падаем.
 const store = {
@@ -42,9 +44,18 @@ const store = {
 // ---------- Комната и соединение ----------
 
 const params = new URLSearchParams(location.search);
+// Встроена в страницу сайта (раздел «Встраивание в страницу сайта» ниже).
+const EMBED = params.get('embed') === '1';
+const ROOM_RE = /^[A-Za-z0-9_-]{6,64}$/;
+// «Мои доски» (shelf.js): список хранится в этом браузере. Во встроенном режиме полки нет.
+const shelfStore = { getItem: (k) => store.get(k), setItem: (k, v) => store.set(k, v) };
+const shelf = EMBED ? null : Shelf.loadShelf(shelfStore);
 let room = params.get('b');
-if (!room || !/^[A-Za-z0-9_-]{6,64}$/.test(room)) {
-  room = randomId(10);
+// Без адреса комнаты открываем последнюю доску с полки: в файле без сервера
+// адрес часто нельзя поменять, и каждая загрузка иначе давала бы новую доску.
+if ((!room || !ROOM_RE.test(room)) && shelf && shelf.last && ROOM_RE.test(shelf.last)) room = shelf.last;
+if (!room || !ROOM_RE.test(room)) room = randomId(10);
+if (params.get('b') !== room) {
   params.set('b', room);
   try {
     history.replaceState(null, '', `${location.pathname}?${params}`);
@@ -54,8 +65,10 @@ if (!room || !/^[A-Za-z0-9_-]{6,64}$/.test(room)) {
 }
 // Без сервера (например, проверка пера в отдельной странице) — только своё устройство.
 const LOCAL_ONLY = params.get('local') === '1' || location.protocol === 'file:' || !!window.BOARD_LOCAL_ONLY;
-// Встроена в страницу сайта (раздел «Встраивание в страницу сайта» ниже).
-const EMBED = params.get('embed') === '1';
+if (shelf) {
+  Shelf.touchBoard(shelf, room);
+  Shelf.saveShelf(shelfStore, shelf);
+}
 const EMBED_PID = Number(params.get('problem')) || 0;
 const EMBED_ASK = params.get('ask') === '1';
 if (EMBED) document.body.classList.add('embed');
@@ -1995,14 +2008,25 @@ async function insertProblem(pid) {
   if (!page) return;
   const base = problemFromApi(data);
   base.figs = (await Promise.all(figureUrls(data.statement_html).map(figureSize))).filter(Boolean);
-  const idx = pageIndex(page);
   const item = { ...base, id: newStrokeId(doc), page, x: 32, y: 0, h: 0 };
   item.h = measureLayout(item);
-  item.y = Math.max(16, Math.min(PAGE_H - item.h - 16, cam.y + 24 / cam.z - pageTop(idx)));
   undo.stopCapturing();
+  if (pageMeta(doc, page).owner) {
+    // Лист режима «Класс»: как раньше, туда, куда смотрит экран.
+    item.y = Math.max(16, Math.min(PAGE_H - item.h - 16, cam.y + 24 / cam.z - pageTop(pageIndex(page))));
+  } else {
+    // Под последней записью: прокрутил вверх — видны прошлые решения.
+    const visible = showPrivate ? [...sortedStrokes(doc), ...sortedStrokes(privDoc)] : sortedStrokes(doc);
+    const spot = placeBelowLast(pageList(doc), (id) => pageMeta(doc, id), (id) => visible.filter((it) => it.page === id).map(itemBBox), item.h);
+    item.page = spot.page || addPage(doc, LOCAL);
+    item.y = spot.y;
+    cam.y = pageTop(pageIndex(item.page)) + item.y - 24 / cam.z;
+    clampCam();
+    cameraMoved();
+  }
   addItem(layer(), item, LOCAL);
   setTool('lasso');
-  selection = { page, ids: new Set([item.id]) };
+  selection = { page: item.page, ids: new Set([item.id]) };
   toast('Задача на листе. Решайте рядом пером; ответ и проверка — под карточкой', 3500);
   redraw();
 }
@@ -3515,7 +3539,14 @@ const TOOL_BUTTONS = [
 
 function renderToolbar() {
   bar.innerHTML = '';
-  const tools = group(bar);
+  if (shelf) {
+    // «Мои доски»: название текущей доски в начале панели, открывает полку.
+    const g = group(bar, 'shelfg');
+    const b = button(g, `${ICON.shelf}<span class="bname"></span>`, 'Мои доски: папки и доски', false, openShelf);
+    b.classList.add('shelfbtn');
+    b.querySelector('.bname').textContent = Shelf.findBoard(shelf, room)?.name || 'Мои доски';
+  }
+  const tools = group(bar, 'tools');
   for (const [k, title, key] of TOOL_BUTTONS) {
     button(tools, ICON[k], `${title} (${key})`, settings.kind === k, () => setTool(k, true), (b) => {
       b.setAttribute('aria-label', title);
@@ -3755,6 +3786,248 @@ function deletePage(page) {
   redraw();
 }
 
+// ---------- «Мои доски»: полка с папками ----------
+// Полка поверх доски: папки и доски карточками. Список — в shelf.js (пока в
+// браузере). Имя комнаты — ключ доступа: на экран его не выводим.
+
+let shelfEl = null;
+let shelfFolder = null; // открытая папка; null — «Все доски»
+let shelfMenu = ''; // какая карточка показывает меню: 'b:<комната>' или 'f:<папка>'
+let shelfEdit = ''; // какое название сейчас правится
+
+function persistShelf() {
+  Shelf.saveShelf(shelfStore, shelf);
+}
+
+function openShelf() {
+  // Другая вкладка могла поменять список — перечитываем.
+  Object.assign(shelf, Shelf.loadShelf(shelfStore));
+  Shelf.touchBoard(shelf, room);
+  persistShelf();
+  shelfFolder = Shelf.findBoard(shelf, room)?.folder || null;
+  shelfMenu = shelfEdit = '';
+  if (!shelfEl) {
+    shelfEl = el('div', 'shelf');
+    shelfEl.setAttribute('role', 'dialog');
+    shelfEl.setAttribute('aria-modal', 'true');
+    shelfEl.setAttribute('aria-label', 'Мои доски');
+    // Буквы в полях названий не должны переключать инструменты доски.
+    shelfEl.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') {
+        if (shelfEdit || shelfMenu) {
+          shelfEdit = shelfMenu = '';
+          renderShelf();
+        } else closeShelf();
+      }
+    });
+    shelfEl.addEventListener('pointerdown', (ev) => {
+      if (ev.target === shelfEl) closeShelf();
+    });
+    document.body.appendChild(shelfEl);
+  }
+  shelfEl.hidden = false;
+  renderShelf();
+}
+
+function closeShelf() {
+  if (shelfEl) shelfEl.hidden = true;
+  renderToolbar();
+}
+
+function openBoard(r) {
+  shelf.last = r;
+  persistShelf();
+  if (r === room) return closeShelf();
+  // Остальное в адресе (задача, встраивание) к другой доске не относится.
+  const next = new URLSearchParams();
+  if (params.get('local') === '1') next.set('local', '1');
+  next.set('b', r);
+  try {
+    location.assign(`${location.pathname}?${next}`);
+  } catch {
+    // Адрес поменять нельзя (файл во встроенном окне): последняя доска на полке
+    // уже новая, после перезагрузки откроется она.
+    location.reload();
+  }
+}
+
+function newBoard() {
+  const r = randomId(10);
+  const b = Shelf.touchBoard(shelf, r);
+  b.folder = shelfFolder;
+  openBoard(r);
+}
+
+function newFolder() {
+  const n = shelf.folders.length + 1;
+  const f = Shelf.addFolder(shelf, n === 1 ? 'Новая папка' : `Новая папка ${n}`, `f${randomId(8)}`);
+  persistShelf();
+  shelfEdit = `f:${f.id}`;
+  renderShelf();
+}
+
+function shelfButton(parent, cls, text, title, onClick) {
+  const b = el('button', cls);
+  b.type = 'button';
+  b.textContent = text;
+  if (title) b.title = title;
+  b.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    onClick(ev);
+  });
+  parent.appendChild(b);
+  return b;
+}
+
+// Название карточки: текст или поле правки.
+function shelfName(card, key, name, save) {
+  if (shelfEdit !== key) {
+    card.appendChild(Object.assign(el('div', 'shelf-name'), { textContent: name }));
+    return;
+  }
+  const inp = el('input', 'shelf-input');
+  inp.value = name;
+  inp.maxLength = 80;
+  inp.setAttribute('aria-label', 'Название');
+  let done = false;
+  const commit = () => {
+    if (done) return;
+    done = true;
+    save(inp.value);
+    persistShelf();
+    shelfEdit = '';
+    renderShelf();
+  };
+  inp.addEventListener('keydown', (ev) => ev.key === 'Enter' && commit());
+  inp.addEventListener('blur', commit);
+  inp.addEventListener('click', (ev) => ev.stopPropagation());
+  card.appendChild(inp);
+  setTimeout(() => {
+    inp.focus();
+    inp.select();
+  }, 0);
+}
+
+function shelfMenuBox(card, key, fill) {
+  shelfButton(card, 'shelf-more', '⋯', 'Действия', () => {
+    shelfMenu = shelfMenu === key ? '' : key;
+    renderShelf();
+  }).setAttribute('aria-expanded', shelfMenu === key ? 'true' : 'false');
+  if (shelfMenu !== key) return;
+  const m = el('div', 'shelf-menu');
+  m.addEventListener('click', (ev) => ev.stopPropagation());
+  fill(m);
+  card.appendChild(m);
+}
+
+function renderShelf() {
+  shelfEl.innerHTML = '';
+  const panel = el('div', 'shelf-panel');
+  shelfEl.appendChild(panel);
+  const folder = shelf.folders.find((f) => f.id === shelfFolder) || null;
+  if (!folder) shelfFolder = null;
+
+  const head = el('div', 'shelf-head');
+  if (folder) shelfButton(head, 'shelf-back', '← Все доски', '', () => {
+    shelfFolder = null;
+    shelfMenu = shelfEdit = '';
+    renderShelf();
+  });
+  head.appendChild(Object.assign(el('h2', 'shelf-title'), { textContent: folder ? folder.name : 'Мои доски' }));
+  shelfButton(head, 'shelf-close', '×', 'Закрыть', closeShelf).setAttribute('aria-label', 'Закрыть');
+  panel.appendChild(head);
+
+  const acts = el('div', 'shelf-acts');
+  shelfButton(acts, 'shelf-primary', '+ Новая доска', folder ? `Новая доска в папке «${folder.name}»` : 'Новая доска', newBoard);
+  if (!folder) shelfButton(acts, 'shelf-secondary', '+ Новая папка', '', newFolder);
+  panel.appendChild(acts);
+  panel.appendChild(Object.assign(el('p', 'shelf-note'), {
+    textContent: 'Список хранится на этом устройстве. На другом устройстве доску откроет ссылка на неё.',
+  }));
+
+  const grid = el('div', 'shelf-grid');
+  panel.appendChild(grid);
+  if (!folder) {
+    for (const f of shelf.folders) {
+      const card = el('div', 'shelf-card folder');
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      const enter = () => {
+        if (shelfEdit) return;
+        shelfFolder = f.id;
+        shelfMenu = '';
+        renderShelf();
+      };
+      card.addEventListener('click', enter);
+      card.addEventListener('keydown', (ev) => ev.target === card && ev.key === 'Enter' && enter());
+      card.appendChild(el('div', 'shelf-ic', ICON.shelf));
+      shelfName(card, `f:${f.id}`, f.name, (v) => Shelf.renameFolder(shelf, f.id, v));
+      const n = Shelf.boardsIn(shelf, f.id).length;
+      card.appendChild(Object.assign(el('div', 'shelf-meta'), { textContent: n ? `досок: ${n}` : 'пусто' }));
+      shelfMenuBox(card, `f:${f.id}`, (m) => {
+        shelfButton(m, '', 'Переименовать', '', () => {
+          shelfEdit = `f:${f.id}`;
+          shelfMenu = '';
+          renderShelf();
+        });
+        shelfButton(m, 'warn', 'Убрать папку', 'Доски из неё останутся в «Все доски»', () => {
+          Shelf.removeFolder(shelf, f.id);
+          persistShelf();
+          shelfMenu = '';
+          renderShelf();
+        });
+        m.appendChild(Object.assign(el('div', 'shelf-hint'), { textContent: 'Доски из папки останутся в списке.' }));
+      });
+      grid.appendChild(card);
+    }
+  }
+  const boards = Shelf.boardsIn(shelf, shelfFolder);
+  for (const b of boards) {
+    const card = el('div', `shelf-card board${b.room === room ? ' current' : ''}`);
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    const go = () => !shelfEdit && openBoard(b.room);
+    card.addEventListener('click', go);
+    card.addEventListener('keydown', (ev) => ev.target === card && ev.key === 'Enter' && go());
+    shelfName(card, `b:${b.room}`, b.name, (v) => Shelf.renameBoard(shelf, b.room, v));
+    card.appendChild(Object.assign(el('div', 'shelf-meta'), {
+      textContent: b.room === room ? 'открыта сейчас' : `открывал ${Shelf.openedLabel(b.opened)}`,
+    }));
+    shelfMenuBox(card, `b:${b.room}`, (m) => {
+      shelfButton(m, '', 'Переименовать', '', () => {
+        shelfEdit = `b:${b.room}`;
+        shelfMenu = '';
+        renderShelf();
+      });
+      if (shelf.folders.length || b.folder) {
+        m.appendChild(Object.assign(el('div', 'shelf-hint'), { textContent: 'Переложить в папку:' }));
+        const targets = [...shelf.folders.map((f) => [f.id, f.name]), [null, 'Без папки']];
+        for (const [id, name] of targets) {
+          if ((b.folder || null) === id) continue;
+          shelfButton(m, 'sub', name, '', () => {
+            Shelf.moveBoard(shelf, b.room, id);
+            persistShelf();
+            shelfMenu = '';
+            renderShelf();
+          });
+        }
+      }
+      shelfButton(m, 'warn', 'Убрать из списка', '', () => {
+        Shelf.forgetBoard(shelf, b.room);
+        persistShelf();
+        shelfMenu = '';
+        renderShelf();
+      });
+      m.appendChild(Object.assign(el('div', 'shelf-hint'), { textContent: 'Сама доска не удаляется: по ссылке она откроется снова.' }));
+    });
+    grid.appendChild(card);
+  }
+  if (!grid.children.length) {
+    grid.appendChild(Object.assign(el('p', 'shelf-empty'), { textContent: folder ? 'В папке пока нет досок.' : 'Досок пока нет.' }));
+  }
+}
+
 function togglePopover(anchor, fill) {
   if (popover) {
     const same = popover.anchor === anchor;
@@ -3921,6 +4194,10 @@ const KEYS = {
 };
 document.addEventListener('keydown', (e) => {
   if (editing || e.target instanceof HTMLInputElement) return;
+  if (shelfEl && !shelfEl.hidden) {
+    if (e.key === 'Escape') closeShelf();
+    return; // полка открыта — клавиши доски молчат
+  }
   const key = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'я')) {
     e.preventDefault();
@@ -4045,6 +4322,7 @@ const ICON = {
   pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
   eyeoff: '<svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 20 20 4"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
+  shelf: '<svg viewBox="0 0 24 24"><path d="M3.5 7V18a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9a1.5 1.5 0 0 0-1.5-1.5h-7l-2-2.5H5A1.5 1.5 0 0 0 3.5 7z"/></svg>',
   problem: '<svg viewBox="0 0 24 24"><rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>',
   page: '<svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></svg>',
@@ -4089,6 +4367,7 @@ window.__board = {
   provider,
   strokeCount: () => strokesOf(doc).size,
   pageCount: () => pageList(doc).length,
+  camY: () => cam.y,
   remoteLiveCount: () => remoteLive.size,
   undo: () => undo.undo(),
   selectionSize: () => selection?.ids.size || 0,
