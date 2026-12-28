@@ -528,6 +528,70 @@ test('линия от оси с закорючкой на конце — лин�
   assert.ok(!r.add.some((a) => a.shape === 'arrow'));
 });
 
+test('графики друг под другом: у каждого своя ось цены', () => {
+  const one = (k, y) => [
+    pen(`${k}y`, [[100, y], [101, y + 300]]),
+    pen(`${k}x`, [[98, y + 300], [480, y + 301]], { seed: 4 }),
+    pen(`${k}d`, [[110, y + 60], [340, y + 290]], { seed: 5 }),
+  ];
+  const r = neatGraph([...one('a', 40), ...one('b', 380)]);
+  const axes = of(r, 'axes');
+  assert.equal(axes.length, 2);
+  for (const a of axes) assert.ok(Math.abs(a.y1 - a.y0) < 330, 'ось не длиннее своего графика');
+  assert.equal(of(r, 'line').length, 2);
+});
+
+test('ось с наконечником одним росчерком — всё равно ось', () => {
+  const r = neatGraph([
+    pen('ay', [[100, 120], [102, 500]]),
+    pen('ax', [[98, 500], [480, 503], [400, 488], [482, 503], [396, 516]], { wob: 0.6 }),
+    pen('d', [[110, 180], [380, 450]]),
+  ]);
+  assert.equal(of(r, 'axes').length, 1);
+  assert.ok(r.remove.includes('ax'));
+});
+
+test('постоянные издержки длиннее оси Q, но осью не становятся', () => {
+  const r = neatGraph([
+    pen('ay', [[100, 120], [102, 500]]),
+    pen('ax', [[98, 500], [440, 501]]),
+    pen('fc', [[101, 380], [560, 381]]),
+    pen('tc', arc((x) => [x, 380 - (x - 100) * 0.35], 101, 520), { wob: 0.4 }),
+  ]);
+  const [ax] = of(r, 'axes');
+  near(Math.max(ax.y0, ax.y1), 500, 6, 'ось внизу');
+  assert.ok(of(r, 'line').some((l) => Math.abs(l.y0 - 380) < 6 && l.y0 === l.y1), 'FC осталась линией');
+});
+
+test('AFC: крутая ветвь, переходящая в пологую, сглаживается без лишних волн', () => {
+  const r = neatGraph([
+    ...axesHand([100, 500], 400, 380, 0),
+    pen('afc', arc((t) => [112 + 370 * t, 490 - 26 / (t + 0.075)], 0, 1, 60), { wob: 1.6 }),
+  ]);
+  assert.ok(r.remove.includes('afc'));
+  const c = r.add.find((a) => a.tool === 'pen');
+  for (let i = 3; i < c.pts.length; i += 3) assert.ok(c.pts[i + 1] >= c.pts[i - 2] - 0.3, 'только вниз');
+});
+
+test('дроби и знаки «=» рядом с графиком пунктиром не становятся', () => {
+  const zero = (id, x, y) => pen(id, arc((t) => [x + 8 * Math.cos(t), y + 9 * Math.sin(t)], 0, 6.2, 20), { wob: 0.2 });
+  const bar = (id, x, y, l) => pen(id, [[x, y], [x + l, y + 1]], { wob: 0.2 });
+  const text = [
+    bar('e1', 330, 318, 14), bar('e2', 330, 326, 14),
+    zero('z1', 368, 306), zero('z2', 386, 306), bar('f1', 358, 322, 40), zero('z3', 368, 338), zero('z4', 386, 338),
+    bar('e3', 412, 318, 14), bar('e4', 412, 326, 14),
+    zero('z5', 452, 306), zero('z6', 470, 306), bar('f2', 442, 322, 40), zero('z7', 452, 338), zero('z8', 470, 338),
+  ];
+  const r = neatGraph([
+    ...axesHand([100, 500], 400, 380, 0),
+    pen('s', [[104, 440], [330, 214]]), pen('d', [[104, 210], [380, 486]]),
+    ...dashes('h', [108, 325], [212, 325]), ...text,
+  ]);
+  for (const t of text) assert.ok(!r.remove.includes(t.id), t.id);
+  assert.equal(of(r, 'line', true).length, 1);
+});
+
+
 test('оси поставлены двумя линиями или стрелками: видны, сами не меняются', () => {
   for (const shape of ['line', 'arrow']) {
     const axis = (id, x0, y0, x1, y1) => ({ id, page: 'p1', kind: 'shape', shape, dash: false, color: '#111', size: 3, x0, y0, x1, y1 });

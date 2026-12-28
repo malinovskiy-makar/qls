@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "node server/server.mjs",
-    "test": "node --test --test-timeout=20000 --test-force-exit tests/*.test.mjs",
+    "test": "node --test --test-timeout=20000 tests/*.test.mjs",
     "e2e": "node tests/e2e.mjs && node tests/field.e2e.mjs && node tests/touch.e2e.mjs"
   },
   "dependencies": {

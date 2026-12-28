@@ -2,19 +2,24 @@
 // вкладками», — повтор, обрыв, перезапуск сервера, чужая отмена.
 // Запуск: npm test (node --test).
 
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import WebSocket from 'ws';
-import * as Y from 'yjs';
+import * as Yjs from 'yjs';
 import { createBoardServer } from '../server/server.mjs';
 import { BoardProvider } from '../client/provider.js';
 import {
   addStroke, eraseStrokes, makeUndoManager, strokesOf, newStrokeId, ensureFirstPage, pageList,
 } from '../client/model.js';
+
+// Незакрытый документ держит таймер присутствия, и процесс не завершается.
+const docs = [];
+const Y = { ...Yjs, Doc: class extends Yjs.Doc { constructor(...a) { super(...a); docs.push(this); } } };
+after(() => docs.forEach((d) => d.destroy()));
 
 const ROOM = 'testroom1';
 
