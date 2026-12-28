@@ -3,8 +3,11 @@
 Сторожит главное: выдача доски — ещё одна публичная выдача, и шлюз качества
 держит в ней так же, как в каталоге (catalog/CLAUDE.md).
 """
+from unittest import mock
+
 from django.test import TestCase
 
+from catalog import rerank
 from problems.models import Problem
 from problems.tests.factories import make_problem, make_topic
 
@@ -25,6 +28,11 @@ class BoardSearchTests(TestCase):
         cls.broken = make_problem('Монополист битый.',
                                   content_status=Problem.ContentStatus.NEEDS_FIX)
 
+    def setUp(self):
+        # Корпус умного поиска живёт в памяти процесса: чужой тест мог собрать свой.
+        rerank.invalidate_corpus()
+        self.addCleanup(rerank.invalidate_corpus)
+
     def ids(self, query):
         response = self.client.get(URL, {'q': query})
         self.assertEqual(response.status_code, 200)
@@ -36,6 +44,14 @@ class BoardSearchTests(TestCase):
         self.assertIn(self.test.pk, found)
         for hidden in (self.flagged, self.pending, self.draft, self.broken):
             self.assertNotIn(hidden.pk, found)
+
+    def test_word_forms_are_found(self):
+        # Прежний поиск искал подстроку: «монополистами» не находило «монополист».
+        self.assertIn(self.ok.pk, self.ids('монополистами и налогами'))
+
+    def test_falls_back_to_words_when_smart_search_breaks(self):
+        with mock.patch('catalog.rerank.get_corpus', side_effect=RuntimeError('нет корпуса')):
+            self.assertIn(self.ok.pk, self.ids('монополист'))
 
     def test_row_shape(self):
         rows = self.client.get(URL, {'q': '#%d' % self.ok.pk}).json()['results']

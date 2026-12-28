@@ -2,7 +2,8 @@
 // фон страницы. Координаты — страницы; преобразование ставит вызывающий.
 
 import { paintGraphOn } from './graph.js';
-import { FIGURE_SRC, FONT_FAMILY, layoutProblem } from './problem.js';
+import { FIGURE_SRC, FONT_FAMILY, layoutAi, layoutProblem } from './problem.js';
+import { loadMath, mathPieces, mathReady, paintMath } from './math.js';
 import { getStroke } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
 import { kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
@@ -334,14 +335,15 @@ export function paintImage(ctx, it, onLoad) {
 // measureText на каждое слово, а лист перерисовывается на каждый штрих.
 const layouts = new Map();
 export function problemLayout(ctx, it) {
-  const key = JSON.stringify([it.w, it.fs, it.title, it.text, it.parts, it.figs, it.ans, it.res, it.diff, it.test]);
+  // Формулы могли не успеть загрузиться: тогда вёрстку повторим с ними.
+  const key = JSON.stringify([it.w, it.fs, it.title, it.text, it.parts, it.figs, it.ans, it.res, it.diff, it.test, it.head, !!it.tex && mathReady()]);
   const hit = layouts.get(it.id);
   if (hit && hit.key === key) return hit.layout;
   ctx.save();
-  const layout = layoutProblem(it, (text, font) => {
+  const layout = (it.kind === 'ai' ? layoutAi : layoutProblem)(it, (text, font) => {
     ctx.font = font;
     return ctx.measureText(text).width;
-  });
+  }, mathPieces);
   ctx.restore();
   layouts.set(it.id, { key, layout });
   if (layouts.size > 500) layouts.delete(layouts.keys().next().value);
@@ -349,20 +351,22 @@ export function problemLayout(ctx, it) {
 }
 
 export function paintProblem(ctx, it, onLoad) {
+  if (it.tex && !mathReady()) loadMath().then((ok) => ok && onLoad());
   const { ops, h } = problemLayout(ctx, it);
+  const ai = it.kind === 'ai';
   const fs = it.fs || 15;
   ctx.save();
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(it.x, it.y, it.w, h, fs * 0.6);
   else ctx.rect(it.x, it.y, it.w, h);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = ai ? '#F2F8FC' : '#ffffff';
   ctx.fill();
   ctx.lineWidth = Math.max(1, fs * 0.08);
-  ctx.strokeStyle = it.res ? (it.res.ok ? '#16a34a' : '#dc2626') : '#cbd5e1';
+  ctx.strokeStyle = it.res ? (it.res.ok ? '#16a34a' : '#dc2626') : ai ? '#A6CFE8' : '#cbd5e1';
   ctx.stroke();
   // Полоска слева — карточка задачи отличается от вставленной картинки.
-  ctx.fillStyle = '#2563eb';
-  ctx.fillRect(it.x, it.y + fs * 0.6, fs * 0.22, h - fs * 1.2);
+  ctx.fillStyle = '#0078BF';
+  if (!ai) ctx.fillRect(it.x, it.y + fs * 0.6, fs * 0.22, h - fs * 1.2);
   ctx.textBaseline = 'top';
   for (const op of ops) {
     if (op.t === 'text') {
@@ -375,6 +379,14 @@ export function paintProblem(ctx, it, onLoad) {
       } else {
         ctx.fillText(op.text, it.x + op.x, it.y + op.y);
       }
+    } else if (op.t === 'run') {
+      ctx.font = op.font;
+      ctx.fillStyle = op.color;
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(op.text, it.x + op.x, it.y + op.y);
+      ctx.textBaseline = 'top';
+    } else if (op.t === 'math') {
+      paintMath(ctx, op.piece, it.x + op.x, it.y + op.y, op.fs, op.color);
     } else if (op.t === 'fig') {
       const rec = imageFor(op.src, onLoad);
       if (rec.ok) ctx.drawImage(rec.img, it.x + op.x, it.y + op.y, op.w, op.h);
@@ -406,6 +418,7 @@ export function paintItem(ctx, it, pathFor, onLoad) {
       paintImage(ctx, it, onLoad);
       break;
     case 'problem':
+    case 'ai':
       paintProblem(ctx, it, onLoad);
       break;
     case 'graph':

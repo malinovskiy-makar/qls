@@ -334,9 +334,10 @@ try {
 
   // «Следовать»: B нажимает на A — экран B идёт за A.
   const aId = await a.evaluate(() => window.__board.doc.clientID);
-  await b.click('.person.other');
+  const peopleItem = async (label) => { await b.click('#people'); await b.click(`.popover button[aria-label="${label}"]`); };
+  await peopleItem('Следовать за экраном');
   check('второй следует за первым', (await b.evaluate(() => window.__board.following())) === aId);
-  await b.click('.person.other');
+  await peopleItem('Перестать следовать');
   check('повторное нажатие выключает следование', (await b.evaluate(() => window.__board.following())) === null);
   await fromMore(a, 'Позвать всех к своему листу: их экран будет следовать за вашим');
   await b.waitForFunction((id) => window.__board.following() === id, aId).then(
@@ -389,8 +390,10 @@ try {
     }
     if (u.pathname === '/catalog/api/board-ask/') {
       const body = JSON.parse(req.postData() || '{}');
-      seen.ask = { mode: body.mode, png: String(body.image).startsWith('data:image/png;base64,'), pid: body.problem_id, csrf: req.headers()['x-csrftoken'] };
-      return json({ reply: 'Во второй строке MR записан неверно: MR = 100 − 2Q.' });
+      seen.ask = { mode: body.mode, png: String(body.image).startsWith('data:image/png;base64,'), pid: body.problem_id, csrf: req.headers()['x-csrftoken'], stream: body.stream, question: body.question, thread: body.thread_id, turn: body.turn_uuid };
+      const ev = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ev('status', { text: 'Читаю…' }) + ev('delta', { text: 'Во второй' })
+        + ev('done', { reply: 'Во второй строке MR записан неверно: $MR = 100 - 2Q$ [1].', sources: [{ n: 1, url: 'https://example.org/mr', title: 'Учебник' }], notes: ['Проверил формулы.'] }) });
     }
     if (u.pathname === '/catalog/api/solution/7/') return json({ html: '<div><b>Ответ:</b> $Q = 25$</div>' });
     return json({ error: 'nf' }, 404);
@@ -408,8 +411,10 @@ try {
     () => check('карточка задачи доехала до соседа', false),
   );
   const card = (await problemsOf(b))[0] || {};
-  check('у карточки есть текст, рисунок и высота', card.text === 'Монополист выбирает выпуск, где MR = MC. Верно ли?' && card.figs?.length === 1 && card.h > 150,
+  check('у карточки есть текст, рисунок и высота', card.text === 'Монополист выбирает выпуск, где $MR = MC$. Верно ли?' && card.tex === 1 && card.figs?.length === 1 && card.h > 150,
     `${card.text} · рисунков ${card.figs?.length} · h ${card.h}`);
+  check('после вставки панель карточки не лезет сама', !(await a.locator('.probpanel:not([hidden])').count()));
+  await a.locator('.cardbtn').first().click();
   await a.waitForSelector('.probpanel:not([hidden]) .probopt');
   await a.locator('.probopt', { hasText: 'б' }).click();
   await a.click('.probpanel .probgo');
@@ -423,20 +428,26 @@ try {
   await a.click('button[aria-label="Найти задачу в каталоге и положить условие на лист"]');
   await a.fill('.probsearch input', 'налог');
   await a.waitForSelector('.probrow');
-  await a.locator('.probrow').nth(1).click();
-  await a.waitForFunction(() => document.querySelector('.probpanel:not([hidden]) input[aria-label="Ответ на задачу"]'));
-  await a.fill('.probpanel input[aria-label="Ответ на задачу"]', '25');
-  await a.click('.probpanel .probgo');
-  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'problem' && it.ans === '25')).then(
-    () => check('ответ на карточке виден соседу', true),
-    () => check('ответ на карточке виден соседу', false),
-  );
-  await a.click('.probpanel button:has-text("Ответ и решение")');
-  await a.waitForFunction(() => /Q = 25/.test(document.querySelector('.probnote')?.textContent || ''));
-  const note = await a.textContent('.probnote');
-  check('ответ из каталога показан только себе, формула читаемая', /Ответ: Q = 25/.test(note) && !(await b.locator('.probnote.private').count()), note);
+  // Глазик: условие с набранными формулами, задача ещё не на доске.
+  const cardsBefore = (await problemsOf(a)).length;
+  await a.locator('.probrow-look').nth(1).click();
+  await a.waitForSelector('.probview:not([hidden]) .katex');
+  check('глазик показывает условие, задача на доску не встала', /Найдите/.test(await a.textContent('.probview-body')) && (await problemsOf(a)).length === cardsBefore);
+  check('в предпросмотре есть ссылка на сайт', /\/catalog\/problem\/7\/$/.test(await a.getAttribute('.probview .linkbtn', 'href')));
+  await a.click('.probview button:has-text("Вставить на доску")');
+  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'problem' && it.pid === 7));
   const open = (await problemsOf(b)).find((it) => it.pid === 7) || {};
-  check('формулы карточки переведены в текст', open.text === 'Спрос Q_d = 100 − P, TC = Q². Найдите P/Q.', open.text);
+  check('формулы карточки хранятся формулами', open.text === 'Спрос $Q_d = 100 - P$, $TC = Q^2$. Найдите $\\frac{P}{Q}$.', open.text);
+  await a.locator(`.cardbtn[data-id="${open.id}"]`).click();
+  await a.waitForSelector('.probpanel:not([hidden])');
+  check('у карточки нет поля ответа и кнопки «На карточку», есть ссылка на сайт', !(await a.locator('.probpanel input, .probpanel button:has-text("На карточку")').count()) && (await a.locator('.probpanel a[href$="/catalog/problem/7/"]').count()) === 1);
+  await a.click('.probpanel button:has-text("Проверить решение")');
+  check('проверять нечего — подсказка, помощник не вызван', !seen.ask && /Решения пока нет/.test(await a.textContent('.toast')));
+  await a.click('.probpanel button:has-text("Ответ и решение")');
+  await a.waitForSelector('.sidewin:not([hidden]) .katex');
+  const note = await a.textContent('.side-body');
+  check('ответ из каталога открыт окном, формула набрана, соседу не видно', /Ответ:/.test(note) && !(await b.locator('.sidewin:not([hidden])').count()), note);
+  await a.click('.side-head button');
   await a.screenshot({ path: path.join(shotsDir, 'board-problem-open.png') });
 
 
@@ -444,25 +455,36 @@ try {
   check('нет кнопок «График» и «Таблица»', (await a.locator('button[aria-label="Живой график на лист"], button[aria-label="Таблица на лист"]').count()) === 0);
 
 
-  // Синий ящик: обвести кусок с карточкой задачи → «Найди ошибку» → на лист.
+  // Обвести кусок с карточкой задачи → «Проверь решение» → спросить ещё → на лист.
   await a.evaluate(() => window.__board.setTool('ask'));
   const askArea = await a.locator("#live").boundingBox();
   await a.mouse.move(askArea.x + 20, askArea.y + 20);
   await a.mouse.down();
   for (const [dx, dy] of [[700, 20], [700, 500], [20, 500], [20, 22]]) await a.mouse.move(askArea.x + dx, askArea.y + dy, { steps: 6 });
   await a.mouse.up();
-  await a.waitForSelector('.askpanel:not([hidden]) button:has-text("Найди ошибку")');
-  const textsBefore = await b.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'text').length);
-  await a.click('.askpanel button:has-text("Найди ошибку")');
-  await a.waitForSelector('.askpanel .probnote.private');
-  check('синий ящик: ответ помощника виден спросившему', /MR записан неверно/.test(await a.textContent('.askpanel .probnote.private')));
-  check('синий ящик: ушли картинка PNG, режим, номер задачи и CSRF', seen.ask?.png && seen.ask.mode === 'mistake' && seen.ask.pid > 0 && seen.ask.csrf === 'tok123', JSON.stringify(seen.ask));
-  check('синий ящик: у соседа ответа нет, пока не положили', (await b.locator('.askpanel:not([hidden])').count()) === 0);
-  await a.click('.askpanel button:has-text("Положить на лист")');
-  await b.waitForFunction((n) => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'text').length > n, textsBefore).then(
-    () => check('синий ящик: ответ на листе у соседа', true),
-    () => check('синий ящик: ответ на листе у соседа', false),
+  await a.waitForSelector('.askpanel:not([hidden]) button:has-text("Проверь решение")');
+  await a.click('.askpanel button:has-text("Проверь решение")');
+  await a.waitForSelector('.sidewin .askput');
+  const reply = a.locator('.sidewin .askturn').first();
+  check('помощник: ответ пришёл по частям, формулы набраны', /MR записан неверно/.test(await reply.textContent()) && (await reply.locator('.katex').count()) === 1);
+  check('помощник: источник сноской, примечание видно', (await reply.locator('a.ref').getAttribute('href')) === 'https://example.org/mr' && /Проверил формулы/.test(await reply.textContent()));
+  check('помощник: ушли картинка PNG, режим, номер задачи и CSRF', seen.ask?.png && seen.ask.mode === 'mistake' && seen.ask.pid > 0 && seen.ask.csrf === 'tok123' && seen.ask.stream === true, JSON.stringify(seen.ask));
+  check('помощник: у соседа ответа нет, пока не положили', (await b.locator('.sidewin:not([hidden])').count()) === 0);
+  check('помощник: после вопроса в руке снова перо', (await a.evaluate(() => window.__board.settings.kind)) !== 'ask');
+  const win = await a.locator('.sidewin').boundingBox();
+  check('помощник: окно крупное', win.width >= 380 && win.height >= 400, JSON.stringify(win));
+  const firstAsk = seen.ask;
+  await a.fill('.side-ask textarea', 'Почему?');
+  await a.keyboard.press('Enter');
+  await a.waitForFunction(() => document.querySelectorAll('.sidewin .askput').length === 2);
+  check('помощник: «спросить ещё» — тот же разговор, картинка второй раз не ушла', seen.ask.mode === 'ask' && seen.ask.question === 'Почему?' && !seen.ask.png && seen.ask.thread === firstAsk.thread && seen.ask.turn !== firstAsk.turn, JSON.stringify(seen.ask));
+  await a.locator('.sidewin .askput').first().click();
+  await b.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((it) => it.kind === 'ai')).then(
+    () => check('помощник: ответ карточкой на листе у соседа', true),
+    () => check('помощник: ответ карточкой на листе у соседа', false),
   );
+  const aiCard = await b.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).find((it) => it.kind === 'ai'));
+  check('помощник: на листе формула цела, сносок нет', /\$MR = 100 - 2Q\$/.test(aiCard.text) && !/\[1\]/.test(aiCard.text) && aiCard.h > 60, aiCard.text);
   await a.screenshot({ path: path.join(shotsDir, 'board-ask.png') });
 
 
@@ -766,9 +788,18 @@ try {
   s.on('pageerror', (err) => errors.push(err.message));
   await s.goto(`http://127.0.0.1:${port}/board/`);
   await s.waitForFunction(() => window.__board.provider?.synced && window.__board.pageCount() === 1);
+  // Шапка и нижняя строка телефона помещаются целиком: листать вбок нечего.
+  const wide = [];
+  for (const w of [1180, 1024, 820, 744, 507, 390, 360]) {
+    await s.setViewportSize({ width: w, height: 800 });
+    await s.waitForTimeout(60);
+    if (await s.evaluate(() => [...document.querySelectorAll('#bar, #tools')].some((x) => x.scrollWidth > x.clientWidth) || [...document.querySelectorAll('#bar button, #tools button')].some((x) => x.getBoundingClientRect().right > innerWidth + 0.5))) wide.push(w);
+  }
+  await s.setViewportSize({ width: 1100, height: 800 });
+  check('шапка помещается без прокрутки от iPad до телефона', wide.length === 0, wide.join(', '));
   const room1 = new URL(s.url()).searchParams.get('b') || '';
   check('полка: доска без адреса получила свою комнату', /^[A-Za-z0-9_-]{6,64}$/.test(room1), room1.length);
-  check('полка: название доски — первая кнопка панели', (await s.locator('#bar .group:first-child .shelfbtn').count()) === 1);
+  check('шапка: первая слева «Отменить», за ней «Вернуть» и название доски', JSON.stringify(await s.evaluate(() => [...document.querySelectorAll('#bar button')].slice(0, 3).map((b) => b.className || b.title))) === '["Отменить своё (Ctrl+Z)","Вернуть (Ctrl+Shift+Z)","shelfbtn"]');
 
   const sCards = () => s.evaluate(() => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === 'problem').sort((p, q) => p.t - q.t));
   const sInsert = async () => {

@@ -23,6 +23,17 @@ await esbuild.build({
   outfile: 'public/pdf.js',
   legalComments: 'none',
 });
+// Формулы (KaTeX, MIT): math.js и math.css со шрифтами внутри. Грузятся, когда нужны.
+await esbuild.build({
+  entryPoints: { math: 'client/math-entry.js' },
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  target: ['safari15', 'chrome100', 'firefox100'],
+  outdir: 'public',
+  loader: { '.woff2': 'dataurl', '.woff': 'empty', '.ttf': 'empty' },
+  legalComments: 'none',
+});
 fs.copyFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', 'public/pdf.worker.min.mjs');
 fs.copyFileSync('client/index.html', 'public/index.html');
 fs.copyFileSync('client/app.css', 'public/app.css');
@@ -44,6 +55,8 @@ const html = fs.readFileSync('client/index.html', 'utf8')
     // pdf.js внутри страницы: без сервера его неоткуда догрузить.
     `<script type="text/plain" id="emb-pdf">${embed('public/pdf.js')}</script>` +
     `<script type="text/plain" id="emb-pdf-worker">${embed('public/pdf.worker.min.mjs')}</script>` +
+    `<script type="text/plain" id="emb-math">${embed('public/math.js')}</script>` +
+    `<script type="text/plain" id="emb-math-css">${embed('public/math.css')}</script>` +
     `<script>${js}</script>`);
 fs.writeFileSync('public/standalone.html', html);
 console.log('board: собрано', fs.statSync('public/app.js').size, 'байт');
