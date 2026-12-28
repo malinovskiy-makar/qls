@@ -738,9 +738,8 @@ function drawSelection() {
   lctx.strokeRect(box.x, box.y, box.w, box.h);
   lctx.setLineDash([]);
   lctx.fillStyle = '#fff';
-  const hs = HANDLE_PX / cam.z;
   lctx.beginPath();
-  lctx.arc(box.x + box.w, box.y + box.h, hs / 2, 0, Math.PI * 2);
+  lctx.arc(box.x + box.w, box.y + box.h, KNOB_PX / 2 / cam.z, 0, Math.PI * 2);
   lctx.fill();
   lctx.stroke();
   lctx.restore();
@@ -890,12 +889,13 @@ function resize() {
 
 // ---------- Ввод ----------
 
-const touches = new Map(); // pointerId -> {x, y} для жестов пальцами
+const touches = new Map(); // pointerId -> {x, y, big} для жестов пальцами
 let gesture = null;
 let liveSendTimer = 0;
 let liveSentUpTo = 0;
 let lastCursorSent = 0;
-const HANDLE_PX = 22;
+const HANDLE_PX = 22; // сколько вокруг угла ловит палец
+const KNOB_PX = 12; // а рисуем вдвое меньше
 
 function isEraserInput(e) {
   // Обратный конец стилуса Wacom/Surface — buttons & 32; боковая кнопка
@@ -909,14 +909,17 @@ function isEraserInput(e) {
 // передаёт), поэтому быстрые действия — касаниями пальцев, как в Procreate и
 // GoodNotes: тап двумя пальцами — отменить, тремя — вернуть, двойной тап
 // пальцем, пока рисуют стилусом, — ластик и обратно к прежнему инструменту.
-const TAP_MS = 300;
-const TAP_SLOP = 12;
-let taps = null; // { t0, max, moved, start: Map }
+const TAP_MS = 350;
+const TAP_SLOP = 16;
+const DOUBLE_MS = 450; // от конца первого тапа до конца второго
+let taps = null; // { t0, max, moved, big, start: Map }
+let tapPick = 0; // отложенное выделение карточки: вдруг это первый тап двойного
 let lastTap = null; // { t, x, y } — для двойного тапа
 let beforeEraser = null;
 
 function tapDown(e) {
-  if (!taps) taps = { t0: performance.now(), max: 0, moved: false, start: new Map() };
+  if (!taps) taps = { t0: performance.now(), max: 0, moved: false, big: false, start: new Map() };
+  taps.big ||= isBig(e) || justLifted();
   taps.start.set(e.pointerId, { x: e.clientX, y: e.clientY });
   taps.max = Math.max(taps.max, taps.start.size);
 }
@@ -931,6 +934,9 @@ function tapUp(e) {
   const t = taps;
   taps = null;
   if (t.moved || performance.now() - t.t0 > TAP_MS) return;
+  // Рука, которую переставили сразу после письма, ложится и двумя пятнами.
+  if (t.big && t.t0 - penAt < PALM_MS) return;
+  if (t.max > 1 && (t.big || (stylusSeen && t.t0 - penAt < PALM_MS))) return;
   if (t.max === 2) {
     undo.undo();
     toast('Отменено', 1200);
@@ -939,13 +945,27 @@ function tapUp(e) {
     toast('Возвращено', 1200);
   } else if (t.max === 1 && (stylusOnly || stylusSeen) && settings.kind !== 'hand') {
     const now = performance.now();
-    if (lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
+    if (lastTap && now - lastTap.t < DOUBLE_MS && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 60) {
       lastTap = null;
       toggleEraser();
-    } else {
-      lastTap = { t: now, x: e.clientX, y: e.clientY };
+      return;
     }
+    lastTap = { t: now, x: e.clientX, y: e.clientY };
+    const w = toWorld(...local(e));
+    const at = locate(w.x, w.y);
+    if (settings.kind === 'lasso') pickAt(at);
+    else if (at && topItemAt(at)?.kind === 'problem') tapPick = setTimeout(() => pickAt(at), DOUBLE_MS);
+    else if (selection) clearSelection();
   }
+}
+
+// Палец выделяет то, на что нажал, как перо «Выделением».
+function pickAt(at) {
+  const hit = at && !frozenForMe(at.page) ? topItemAt(at) : null;
+  if (hit) selection = { page: at.page, ids: new Set([hit.id]) };
+  else clearSelection();
+  renderOptions();
+  redraw();
 }
 
 function toggleEraser() {
@@ -959,6 +979,9 @@ function toggleEraser() {
   }
 }
 
+// Палец поставили, но линию ещё не повели.
+const tiny = (c) => c.kind === 'ink' && c.stroke.pts.every((v, i, p) => i % 3 === 2 || Math.abs(v - p[i % 3]) * cam.z < 12);
+
 function drawsWith(e) {
   if (settings.kind === 'hand') return false;
   if (e.pointerType === 'pen' || e.pointerType === 'mouse') return e.pointerType !== 'mouse' || e.button === 0;
@@ -970,24 +993,55 @@ function drawsWith(e) {
 //
 // Пишут стилусом — рука лежит на стекле. Её касания не должны ни двигать лист,
 // ни нажимать кнопки, ни выделять текст страницы (меню «Найти, Перевести»).
+//
+// Раньше рукой считалось любое касание в 400 мс после события пера и любое
+// пятно от 80 px. Но карандаш, который держат над экраном, шлёт события
+// постоянно, а большой палец в щипке даёт как раз такое пятно: один палец из
+// двух пропадал, и лист ездил, а не масштабировался (28.12, отзыв Макара).
+// Теперь касание отбрасывается, только пока перо НА экране и миг после, а
+// крупное пятно учитывается, но само по себе лист не двигает.
 
-const PALM_MS = 400; // столько после пера касания считаются рукой, а не пальцем
-const PALM_PX = 80; // пятно такого размера — не палец
-let penAt = -1e9;
+const PALM_MS = 400; // столько после пера не срабатывают тапы двумя и тремя пальцами
+const LIFT_MS = 150; // перо только что оторвали: рука ещё переставляется
+const BIG_PX = 110; // пятно такого размера — скорее ладонь
+let penAt = -1e9; // когда перо последний раз касалось экрана
+let penOn = false;
 
-const penBusy = () => performance.now() - penAt < PALM_MS;
-const isPalm = (e) => e.pointerType === 'touch' && stylusSeen && (penBusy() || Math.max(e.width || 0, e.height || 0) > PALM_PX);
+const isBig = (e) => Math.max(e.width || 0, e.height || 0) > BIG_PX;
+const justLifted = () => stylusSeen && performance.now() - penAt < LIFT_MS;
+const isPalm = (e) => e.pointerType === 'touch' && stylusSeen && (penOn || justLifted());
+const touchOf = (e) => ({ x: e.clientX, y: e.clientY, big: isBig(e), late: justLifted() });
 
 // Перо коснулось листа: руку, которая легла чуть раньше, забываем, а сдвиг,
 // который она успела сделать, возвращаем.
 function penDown() {
   penAt = performance.now();
+  penOn = true;
   if (gesture && penAt - gesture.t0 < 700) {
     Object.assign(cam, gesture.cam);
     cameraMoved();
   }
   touches.clear();
   gesture = taps = null;
+  if (current?.byTouch) {
+    current = null; // рука легла на выделенное раньше пера
+    redraw();
+  }
+}
+
+// Перо оторвали там, где лист об этом не узнал (над кнопкой, жестом системы).
+for (const type of ['pointerup', 'pointercancel']) {
+  document.addEventListener(type, (e) => {
+    if (e.pointerType === 'pen') penOn = false;
+  }, true);
+}
+// Пальцев на экране нет, а мы помним чей-то: событие о нём потерялось.
+for (const type of ['touchend', 'touchcancel']) {
+  document.addEventListener(type, (e) => {
+    if (e.touches.length || !touches.size) return;
+    touches.clear();
+    gesture = taps = null;
+  });
 }
 
 // Рука задела панель, пока пишут.
@@ -1025,13 +1079,14 @@ liveCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 liveCanvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   closePopover();
+  clearTimeout(tapPick);
   if (e.pointerType === 'pen') {
     penDown();
     if (!stylusSeen) {
       stylusSeen = true;
       renderToolbar();
     }
-  } else if (isPalm(e)) return;
+  } else if (e.pointerType === 'touch' && stylusSeen && penOn) return;
   try {
     liveCanvas.setPointerCapture(e.pointerId);
   } catch {
@@ -1040,15 +1095,16 @@ liveCanvas.addEventListener('pointerdown', (e) => {
 
   // Рисуют пальцем, и почти сразу коснулся второй палец — это не линия, а
   // жест (щипок, тап двумя пальцами): начатую линию бросаем.
-  if (current && e.pointerType === 'touch' && current.touch && performance.now() - current.t0 < 250 && (current.kind === 'ink' || current.kind === 'shape')) {
+  if (current && e.pointerType === 'touch' && current.touch && (current.kind === 'move' || performance.now() - current.t0 < 250 || tiny(current))) {
     const first = current;
     current = null;
     predicted = [];
     clearTimeout(first.hold?.timer);
-    if (!privateMode) provider?.sendLive({ k: 'e', id: first.stroke.id });
+    if (first.kind === 'move') redraw();
+    else if (!privateMode) provider?.sendLive({ k: 'e', id: first.stroke.id });
     touches.set(first.pointerId, first.touch);
     tapDown({ pointerId: first.pointerId, clientX: first.touch.x, clientY: first.touch.y });
-    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    touches.set(e.pointerId, touchOf(e));
     tapDown(e);
     startGesture();
     liveDirty = true;
@@ -1058,7 +1114,7 @@ liveCanvas.addEventListener('pointerdown', (e) => {
   if (current && e.pointerType === 'touch') return;
   // Уже идёт жест пальцами — новый палец присоединяется к нему, а не рисует.
   if (e.pointerType === 'touch' && touches.size) {
-    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    touches.set(e.pointerId, touchOf(e));
     tapDown(e);
     startGesture();
     return;
@@ -1067,9 +1123,20 @@ liveCanvas.addEventListener('pointerdown', (e) => {
   if (!drawsWith(e)) {
     // Правая кнопка с любым инструментом двигает лист: на тачпаде Mac это нажать
     // двумя пальцами и вести. Средняя кнопка мыши — так же.
+    if (e.pointerType === 'touch' && selection && !isBig(e)) {
+      // Выделенное тащат и пальцем; мимо него палец, как всегда, двигает лист.
+      const w = toWorld(...local(e));
+      const at = locate(w.x, w.y);
+      if ((settings.kind === 'lasso' ? overSelection(at) : onKnob(at)) && !frozenForMe(at.page)) {
+        undo.stopCapturing();
+        startLassoOrMove(e, at);
+        Object.assign(current, { byTouch: true, touch: { x: e.clientX, y: e.clientY }, t0: performance.now() });
+        return;
+      }
+    }
     if (e.pointerType === 'touch' || settings.kind === 'hand' || e.button === 1 || e.button === 2) {
       if (e.pointerType !== 'touch') liveCanvas.classList.add('panning');
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      touches.set(e.pointerId, e.pointerType === 'touch' ? touchOf(e) : { x: e.clientX, y: e.clientY });
       if (e.pointerType === 'touch') tapDown(e);
       startGesture();
     }
@@ -1094,7 +1161,9 @@ liveCanvas.addEventListener('pointerdown', (e) => {
     return;
   }
   const k = settings.kind;
-  if (k === 'lasso') {
+  // Задачу только что положили: она выделена, а в руке перо. Потянули за точку —
+  // меняем размер, а не проводим чёрную линию.
+  if (k === 'lasso' || onKnob(at)) {
     startLassoOrMove(e, at);
     return;
   }
@@ -1166,10 +1235,12 @@ liveCanvas.addEventListener('pointerdown', (e) => {
 });
 
 liveCanvas.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'pen') penAt = performance.now();
+  // Карандаш над экраном тоже шлёт движение, но кнопок у него тогда нет.
+  if (e.pointerType === 'pen' && e.buttons) penAt = performance.now();
   if (e.pointerType === 'touch') tapMove(e);
   if (touches.has(e.pointerId)) {
-    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const was = touches.get(e.pointerId);
+    touches.set(e.pointerId, { ...was, x: e.clientX, y: e.clientY, big: was.big || (e.pointerType === 'touch' && isBig(e)) });
     moveGesture();
     return;
   }
@@ -1586,6 +1657,21 @@ function startLassoOrMove(e, at) {
   if (!at) return;
   // По пустому месту — рамка выделения.
   current = { kind: 'lasso', marquee: true, pointerId: e.pointerId, page: at.page, poly: [at.x, at.y], x0: at.x, y0: at.y, x1: at.x, y1: at.y };
+}
+
+// Рамка выделенного, если точка на том же листе.
+function selectedBoxAt(at) {
+  if (!selection || !at || at.page !== selection.page) return null;
+  const items = selectedItems();
+  return items.length ? selectionBox(items) : null;
+}
+function onKnob(at) {
+  const box = selectedBoxAt(at);
+  return !!box && Math.hypot(at.x - (box.x + box.w), at.y - (box.y + box.h)) <= HANDLE_PX / cam.z;
+}
+function overSelection(at) {
+  const box = selectedBoxAt(at);
+  return !!box && (onKnob(at) || (at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h));
 }
 
 // Верхний объект под точкой: то, что нарисовано последним.
@@ -3940,6 +4026,17 @@ function startGesture() {
   gesture = { cam: { ...cam }, pts: pts.map((p) => ({ ...p })), t0: performance.now() };
 }
 
+// Это пальцы, а не рука, которая лежит или переставляется? Рука ползёт, но не
+// раздвигается: два пятна, которые явно разошлись, — всегда щипок.
+function fingersMoved(pts, from) {
+  if (pts.length > 1) {
+    const spread = Math.abs(dist(pts[0], pts[1]) - dist(from[0], from[1]));
+    if (pts.every((p) => p.big || p.late)) return spread >= 30;
+    return pts.some((p, i) => dist(p, from[i]) >= 6);
+  }
+  return !pts[0].big && dist(pts[0], from[0]) >= (pts[0].late ? 40 : 12);
+}
+
 function moveGesture() {
   if (!gesture) return;
   backCam = null;
@@ -3947,10 +4044,12 @@ function moveGesture() {
   const rect = liveCanvas.getBoundingClientRect();
   // Со стилусом лист сдвигается только от явного движения пальцем: рука, которая
   // просто лежит, всё время чуть ползёт.
-  if (pts.length === 1 && stylusSeen && !gesture.go) {
-    if (dist(pts[0], gesture.pts[0]) < 12) return;
+  if (stylusSeen && !gesture.go) {
+    if (!fingersMoved(pts, gesture.pts)) return;
     gesture.go = true;
-    gesture.pts = pts.map((p) => ({ ...p }));
+    // Щипок считаем от начала касания: 6 пикселей глазу не видны, а потерянный
+    // ход пальцев заметен.
+    if (pts.length === 1) gesture.pts = pts.map((p) => ({ ...p }));
   }
   if (pts.length >= 2 && gesture.pts.length >= 2) {
     const d0 = dist(gesture.pts[0], gesture.pts[1]);
@@ -5266,6 +5365,7 @@ window.__board = {
   remoteLiveCount: () => remoteLive.size,
   undo: () => undo.undo(),
   selectionSize: () => selection?.ids.size || 0,
+  selectionBox: () => (selection ? selectionBox(selectedItems()) : null),
   following: () => following,
   setTool,
   settings,
