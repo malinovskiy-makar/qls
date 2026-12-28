@@ -126,6 +126,9 @@ SLIP_SECONDS = 25
 SLIP_NOTE = 'Пересчитай это место: сервер проверил, %s.'
 SCORE_NOTE = 'Сверено с критериями: %s из %s%s. Это ориентир, а не решение жюри.'
 SUM_NOTE = 'Сервер пересчитал твою строку: %s это %s, а не %s.'
+SUM_HINT = 'Сервер пересчитал твою строку: %s не равно %s. Проверь это место ещё раз.'
+#: Ответ уже говорит, что счёт неверен: повторять это пометкой не нужно.
+_WRONG = re.compile(r'ошиб|неверн|неправильн|пересчит|не\s+(?:равн|сход|верн|правильн)|должно|вместо|\bа\s+не\b', re.I)
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
 
 
@@ -669,8 +672,18 @@ class Turn:
             self.env['notes'].append(SCORE_NOTE % (*box.total, ' (%s)' % box.split if box.split else ''))
         secret = {guard._norm(x) for x in box.secret}
         for left, said, real in calc.slips(self.text) + calc.plain_slips(self.text):
-            if guard.numbers(str(real)) & (reply | secret) or not self.reply.strip():
-                continue                         # верное число уже названо или пока закрыто
+            if not self.reply.strip():
+                break
+            right, wrong = guard.numbers(str(real)), guard.numbers(str(said))
+            if box.hint or box.keep_answer or right & secret:
+                # Просили намёк: где неверно, скажем, а верного числа не назовём.
+                if not (right & reply or _WRONG.search(self.reply)):
+                    self.env['notes'].append(SUM_HINT % (left, said))
+                break
+            # Верное число могло прозвучать о другом: «Ставка 30 процентов. Цена 31.»
+            if right & reply and (re.search(r'=\s*\$?\s*%s(?![\d,.]*\d)' % re.escape(str(real)), self.reply)
+                                  or not wrong & reply and _WRONG.search(self.reply)):
+                continue
             self.env['notes'].append(SUM_NOTE % (left, real, said))
             break
 

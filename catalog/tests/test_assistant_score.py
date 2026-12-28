@@ -142,6 +142,20 @@ class ScoreTurnTests(_Agent):
             notes = self.done(self.ask('Три товара за 90. У меня 90/3=31. Правильно ли я посчитал?', [reply]))['notes']
             self.assertEqual('Сервер пересчитал твою строку: 90/3 это 30, а не 31.' in notes, seen, reply)
 
+    def test_hint_does_not_name_the_right_number(self):
+        ask = 'Три товара за 90. У меня 90/3=31. Только намёк, не говори верное число!'
+        for reply, seen in (('Попробуй обратное умножение.', True), ('В делении ошибка: проверь умножением.', False)):
+            notes = self.done(self.ask(ask, [reply]))['notes']
+            self.assertNotIn('30', ' '.join(notes), reply)
+            self.assertEqual('Сервер пересчитал твою строку: 90/3 не равно 31. Проверь это место ещё раз.' in notes, seen, reply)
+
+    def test_right_number_said_about_something_else_does_not_count(self):
+        note = 'Сервер пересчитал твою строку: 90/3 это 30, а не 31.'
+        for reply, seen in (('Ставка 30 процентов. Цена 31.', True), ('Ставка 30 процентов, всё посчитано.', True),
+                            ('Цена 90/3 = 30.', False), ('Здесь ошибка, выйдет 30.', False)):
+            notes = self.done(self.ask('Три товара за 90. У меня 90/3=31. Правильно ли я посчитал?', [reply]))['notes']
+            self.assertEqual(note in notes, seen, reply)
+
     def test_without_request_score_is_still_cut(self):
         events = self.ask('Проверь моё решение: MR = 100 - 2Q, Q = 20', ['Ход верный до выпуска. Я бы поставил 7 баллов.'],
                           ['Ход верный до выпуска.'], problem_id=self.task.pk)
