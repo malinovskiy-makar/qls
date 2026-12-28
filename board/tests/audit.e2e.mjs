@@ -62,7 +62,7 @@ const open = async (room, opts = {}) => {
     }
     if (u.pathname === '/catalog/api/board-ask/') {
       seen.ask = JSON.parse(route.request().postData());
-      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: `event: done\ndata: ${JSON.stringify({ reply: 'Верно.', sources: [], notes: [] })}\n\n` });
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: seen.askBody || `event: done\ndata: ${JSON.stringify({ reply: 'Верно.', sources: [], notes: [] })}\n\n` });
     }
     return json({ error: 'nf' }, 404);
   });
@@ -410,6 +410,20 @@ try {
     await q.waitForTimeout(2600);
     const at = await q.evaluate(() => Number(document.querySelector('.player input[type=range]').value));
     check('звук кончился раньше — просмотр идёт дальше', at > 1800, `через 2,6 с просмотр на ${Math.round(at)} мс`);
+    // А тут дорожка оборвана: звук замер и о конце не сообщил (так делает Safari).
+    await q.evaluate(() => {
+      const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+      const t0 = performance.now();
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { set: real.set, get: () => Math.min(0.5, (performance.now() - t0) / 1000) });
+      HTMLMediaElement.prototype.play = async () => {};
+    });
+    await q.click('.player .classgrid-head .probgo');
+    await recMenu(q);
+    await q.locator('.reclist button').first().click();
+    await q.click('.player-play');
+    await q.waitForTimeout(3000);
+    const at2 = await q.evaluate(() => Number(document.querySelector('.player input[type=range]').value));
+    check('звук замер без сигнала о конце — просмотр идёт дальше', at2 > 1200, `через 3 с просмотр на ${Math.round(at2)} мс`);
     await q.context().close();
     await p.context().close();
   });
@@ -595,6 +609,227 @@ try {
       return { drawn: x1 - x0, box: window.__board.textBox({ text: 'Ш'.repeat(16), fs: 40, x: 0, y: 0 }).w };
     });
     check('широкая надпись в PDF целиком', r.drawn > 16 * 40 * 0.62 && r.box >= r.drawn, JSON.stringify(r));
+    await p.context().close();
+  });
+
+  // ---------- Второй проход аудита ----------
+  const inks = (p) => p.evaluate(() => [...window.__board.doc.getMap('strokes').values()]);
+  const all = async (p) => { await use(p, 'lasso'); await p.keyboard.press('Control+a'); await p.waitForSelector('.selmenu:not([hidden])'); };
+  // Точка доски → точка экрана.
+  const spot = (p, x, y) => p.evaluate(([px, py]) => {
+    const c = window.__board.cam();
+    const r = document.querySelector('#live').getBoundingClientRect();
+    return { x: (px - c.x) * c.z + r.left, y: (py - c.y) * c.z + r.top };
+  }, [x, y]);
+
+  await part('выделение: меню на телефоне', async () => {
+    const p = await open(newRoom(), { viewport: { width: 390, height: 844 } });
+    await use(p, 'pen');
+    await line(p, 45, 500, 45, 250);
+    await line(p, 45, 500, 330, 500);
+    await line(p, 83, 260, 312, 465);
+    await all(p);
+    const r = await p.evaluate(() => [...document.querySelectorAll('.selmenu button:not([hidden])')].map((b) => b.getBoundingClientRect()).every((b) => b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight));
+    check('все кнопки меню выделенного на экране', r);
+    await p.click('.selmenu button[aria-label="Удалить выделенное"]');
+    await same('корзина на телефоне нажимается', p, 0, 0);
+    await p.context().close();
+  });
+
+  await part('выделение: Shift внутри рамки', async () => {
+    const p = await open(newRoom());
+    await use(p, 'pen');
+    await line(p, 300, 300, 700, 300);
+    await line(p, 300, 500, 700, 500);
+    await use(p, 'lasso');
+    await p.mouse.click(300, 300);
+    await p.keyboard.down('Shift');
+    await p.mouse.click(300, 500);
+    await p.mouse.click(300, 300);
+    await p.keyboard.up('Shift');
+    await p.keyboard.press('Delete');
+    await same('Shift снимает выделение с одной линии, Delete стирает только вторую', p, 1, 0);
+    const left = (await inks(p))[0];
+    check('осталась первая линия', left && (await spot(p, left.pts[0], left.pts[1])).y < 350);
+    await p.context().close();
+  });
+
+  await part('выделение: размер плоской линии', async () => {
+    const p = await open(newRoom());
+    await use(p, 'pen');
+    await p.mouse.move(300, 400);
+    await p.mouse.down();
+    await p.mouse.move(700, 400, { steps: 8 });
+    await p.mouse.up();
+    await all(p);
+    const len = async () => { const { pts } = (await inks(p))[0]; return Math.abs(pts.at(-3) - pts[0]); };
+    const was = await len();
+    const b = await p.evaluate(() => window.__board.selectionBox());
+    const k = await spot(p, b.x + b.w, b.y + b.h);
+    await p.mouse.move(k.x, k.y);
+    await p.mouse.down();
+    await p.mouse.move(k.x + 16, k.y + 14, { steps: 4 });
+    await p.mouse.up();
+    const now = await len();
+    check('уголок на 16 точек меняет длину на чуть-чуть', now > was && now < was * 1.12, `${Math.round(was)} → ${Math.round(now)}`);
+    await p.context().close();
+  });
+
+  await part('выделение: меню у верхнего края', async () => {
+    const p = await open(newRoom());
+    await use(p, 'pen');
+    await line(p, 420, 170, 611, 180);
+    await all(p);
+    await p.mouse.move(500, 500);
+    await p.mouse.wheel(0, 100);
+    await p.waitForTimeout(300);
+    const r = await p.evaluate(() => {
+      const b = window.__board.selectionBox();
+      const c = window.__board.cam();
+      const top = document.querySelector('#live').getBoundingClientRect().top;
+      const m = document.querySelector('.selmenu').getBoundingClientRect();
+      const [y0, y1] = [(b.y - c.y) * c.z + top, (b.y + b.h - c.y) * c.z + top];
+      return { apart: m.top >= y1 || m.bottom <= y0, m: [m.top, m.bottom], line: [y0, y1] };
+    });
+    check('меню не закрывает выделенное у верхнего края', r.apart, JSON.stringify(r));
+    await p.context().close();
+  });
+
+  await part('точка на осях', async () => {
+    const room = newRoom();
+    const p = await open(room);
+    const put = (list) => p.evaluate((items) => {
+      const { doc } = window.__board;
+      for (const it of items) doc.getMap('strokes').set(it.id, { page: doc.getArray('pages').get(0), t: 1, color: '#111', size: 2.5, ...it });
+    }, list);
+    const c = await p.evaluate(() => { const v = window.__board.cam(); return { x: v.x, y: v.y, z: v.z }; });
+    const at = (x, y) => ({ x: c.x + x / c.z, y: c.y + y / c.z });
+    const [o, e] = [at(200, 600), at(800, 200)];
+    await put([{ id: 'ax', kind: 'shape', shape: 'axes', x0: o.x, y0: o.y, x1: e.x, y1: e.y }]);
+    const q = at(400, 400);
+    await put([{ id: 'pt', kind: 'pt', x: q.x, y: q.y, ox: o.x, oy: o.y, fs: 18, label: '' }]);
+    const from = await spot(p, q.x, q.y);
+    await use(p, 'lasso');
+    await p.mouse.move(from.x, from.y);
+    await p.mouse.down();
+    await p.mouse.move(from.x + 150, from.y - 60, { steps: 5 });
+    await p.mouse.up();
+    const pt = () => p.evaluate(() => window.__board.doc.getMap('strokes').get('pt'));
+    let v = await pt();
+    check('перенесли точку мышкой — пунктиры идут к осям', Math.abs(v.x - q.x) > 100 && Math.abs(v.ox - o.x) < 0.1 && Math.abs(v.oy - o.y) < 0.1, `${v.ox - o.x}, ${v.oy - o.y}`);
+    const f2 = await spot(p, v.x, v.y);
+    await p.mouse.move(f2.x, f2.y);
+    await p.mouse.down();
+    await p.mouse.move(f2.x + 500, f2.y, { steps: 5 });
+    await p.mouse.up();
+    v = await pt();
+    check('унесли точку от осей — пунктиров в пустоту нет', v.ox === undefined);
+
+    await p.evaluate(() => { const m = window.__board.doc.getMap('strokes'); m.delete('ax'); m.delete('pt'); });
+    await priv(p, true);
+    await use(p, 'axes');
+    const [a0, a1] = [await spot(p, o.x, o.y), await spot(p, e.x, e.y)];
+    await p.mouse.move(a0.x, a0.y);
+    await p.mouse.down();
+    await p.mouse.move(a1.x, a1.y, { steps: 5 });
+    await p.mouse.up();
+    await same('личные оси нарисованы', p, 0, 1);
+    await priv(p, false);
+    await use(p, 'point');
+    const s = await spot(p, q.x, q.y);
+    await p.mouse.click(s.x, s.y);
+    const shared = (await inks(p)).find((it) => it.kind === 'pt');
+    check('общая точка не ссылается на личные оси', shared && shared.ox === undefined);
+    await p.context().close();
+  });
+
+  await part('буфер: соседняя вкладка', async () => {
+    const p = await open(newRoom());
+    await use(p, 'pen');
+    await line(p, 300, 300, 700, 330);
+    await all(p);
+    await p.keyboard.press('Control+c');
+    const q = await p.context().newPage();
+    await q.goto(`http://127.0.0.1:${port}/board/?b=${newRoom()}`);
+    await q.waitForFunction(() => window.__board?.provider?.synced && window.__board.pageCount() >= 1);
+    await q.keyboard.press('Control+v');
+    await same('скопированное вставляется в доску в соседней вкладке', q, 1, 0);
+    await q.evaluate(() => navigator.clipboard.writeText('чужой текст'));
+    await q.reload();
+    await q.waitForFunction(() => window.__board?.provider?.synced && window.__board.strokeCount() === 1);
+    await q.keyboard.press('Control+v');
+    await q.waitForTimeout(300);
+    await same('скопировали другое — старые линии не вставляются', q, 1, 0);
+    await p.context().close();
+  });
+
+  await part('клавиши и надпись', async () => {
+    const room = newRoom();
+    const p = await open(room);
+    await use(p, 'pen');
+    await p.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'у', code: 'KeyE', bubbles: true })));
+    check('клавиша E в русской раскладке берёт ластик', await p.evaluate(() => document.querySelector('#live').dataset.tool === 'eraser'));
+    await use(p, 'text');
+    await p.focus('#live');
+    await p.keyboard.press('Enter');
+    await p.keyboard.type('Спрос');
+    await p.keyboard.press('Escape');
+    await same('надпись ставится без мыши: T, Enter', p, 1, 0);
+    const n = await open(room);
+    await same('сосед видит надпись', n, 1, 0);
+    const it = (await inks(p))[0];
+    const s = await spot(p, it.x + 10, it.y + it.fs * 0.6);
+    await p.mouse.click(s.x, s.y);
+    await p.waitForSelector('.texteditor');
+    await all(n);
+    await n.keyboard.press('Delete');
+    await same('сосед стёр надпись', p, 0, 0);
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(300);
+    await same('Esc без правок стёртую надпись не возвращает', p, 0, 0);
+    await n.context().close();
+    await p.context().close();
+
+    const m = await open(newRoom(), { viewport: { width: 390, height: 844 } });
+    await use(m, 'text');
+    await m.mouse.click(330, 500);
+    await m.keyboard.type('Спрос и предложение = 200');
+    const r = await m.evaluate(() => {
+      const e = document.querySelector('.texteditor');
+      const g = document.createElement('canvas').getContext('2d');
+      g.font = getComputedStyle(e).font;
+      const b = e.getBoundingClientRect();
+      return { caret: b.left + g.measureText(e.value).width, scroll: document.querySelector('#stage').scrollLeft };
+    });
+    check('на телефоне конец надписи виден, пока её пишут', r.caret > 100 && r.caret < 390 && r.scroll === 0, JSON.stringify(r));
+    await m.context().close();
+  });
+
+  await part('ответ помощника', async () => {
+    const p = await open(newRoom());
+    await use(p, 'pen');
+    await line(p, 300, 300, 700, 330);
+    const ask = async (body) => {
+      seen.askBody = body;
+      await use(p, 'ask');
+      await p.mouse.move(250, 250);
+      await p.mouse.down();
+      for (const [x, y] of [[750, 250], [750, 380], [250, 380], [250, 255]]) await p.mouse.move(x, y, { steps: 4 });
+      await p.mouse.up();
+      await p.click('.probopts .probgo:has-text("Проверь решение")');
+    };
+    await ask(`event: delta\ndata: ${JSON.stringify({ text: 'Цена $P=\\frac{100-Q' })}\n\n`);
+    await p.waitForSelector('.askerr');
+    const cut = await p.evaluate(() => document.querySelector('.askturn').textContent);
+    check('оборванный ответ не показывает сырую формулу', cut.includes('Цена') && !cut.includes('frac'), cut.slice(0, 80));
+    await p.click('.side-head button');
+    const long = `${'Подробный шаг решения. '.repeat(280)}Ответ: 2468.`;
+    await ask(`event: done\ndata: ${JSON.stringify({ reply: long, sources: [], notes: [] })}\n\n`);
+    await p.click('.askput');
+    await p.waitForFunction(() => [...window.__board.doc.getMap('strokes').values()].some((x) => x.kind === 'ai'));
+    const card = (await inks(p)).find((x) => x.kind === 'ai');
+    check('длинный ответ на доске вместе с итогом', long.length > 6000 && card.text.endsWith('2468.'), `${long.length} знаков, на доске ${card.text.length}`);
+    seen.askBody = null;
     await p.context().close();
   });
 

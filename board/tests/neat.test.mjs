@@ -697,3 +697,216 @@ test('повёрнутый рисунок: наклон линий считае�
   const flat = angles(0);
   for (const deg of [-12, 10]) angles(deg).forEach((k, i) => near(k, flat[i], 0.04, `поворот ${deg}`));
 });
+
+test('близкие параллельные линии не сливаются в одну через пунктир', () => {
+  // Проекция равновесия проходит в нескольких единицах от второй точки.
+  const [E1, x] = [[300, 300], [100, 500]];
+  const r = neatGraph([
+    pen('v', [[100, 60], [100, 500]], { wob: 0.6 }), pen('h', [[90, 500], [640, 500]], { wob: 0.6 }),
+    pen('s', [[104, 398], [600, 150]], { wob: 0.6 }),
+    pen('d', [[103, 142], [552, 500]], { wob: 0.6 }), pen('d2', [[104, 108], [592, 498]], { wob: 0.6 }),
+    ...dashes('a', [x[0], E1[1]], E1), ...dashes('b', E1, [E1[0], x[1]]),
+  ]);
+  const down = of(r, 'line').filter((l) => slope(l) > 0).map((l) => l.y0 - slope(l) * (l.x0 - 100)).sort((a, b) => a - b);
+  assert.equal(down.length, 2, r.reason);
+  near(down[1] - down[0], 36, 12, 'сдвиг спроса на оси P');
+});
+
+test('ложная встреча не выбрасывает ровную линию', () => {
+  // Третья линия проходит рядом с равновесием, но не через него.
+  for (const off of [14, 20, 26]) {
+    const r = neatGraph([
+      pen('v', [[100, 60], [100, 500]], { wob: 0.4 }), pen('h', [[90, 500], [640, 500]], { wob: 0.4 }),
+      pen('s', [[100, 440], [580, 120]], { wob: 0.4 }), pen('s2', [[100, 440 - off * 3], [560, 133 - off * 3]], { wob: 0.4 }),
+      pen('d', [[100, 140], [600, 500]], { wob: 0.4 }), pen('p', [[100, 292 - off], [600, 292 - off]], { wob: 0.4 }),
+      ...dashes('a', [100, 292], [316, 292]), ...dashes('b', [316, 296], [316, 500]),
+    ]);
+    for (const id of ['s', 's2', 'd', 'p']) assert.ok(r.remove.includes(id), `${off}: ${id} осталась от руки`);
+    const steep = of(r, 'line').filter((l) => slope(l) < -0.2).map((l) => l.y0 - slope(l) * (l.x0 - 100)).sort((a, b) => a - b);
+    near(steep[1] - steep[0], off * 3, 14, `${off}: расстояние между параллельными`);
+  }
+});
+
+const frame = () => [pen('v', [[100, 60], [100, 500]], { wob: 0.6 }), pen('h', [[90, 500], [640, 500]], { wob: 0.6 })];
+
+test('линия, обведённая туда-сюда одним росчерком, — одна прямая', () => {
+  const r = neatGraph([...frame(), pen('d', [[262, 170], [246, 168], [321, 252], [383, 295], [398, 314], [371, 275], [320, 212], [302, 193], [275, 173], [437, 337]], { wob: 0.4 })]);
+  const [l, ...more] = of(r, 'line');
+  assert.ok(l && !more.length && r.remove.includes('d'), `линий: ${of(r, 'line').length}`);
+  near(slope(l), 0.9, 0.12, 'наклон');
+});
+
+test('ломаная, обведённая туда-сюда, остаётся ломаной', () => {
+  const [a, b, c] = [[104, 120], [240, 330], [560, 440]];
+  const at = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  const aside = ([x, y], d) => [x + d, y - d];
+  const back = (p, q) => [p, at(p, q, 0.4), aside(at(p, q, 0.15), 5), at(p, q, 0.65), aside(at(p, q, 0.35), 4), at(p, q, 0.95), aside(at(p, q, 0.6), 5), q];
+  const r = neatGraph([...frame(), pen('k', [...back(a, b), ...back(b, c)], { wob: 0.8 })]);
+  const L = of(r, 'line');
+  assert.equal(L.length, 2);
+  assert.ok(L.every((l) => has(l, ...b, 14)), 'звенья сходятся в изломе');
+});
+
+test('линии спроса от оси до оси — не штриховка', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  const r = neatGraph([...frame(), ...ids.map((id, i) => pen(id, [[102, 420 - 24 * i], [215 + 34 * i, 497]], { wob: 0.6 }))]);
+  assert.deepEqual(ids.filter((id) => !r.remove.includes(id)), []);
+  assert.equal(of(r, 'line').length, 4);
+});
+
+test('чёрточка у конца линии графика не делает её стрелкой', () => {
+  const r = neatGraph([...frame(), pen('d', [[180, 330], [310, 512]], { wob: 0.6 }), pen('t', [[178, 316], [177, 324]], { wob: 0 })]);
+  assert.ok(r.remove.includes('d'));
+  assert.equal(of(r, 'line').length, 1);
+});
+
+test('кривая не улетает за рисунок', () => {
+  const r = neatGraph([
+    ...frame(), pen('d', [[230, 498], [610, 130]], { wob: 0.4 }), pen('s', [[102, 498], [520, 90]], { wob: 0.4 }),
+    pen('red', [[108, 390], [104, 470], [112, 497], [190, 494], [232, 499], [250, 470], [330, 398], [430, 296], [424, 300]], { color: '#e02d15', wob: 1.2 }),
+  ]);
+  for (const a of r.add) if (a.pts) for (let i = 0; i < a.pts.length; i += 3) assert.ok(a.pts[i] > 80 && a.pts[i] < 460 && a.pts[i + 1] > 270 && a.pts[i + 1] < 525, `${a.pts[i]}, ${a.pts[i + 1]}`);
+});
+
+test('дуга от оси до оси сглаживается, хотя рядом с её концом другая линия', () => {
+  const r = neatGraph([...frame(), pen('arc', arc((t) => [100 + 230 * Math.sin(t), 500 - 210 * Math.cos(t)], 0, 1.53)), pen('l', [[60, 236], [420, 610]], { color: '#e02d15', wob: 0.4 })]);
+  assert.ok(r.remove.includes('arc') && r.add.some((a) => a.pts));
+});
+
+test('дуга, обведённая несколько раз, остаётся дугой', () => {
+  const bow = (d) => arc((t) => [100 + (330 + d) * Math.sin(t), 500 - (300 + d) * Math.cos(t)], 0.55, 1.5, 24);
+  const r = neatGraph([...frame(), pen('a', [...bow(0), ...bow(9).reverse(), ...bow(-6)], { wob: 0.4, color: '#3767eb' })]);
+  assert.ok(r.remove.includes('a') && r.add.some((x) => x.pts), 'кривая, а не ломаная');
+  assert.equal(of(r, 'line').length, 0);
+});
+
+test('маленькая закорючка на пересечении — точка, цифра у оси — нет', () => {
+  const blob = (id, x, y) => pen(id, [[x - 4, y - 3], [x + 4, y - 2], [x - 3, y + 3], [x + 4, y + 4], [x - 2, y - 4]], { wob: 0, color: '#111111' });
+  const cross2 = [pen('d', [[100, 140], [600, 500]], { wob: 0.4 }), pen('s', [[100, 440], [580, 120]], { wob: 0.4 })];
+  const at = crossing(...cross2);
+  const zero = pen('zero', arc((t) => [92 + 6 * Math.cos(t), 300 + 9 * Math.sin(t)], 0, 6.4, 16), { wob: 0 });
+  const r = neatGraph([...frame(), ...cross2, blob('b', at[0], at[1]), pen('one', [[78, 291], [78, 309]], { wob: 0 }), zero]);
+  assert.equal(r.add.filter((a) => a.kind === 'pt').length, 1, JSON.stringify([r.remove, r.add.map((a) => a.shape || a.kind || 'ink')]));
+  assert.ok(r.remove.includes('b') && !r.remove.includes('zero') && !of(r, 'ellipse').length);
+});
+
+test('линию продолжили за осями отдельным штрихом — она одна', () => {
+  const r = neatGraph([...frame(), pen('a', [[60, 560], [560, 110]], { wob: 0.4 }), pen('b', [[190, 443], [-90, 695]], { wob: 0.4 })]);
+  assert.equal(of(r, 'line').length, 1);
+  assert.ok(r.remove.includes('b') && has(of(r, 'line')[0], -90, 695, 14));
+});
+
+test('проекции двух соседних равновесий не смешиваются в одну', () => {
+  const s = [[100, 460], [620, 200]];
+  const [d, d2] = [[[100, 130], [600, 480]], [[100, 162], [560, 484]]].map((p, i) => pen(`d${i}`, p, { wob: 0.4 }));
+  const up = pen('s', s, { wob: 0.4 });
+  const [e, f] = [crossing(d, up), crossing(d2, up)];
+  const r = neatGraph([...frame(), up, d, d2,
+    ...[e, f].flatMap((p, i) => [...dashes(`h${i}`, [102, p[1]], p), ...dashes(`v${i}`, p, [p[0], 498])])]);
+  const flat = of(r, 'line', true).filter((l) => Math.abs(l.y0 - l.y1) < 1).map((l) => l.y0).sort((a, b) => a - b);
+  assert.equal(flat.length, 2);
+  near(flat[1] - flat[0], Math.abs(e[1] - f[1]), 5, 'расстояние между ценами');
+  assert.equal(of(r, 'line', true).length, 4);
+});
+
+test('волна штриховки вдоль линии остаётся штриховкой', () => {
+  const wave = Array.from({ length: 22 }, (_, i) => [130 + 11 * i, 440 - 9 * i + (i % 2 ? -26 : 20)]);
+  const r = neatGraph([...frame(), pen('w', wave, { wob: 0.3, color: '#5fb336' })]);
+  assert.ok(!r.remove.includes('w'));
+  assert.equal(of(r, 'line').length, 0);
+});
+
+test('стрелка одним росчерком становится стрелкой', () => {
+  const r = neatGraph([...frame(), pen('a', [[180, 440], [320, 310], [286, 322], [320, 310], [308, 346]], { wob: 0.3 })]);
+  assert.ok(r.remove.includes('a'));
+  const [w] = r.add.filter((a) => a.shape === 'arrow');
+  assert.ok(w && Math.hypot(w.x1 - 320, w.y1 - 310) < 10 && Math.hypot(w.x0 - 180, w.y0 - 440) < 10, JSON.stringify(w));
+});
+
+test('косо стоящие оси не поворачивают уровень, проведённый ровно', () => {
+  const lean = (p) => { const a = 0.12; return [100 + (p[0] - 100) * Math.cos(a) - (p[1] - 500) * Math.sin(a), 500 + (p[0] - 100) * Math.sin(a) + (p[1] - 500) * Math.cos(a)]; };
+  const r = neatGraph([pen('ay', [[100, 120], [100, 500]].map(lean), { wob: 0.6 }), pen('ax', [[100, 500], [500, 500]].map(lean), { wob: 0.6 }), pen('p', [[122, 330], [500, 330]], { wob: 0.5 })]);
+  const [l] = of(r, 'line');
+  assert.ok(r.ok && l);
+  near(l.y0, l.y1, 0.5, 'уровень остался ровным');
+});
+
+test('пунктиры приходят в нарисованную точку, а не рядом с ней', () => {
+  const [d, s] = [pen('d', [[104, 180], [560, 470]], { bow: -0.03, wob: 0.4 }), pen('s', [[104, 498], [420, 130]], { bow: 0.035, wob: 0.4 })];
+  const at = crossing(d, s);
+  const dot = pen('dot', [[at[0] - 5, at[1] - 4], [at[0] + 5, at[1] - 3], [at[0] - 4, at[1] + 4], [at[0] + 5, at[1] + 5], [at[0] - 3, at[1] - 5]], { wob: 0 });
+  const r = neatGraph([...frame(), d, s, dot, ...dashes('h', [102, at[1] + 8], [at[0] - 6, at[1] + 7]), ...dashes('v', [at[0] + 13, at[1] + 8], [at[0] + 15, 498])]);
+  const [p] = r.add.filter((a) => a.kind === 'pt');
+  assert.ok(p, 'точка на месте');
+  const D = of(r, 'line', true);
+  assert.equal(D.length, 2);
+  for (const l of D) assert.ok(has(l, p.x, p.y, 1), JSON.stringify([l, p]));
+});
+
+test('близкая параллельная копия линии — вторая линия, а не обводка', () => {
+  const L = (id, dx, dy) => pen(id, [[130 + dx, 160 + dy], [330 + dx, 420 + dy]], { wob: 0.5, color: '#3767eb' });
+  const two = neatGraph([...frame(), L('a', 0, 0), L('b', 22, 40)]);
+  const [a, b] = of(two, 'line');
+  assert.equal(of(two, 'line').length, 2);
+  assert.ok(Math.abs(a.y0 + slope(a) * (300 - a.x0) - b.y0 - slope(b) * (300 - b.x0)) > 5, 'линии не легли одна на другую');
+  const over = neatGraph([...frame(), L('a', 0, 0), L('b', 3, -3)]);
+  assert.equal(of(over, 'line').length, 1);
+});
+
+test('маленький график сбоку получает свои оси', () => {
+  const small = [pen('sv', [[470, 80], [470, 220]], { wob: 0.5 }), pen('sh', [[466, 220], [620, 220]], { wob: 0.5 }),
+    pen('ha', [[459, 98], [470, 74], [482, 97]], { wob: 0.2 }), pen('hb', [[606, 209], [624, 220], [606, 231]], { wob: 0.2 }),
+    pen('sd', [[474, 100], [590, 216]], { wob: 0.4 }), pen('ss', [[474, 214], [585, 95]], { wob: 0.4 })];
+  const r = neatGraph([...frame(), pen('d', [[102, 180], [400, 498]], { wob: 0.4 }), pen('s', [[102, 470], [350, 230]], { wob: 0.4 }), ...small]);
+  assert.equal(of(r, 'axes').length, 2);
+  assert.ok(['sv', 'sh', 'sd', 'ss'].every((id) => r.remove.includes(id)));
+});
+
+test('точка-клякса на одной линии: пунктиры приходят точно в неё', () => {
+  const blob = pen('dot', [[287, 288], [305, 292], [290, 301], [306, 284], [286, 296], [304, 300], [292, 284], [300, 303], [288, 290]], { wob: 0 });
+  const r = neatGraph([...frame(), pen('d', [[102, 98], [500, 498]], { wob: 0.4 }), blob, ...dashes('h', [102, 301], [286, 303]), ...dashes('v', [306, 300], [308, 498])]);
+  const [p] = r.add.filter((a) => a.kind === 'pt');
+  assert.ok(p && r.remove.includes('dot'));
+  const D = of(r, 'line', true);
+  assert.equal(D.length, 2);
+  for (const l of D) assert.ok(has(l, p.x, p.y, 1), JSON.stringify([l, p]));
+});
+
+test('цифры над пунктиром не мешают ему', () => {
+  const d = pen('d', [[102, 98], [500, 498]], { wob: 0.4 });
+  const five = (id, x) => pen(id, [[x + 12, 276], [x, 276], [x, 286], [x + 11, 289], [x + 9, 299], [x, 298]], { wob: 0.2 });
+  const r = neatGraph([...frame(), d, five('n1', 160), five('n2', 215), pen('n3', [[262, 276], [262, 300]], { wob: 0.2 }), ...dashes('h', [104, 308], [308, 308])]);
+  assert.equal(of(r, 'line', true).length, 1);
+});
+
+test('кривая, начатая у самого угла, выходит из начала координат', () => {
+  const r = neatGraph([...frame(), pen('c', arc((t) => [112 + 400 * t, 500 - 300 * Math.sin(1.7 * t)], 0, 1))]);
+  const c = r.add.find((a) => a.pts);
+  const [o] = of(r, 'axes');
+  assert.ok(c && Math.min(Math.hypot(c.pts[0] - o.x0, c.pts[1] - o.y0), Math.hypot(c.pts.at(-3) - o.x0, c.pts.at(-2) - o.y0)) < 1);
+});
+
+test('точка на самой оси держит начало крутой линии', () => {
+  const ring = pen('o', arc((t) => [108 + 6 * Math.cos(t), 150 + 6 * Math.sin(t)], 0, 6.4, 24), { wob: 0 });
+  const r = neatGraph([...frame(), ring, pen('mr', [[111, 157], [215, 498]], { wob: 0.4 }), pen('d', [[102, 240], [330, 498]], { wob: 0.4 })]);
+  const [o] = of(r, 'axes');
+  const steep = of(r, 'line').sort((a, b) => Math.abs(slope(b)) - Math.abs(slope(a)))[0];
+  assert.ok(Math.abs(Math.min(steep.x0, steep.x1) - o.x0) < 1, JSON.stringify([steep, o]));
+});
+
+test('конец линии, дорисованный отдельным штрихом, доводит её до оси', () => {
+  const r = neatGraph([...frame(), pen('d', [[102, 150], [408, 470]], { wob: 0.4 }), pen('e', [[408, 468], [421, 492], [416, 474], [430, 493]], { wob: 0.2 })]);
+  const [d] = of(r, 'line');
+  const [o] = of(r, 'axes');
+  near(Math.max(d.y0, d.y1), o.y0, 1, 'линия дошла до оси');
+});
+
+test('вертикальный пунктир идёт к пересечению, где кончается горизонтальный', () => {
+  const lines = [pen('a', [[108, 150], [215, 498]], { wob: 0.4 }), pen('b', [[102, 215], [290, 498]], { wob: 0.4 }), pen('c', [[102, 290], [290, 498]], { wob: 0.4 })];
+  const at = crossing(lines[0], lines[2]);
+  const r = neatGraph([...frame(), ...lines, ...dashes('h', [102, at[1] + 6], [at[0] - 14, at[1] + 7]), ...dashes('v', [at[0] - 10, at[1] + 14], [at[0] - 12, 498])]);
+  const D = of(r, 'line', true);
+  assert.equal(D.length, 2);
+  const [h, v] = Math.abs(D[0].y1 - D[0].y0) < Math.abs(D[0].x1 - D[0].x0) ? D : [D[1], D[0]];
+  near(Math.min(v.y0, v.y1), h.y0, 1, 'пунктиры сошлись углом');
+});

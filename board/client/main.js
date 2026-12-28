@@ -1699,7 +1699,10 @@ function selectionBox(items) {
 }
 
 function startLassoOrMove(e, at) {
-  if (selection && at && at.page === selection.page) {
+  // С Shift нажатие на объект добавляет его или убирает, даже внутри рамки.
+  const hit = at ? topItemAt(at) : null;
+  const toggle = e.shiftKey && hit && selection?.page === at.page;
+  if (!toggle && selection && at && at.page === selection.page) {
     const items = selectedItems();
     const box = items.length ? selectionBox(items) : null;
     if (box) {
@@ -1718,9 +1721,8 @@ function startLassoOrMove(e, at) {
   }
   // Как «мышка» в iDroo: нажали на объект — он выделен целиком и сразу тащится;
   // с Shift — добавить к выделенному или убрать из него.
-  const hit = at ? topItemAt(at) : null;
   if (hit) {
-    if (e.shiftKey && selection && selection.page === at.page) {
+    if (toggle) {
       if (selection.ids.has(hit.id)) selection.ids.delete(hit.id);
       else selection.ids.add(hit.id);
       if (!selection.ids.size) clearSelection();
@@ -1772,7 +1774,10 @@ function moveSelection(e) {
   const c = current;
   if (c.scale) {
     // Тянем правый нижний угол: масштаб от левого верхнего, пропорционально.
-    const k = Math.max((p.x - c.box.x) / c.box.w, (p.y - c.box.y) / c.box.h);
+    // Считаем сдвиг вдоль диагонали: у плоской линии высота рамки почти ноль,
+    // и доля по высоте раздувала бы её в разы от движения на пару точек.
+    const { w, h } = c.box;
+    const k = 1 + ((p.x - c.start.x) * w + (p.y - c.start.y) * h) / (w * w + h * h || 1);
     c.k = Math.max(0.1, Math.min(10, k));
   } else {
     c.dx = p.x - c.start.x;
@@ -1784,9 +1789,22 @@ function moveSelection(e) {
 function finishMove(c) {
   if (c.k === 1 && Math.abs(c.dx) < 0.5 && Math.abs(c.dy) < 0.5) return;
   if (!writable(selection?.page)) return; // заморозили, пока тащил
-  const moved = selectedItems().map((it) => transformItem(it, c.dx, c.dy, c.k, c.ox, c.oy));
+  const moved = rehang(selection.page, selectedItems().map((it) => transformItem(it, c.dx, c.dy, c.k, c.ox, c.oy)));
   for (const it of moved) pathCache.delete(it.id);
   replaceItems(layer(), [], moved, LOCAL);
+}
+
+// Точку унесли без осей — пунктиры идут к осям, внутри которых она теперь
+// стоит; осей рядом нет — остаётся просто точкой.
+function rehang(page, items) {
+  if (!items.some((it) => kindOf(it) === 'pt')) return items;
+  const ids = new Set(items.map((it) => it.id));
+  const all = [...axisItems(page).filter((it) => !ids.has(it.id)), ...items];
+  return items.map((it) => (kindOf(it) === 'pt' ? hang(it, axesAt(all, it.x, it.y)) : it));
+}
+function hang(pt, ax) {
+  const { ox, oy, ...rest } = pt;
+  return ax ? { ...rest, ox: ax.ox, oy: ax.oy } : rest;
 }
 
 function finishLasso(c) {
@@ -1854,7 +1872,7 @@ function duplicateSelection() {
   if (!items.length || !writable(selection.page)) return;
   undo.stopCapturing();
   const t = nextT(layer());
-  const copies = items.map((it, i) => ({ ...transformItem(it, 24, 24), id: newStrokeId(doc), t: t + i, author: doc.clientID }));
+  const copies = rehang(selection.page, items.map((it, i) => ({ ...transformItem(it, 24, 24), id: newStrokeId(doc), t: t + i, author: doc.clientID })));
   replaceItems(layer(), [], copies, LOCAL);
   selection = { page: selection.page, ids: new Set(copies.map((c) => c.id)) };
   redraw();
@@ -1867,15 +1885,48 @@ const recolorable = (it) => RECOLOR.has(kindOf(it));
 // страницу, которая сейчас на экране (на ту же — со сдвигом, чтобы было видно).
 // В общий буфер компьютера пишем пометку: сменилась — значит, после этого
 // скопировали что-то другое, и старые линии (может, личные) вставлять нельзя.
-let clip = null; // { page, items, n, mark }
+// Копия лежит и в памяти браузера: доску часто открывают в соседней вкладке.
+let clip = null; // { page, items, n, mark, at }
+const CLIP_KEY = 'weco-board-clip';
+const CLIP_MS = 3600000;
+
+// Самая свежая копия: своя или из соседней вкладки.
+function takeClip() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CLIP_KEY) || 'null');
+    if (c && Array.isArray(c.items) && c.at > (clip?.at || 0) && Date.now() - c.at < CLIP_MS) clip = { ...c, n: 0 };
+  } catch {
+    /* память браузера закрыта — остаётся копия этой вкладки */
+  }
+  return clip;
+}
+
+function shareClip(c) {
+  try {
+    localStorage.setItem(CLIP_KEY, JSON.stringify(c));
+  } catch {
+    dropSharedClip(); // не влезло: старая копия в соседней вкладке хуже, чем никакой
+  }
+}
+function dropSharedClip() {
+  try {
+    localStorage.removeItem(CLIP_KEY);
+  } catch {
+    /* и не было */
+  }
+}
 
 function copySelection() {
   const items = selectedItems();
   if (!items.length) return false;
-  clip = { page: selection.page, items: items.map((it) => JSON.parse(JSON.stringify(it))), n: 0 };
+  clip = { page: selection.page, items: items.map((it) => JSON.parse(JSON.stringify(it))), n: 0, at: Date.now() };
   const mark = items.map((it) => it.text).filter((t) => typeof t === 'string').join('\n').trim() || 'Фрагмент доски';
   const mine = clip;
-  navigator.clipboard?.writeText(mark).then(() => { mine.mark = mark; }, () => {}); // не дали — вставим как раньше
+  shareClip(mine);
+  navigator.clipboard?.writeText(mark).then(() => {
+    mine.mark = mark;
+    if (clip === mine) shareClip(mine);
+  }, () => {}); // не дали — вставим как раньше
   toast('Скопировано', 1200);
   return true;
 }
@@ -1895,9 +1946,9 @@ function pasteClip() {
     dy = to.y - from.y;
   }
   const t = nextT(layer());
-  const copies = clip.items.map((it, i) => ({
+  const copies = rehang(page, clip.items.map((it, i) => ({
     ...transformItem(it, dx, dy), id: newStrokeId(doc), page, t: t + i, author: doc.clientID,
-  }));
+  })));
   undo.stopCapturing();
   replaceItems(layer(), [], copies, LOCAL);
   if (settings.kind !== 'lasso') setTool('lasso');
@@ -1928,7 +1979,7 @@ function nudgeSelection(dx, dy) {
   nudgeTimer = setTimeout(() => {
     nudgeTimer = 0;
   }, 600);
-  const moved = items.map((it) => transformItem(it, dx, dy));
+  const moved = rehang(selection.page, items.map((it) => transformItem(it, dx, dy)));
   for (const it of moved) pathCache.delete(it.id);
   replaceItems(layer(), [], moved, LOCAL);
 }
@@ -2072,9 +2123,14 @@ function placeSelectionMenu(box) {
   for (const btn of selMenu.querySelectorAll('.colorbtn')) btn.hidden = !paintable;
   selMenu.querySelector('.neatbtn').hidden = !looksLikeGraph(selectedItems());
   selMenu.hidden = false;
+  selMenu.style.left = '0px'; // у края экрана меню мерилось бы сжатым
   const w = selMenu.offsetWidth || 260;
+  const h = selMenu.offsetHeight || 46;
+  // Над выделенным нет места — ставим под ним; нет и там — у верхнего края.
+  const low = toScreen(selection.page, box.x, box.y + box.h).y + HANDLE_PX + 4;
+  const top = s.y - h - 6 >= 4 || low + h > viewH - 4 ? s.y - h - 6 : low;
   selMenu.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x - w / 2))}px`;
-  selMenu.style.top = `${Math.max(4, s.y - 52)}px`;
+  selMenu.style.top = `${Math.max(4, Math.min(viewH - h - 4, top))}px`;
 }
 
 function hideSelectionMenu() {
@@ -2110,7 +2166,10 @@ function openEditor(item) {
     ev.stopPropagation();
     if (ev.key === 'Escape') commitEditor();
   });
-  el.addEventListener('input', placeEditor);
+  el.addEventListener('input', () => {
+    placeEditor();
+    showCaret();
+  });
   el.addEventListener('blur', () => setTimeout(() => editing && editing.el === el && commitEditor(), 0));
   placeEditor();
   redraw();
@@ -2131,6 +2190,26 @@ function placeEditor() {
   const lines = el.value.split('\n');
   el.style.width = `${Math.max(4, ...lines.map((l) => l.length + 2)) * fs * 0.58}px`;
   el.style.height = `${lines.length * fs * TEXT_LINE + 8}px`;
+}
+
+// Дописали до края экрана — лист едет за курсором.
+function showCaret() {
+  const { item, el } = editing;
+  const before = el.value.slice(0, el.selectionStart).split('\n');
+  const s = toScreen(item.page, item.x, item.y);
+  lctx.save();
+  lctx.font = getComputedStyle(el).font;
+  const x = s.x + lctx.measureText(before.at(-1)).width;
+  lctx.restore();
+  const y = s.y + before.length * item.fs * TEXT_LINE * cam.z;
+  const dx = Math.max(0, x - viewW + 24) + Math.min(0, x - 4);
+  const dy = Math.max(0, y - viewH + 24);
+  if (!dx && !dy) return;
+  cam.x += dx / cam.z;
+  cam.y += dy / cam.z;
+  clampCam();
+  cameraMoved(true);
+  placeEditor();
 }
 
 function commitEditor() {
@@ -2168,6 +2247,12 @@ function pageItems(page) {
   for (const it of sortedStrokes(doc)) if (it.page === page) out.push(it);
   if (showPrivate) for (const it of sortedStrokes(privDoc)) if (it.page === page) out.push(it);
   return out;
+}
+
+// К каким осям можно вести пунктиры: общая точка — только к общим осям, иначе
+// у соседей она показывала бы на личные оси, которых они не видят.
+function axisItems(page) {
+  return layer() === doc ? sortedStrokes(doc).filter((it) => it.page === page) : pageItems(page);
 }
 
 function snapAt(page, x, y, skipId) {
@@ -2210,7 +2295,7 @@ function startPoint(e, at) {
 
 function putPoint(at) {
   const s = snapAt(at.page, at.x, at.y);
-  const items = pageItems(at.page);
+  const items = axisItems(at.page);
   const ax = axesAt(items, s.x, s.y);
   const t = settings.point;
   const item = {
@@ -2368,11 +2453,8 @@ function finishEcon(c, cancelled) {
   if (cancelled) return;
   if (c.kind === 'ptdrag') {
     if (!c.moved) return;
-    const items = pageItems(c.item.page).filter((it) => it.id !== c.item.id);
-    const ax = axesAt(items, c.x, c.y);
-    const { ox, oy, ...rest } = c.item;
     undo.stopCapturing();
-    replaceItems(layer(), [], [{ ...rest, x: c.x, y: c.y, ...(ax ? { ox: ax.ox, oy: ax.oy } : {}) }], LOCAL);
+    replaceItems(layer(), [], rehang(c.item.page, [{ ...c.item, x: c.x, y: c.y }]), LOCAL);
     return;
   }
   if (c.kind === 'area') {
@@ -2736,11 +2818,12 @@ document.addEventListener('paste', (e) => {
   if (files.length) {
     e.preventDefault();
     insertFiles(files);
-  } else if (clip) {
+  } else if (takeClip()) {
     e.preventDefault();
     const text = (e.clipboardData?.getData('text/plain') || '').replace(/\r/g, '').trim();
     if (clip.mark && text !== clip.mark) {
       clip = null;
+      dropSharedClip();
       toast('После доски вы скопировали другое. Текст вставляется инструментом «Текст»', 4500);
     } else pasteClip();
   }
@@ -3677,13 +3760,16 @@ async function runAsk(mode, question = '') {
   drawTurn(a, t);
 }
 
+// Ответ ещё идёт, оборвался или его остановили — недописанную формулу не показываем.
+const replyText = (t) => (t.done && !t.error && !t.stopped ? t.text : cutOpenMath(t.text));
+
 const askTitle = (t) => t.question || ASK_MODES.find(([m]) => m === t.mode)[1];
 
 function drawTurn(a, t) {
   if (!t) return;
   t.el.textContent = '';
   fillText(t.el.appendChild(el('div', 'askq')), askTitle(t), { inline: true });
-  if (t.text) fillText(t.el.appendChild(el('div', 'rich')), texSource(t.done ? t.text : cutOpenMath(t.text)), { sources: t.sources, onDraw: () => followTurn(a, t) });
+  if (t.text) fillText(t.el.appendChild(el('div', 'rich')), texSource(replyText(t)), { sources: t.sources, onDraw: () => followTurn(a, t) });
   if (!t.done && !t.error) {
     const s = el('div', 'askstatus');
     s.append(el('i'), Object.assign(el('span'), { textContent: t.text ? 'Пишу…' : t.status }));
@@ -3745,16 +3831,19 @@ function followTurn(a, t) {
 // Ответ на лист — карточкой справа от обведённого, а если там занято или не
 // влезает — под ним. Формулы набраны, источники остаются в окне.
 const REPLY_W = 520;
+const REPLY_MAX = 20000;
 async function placeAskReply(a, t) {
   if (!writable(a.page)) return false;
   const to = target();
   await loadMath();
   if (movedAway(to)) return false;
   const w = onField() ? REPLY_W : Math.min(REPLY_W, PAGE_W - 48);
+  const full = texSource(dropRefs(replyText(t)));
+  const cut = full.length > REPLY_MAX;
   const item = {
     kind: 'ai', id: newStrokeId(doc), page: a.page, x: 0, y: 0, w, h: 0, fs: 16, tex: 1,
     head: t.question ? t.question.slice(0, 80) : ASK_MODES.find(([m]) => m === t.mode)[2],
-    text: texSource(dropRefs(t.text)).slice(0, 6000),
+    text: cut ? cutOpenMath(full.slice(0, REPLY_MAX)) : full,
     ...(t.mode === 'notes' ? { note: true } : {}),
   };
   item.h = measureLayout(item);
@@ -3771,7 +3860,8 @@ async function placeAskReply(a, t) {
   if (onField()) reveal(boxOf(item));
   // Окно не должно прятать то, что из него положили: сдвигаем лист, а на узком экране закрываем окно.
   if (!sideWin.hidden && !keepVisible(item.page, boxOf(item))) closeAsk();
-  toast('Ответ на доске', 1500);
+  if (cut) toast('Ответ очень длинный: на доску легло начало, целиком он в окне помощника', 6000);
+  else toast('Ответ на доске', 1500);
   redraw();
   return true;
 }
@@ -3981,7 +4071,7 @@ function stepBack(redo = false) {
 function classMenu(box) {
   const kids = students();
   const round = latestRound();
-  box.appendChild(el('div', 'pop-title', `Режим класса, на доске ${kids.length} ${kids.length === 1 ? 'ученик' : 'учеников'}`));
+  box.appendChild(el('div', 'pop-title', `Режим класса, на доске ${kids.length} ${plural(kids.length, 'ученик', 'ученика', 'учеников')}`));
   const col = el('div', 'pop-col');
   const give = button(col, `<span class="txt2">${onField() ? 'Раздать каждому то, что на экране' : 'Раздать каждому копию этого листа'}</span>`, 'Раздать каждому копию этого листа', false, () => {
     closePopover();
@@ -4442,14 +4532,21 @@ async function openPlayer(meta) {
   // (микрофон отключился) или не играет — свои.
   let sound = !!audio;
   let soundEnd = Infinity;
+  let heard = -1; // где звук был на прошлом кадре и с какого момента там стоит
+  let heardAt = 0;
   const mute = () => { sound = false; };
   audio?.addEventListener('ended', () => {
     soundEnd = audio.currentTime * 1000;
     mute();
   });
   audio?.addEventListener('error', mute);
+  let from = 0; // откуда звук запустили и пошёл ли он с этого места
+  let moving = false;
   const seekSound = () => {
     if (!audio) return;
+    from = pos;
+    moving = false;
+    heard = -1;
     sound = pos < soundEnd && !audio.error;
     if (sound) audio.currentTime = pos / 1000;
     if (sound && playing) audio.play().catch(mute);
@@ -4506,8 +4603,18 @@ async function openPlayer(meta) {
     time.textContent = `${fmtTime(pos)} / ${fmtTime(dur)}`;
     range.value = pos;
   };
+  // Звук встал и не сообщил о конце (оборванная дорожка) — доска идёт дальше сама.
   const tick = (now) => {
     if (!playing) return;
+    if (sound && audio.currentTime !== heard) {
+      heard = audio.currentTime;
+      heardAt = now;
+    } else if (sound && now - heardAt > (moving ? 600 : 4000)) {
+      soundEnd = heard * 1000;
+      mute();
+      audio.pause();
+    }
+    if (sound) moving ||= audio.currentTime * 1000 > from + 50;
     if (sound) pos = audio.currentTime * 1000;
     else pos += (now - lastTick) * rate;
     lastTick = now;
@@ -5041,8 +5148,7 @@ function relinkPoints(d, ev, tr) {
     if (!old.some((o) => o.page === it.page && Math.abs(o.ox - it.ox) < 0.05 && Math.abs(o.oy - it.oy) < 0.05)) continue;
     const ax = axesAt([...map.values()].filter((x) => x.page === it.page), it.x, it.y);
     if (ax && ax.ox === it.ox && ax.oy === it.oy) continue;
-    const { ox, oy, ...rest } = it;
-    fixed.push(ax ? { ...rest, ox: ax.ox, oy: ax.oy } : rest);
+    fixed.push(hang(it, ax));
   }
   if (fixed.length) replaceItems(d, [], fixed, LOCAL);
 }
@@ -6081,13 +6187,15 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeShelf();
     return; // полка открыта — клавиши доски молчат
   }
-  const key = e.key.toLowerCase();
+  // В русской раскладке клавиша та же, а буква другая: берём место на клавиатуре.
+  const typed = e.key.toLowerCase();
+  const key = !/^[a-z]$/.test(typed) && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : typed;
   if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'я')) {
     e.preventDefault();
     stepBack(e.shiftKey);
   } else if ((e.ctrlKey || e.metaKey) && (key === 'c' || key === 'с') && selection) {
     if (copySelection()) e.preventDefault();
-  } else if ((e.ctrlKey || e.metaKey) && (key === 'v' || key === 'м') && clip) {
+  } else if ((e.ctrlKey || e.metaKey) && (key === 'v' || key === 'м') && takeClip()) {
     clearTimeout(pasteTimer);
     pasteTimer = setTimeout(() => {
       pasteTimer = 0;
@@ -6115,6 +6223,12 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'Enter' && areaDraft) {
     e.preventDefault();
     commitArea();
+  } else if (e.key === 'Enter' && e.target === liveCanvas && settings.kind === 'text') {
+    // Надпись без мыши: ставим в середину экрана.
+    e.preventDefault();
+    const mid = toWorld(viewW / 2, viewH / 2);
+    const at = locate(mid.x, mid.y);
+    if (at && writable(at.page)) startText(at);
   } else if (e.key === 'Escape') {
     if (areaDraft) {
       areaDraft = null;
@@ -6129,6 +6243,13 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- Вспомогательное ----------
+
+function plural(n, one, few, many) {
+  const a = n % 10;
+  const b = n % 100;
+  if (a === 1 && b !== 11) return one;
+  return a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
+}
 
 function randomId(n) {
   const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
