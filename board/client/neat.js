@@ -702,7 +702,14 @@ function findDashes(strokes, ax) {
       size: median(chain.map((d) => d.s.size)), pairOnly: chain.length < 3,
     });
   }
-  const all = joinCollinear(out, 0.3 * S, 0.03 * S, 14 * DEG).map((g) => ({ ...g, pairOnly: g.strokes.length < 3 }));
+  // Штрихи одного пунктира идут друг за другом; внахлёст — буква или стрелка.
+  const note = (g) => g.strokes.length < 4 && g.strokes.some((s, i) => g.strokes.some((t, j) => {
+    if (j <= i) return false;
+    const [p, q] = [s, t].map((e) => e.P.map((v) => along(g.L, v)));
+    const [a0, a1, b0, b1] = [Math.min(...p), Math.max(...p), Math.min(...q), Math.max(...q)];
+    return Math.min(a1, b1) - Math.max(a0, b0) > 0.5 * Math.min(a1 - a0, b1 - b0) && Math.min(a1 - a0, b1 - b0) > 0.018 * S;
+  }));
+  const all = joinCollinear(out, 0.3 * S, 0.03 * S, 14 * DEG).filter((g) => !note(g)).map((g) => ({ ...g, pairOnly: g.strokes.length < 3 }));
   // Проекции рисуют парой: от точки к обеим осям. Одна найдена — у её конца
   // на пути ко второй оси хватает и двух коротких штрихов.
   for (const g of all.slice()) {
@@ -717,7 +724,7 @@ function findDashes(strokes, ax) {
       && Math.abs(offLine({ c: e, u: [(f[0] - e[0]) / span, (f[1] - e[1]) / span] }, d.c)) < 0.035 * S
       && between(d.c, e, f));
     // Там уже проведена сплошная линия — пунктира рядом с ней нет.
-    if (strokes.some((s) => s.box.ext > 0.6 * span && s.P.filter((p) => between(p, e, f) && Math.abs(offLine(fitLine([e, f]), p)) < 0.04 * S).length > 0.7 * s.P.length)) continue;
+    if (strokes.some((s) => s.box.ext > 0.6 * span && s.P.filter((p) => between(p, e, f) && Math.abs(offLine(fitLine([e, f]), p)) < 0.025 * S).length > 0.7 * s.P.length)) continue;
     const ink = row.reduce((v, d) => v + d.len, 0);
     if (row.length < 2 || (row.length < 3 && row.every((d) => d.dot)) || ink < 0.25 * span || ink > 0.93 * span || row.some((d) => inText(d, row))) continue;
     const P = row.flatMap((d) => d.s.P);
@@ -2024,7 +2031,7 @@ function neatOne(ax, strokes, fixed) {
         if (!c || c[0] < 0 || c[1] < 0 || c[1] > 1) continue;
         // До самой точки пересечения линий тянем издалека, до одной линии — вблизи.
         const q = [p[0] + (far[0] - p[0]) * c[0], p[1] + (far[1] - p[1]) * c[0]];
-        const joint = nodes.some((nd) => dist(nd.q, q) < 0.03 * S && nd.members.has(h) && [...nd.members].some((m) => m !== g && m !== h));
+        const joint = nodes.some((nd) => dist(nd.q, q) < 0.03 * S && nd.members.has(h) && [...nd.members].some((m) => m !== g && m !== h && (m.kind !== 'dash' || angleBetween(m.L.ang, g.L.ang) > 30 * DEG)));
         if (joint && c[0] < (best ? 0.15 : 0.45) && (!point || ahead(q) < ahead(point))) point = q;
         if (c[0] < 0.15 && (!to || ahead(q) < ahead(to))) to = q;
       }
