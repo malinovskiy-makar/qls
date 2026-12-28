@@ -2142,6 +2142,8 @@ class ChatTurn(models.Model):
     # «Полезно» или «Не то» под ответом.
     rating = models.CharField('Оценка ученика', max_length=4, blank=True, default='', db_default='',
                               choices=[('up', 'Полезно'), ('down', 'Не то')])
+    # Что именно хорошо или плохо, словами: пишут вместе с оценкой, в модель не уходит.
+    rating_text = models.CharField('Комментарий к оценке', max_length=500, blank=True, default='', db_default='')
 
     class Meta:
         verbose_name = 'Реплика чата'
@@ -2221,3 +2223,28 @@ class AssistantThread(models.Model):
 
     def __str__(self):
         return self.title or str(self.thread)
+
+
+class AssistantNote(models.Model):
+    """Что помощник запомнил об ученике из его же слов (28.12.2026, ADR 0185).
+
+    Одна строка это одна короткая заметка об учёбе: класс, к чему готовится, что
+    даётся трудно, как удобнее объяснять. Это НЕ поля профиля: заметку пишет
+    помощник со слов ученика в разговоре, ученик видит её и может стереть.
+    Правила записи и чтения только в `catalog/assistant/memory.py`.
+    """
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name='assistant_notes', verbose_name='О ком')
+    text = models.CharField('Заметка', max_length=200)
+    turn = models.ForeignKey('problems.ChatTurn', on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='+', verbose_name='Из какой реплики')
+    created_at = models.DateTimeField('Когда', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Заметка помощника об ученике'
+        verbose_name_plural = 'Заметки помощника об ученике'
+        indexes = [models.Index(fields=['user', 'created_at'])]
+
+    def __str__(self):
+        return self.text

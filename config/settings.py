@@ -1152,6 +1152,28 @@ ASSISTANT_WEB_PRICE_USD = os.environ.get('ASSISTANT_WEB_PRICE_USD', '0.01').stri
 # Фото, скриншоты и PDF ученика в новом движке (catalog/assistant/files.py). Работает только при
 # ASSISTANT_ENGINE=agent; 0 — скрепки на экране нет, загрузка отвечает 404.
 ASSISTANT_MEDIA = os.environ.get('ASSISTANT_MEDIA', '1').strip() == '1'
+# Память помощника об ученике: заметки из его же слов (catalog/assistant/memory.py, ADR 0185). По умолчанию выключена.
+ASSISTANT_MEMORY = os.environ.get('ASSISTANT_MEMORY', '0').strip() == '1'
+# Решения похожих задач банка образцом для модели (catalog/assistant/analogues.py, ADR 0186). По умолчанию выключено.
+ASSISTANT_ANALOGUES = os.environ.get('ASSISTANT_ANALOGUES', '0').strip() == '1'
+# Проверка работы по листам в три шага: прочитать, решить, сверить (catalog/assistant/review.py, ADR 0187). По умолчанию
+# выключена. Модель чтения и решения: «поставщик:модель» с ценой в AI_PRICES; пусто: та же, что ведёт разговор.
+ASSISTANT_CHECK_STEPS = os.environ.get('ASSISTANT_CHECK_STEPS', '0').strip() == '1'
+ASSISTANT_READ_MODEL = os.environ.get('ASSISTANT_READ_MODEL', '').strip()
+ASSISTANT_SOLVE_MODEL = os.environ.get('ASSISTANT_SOLVE_MODEL', '').strip()
+# Поиск помощника по смыслу рядом с поиском по словам (catalog/assistant/meaning.py, ADR 0188). Вектор запроса считает сервис
+# `search`. Пороги косинуса по видам: JSON, до замера на настоящих вопросах предварительные.
+ASSISTANT_MEANING = os.environ.get('ASSISTANT_MEANING', '0').strip() == '1'
+ASSISTANT_MEANING_MIN = {'problem': 0.6, 'method': 0.55, 'formula': 0.55, 'book': 0.55}
+try:
+    ASSISTANT_MEANING_MIN.update(json.loads(os.environ.get('ASSISTANT_MEANING_MIN', '') or '{}'))
+except ValueError:
+    pass
+# Кнопка «на графике» из помощника (catalog/assistant/graph.py). Нужен вход calc2 #f=1j.
+ASSISTANT_GRAPHS = os.environ.get('ASSISTANT_GRAPHS', '0').strip() == '1'
+# Сколько прошлых сообщений разговора видит модель. Больше 6 нельзя, пока в согласии (legal/texts/consent_ai.md)
+# написано «до шести предыдущих сообщений»: выше ставим только на dev, для своих.
+ASSISTANT_HISTORY = int(os.environ.get('ASSISTANT_HISTORY', '6') or 6)
 ASSISTANT_FRAGMENT = os.environ.get('ASSISTANT_FRAGMENT', '0').strip() == '1'
 ASSISTANT_FRAGMENT_LIVE = os.environ.get('ASSISTANT_FRAGMENT_LIVE', '0').strip() == '1'
 ASSISTANT_VISION_PROVIDER = os.environ.get('ASSISTANT_VISION_PROVIDER', 'mock').strip().lower()

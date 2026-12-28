@@ -13,6 +13,7 @@ import logging
 import re
 import time
 import uuid
+from concurrent.futures import wait
 from decimal import Decimal
 
 from django.conf import settings
@@ -21,7 +22,25 @@ from django.utils import timezone
 
 from problems.ai import core, providers, talk
 
-from . import calc, context, files, finder, guard, knowledge, meter, policy, prompts, quota, route, service, stream, tools
+from . import (
+    analogues,
+    calc,
+    context,
+    files,
+    finder,
+    guard,
+    knowledge,
+    library,
+    meter,
+    policy,
+    prompts,
+    quota,
+    review,
+    route,
+    service,
+    stream,
+    tools,
+)
 from . import tour as tour_words
 
 logger = logging.getLogger(__name__)
@@ -29,6 +48,8 @@ logger = logging.getLogger(__name__)
 PROFILE = meter.PROFILE
 MAX_ROUNDS = 6
 TURN_SECONDS = 90
+#: Проверка по листам в три шага (review.py): чтение и своё решение идут до первого круга.
+CHECK_SECONDS = 130
 #: Осталось меньше — новых инструментов не даём, модель пишет ответ.
 FINAL_SECONDS = 30
 BEAT_SECONDS = 10
@@ -44,7 +65,8 @@ SAID_MIN = 200
 #: Сколько знаков круга держим на сервере: вслед за коротким «проверю» приходит вызов инструмента, и текст забирают.
 #: Замер по 139 ответам 22 и 26.12.2026: 120 знаков отодвигают первый текст на 0,5 с, 240 на 1,0, весь круг на 2,9.
 HOLD_CHARS = 120
-HISTORY_MESSAGES = 6
+#: Прошлые реплики: их число задаёт ASSISTANT_HISTORY, а сверх трёх последних пар они ограничены ещё и длиной.
+HISTORY_CHARS = 16000
 #: Кнопки карточки: режим для журнала и лимитов известен до модели.
 _BUTTON = {'hint': 'Дай один намёк к этой задаче.', 'more': 'Дай следующий намёк.',
            'explain': 'Объясни теорию, которая нужна для этой задачи, без решения самой задачи.',
@@ -69,6 +91,16 @@ _READING = ('До расчёта определи по словам услови
             'что целое, что ограничено, за какой срок и в чём измерено. Есть в условии пример с числами: проверь на нём, так ли ты понял '
             'формулу. Каждое число и оговорка условия должны войти в решение, иначе скажи, почему лишние. Условие честно читается двояко: '
             'реши по более прямому чтению и одной строкой назови ответ при втором.')
+#: Лист уже переписан отдельным вызовом, условие решено отдельным вызовом: осталось сверить.
+_WORK_READ = ('Листы уже переписаны построчно отдельно от проверки: страница, номер строки, текст. Это и есть работа ученика, сверяй её по строкам. '
+              'Строку, на которой строишь вывод об ошибке, найди и на картинке: расходятся, верь картинке. ⟦а|б⟧ это место, которое читается '
+              'двояко. Зависит от него вывод: сначала confirm_reading с этим местом. Не зависит или таких мест нет: confirm_reading не зови, '
+              'проверяй сразу и одной фразой скажи, как прочитал ключевую строку. server_checked и student_steps посчитаны по этой же переписи: '
+              'нашли ошибку, сначала сверь строку с картинкой.')
+_OWN_SOLUTION = ('Независимое решение того же условия, сделано без работы ученика. Оно тоже может ошибаться. Сошлись по существу: ход верен, даже если путь другой. '
+                 'Разошлись: найди первую строку расхождения и пересчитай её через calculate, только потом называй ошибку. Чего из ОБЯЗАТЕЛЬНО '
+                 'у ученика нет, назови отдельно: за это снимают баллы. Об этом решении не говори, его итог без просьбы о разборе не называй.')
+_NO_CONDITION = 'Условия задачи не видно ни в разговоре, ни на листах: проверь то, что можно без него, и попроси прислать условие.'
 HINT_END = 'Сделай этот шаг и напиши, что вышло.'
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
 
@@ -295,6 +327,113 @@ class Turn:
         row.save()
         service._touch_thread(row)
 
+    # ── Проверка по листам: прочитать, решить, сверить ────────────────
+
+    seconds = TURN_SECONDS
+    work_read, own_solution, no_condition = '', '', False
+
+    def _review(self, past):
+        """Переписать листы и решить условие отдельными вызовами до первого круга (review.py, ADR 0187)."""
+        box = self.box
+        asked = (self.explicit in ('check', 'dispute') or self.reading or policy._RX['check'].search(self.text)
+                 or policy._RX['dispute'].search(self.text))
+        if not review.enabled() or not box.pages or not asked:
+            return
+        try:
+            box.judge()
+        except tools.Denied:
+            return                       # лимит проверок: модель узнает о нём, когда позовёт инструмент
+        self.seconds, jobs, pool = CHECK_SECONDS, {}, review.pool()
+        try:
+            yield self._sent('status', {'text': 'Читаю листы построчно'})
+            reader, solver = (review.model_for(name, self.provider, self.row.model)
+                              for name in ('ASSISTANT_READ_MODEL', 'ASSISTANT_SOLVE_MODEL'))
+            read = {}
+            for n, page in enumerate(box.pages):
+                old = review.kept(review.read_key(page, reader[1]))
+                if old is not None:
+                    read[n] = old
+                else:
+                    image = files.raw(page)
+                    if image:
+                        jobs[n] = self._job(pool, reader, review.READ, 'Перепиши страницу.', images=[('image/jpeg', image)])
+            condition = self._condition(past)
+            asked_solution = self._solve(pool, solver, condition, jobs) if condition else None
+            yield from self._wait([job for n, job in jobs.items() if n != 'solve' and job], review.READ_SECONDS)
+            for n, page in enumerate(box.pages):
+                if jobs.get(n):
+                    read[n] = review.lines(jobs[n].take())
+                    if read[n] is not None:
+                        review.keep(review.read_key(page, reader[1]), read[n], review.KEEP_READ)
+            if any(read.get(n) is None for n in range(len(box.pages))):
+                self.env['review'] = 'лист не прочитан'     # половине чтения верить нельзя: ход идёт как раньше
+            else:
+                self.work_read = '\n'.join('Страница %d\n%s' % (n + 1, read[n] or '(пустой лист)') for n in range(len(box.pages)))
+                box.take_reading(self.work_read)
+                self.env['read'] = self.work_read[:6000]     # для разбора ошибок: что было прочитано
+            if not condition:
+                condition = review.condition(self.work_read)
+                asked_solution = self._solve(pool, solver, condition, jobs) if condition else None
+                self.no_condition = not condition
+            if jobs.get('solve'):
+                yield self._sent('status', {'text': 'Решаю задачу сам, чтобы было с чем сверить'})
+                yield from self._wait([jobs['solve']], review.SOLVE_SECONDS)
+                asked_solution = review.solution(jobs['solve'].take())
+                if asked_solution:
+                    review.keep(review.solve_key(condition, solver[1]), asked_solution, review.KEEP_SOLVED)
+            if asked_solution:
+                self.own_solution = asked_solution[0]
+                box.close_numbers(asked_solution[1])
+            yield self._sent('status', {'text': 'Сверяю по строкам'})
+        finally:
+            for job in jobs.values():
+                if job:
+                    job.take()
+                    self.row.cost_usd += Decimal(str(job.cost))
+            self.env['review_seconds'] = round(time.monotonic() - self.started, 1)
+            pool.shutdown(wait=False, cancel_futures=True)
+
+    def _job(self, pool, which, system, text, **kw):
+        """Отдельный вызов или None, если на него нет денег: ход идёт дальше без этого шага."""
+        provider, model = which
+        if core.budget_exceeded(PROFILE) or not provider.is_available():
+            return None
+        try:
+            return review.Job(pool, self.user, self.row, provider, model, system, text, **kw)
+        except (meter.UnknownPrice, meter.OverBudget):
+            return None
+
+    def _condition(self, past):
+        """Условие, которое решает ученик: карточка, эта реплика или последняя похожая на условие до неё."""
+        if self.problem is not None and not self.box.own:
+            return analogues._whole(self.problem)
+        for text in [self.text] + [t for role, t in reversed(past) if role == 'user']:
+            if len(library.roots(text)) >= 12 and re.search(r'\d', text):
+                return text
+        return ''
+
+    def _solve(self, pool, solver, condition, jobs):
+        """Чем сверять: авторское решение (тогда ничего не делаем), прежнее своё или новый вызов."""
+        box = self.box
+        if self.problem is not None and not box.own and box.closed_solution(self.problem):
+            return None
+        box.condition = condition
+        if self.problem is None and box.same_task():
+            return None
+        old = review.kept(review.solve_key(condition, solver[1]))
+        if old is None:
+            jobs['solve'] = self._job(pool, solver, review.SOLVE, condition, limit=review.SOLVE_TOKENS, seconds=review.SOLVE_SECONDS)
+        return old
+
+    def _wait(self, jobs, seconds):
+        """Ждать отдельные вызовы не дольше `seconds` от начала хода: пульс, «Остановить» и тур работают."""
+        waiting = [job.future for job in jobs]
+        while waiting and time.monotonic() - self.started < seconds:
+            _, waiting = wait(waiting, timeout=0.5)
+            self._watch()
+            if time.monotonic() - self.last_sent >= BEAT_SECONDS:
+                yield self._sent('beat', {})
+
     # ── Права ─────────────────────────────────────────────────────────
 
     def _before_model(self):
@@ -352,9 +491,10 @@ class Turn:
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links, figures=box.figures)
         self.gate.brief = box.one_step()
-        messages = self._messages(past)
         rounds, retried, mark = 0, False, 0
         try:
+            yield from self._review(past)
+            messages = self._messages(past)
             while True:
                 final = rounds >= MAX_ROUNDS or (rounds and self._left() < FINAL_SECONDS)
                 if final:
@@ -412,7 +552,7 @@ class Turn:
                         break
                 if said and closing:
                     # «Сосредоточься на главном:» и сразу кнопки сайта: мысль не закончена, это ещё не ответ.
-                    if box.tasks or (box.actions and not said.rstrip(' *_').endswith((':', ',', '-'))):
+                    if box.tasks or box.noted or (box.actions and not said.rstrip(' *_').endswith((':', ',', '-'))):
                         break
                     yield self._retract(mark)   # показать не вышло: модель скажет заново
                 rounds += 1
@@ -442,7 +582,7 @@ class Turn:
                 raise core.AiUnavailable(service.BUDGET_TEXT, kind='budget')
         self.gate.keys = self.box.secret
         self.gate.grades = self.box.grades
-        for text in self.box.known:
+        for text in self.box.known + self.box.seen:
             self.gate.allow(text)
         self.gate.learn('\n'.join([self.text, self.row.quote or '', self.reading or ''] + list(self.box.known)))
         got, settled, fresh = None, True, True
@@ -601,7 +741,7 @@ class Turn:
         yield self._sent('status', {'text': 'Пишу ответ'})
 
     def _left(self):
-        return TURN_SECONDS - (time.monotonic() - self.started)
+        return self.seconds - (time.monotonic() - self.started)
 
     def _watch(self):
         """Между кусками: срок хода, «Остановить» и тур, начавшийся во время ответа."""
@@ -677,13 +817,16 @@ class Turn:
         return [rows[i] for i in ids if i in rows]
 
     def _past(self):
-        """До шести прошлых реплик разговора (согласие на ИИ больше не разрешает)."""
+        """Прошлые реплики разговора: по умолчанию шесть (согласие на ИИ больше не разрешает), см. ASSISTANT_HISTORY."""
         rows = self._rows().filter(error='').exclude(reply='').exclude(
             effective_mode__in=('tour', 'tour_ask', 'tour_over', 'media_off', 'fallback'))
-        out = []
-        for old in rows[:HISTORY_MESSAGES // 2]:
+        out, size = [], 0
+        for n, old in enumerate(rows[:max(1, settings.ASSISTANT_HISTORY // 2)]):
             if old.problem_id == self.row.problem_id and old.revision and old.revision != self.row.revision:
                 continue  # условие с тех пор изменилось
+            size += len(old.reply) + len(old.user_text)
+            if n >= 3 and size > HISTORY_CHARS:
+                break
             out += [('assistant', old.reply), ('user', old.user_text)]
         out.reverse()
         # Прошлый ответ сорвался, а условие было в том вопросе: на «дай ещё намёк» помощник терял задачу.
@@ -736,6 +879,8 @@ class Turn:
         now = timezone.localtime(timezone.now(), quota.MSK)
         state = {'today': now.strftime('%d.%m.%Y, %H:%M по Москве'), 'season': current_academic_year()}
         box = self.box
+        if box.notes:
+            state['student_memory'] = box.notes
         if box.shown:
             last = [t for t in box.shown if t['set'] == box.shown[0]['set']]
             state['last_shown_tasks'] = [{'n': t['n'], 'id': t['id'], 'title': t['title'][:80],
@@ -758,15 +903,21 @@ class Turn:
                 state['student_steps'] = steps
         if box.method:
             state['wants_method'] = 'Спросили, как решать, а не ответ: дай ход по порядку и нужные формулы, до итоговых чисел не доводи.'
+        judging = deep or self.explicit in quota.HEAVY
         reference = box.reference_ahead(deep)
         if reference:
             state['reference'] = {'use': 'Возможно, подходит: подобрано по словам. Сначала проверь по вопросу и условию, о том ли карточка и верны ли здесь её допущения. Да: сверь с ней свой ход и search_knowledge не зови. Нет: забудь о ней и не упоминай.',
                                   'found': reference}
+        solved = box.analogues_ahead(judging)
+        if solved:
+            state['solved_examples'] = {'use': tools.EXAMPLES_USE, 'found': solved}
         if self.problem is not None:
             # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
             # Иначе модель сама возьмёт его через get_task, и на посторонний вопрос оно не уходит.
             if self.explicit in _BUTTON or self.row.quote or (not box.own and (deep or box.hint)):
                 state['open_task'] = box.task_payload(self.problem)
+                if judging and not self.box.solve_asked:
+                    state['open_task'].update(box.closed_solution(self.problem))
                 if self.attempt:
                     state['student_last_solution'] = self.attempt[:2400]
             else:
@@ -791,7 +942,7 @@ class Turn:
                            'в базе ещё раз не надо. О другом: не упоминай. Сокращение, которого здесь нет и которое ты не '
                            'знаешь точно, не расшифровывай по догадке: скажи, что не уверен, и спроси.', 'found': lore}
         # Равенства из записи ученика сервер считает сам: вердикт о них точный и круга не стоит.
-        own = '\n'.join(x for x in (self.reading or self.text, self.attempt) if x)
+        own = '\n'.join(x for x in (self.reading or self.text, review.plain(self.work_read), self.attempt) if x)
         checked = calc.facts(own) + box.formulas_ahead(own)
         if checked:
             state['server_checked'] = checked
@@ -802,6 +953,12 @@ class Turn:
             state['button'] = _BUTTON[self.explicit]
         if self.web_asked:
             state['asked_sources'] = 'Ученик нажал «Искать в источниках»: проверь ответ по источникам и дай сноски.'
+        if self.work_read:
+            state['work_read'] = {'use': _WORK_READ, 'pages': self.work_read}
+        if self.own_solution:
+            state['own_solution'] = {'use': _OWN_SOLUTION, 'text': self.own_solution}
+        if self.no_condition:
+            state['condition'] = _NO_CONDITION
         if self.reading:
             state['student_confirmed_reading'] = self.reading
         elif self.last_reading:

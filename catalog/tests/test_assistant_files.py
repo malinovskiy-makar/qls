@@ -263,14 +263,19 @@ class RateAndListTests(_Files):
         self.talk('что такое рента?', ['Ответ.'], turn_uuid=key)
         url = reverse('catalog:assistant_rate')
 
-        def rate(value):
-            return self.client.post(url, json.dumps({'turn_uuid': key, 'rating': value}),
+        def rate(value, **extra):
+            return self.client.post(url, json.dumps({'turn_uuid': key, 'rating': value, **extra}),
                                     content_type='application/json').status_code
+        self.assertEqual(rate('down', comment=' Не проверил край ' + 'х' * 600), 200)
+        self.assertEqual(len(ChatTurn.objects.get().rating_text), 500)
+        self.assertEqual(rate(''), 200)
+        self.assertEqual(ChatTurn.objects.get().rating_text, '')      # сняли оценку, слова ушли с ней
         self.assertEqual(rate('up'), 200)
         self.assertEqual(ChatTurn.objects.get().rating, 'up')
         self.assertEqual(rate('5'), 400)
         self.client.force_login(make_user('другой', is_staff=True))
-        self.assertEqual(rate('down'), 404)
+        self.assertEqual(rate('down', comment='чужое'), 404)
+        self.assertEqual(ChatTurn.objects.get().rating_text, '')
 
     def test_list_says_what_the_talk_is_about(self):
         self.talk('когда регион?', [call('olympiad_facts', olympiad='ВсОШ')], ['Ответ.'])

@@ -279,7 +279,7 @@ function recentModels() {
   try { return JSON.parse(storeGet('recent') || '[]').filter(x => x && SCENE_ROUTE[x.k]); } catch (e) { return []; }
 }
 
-/* ── Адрес: ?m= модели и #s= ссылки ───────────────────────────────────
+/* ── Адрес: ?m= модели, #s= снимка и #f= формул ─────────────────────────
    Прочие параметры адреса сохраняются (О22: посторонний параметр не стирается). */
 function writeModelToUrl(key) {
   // Сменили модель — строка «← Вернуться к задаче» уходит вместе с `from`.
@@ -293,7 +293,7 @@ function writeModelToUrl(key) {
 }
 function dropShareHash() {
   try {
-    if (!/^#s=/.test(location.hash)) return;
+    if (!/^#[sf]=/.test(location.hash)) return;
     history.replaceState(history.state, '', location.pathname + location.search);
   } catch (e) { /* ничего */ }
 }
@@ -332,13 +332,88 @@ function hideBackToProblem() {
   const a = document.getElementById('cv-back');
   if (a) a.hidden = true;
 }
-function openFromProblem(key, id) {
+function openFromProblem(key, id, link) {
   // Строка — ДО первого рисунка: холст сразу ложится на свою высоту и не прыгает.
-  showBackToProblem(id);
-  _fromProblem = { id, key: modelKeyOf(key) };
+  if (id) {
+    showBackToProblem(id);
+    _fromProblem = { id, key: modelKeyOf(key) };
+  }
   _fromLink = true;
   pickScene(key);          // старт модели; автосохранение не поднимаем
+  if (link) applyFormulaFields(link);
   historyBaseline();
+}
+
+/* #f=1j — только входы, без снимка. Имена из ссылки не становятся
+   селекторами, ключами STATE или разметкой. */
+function decodeFormulaLink(hash) {
+  const match = /^#f=1j([A-Za-z0-9_-]+)$/.exec(hash);
+  if (!match) return null;
+  try {
+    const bytes = b64urlDecode(match[1]);
+    const { v, model, set, view } = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (v !== 1 || typeof model !== 'string' || !Object.hasOwn(SCENE_ROUTE, model)
+        || !set || typeof set !== 'object' || Array.isArray(set)) return null;
+    const values = Object.values(set);
+    if (values.length > 12 || values.some(x => typeof x === 'string' && /^.{201}/su.test(x))) return null;
+    if (view !== undefined && ![view?.Qmax, view?.Pmax].every(x => Number.isFinite(x) && x > 0)) return null;
+    if (model === 'tax' || model === 'taxes') {
+      if (set.kind !== undefined && set.kind !== 'unit') return null;
+      if (set.side !== undefined && !['buyer', 'seller'].includes(set.side)) return null;
+      if (typeof set.tax === 'string' && set.tax.trim()) set.tax = Number(set.tax);
+      if (set.tax !== undefined && !Number.isFinite(set.tax)) return null;
+    }
+    return { model, set, view };
+  } catch (e) { return null; }
+}
+
+function applyFormulaFields({ model, set: fields, view }) {
+  const change = el => el.dispatchEvent(new Event('change', { bubbles: true }));
+  const input = (id, value) => {
+    if (typeof value !== 'string' && !Number.isFinite(value)) return;
+    const el = document.getElementById(id);
+    setFieldValue(el, String(value));
+    change(el);    // сразу принять запись, не оставляя отложенного ввода после historyBaseline
+  };
+  const row = role => {
+    const curve = STATE.curves.find(c => c.role === role);
+    return document.querySelector('#curve-list .curve-row[data-cid="' + curve.id + '"]');
+  };
+  const curveInput = role => {
+    if (typeof fields[role] !== 'string') return;
+    const el = row(role).querySelector('.curve-expr-inp');
+    setFieldValue(el, fields[role]);
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  };
+  switch (model) {
+    case 'sd':
+    case 'tax':
+    case 'taxes':
+      curveInput('demand');
+      curveInput('supply');
+      if (model !== 'sd') {
+        if (fields.side) document.getElementById(fields.side === 'buyer' ? 'tsb-buyer' : 'tsb-seller').click();
+        input('tax-input', fields.tax);
+      }
+      break;
+    case 'mono':
+      // Смена роли пересобирает обе карточки. Сначала роль, потом обе записи, включая черновики.
+      if (typeof fields.tc === 'string') {
+        const role = row('mc').querySelector('.role-sel');
+        role.value = 'tc';
+        change(role);
+      }
+      curveInput('demand');
+      curveInput(typeof fields.tc === 'string' ? 'tc' : 'mc');
+      break;
+    case 'costs': input('inp-tc', fields.tc); break;
+    case 'ppf': input('inp-ppf', fields.ppf); break;
+  }
+  // Обе границы к моменту change уже в полях меню «Вид» (applyViewBounds).
+  if (view) {
+    document.getElementById('inp-qmax').value = view.Qmax;
+    input('inp-pmax', view.Pmax);
+  }
 }
 
 /* Ссылка: JSON состояния, сжатый deflate-raw (если браузер умеет), в base64url.
@@ -401,6 +476,7 @@ function openModelByUser(key) {
 /* ── Загрузка страницы ────────────────────────────────────────────────
    #s= — открыть состояние из ссылки (в хранилище ничего не пишется, пока
    человек не начнёт править; адрес с #s= уходит после первой правки);
+   #f= — применить входы к старту модели, сохранить возврат по from;
    ?m= — открыть модель с её автосохранением (перезагрузка возвращает модель);
    ?m=&from= — вход из задачи: старт модели, как ссылка (openFromProblem).
    Ничего из этого нет — окно выбора, как раньше. Возвращает true, если
@@ -408,7 +484,20 @@ function openModelByUser(key) {
 function restoreOnLoad() {
   let params; try { params = new URLSearchParams(location.search); } catch (e) { params = null; }
   const mKey = params && params.get('m');
-  const want = mKey && SCENE_ROUTE[mKey] ? mKey : null;
+  const want = mKey && Object.hasOwn(SCENE_ROUTE, mKey) ? mKey : null;
+  if (/^#f=/.test(location.hash)) {
+    const link = decodeFormulaLink(location.hash);
+    if (link) {
+      openFromProblem(link.model, fromProblemOf(params), link);
+    } else {
+      const fallback = want || 'sd';
+      dropShareHash();
+      dropFromParam();
+      openFromProblem(fallback);
+      toast('Ссылка повреждена: открыта модель «' + (SCENE_NAMES[fallback] || fallback) + '» в исходном виде');
+    }
+    return true;
+  }
   if (/^#s=/.test(location.hash || '')) {
     // Ссылка «Поделиться» сильнее входа из задачи: `from` при ней не в счёт.
     dropFromParam();
