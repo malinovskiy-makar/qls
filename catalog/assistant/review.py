@@ -21,7 +21,7 @@ from django.db import connection
 
 from problems.ai import core, providers
 
-from . import meter
+from . import guard, meter
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,33 @@ def plain(text):
     """Строки ученика без номеров, зачёркнутого и сомнительных мест: их пересчитывает сервер."""
     rows = [re.sub(r'~~.*?~~', '', body).strip() for _, body in _LINE.findall(text or '')]
     return '\n'.join(r for r in rows if r and not _DOUBT.search(r) and not _CONDITION.match(r) and not r.startswith('ГРАФИК'))
+
+
+def _bare(line):
+    return re.sub(r'[\d\s.,]+', '', line).lower()
+
+
+def corrected(text, shown, said):
+    """Перепись с правкой ученика → (текст, числа, которые он убрал, а в переписи они остались).
+
+    Строку узнаём по показанной раньше, а без неё по буквам: исправляют обычно цифру («16» → «76»)."""
+    was, now = ([x.strip() for x in part.splitlines() if x.strip()] for part in (shown or '', said or ''))
+    pairs = dict(zip(was, now, strict=True)) if len(was) == len(now) else {}
+    fresh = {_bare(x): x for x in now if len(_bare(x)) > 2}
+
+    def fix(m):
+        body = m.group(2)
+        for old, new in pairs.items():
+            if old != new and old in body:
+                return '%s| %s' % (m.group(1), body.replace(old, new))
+        if body.strip() in now:
+            return m.group(0)
+        head = _CONDITION.match(body.strip())
+        new = fresh.get(_bare(head.group(1) if head else body))
+        return m.group(0) if new is None else '%s| %s%s' % (m.group(1), 'УСЛОВИЕ: ' if head else '', new)
+
+    out = _LINE.sub(fix, text)
+    return out, (guard.numbers(shown) - guard.numbers(said)) if shown else set()
 
 
 def condition(text):

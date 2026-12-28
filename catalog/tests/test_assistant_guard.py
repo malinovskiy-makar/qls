@@ -46,6 +46,16 @@ class GateTests(SimpleTestCase):
         run(plain, 'Фирма одна.\n', 'Поэтому $MR = 50 - 0{,}25Q$.\n')
         self.assertEqual(plain.bad, 'math')
 
+    def test_wrong_sum_is_stopped_twice_and_then_named(self):
+        gate = self.gate(keys=())
+        for _ in range(guard.SLIPS_MAX):
+            self.assertEqual(run(gate, 'Итак, $90/3 = 31$. ', 'Дальше.'), [])
+            self.assertEqual(gate.bad, 'math')
+            gate.retry()
+        self.assertIn('31', ''.join(run(gate, 'Итак, $90/3 = 31$. ', 'Дальше.')))
+        self.assertEqual(gate.bad, '')
+        self.assertIn('30', gate.unproved[0][1])
+
     def test_clean_text_passes_byte_for_byte(self):
         text = 'Запиши $MR = 100 - 2Q$.\n\n1. Приравняй к $MC$.  \n2. Проверь\tграницу: $\\frac{a}{b}$!\n'
         for size in (1, 3, 7, 1000):

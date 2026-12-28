@@ -1168,7 +1168,7 @@ class Toolbox:
             if done is None:
                 raise Denied('Балл должен быть кратен 0,5 и не больше %s.' % top)
             total = ai_check._num(done['score'])
-            self.grades = {total, top}
+            self.grades = {(total, top)}
             return {'total': '%s из %s' % (total, top),
                     'note': 'Назови ученику ровно этот балл и по критериям объясни, за что он снят. Скажи одной фразой, что '
                             'это ориентир по критериям жюри, а не решение жюри.'}
@@ -1181,8 +1181,11 @@ class Toolbox:
         done = ai_check.validate({'criteria': rows, 'summary': ''}, how)
         if done is None:
             raise Denied('Баллы не по критериям: каждый код ровно один раз, балл кратен 0,5 и не больше максимума критерия.')
+        odd = [r['code'] for r in done['criteria'] if r['verdict'] == 'miss' and r['score']]
+        if odd:
+            raise Denied('Вердикт спорит с баллом у %s: miss это 0, засчитано частично это part.' % ', '.join(odd))
         total = ai_check._num(done['score'])
-        self.grades = {total, top} | {ai_check._num(r[k]) for r in done['criteria'] for k in ('score', 'max')}
+        self.grades = {(total, top)} | {(ai_check._num(r['score']), ai_check._num(r['max'])) for r in done['criteria']}
         return {'total': '%s из %s' % (total, top),
                 'lines': ['%s: %s из %s. %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max']), r['why'])
                           for r in done['criteria']],

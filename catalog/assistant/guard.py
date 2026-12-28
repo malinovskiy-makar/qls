@@ -22,6 +22,7 @@ from . import algebra, calc
 _EDGE = re.compile(r'\n+|(?<=[.!?…])\s+')
 #: Без конца предложения держим не больше стольких знаков, потом режем по пробелу.
 HOLD_MAX = 300
+SLIPS_MAX = 2      # столько раз просим модель пересказать место с неверным счётом
 _TAIL = 40
 
 _NUM = r'\d+(?:[.,]\d+)?(?:/\d+(?:[.,]\d+)?)?'
@@ -30,8 +31,11 @@ _ALONE = re.compile(r'(?<![\d.,/])' + _NUM + r'(?![\d/])(?![.,]\d)')
 _RESULT = r'(?:=|≈|\\approx|\bответ\w*|\bполуч\w*|\bвыход\w*|\bвыйдет|\bравн\w*|\bсостав\w*|\\boxed)\W{0,12}$'
 _GRADE = re.compile(
     r'(?:постав\w+(?:\s+бы)?|ставлю|(?:я\s+)?дал\w?\s+бы|\bдам|оцен(?:ю|иваю|ил\s+бы)|(?:ты\s+)?получишь|'
-    r'твоя\s+оценка|заслуживает\w*)\W+(?:(?!не\b)[а-яё]+\W+){0,4}?\d+(?:\W+балл|\W+из\s+\d+|\W*$|\W*[.!,])', re.I)
+    r'твоя\s+оценка|заслуживает\w*)\W+(?:(?!не\b)[а-яё]+\W+){0,4}?\d+(?:\W+балл|\W+из\s+\d+|\s*/\s*\d+|\W*$|\W*[.!,])', re.I)
 _GRADE_MEANS = re.compile(r'балл|оцен|постав|ставлю|\bдам\b', re.I)
+_NUMBER = re.compile(r'\d+(?:,\d+)?')
+_OUT_OF = re.compile(r'(\d+(?:,\d+)?)(?:\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:,\d+)?)', re.I)
+_TOP = re.compile(r'(?:максимум\w*|возможн\w+|\bдо)\W+(\d+(?:,\d+)?)', re.I)
 _MATH = re.compile(r'(\$\$[^$]*\$\$|\$[^$\n]*\$)')
 _GLYPH = r'[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]'
 _GLYPHS = re.compile(_GLYPH + '+')
@@ -64,6 +68,11 @@ def _norm(number):
 def numbers(text):
     """Все отдельные числа текста в одном виде: «1\\,200» → «1200», «12,50» → «12.5»."""
     return {_norm(m.group(0)) for m in _ALONE.finditer(plain(text))}
+
+
+def sequence(text):
+    """Те же числа по порядку, с повторами."""
+    return [_norm(m.group(0)) for m in _ALONE.finditer(plain(text))]
 
 
 def figures(text):
@@ -106,13 +115,14 @@ class Gate:
         self.sources, self.links = sources, links
         self.figures = figures if figures is not None else {}    # номер источника → числа его страницы
         self.bad, self.dropped, self.cited = '', '', set()
-        self.sums, self.detail = True, ''        # арифметику проверяем до первой повторной попытки
+        self.sums, self.detail = True, ''        # арифметику проверяем до второй повторной попытки, формулы до первой
+        self.slips, self.unproved = 0, []        # сколько раз останавливали счёт; что осталось неверным после этого
         # Равенства, которые написал ученик: повторить их, даже неверные, помощник вправе.
         self.quoted = {self._sum(pair) for parts in calc._chains(known.replace('$', ' ')) for pair in zip(parts, parts[1:])}
         self.rows = []                           # равенства условия: с ними сверяем формулы ответа
         self.shown = ''
         self.brief = False                       # намёк: показываем один шаг и останавливаем ответ
-        self.grades = set()                      # числа балла, который сервер сверил с критериями жюри
+        self.grades = set()                      # (балл, максимум): что сервер сверил с критериями жюри, всего и по критериям
         self._buf = ''
 
     def allow(self, text):
@@ -153,7 +163,7 @@ class Gate:
         if self.bad == 'language':
             self.language = False
         if self.bad == 'math':
-            self.sums = False
+            self.slips += 1
         self.bad, self._buf = '', ''
 
     def _cut(self):
@@ -188,9 +198,14 @@ class Gate:
         """Балл в предложении тот самый, что сервер сверил с критериями (score_by_criteria)."""
         if not self.grades:
             return False
-        # Число балла может быть дробным («3,5 из 10»): сверяем все числа от слова об оценке до конца предложения.
-        said = {n.replace('.', ',') for n in re.findall(r'\d+(?:[.,]\d+)?', piece[_GRADE.search(piece).start():])}
-        return said <= self.grades
+        said = piece[_GRADE.search(piece).start():].replace('.', ',')      # точка дробной части, у конца фразы она не мешает
+        for pair in _OUT_OF.findall(said):
+            if pair not in self.grades:
+                return False                     # «10 из 10», когда сверено 7 из 10
+        rest = _OUT_OF.sub(' ', said)
+        tops = {n for n in _TOP.findall(rest)}
+        return (tops <= {top for _, top in self.grades}
+                and set(_NUMBER.findall(_TOP.sub(' ', rest))) <= {score for score, _ in self.grades})
 
     def _reason(self, piece):
         if _GRADE.search(piece) and _GRADE_MEANS.search(piece) and not self._graded(piece):
@@ -201,9 +216,11 @@ class Gate:
             wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if self._sum(x) not in self.quoted]
             if wrong:
                 self.detail = '; '.join('%s это %s, а не %s' % (left, real, said) for left, said, real in wrong[:3])
-                return 'math'
+                if self.slips < SLIPS_MAX:
+                    return 'math'
+                self.unproved.append((piece.strip(), self.detail))     # третий раз не переспрашиваем: ученик увидит поправку сервера
         # Ценовая дискриминация: MR совпадает со спросом или своя у каждой группы, эталон простой монополии не годится.
-        if self.sums and self.rows and '=' in piece and not _ABOUT_ERROR.search(piece) and not _DISCRIMINATION.search(self.shown + piece):
+        if self.sums and not self.slips and self.rows and '=' in piece and not _ABOUT_ERROR.search(piece) and not _DISCRIMINATION.search(self.shown + piece):
             wrong = algebra.misfit(piece, self.rows)
             if wrong:
                 self.detail = 'формула «%s» спорит с определением: %s' % wrong
