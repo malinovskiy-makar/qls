@@ -30,7 +30,8 @@ _FILES = {'formula': 'formulas.jsonl', 'method': 'methods.jsonl', 'lore': 'lore.
           'book': 'books.jsonl'}
 _STOP = {'как', 'что', 'это', 'для', 'или', 'при', 'если', 'она', 'они', 'его', 'мне', 'меня', 'надо', 'нужно',
          'почему', 'зачем', 'где', 'когда', 'какой', 'какая', 'какие', 'задача', 'задачи', 'задачу', 'ученик',
-         'спрашивает', 'объясни', 'объяснить', 'можно', 'быть', 'есть', 'нет', 'чтобы'}
+         'спрашивает', 'объясни', 'объяснить', 'можно', 'быть', 'есть', 'нет', 'чтобы',
+         'работает', 'кто', 'такое'}
 _CACHE = {}
 
 
@@ -49,6 +50,10 @@ def roots(text):
         stem = _ENDING.sub('', w) if w[0] > 'z' else w
         out.append((stem if len(stem) >= 3 else w)[:5])
     return out
+
+
+#: Прибавка куску-определению, когда просят определение: иначе первой приходит глава, где слово чаще.
+DEFINITION = 1.0
 
 
 def _index(kind):
@@ -85,6 +90,7 @@ def rank(query, kind, limit=LIMIT, floor=0.45, least=1):
     `least`: сколько разных слов запроса должно найтись в карточке, если её признак не прозвучал."""
     docs, freq, average = _index(kind)
     asked = list(dict.fromkeys(roots(query)))
+    defines = kind == 'book' and re.search(r'что такое|что значит|что называ|определени', query or '', re.I)
     out = []
     for n, (row, counts, size) in enumerate(docs):
         score = 0.0
@@ -96,8 +102,11 @@ def rank(query, kind, limit=LIMIT, floor=0.45, least=1):
         if kind in ('method', 'formula', 'book') and score:
             told = _signal(row, query)
             score += 1.5 if told else 0
+            score += DEFINITION if defines and row.get('kind') == 'definition' else 0
             if not told and sum(r in counts for r in asked) < min(least, len(asked)):
                 continue
+            if kind == 'book' and len(asked) == 1 and counts[asked[0]] < 4:
+                continue                # одно слово вопроса должно стоять в заголовке, а не мелькать в тексте
         if score > 0 and row.get('mode') != 'disabled':
             out.append((score, -n, row))
     out.sort(key=lambda x: (-x[0], -x[1]))
@@ -169,6 +178,9 @@ def book(query, limit=1, vector=None):
                'trust': 'учебник: определения и условия бери отсюда, но объясняй своими словами, дословно не больше одной фразы'}
         if c.get('math_broken'):
             row['trust'] += '; формулы в этом куске могли испортиться, выведи их сам'
+        if c.get('source_error'):       # кусок полезен целиком, неверно в нём одно место
+            row['misprint'] = str(c['source_error'])[:400]
+            row['trust'] += '; в misprint место, где в книге, скорее всего, опечатка: проверь сам и дай ученику верное'
         out.append(row)
     return out
 
