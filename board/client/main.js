@@ -4773,7 +4773,8 @@ async function embedPrefill() {
   if (!page) return;
   const base = problemFromApi(data);
   base.figs = (await Promise.all(figureUrls(data.statement_html).map(figureSize))).filter(Boolean);
-  const item = { ...base, id: newStrokeId(doc), page, x: 32, y: 16, h: 0 };
+  // Ниже полоски цветов: она лежит поверх листа и закрывала начало условия.
+  const item = { ...base, id: newStrokeId(doc), page, x: 32, y: NARROW.matches ? 16 : 64, h: 0 };
   item.h = measureLayout(item);
   // Карточка встаёт над тем, что уже написано: сдвигать чужое не будем,
   // поэтому кладём её, только если верх листа свободен.

@@ -669,6 +669,28 @@ try {
     wire.close();
   });
 
+  await part('встроенная доска: отмена', async () => {
+    const p = await open(newRoom());
+    seen.problemDelay = 1500;
+    await p.goto(`http://127.0.0.1:${port}/board/?b=${newRoom()}&embed=1&problem=7`);
+    await p.waitForFunction(() => window.__board?.provider?.synced && window.__board.pageCount() === 1);
+    await line(p, 300, 450, 600, 470);
+    await p.waitForSelector('.cardbtn');
+    seen.problemDelay = 0;
+    const clear = await p.evaluate(() => {
+      const it = [...window.__board.doc.getMap('strokes').values()].find((v) => v.kind === 'problem');
+      const c = window.__board.cam();
+      const top = (it.y - c.y) * c.z + document.querySelector('#live').getBoundingClientRect().top;
+      return top >= document.querySelector('#options').getBoundingClientRect().bottom;
+    });
+    check('встроенная доска: полоска цветов не закрывает условие', clear);
+    await p.keyboard.press('Control+z');
+    await same('встроенная доска: линию, начатую до условия, можно отменить', p, 1, 0);
+    await p.keyboard.press('Control+z');
+    await same('условие отменой не убирается', p, 1, 0);
+    await p.context().close();
+  });
+
   check('ошибок JavaScript нет', errors.length === 0, errors.join('; '));
 } finally {
   await browser.close();
