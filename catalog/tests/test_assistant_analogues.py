@@ -42,6 +42,19 @@ class AnaloguesTests(_Agent):
         self.assertTrue(self.found()[0]['same_task'])
         self.assertNotIn('38', out['reply'])
 
+    def test_variant_with_other_numbers_is_not_the_same_task(self):
+        self.ask('Реши. ' + TAX.replace('налог 6', 'налог 8'), ['Решаю.'])
+        self.assertIn('ОБРАЗЕЦ-НАЛОГ', self.found()[0]['solution'])
+        self.assertNotIn('same_task', self.found()[0])
+        self.assertNotIn('answer', self.found()[0])
+
+    def test_variants_of_one_task_give_one_example(self):
+        make_problem(TAX.replace('налог 6', 'налог 12'), answer='P = 41', title='Чай и налог 2', solution=LONG * 4 + 'ВТОРОЙ')
+        analogues.index(wait=True)
+        self.ask('Реши. ' + TAX, ['Решаю.'])
+        self.assertTrue(self.found()[0]['same_task'])
+        self.assertNotIn('ВТОРОЙ', str(self.found()))
+
     def test_homework_twin_is_not_shown(self):
         from unittest import mock
 

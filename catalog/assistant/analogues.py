@@ -20,7 +20,9 @@ from django.conf import settings
 from django.db import connection
 from django.db.models import Q
 
-from . import library
+from problems import problem_types
+
+from . import guard, library
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +30,16 @@ LIMIT = 2
 #: Короче этого решение не показывает хода: «Ответ: 40».
 SOLUTION_MIN = 200
 STATEMENT_MAX, SOLUTION_MAX, CRITERIA_MAX = 900, 2400, 2000
-#: Доля веса слов запроса, найденных в задаче: ниже это уже другая задача, а не похожая.
-NEAR = 0.35
+#: Доля веса слов запроса, найденных в задаче. Замер 28.12.2026 на полном банке: от 0,78 соседи полезные, около 0,4
+#: половина промахов.
+NEAR = 0.45
 #: Почти все слова совпали в обе стороны: ученик прислал условие самой этой задачи.
 SAME = 0.8
 QUERY_ROOTS = 60
+#: Слово чаще чем в такой доле задач ничего не различает, а список у него самый длинный.
+COMMON = 0.3
+#: Условия двух образцов совпали на столько: это варианты одной задачи, второй раз решение не нужно.
+TWINS = 0.6
 REFRESH_SECONDS = 6 * 3600
 K1, B = 1.4, 0.7
 _LOCK = threading.Lock()
@@ -58,7 +65,7 @@ def _pool():
         problem=OuterRef('pk'), quality=OlympiadVariantItem.Quality.CLEAN, excluded=False, absent_in_last_import=False,
         variant__visibility=OlympiadVariant.Visibility.PUBLISHED)
     return (Problem.objects.filter(needs_quality_review=False, content_status=Problem.ContentStatus.OK, solution_needs_review=False)
-            .exclude(status=Problem.Status.HIDDEN)
+            .exclude(status=Problem.Status.HIDDEN).exclude(problem_type__in=problem_types.TEST_TYPE_VALUES)
             .filter(Q(status=Problem.Status.PUBLISHED, hidden_pending_review=False) | Exists(kits))
             .annotate(_len=Length('solution')).filter(_len__gte=SOLUTION_MIN))
 
@@ -125,7 +132,8 @@ def _search(text, limit):
         return []
     total, average, post = len(idx['ids']), idx['average'], idx['post']
     said = list(dict.fromkeys(library.roots(text)))
-    known = [(math.log(1 + (total - len(post[r][0]) + 0.5) / (len(post[r][0]) + 0.5)), r) for r in said if r in post]
+    known = [(math.log(1 + (total - len(post[r][0]) + 0.5) / (len(post[r][0]) + 0.5)), r) for r in said
+             if r in post and (total < 100 or len(post[r][0]) <= COMMON * total)]
     known.sort(reverse=True)
     # Самые редкие слова условия это имена и предметы сюжета, но по ним же узнаётся та же задача: берём и их, и остальные.
     known = known[:QUERY_ROOTS]
@@ -153,30 +161,50 @@ def _has(docs, n):
     return at < len(docs) and docs[at] == n
 
 
+def _whole(problem):
+    """Условие вместе с пунктами."""
+    return '\n'.join([problem.statement or ''] + ['%s) %s' % (p.label, p.statement) for p in problem.parts.all()])
+
+
+def _numbers_match(problem, text):
+    """Все числа задачи есть у ученика: иначе это вариант с другими числами, и ответ у него другой."""
+    return guard.numbers(_whole(problem)) <= guard.numbers(text)
+
+
+def _twins(a, b):
+    a, b = set(library.roots(_whole(a))), set(library.roots(_whole(b)))
+    return len(a & b) >= TWINS * max(1, len(a | b))
+
+
 def find(text, problem=None, limit=LIMIT, skip=lambda p: False):
     """[(задача, та же ли это задача)]: решённые задачи, близкие к открытой `problem` или к условию `text`."""
+    found = []
     if problem is not None:
         rows = _pool().filter(pk__in=problem.similar_problems.values('pk')).exclude(pk=problem.pk)
         found = [(p, False) for p in rows.prefetch_related('topics', 'parts')[:limit * 3]]
-        text = '%s %s' % (problem.title or '', problem.statement or '')
-    else:
-        found = []
-    if len(found) < limit:
-        got = [(pk, same) for _, pk, same in _search(text, limit * 4) if problem is None or pk != problem.pk]
+        text = '%s %s' % (problem.title or '', _whole(problem))
+    if len(found) < limit * 3:
+        got = [(pk, same) for _, pk, same in _search(text, limit * 6) if problem is None or pk != problem.pk]
         rows = _pool().prefetch_related('topics', 'parts').in_bulk([pk for pk, _ in got])
         have = {p.pk for p, _ in found}
-        found += [(rows[pk], same and problem is None) for pk, same in got if pk in rows and pk not in have]
-    return [(p, same) for p, same in found if not skip(p)][:limit]
+        found += [(rows[pk], same and problem is None and _numbers_match(rows[pk], text))
+                  for pk, same in got if pk in rows and pk not in have]
+    out = []
+    for p, same in sorted(found, key=lambda x: not x[1]):      # та же задача первой, остальные по близости
+        if skip(p):
+            if same:
+                return []                  # ученик прислал свою домашку: копии и варианты её решения тоже не даём
+        elif len(out) < limit and not any(_twins(p, q) for q, _ in out):
+            out.append((p, same))
+    return out
 
 
 def payload(problem):
     """Условие и авторское решение; критерии жюри, если они есть, отдельным полем: по ним видно, что в решении обязательно."""
     from olympiads.criteria import split_solution
 
-    parts = list(problem.parts.all())
-    statement = '\n'.join([problem.statement or ''] + ['%s) %s' % (p.label, p.statement) for p in parts])
     body, criteria = split_solution(problem.solution)
-    out = {'statement': statement[:STATEMENT_MAX], 'solution': (body or problem.solution or '')[:SOLUTION_MAX]}
+    out = {'statement': _whole(problem)[:STATEMENT_MAX], 'solution': (body or problem.solution or '')[:SOLUTION_MAX]}
     if body and criteria:
         out['jury_criteria'] = criteria[:CRITERIA_MAX]
     return out
