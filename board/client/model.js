@@ -162,3 +162,26 @@ export function sortedStrokes(doc) {
 
 // Касание ластиком (координаты страницы). Подробная геометрия — geom.js.
 export const hitStroke = itemHit;
+
+// Куда положить новый блок высотой h (карточку задачи): ниже последней записи
+// на доске. Страницы режима «Класс» (у них есть owner) пропускаем. Не влезает
+// на страницу — следующая пустая страница, а если её нет, новая в конце.
+// boxesOn(id) — рамки того, что лежит на странице. Ответ: { page, y } или
+// { page: null, y } — значит, нужна новая страница в конце.
+export function placeBelowLast(pageIds, metaOf, boxesOn, h, gap = 32) {
+  const top = 32;
+  const free = pageIds.filter((id) => !metaOf(id).owner);
+  let last = -1;
+  let bottom = 0;
+  free.forEach((id, i) => {
+    const boxes = boxesOn(id);
+    if (!boxes.length) return;
+    last = i;
+    bottom = Math.max(...boxes.map((b) => b.y + b.h));
+  });
+  if (last < 0) return { page: free[0] || null, y: top };
+  const y = bottom + gap;
+  if (y + h <= PAGE_H - 16) return { page: free[last], y };
+  const next = free.slice(last + 1).find((id) => !boxesOn(id).length);
+  return { page: next || null, y: top };
+}
