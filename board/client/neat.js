@@ -253,6 +253,8 @@ function joinCollinear(segs, gap, side, maxAngle) {
         const [a0, a1] = [along(A.L, A.L.a), along(A.L, A.L.b)];
         const [b0, b1] = [along(A.L, B.L.a), along(A.L, B.L.b)].sort((x, y) => x - y);
         if (Math.max(a0, b0) - Math.min(a1, b1) > gap) continue;
+        // Два пунктира бок о бок — проекции двух соседних точек, а не один.
+        if (A.kind === 'dash' && Math.min(a1, b1) - Math.max(a0, b0) > 0.5 * (b1 - b0) && Math.abs(offLine(A.L, B.L.c)) > 0.3 * side) continue;
         const P = A.P.concat(B.P).sort((p, q) => along(A.L, p) - along(A.L, q));
         const strokes = [...new Set([...A.strokes, ...B.strokes])];
         list[i] = { ...A, P, L: fitLine(P), strokes, size: Math.max(A.size, B.size), parts: [...(A.parts || []), ...(B.parts || [])], cover: [...(A.cover || []), ...(B.cover || [])] };
@@ -610,6 +612,17 @@ function findDashes(strokes, ax) {
         if (off > 0.024 * S + far * (pass ? 0.02 : 0.12)) return false;
         return d.dot || angleBetween(d.L.ang, axis.ang) < (d.len < 0.04 * S ? 40 : 24) * DEG;
       }).sort((p, q) => along(axis, p.c) - along(axis, q.c));
+      // Рядом идёт второй пунктир: из двух штрихов бок о бок берём тот, что
+      // ближе к нашей прямой, иначе два ряда смешаются в один.
+      const own = (d) => (seed.s ? d === seed : seed.pair.includes(d));
+      for (let i = 0; i + 1 < row.length; i++) {
+        const [p, q] = [row[i], row[i + 1]];
+        if (p.dot && q.dot) continue;
+        if (Math.abs(along(axis, q.c) - along(axis, p.c)) > 0.35 * (p.len + q.len) || Math.abs(offLine(axis, p.c) - offLine(axis, q.c)) < 0.012 * S) continue;
+        const worse = own(p) ? q : own(q) || Math.abs(offLine(axis, p.c)) > Math.abs(offLine(axis, q.c)) ? p : q;
+        row.splice(row.indexOf(worse), 1);
+        i = Math.max(-1, i - 2);
+      }
       const at = seed.s ? row.indexOf(seed) : row.indexOf(seed.pair[0]);
       if (at < 0) break;
       const lens = row.map((d) => d.len).sort((p, q) => p - q);

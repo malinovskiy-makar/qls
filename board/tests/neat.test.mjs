@@ -795,3 +795,16 @@ test('линию продолжили за осями отдельным штр�
   assert.equal(of(r, 'line').length, 1);
   assert.ok(r.remove.includes('b') && has(of(r, 'line')[0], -90, 695, 14));
 });
+
+test('проекции двух соседних равновесий не смешиваются в одну', () => {
+  const s = [[100, 460], [620, 200]];
+  const [d, d2] = [[[100, 130], [600, 480]], [[100, 172], [560, 494]]].map((p, i) => pen(`d${i}`, p, { wob: 0.4 }));
+  const up = pen('s', s, { wob: 0.4 });
+  const [e, f] = [crossing(d, up), crossing(d2, up)];
+  const r = neatGraph([...frame(), up, d, d2,
+    ...[e, f].flatMap((p, i) => [...dashes(`h${i}`, [102, p[1]], p), ...dashes(`v${i}`, p, [p[0], 498])])]);
+  const flat = of(r, 'line', true).filter((l) => Math.abs(l.y0 - l.y1) < 1).map((l) => l.y0).sort((a, b) => a - b);
+  assert.equal(flat.length, 2);
+  near(flat[1] - flat[0], Math.abs(e[1] - f[1]), 5, 'расстояние между ценами');
+  assert.equal(of(r, 'line', true).length, 4);
+});
