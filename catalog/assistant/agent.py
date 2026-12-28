@@ -90,7 +90,9 @@ _UNSURE = ('Слова вопроса подходят и олимпиаде, и
 #: Верный счёт по неверно прочитанному условию это ноль баллов: на открытых задачах такие ошибки чаще счётных.
 _READING = ('До расчёта определи по словам условия: кто решает и что выбирает, платят ли за каждую единицу свою цену или одну на всех, '
             'что целое, что ограничено, за какой срок и в чём измерено. Есть в условии пример с числами: проверь на нём, так ли ты понял '
-            'формулу. Каждое число и оговорка условия должны войти в решение, иначе скажи, почему лишние. Условие честно читается двояко: '
+            'формулу. Чужой ход или мнение в условии («друг берёт второй», «менеджер считает») это утверждение, которое надо проверить, '
+            'а не ограничение. Выбор из нескольких целых вариантов: посчитай все и возьми лучший, правило предельных величин тут подводит. '
+            'Каждое число и оговорка условия должны войти в решение, иначе скажи, почему лишние. Условие честно читается двояко: '
             'реши по более прямому чтению и одной строкой назови ответ при втором.')
 #: Лист уже переписан отдельным вызовом, условие решено отдельным вызовом: осталось сверить.
 _WORK_READ = ('Листы уже переписаны построчно отдельно от проверки: страница, номер строки, текст. Это и есть работа ученика, сверяй её по строкам. '
@@ -107,6 +109,8 @@ _OWN_SOLUTION = ('Независимое решение того же услов
                  'получит сам, назови только место и что пересчитать.')
 _NO_CONDITION = 'Условия задачи не видно ни в разговоре, ни на листах: проверь то, что можно без него, и попроси прислать условие.'
 HINT_END = 'Сделай этот шаг и напиши, что вышло.'
+SLIP_SECONDS = 25
+SLIP_NOTE = 'Пересчитай это место: сервер проверил, %s.'
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
 
 
@@ -353,7 +357,7 @@ class Turn:
             yield self._sent('status', {'text': 'Читаю листы построчно'})
             reader, solver = (review.model_for(name, self.provider, self.row.model)
                               for name in ('ASSISTANT_READ_MODEL', 'ASSISTANT_SOLVE_MODEL'))
-            read = {}
+            read, stale = {}, set()
             for n, page in enumerate(box.pages):
                 old = review.kept(review.read_key(page, reader[1]))
                 if old is not None:
@@ -375,10 +379,14 @@ class Turn:
                 self.env['review'] = 'лист не прочитан'     # половине чтения верить нельзя: ход идёт как раньше
             else:
                 self.work_read = '\n'.join('Страница %d\n%s' % (n + 1, read[n] or '(пустой лист)') for n in range(len(box.pages)))
+                if self.reading:
+                    self.work_read, stale = review.corrected(self.work_read, (self.last_reading or {}).get('text', ''), self.reading)
                 box.take_reading(self.work_read)
                 self.env['read'] = self.work_read[:6000]     # для разбора ошибок: что было прочитано
             if not condition:
                 condition = review.condition(self.work_read)
+                if stale & guard.numbers(condition):
+                    condition = ''        # ученик исправил число условия, а в переписи осталось старое: по нему не решаем
                 asked_solution = self._solve(pool, solver, condition, jobs) if condition else None
                 self.no_condition = not condition
             if jobs.get('solve'):
@@ -429,6 +437,8 @@ class Turn:
         box.condition = condition
         if self.problem is None and box.same_task():
             return None
+        if settings.ASSISTANT_SOLVE_MODEL == 'off':
+            return None                  # сильная модель решает сама по ходу проверки, отдельное решение только задерживает
         old = review.kept(review.solve_key(condition, solver[1]))
         if old is None:
             jobs['solve'] = self._job(pool, solver, review.SOLVE, condition, limit=review.SOLVE_TOKENS, seconds=review.SOLVE_SECONDS)
@@ -525,7 +535,7 @@ class Turn:
                     logger.info('assistant: предложение не показано, причина=%s', self.gate.bad)
                     if retried:
                         break  # второй раз: остаётся то, что уже показано
-                    retried = self.gate.bad not in ('language', 'math')   # их ворота и сами останавливают один раз
+                    retried = self.gate.bad not in ('language', 'math', 'aloud')   # их ворота и сами останавливают один раз
                     note = prompts.AGENT_RETRY[self.gate.bad]
                     if self.gate.bad == 'math':
                         self.env['slip'] = self.gate.detail[:300]      # для разбора: что поймали до показа
@@ -533,6 +543,8 @@ class Turn:
                     messages += [{'role': 'assistant', 'content': self.reply[-2000:] or '…'},
                                  {'role': 'user', 'content': note}]
                     self.gate.retry()
+                    if self._left() < SLIP_SECONDS:
+                        self.gate.slips = guard.SLIPS_MAX      # на третий рассказ времени нет: поправку покажет сервер
                     continue
                 if not got.tool_calls or final:
                     if got.finish == 'length':
@@ -577,6 +589,9 @@ class Turn:
         finally:
             box.close()
         yield from self._release()
+        left = [why for piece, why in self.gate.unproved if piece in self.reply]
+        if left:
+            self.env['notes'].append(SLIP_NOTE % left[0])
         self._deliver()
 
     def _round(self, messages, specs):
@@ -829,8 +844,14 @@ class Turn:
         """Прошлые реплики разговора: по умолчанию шесть (согласие на ИИ больше не разрешает), см. ASSISTANT_HISTORY."""
         rows = self._rows().filter(error='').exclude(reply='').exclude(
             effective_mode__in=('tour', 'tour_ask', 'tour_over', 'media_off', 'fallback'))
+        # Прошлый ответ сорвался, а условие было в том вопросе: на «дай ещё намёк» помощник терял задачу.
+        last = self._rows().first()
+        lost = (last is not None and last.error and last.user_text and last.user_text != self.text
+                and last.problem_id == self.row.problem_id)
+        # Предел из согласия общий: сорванная реплика занимает место одной пары, а не добавляется сверх.
+        pairs = max(1, settings.ASSISTANT_HISTORY // 2) - bool(lost)
         out, size = [], 0
-        for n, old in enumerate(rows[:max(1, settings.ASSISTANT_HISTORY // 2)]):
+        for n, old in enumerate(rows[:pairs]):
             if old.problem_id == self.row.problem_id and old.revision and old.revision != self.row.revision:
                 continue  # условие с тех пор изменилось
             size += len(old.reply) + len(old.user_text)
@@ -838,10 +859,7 @@ class Turn:
                 break
             out += [('assistant', old.reply), ('user', old.user_text)]
         out.reverse()
-        # Прошлый ответ сорвался, а условие было в том вопросе: на «дай ещё намёк» помощник терял задачу.
-        last = self._rows().first()
-        if (last is not None and last.error and last.user_text and last.user_text != self.text
-                and last.problem_id == self.row.problem_id):
+        if lost:
             out += [('user', last.user_text), ('assistant', 'Ответ не получился, ученик его не видел.')]
         return out
 
@@ -915,6 +933,8 @@ class Turn:
             steps = box.steps_ahead()
             if steps:
                 state['student_steps'] = steps
+        elif self.problem is None and len(guard.numbers(self.text)) >= 4 and len(self.text) >= 60:
+            state['read_condition'] = _READING      # условие без слова «реши»: думать над ним надо так же внимательно
         if box.method:
             state['wants_method'] = 'Спросили, как решать, а не ответ: дай ход по порядку и нужные формулы, до итоговых чисел не доводи.'
         reference = box.reference_ahead(deep)

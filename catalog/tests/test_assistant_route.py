@@ -28,6 +28,13 @@ class ChooseTests(SimpleTestCase):
         self.assertEqual(route.choose('На ВсОШ дали P = 100 - Q, как искать MR?'), ('glm', 'glm-5.4'))
         self.assertEqual(route.choose('Как решать задачи на монополию?'), ('glm', 'glm-5.4'))
 
+    @override_settings(ASSISTANT_CHECK_MODEL='anthropic:claude-sonnet-5-6')
+    def test_pages_go_to_the_model_that_checks_work(self):
+        self.assertEqual(route.choose('проверь', 'check', None, [1]), ('anthropic', 'claude-sonnet-5-6'))
+        self.assertEqual(route.choose('проверь', 'check', None, [])[0], 'glm')
+        with override_settings(ASSISTANT_CHECK_MODEL='anthropic:no-such-model'):
+            self.assertEqual(route.choose('проверь', 'check', None, [1])[0], 'glm')
+
     @override_settings(ASSISTANT_ROUTES={'lore': 'deepseek:no-such-model'})
     def test_model_without_a_price_is_not_used(self):
         self.assertEqual(route.choose(self.LORE), ('glm', 'glm-5.4'))

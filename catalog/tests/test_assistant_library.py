@@ -106,6 +106,15 @@ class BookTests(SimpleTestCase):
         self.assertEqual(len(got['text']), library.BOOK_MAX)
         self.assertIn('своими словами', got['trust'])
 
+    def test_own_note_is_not_called_a_textbook(self):
+        Path(settings.ASSISTANT_KNOWLEDGE_DIR, 'books.jsonl').write_text(json.dumps(
+            {'id': 'W1', 'book': 'weco', 'section': 'Рынок труда', 'title': 'Монопсония', 'kind': 'definition',
+             'text': 'Монопсония: один покупатель.'}, ensure_ascii=False), encoding='utf-8')
+        library.evidence._CACHE.clear()
+        got, = library.book('что такое монопсония')
+        self.assertEqual((got['kind'], got['where']), ('справка', 'справка, Рынок труда'))
+        self.assertNotIn('учебник:', got['trust'])
+
     def test_one_common_word_is_not_enough(self):
         self.assertEqual(library.book('цена билета на концерт летом'), [])
 

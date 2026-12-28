@@ -11,6 +11,7 @@
 """
 import logging
 import math
+import re
 import threading
 import time
 from array import array
@@ -205,9 +206,17 @@ def _whole(problem):
     return '\n'.join([problem.statement or ''] + ['%s) %s' % (p.label, p.statement) for p in problem.parts.all()])
 
 
+#: Дальше идёт работа ученика, её числа к условию не относятся.
+_WORK = re.compile(r'\b(?:мо[йеёя]\w*\s+(?:решени|ответ|ход)|реша[лю]|решени[ея]\s*:|ответ\w*\s*:|получил\w*|у меня (?:вышло|получ))', re.I)
+_LABEL = re.compile(r'^\s*(?:\d{1,2}|[а-яa-z])\s*\)\s*', re.I | re.M)
+
+
 def _numbers_match(problem, text):
-    """Все числа задачи есть у ученика: иначе это вариант с другими числами, и ответ у него другой."""
-    return guard.numbers(_whole(problem)) <= guard.numbers(text)
+    """Те же числа в том же порядке и ни одного лишнего: переставили числа или добавили ограничение, ответ уже другой.
+
+    Ошибиться в эту сторону дёшево: помощник решит задачу сам. В другую сторону он сверял бы работу с чужим ответом."""
+    ours, theirs = (guard.sequence(_LABEL.sub('', part)) for part in (_whole(problem), _WORK.split(text, maxsplit=1)[0]))
+    return ours == theirs
 
 
 def _twins(a, b):
@@ -227,14 +236,14 @@ def find(text, problem=None, limit=LIMIT, skip=lambda p: False):
         got = [(pk, same) for pk, same in _search(text, limit * 6, mine) if problem is None or pk != problem.pk]
         rows = _pool().prefetch_related('topics', 'parts').in_bulk([pk for pk, _ in got])
         have = {p.pk for p, _ in found}
-        found += [(rows[pk], same and problem is None and _numbers_match(rows[pk], text))
-                  for pk, same in got if pk in rows and pk not in have]
+        near = [(rows[pk], same and problem is None) for pk, same in got if pk in rows and pk not in have]
+        # Домашку узнаём мягче, чем эталон: с добавленным числом или решением рядом она всё равно домашка.
+        if any(same and skip(p) and guard.numbers(_whole(p)) <= guard.numbers(text) for p, same in near):
+            return []                          # копии и варианты её решения тоже не даём
+        found += [(p, same and _numbers_match(p, text)) for p, same in near]
     out = []
     for p, same in sorted(found, key=lambda x: not x[1]):      # та же задача первой, остальные по близости
-        if skip(p):
-            if same:
-                return []                  # ученик прислал свою домашку: копии и варианты её решения тоже не даём
-        elif len(out) < limit and not any(_twins(p, q) for q, _ in out):
+        if not skip(p) and len(out) < limit and not any(_twins(p, q) for q, _ in out):
             out.append((p, same))
     return out
 

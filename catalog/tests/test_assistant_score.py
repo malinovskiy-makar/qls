@@ -47,6 +47,13 @@ class ScoreToolTests(_Agent):
         self.assertNotIn('score_by_criteria', self.names(self.box('Сколько баллов?', homework=lambda p: True)))
         self.assertNotIn('score_by_criteria', self.names(self.box('Сколько баллов?', own=True)))
 
+    def test_points_for_a_missed_criterion_are_refused(self):
+        rows = self.rows(2, 3) + [{'code': 'K3', 'score': 5, 'verdict': 'miss', 'why': 'Цены нет.'}]
+        box = self.box('Сколько баллов за моё решение?')
+        with self.assertRaisesMessage(tools.Denied, 'K3'):
+            box._score_by_criteria({'rows': rows})
+        self.assertEqual(box.grades, set())
+
     def test_first_call_gives_criteria_second_sets_the_score(self):
         box = self.box('Сколько баллов за моё решение? MR = 100 - 2Q, Q = 20')
         first = box._score_by_criteria({})
@@ -54,7 +61,7 @@ class ScoreToolTests(_Agent):
         self.assertEqual(box.grades, set())
         done = box._score_by_criteria({'rows': self.rows(2, 1.5, 0)})
         self.assertEqual(done['total'], '3,5 из 10')
-        self.assertEqual(box.grades, {'3,5', '10', '2', '1,5', '3', '0', '5'})
+        self.assertEqual(box.grades, {('3,5', '10'), ('2', '2'), ('1,5', '3'), ('0', '5')})
 
     def test_scores_outside_criteria_are_refused(self):
         box = self.box('Сколько баллов?')
@@ -68,9 +75,12 @@ class ScoreGateTests(SimpleTestCase):
     def test_only_the_checked_score_passes(self):
         gate = guard.Gate()
         self.assertEqual(gate._reason('Я бы поставил 7 баллов.'), 'score')
-        gate.grades = {'3,5', '10'}
+        gate.grades = {('3,5', '10'), ('2', '2')}
         self.assertFalse(gate._reason('По критериям жюри ставлю 3,5 из 10.'))
         self.assertEqual(gate._reason('Я бы поставил 7 баллов.'), 'score')
+        self.assertFalse(gate._reason('Ставлю 3,5 балла, максимум 10.'))
+        for text in ('Ставлю 10 из 10 баллов.', 'Ставлю 10 баллов.', 'Ставлю 10/10 баллов.', 'Ставлю 2 из 10 баллов.'):
+            self.assertEqual(gate._reason(text), 'score', text)
 
 
 class ScoreTurnTests(_Agent):
@@ -118,7 +128,7 @@ class ScoreByTextTests(_Agent):
         with self.assertRaises(tools.Denied):
             box._score_by_criteria({'total': 4})
         self.assertEqual(box._score_by_criteria({'total': 2.5})['total'], '2,5 из 3')
-        self.assertEqual(box.grades, {'2,5', '3'})
+        self.assertEqual(box.grades, {('2,5', '3')})
 
     def test_plain_lines_that_sum_to_the_maximum_are_scored_one_by_one(self):
         # Кодов K1 нет, но суммы сошлись: балл по каждому критерию (`olympiads/criteria_plain.py`).
