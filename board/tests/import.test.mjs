@@ -149,3 +149,16 @@ test('набранный текст: строка собирается, скры
   assert.equal(it.kind, 'text');
   assert.ok(Math.abs(it.fs - 40) < 0.5);
 });
+
+test('сотня клякс на полотне не превращается в сотню картинок', async () => {
+  const pens = Array.from({ length: 200 }, (_, i) => fillPath(outline(wave(100 + (i % 50) * 90, 6000 - Math.floor(i / 50) * 100), 0.8)));
+  // Клякса: квадратик чуть толще ручки. Крупная фигура — закрашенный треугольник.
+  const blobs = Array.from({ length: 150 }, (_, i) => `${100 + i * 20} 4000 1.6 1.4 re f`);
+  const { page } = await read(5000, 14000, `0 0 0 rg ${pens.join(' ')} ${blobs.join(' ')} 1000 2000 m 1400 2000 l 1200 2300 l h f`);
+  assert.equal(page.rest.length, 1);
+  assert.equal(page.inks.length, 350);
+  const { axis: a, w } = page.inks.find((k) => k.axis[1] > 9000);
+  const area = w * Math.hypot(a[0] - a[a.length - 3], a[1] - a[a.length - 2]) + (Math.PI * w * w) / 4;
+  assert.ok(Math.abs(area - 1.6 * 1.4) < 0.5, `площадь кляксы стала ${area}`);
+  assert.ok(page.inks.every((k, i, all) => !i || all[i - 1].order <= k.order));
+});
