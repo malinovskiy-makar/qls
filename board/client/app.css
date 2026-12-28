@@ -23,6 +23,8 @@ button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke
 .muted { color: #6b7280; font-size: 13px; padding: 0 4px; }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
 .sdot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+/* Словами — только когда связи нет; в остальное время точка с подсказкой. */
+.status:not(.off) .stxt { display: none; } .status:not(.off) { padding: 6px; }
 @media (max-width: 1000px) { .stxt { display: none; } .status { padding: 6px; } }
 .status.on { background: #e7f6ec; color: #166534; }
 .status.off { background: #fdecec; color: #991b1b; }
@@ -37,12 +39,16 @@ button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke
 #live[data-tool="eraser"] { cursor: cell; }
 #live[data-tool="lasso"] { cursor: default; }
 #live { cursor: crosshair; }
-@media (max-width: 2199px) { #bar .txt { display: none; } }
+#live.panning { cursor: grabbing !important; }
+@media (max-width: 1099px) { #bar .txt { display: none; } }
 @media (max-width: 700px) { .txt { display: none; } }
-/* «Найти задачу» — главная кнопка вставки: подпись видна всегда, кроме телефона. */
-#bar .findbtn { color: #1d4ed8; background: #eef2ff; border-color: #c7d2fe; font-weight: 600; }
-#bar .findbtn:hover { background: #e0e7ff; }
-@media (min-width: 701px) { #bar .findbtn .txt { display: inline; } }
+/* Панель: одна заметная кнопка (задача из каталога), остальное спокойное. */
+#bar, #options, .popover { font-family: var(--wb-font-ui); }
+#bar button.on, #options button.on { background: var(--wb-accent-tint); border-color: var(--wb-accent-ring); color: var(--wb-accent-ink); }
+#bar .findbtn, #bar .askbtn { color: var(--wb-accent-ink); font-weight: 600; }
+#bar .findbtn { background: var(--wb-accent-tint); border-color: var(--wb-accent-ring); }
+#bar .findbtn:hover, #bar .askbtn:hover { background: var(--wb-accent-ring); }
+.popover { max-height: calc(100dvh - 72px); overflow-y: auto; }
 
 /* Версия для уроков: настройки инструмента, меню, выделение, текст. */
 .txt2 { font-size: 13px; white-space: nowrap; }
@@ -287,3 +293,7 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .shelf-menu button.warn { color: var(--wb-error-ink) !important; }
 .shelf-hint { color: var(--wb-text3); font-size: 12px; padding: 4px 10px 6px; max-width: 220px; }
 .shelf-empty { color: var(--wb-text3); margin: 8px 0; }
+.shelf-new { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; width: 100%; padding: 14px;
+  border: 1px solid var(--wb-accent-ring); border-radius: 12px; background: var(--wb-accent-tint); }
+.shelf-new label { flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--wb-text2); }
+.shelf-new .shelf-input { padding: 9px 10px; background: var(--wb-surface); color: var(--wb-text); }

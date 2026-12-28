@@ -99,3 +99,12 @@ test('листы режима «Класс» пропускаются', () => {
   const spot = place({ p1: [{ x: 0, y: 0, w: 10, h: 50 }], k1: [{ x: 0, y: 0, w: 10, h: 900 }] }, 100, { k1: { owner: 'u1' } });
   assert.deepEqual(spot, { page: 'p1', y: 82 });
 });
+
+test('вторая доска за день получает своё название', () => {
+  const shelf = Shelf.loadShelf(memStore());
+  const day = new Date(2026, 11, 28, 12).getTime();
+  Shelf.touchBoard(shelf, 'room-one', day);
+  Shelf.touchBoard(shelf, 'room-two', day);
+  assert.deepEqual(shelf.boards.map((b) => b.name), ['Доска от 28 дек', 'Доска от 28 дек, 2']);
+  assert.equal(Shelf.freeName(shelf, day), 'Доска от 28 дек, 3');
+});

@@ -49,11 +49,20 @@ export function defaultName(ms) {
   return `Доска от ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
+// Свободное название для новой доски: вторая за день — «Доска от 28 дек, 2».
+export function freeName(shelf, now = Date.now()) {
+  const base = defaultName(now);
+  const taken = new Set(shelf.boards.map((b) => b.name));
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base}, ${n}`;
+  return name;
+}
+
 // Доску открыли: попадает в список (или поднимается в нём) и становится последней.
 export function touchBoard(shelf, room, now = Date.now()) {
   let b = findBoard(shelf, room);
   if (!b) {
-    b = { room, name: defaultName(now), folder: null, opened: now };
+    b = { room, name: freeName(shelf, now), folder: null, opened: now };
     shelf.boards.push(b);
   }
   b.opened = now;
