@@ -938,6 +938,9 @@ class Toolbox:
             # Спрос и предложение при цене самого ученика ответом не являются: на них и держится подсказка.
             open_now = ' '.join([said] + [x.get('rule', '') for x in got['lines']])
             self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(open_now)
+        if not self.read_text:
+            out['cite'] = ('Строки пронумеровал сервер, ученик этих номеров не видит: называй место его же словами в кавычках-ёлочках, '
+                           'не «строка 3».')
         return dict(out, already='Это calculate find=steps по словам ученика. Зови его ещё раз, только если строки сняты неверно '
                                  'или надо добавить данные задачи.')
 
