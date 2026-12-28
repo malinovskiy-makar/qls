@@ -54,6 +54,12 @@ class ReviewTests(_Files):
         self.assertNotIn('MC = 30', json.dumps(out, ensure_ascii=False))
         self.assertIn('Страница 1', ChatTurn.objects.get().envelope['read'])
 
+    def test_check_button_is_careful_without_an_extra_round(self):
+        with self.helper():
+            self.done(self.talk(CONDITION, ['Ход верен.'], attachment_refs=[self.page()], explicit_action='check'))
+        self.assertIn('deep_work', self.state())
+        self.assertNotIn('think_harder', [t['function']['name'] for t in self.rounds[0][1]])
+
     def test_second_look_at_the_same_page_is_free(self):
         pk = self.page()
         with self.helper():

@@ -43,6 +43,11 @@ COMMON = 0.3
 TWINS = 0.6
 REFRESH_SECONDS = 6 * 3600
 K1, B = 1.4, 0.7
+#: Олимпиадные задачи, где к решению приклеен конец соседней или стоит решение чужой (сверено по отрывкам 28.12.2026).
+#: Банк ИИ не правит (ADR 0005), поэтому помощник им просто не верит. Исправили в банке: номер отсюда убрать.
+SHIFTED = frozenset((
+    70586, 71089, 71091, 72567, 72724, 73744, 73748, 73764, 73954, 73955, 74146, 74153, 74161, 74184, 74195, 74196, 74200, 74209,
+    74330, 74331, 74336, 74933, 75038, 75914, 75924, 75925, 75927, 76031, 76037, 76039, 76042, 76044, 76047, 76183, 76916, 76917))
 _LOCK = threading.Lock()
 _STATE = {'index': None, 'built': 0.0, 'busy': False}
 
@@ -66,7 +71,7 @@ def _pool():
         problem=OuterRef('pk'), quality=OlympiadVariantItem.Quality.CLEAN, excluded=False, absent_in_last_import=False,
         variant__visibility=OlympiadVariant.Visibility.PUBLISHED)
     return (Problem.objects.filter(needs_quality_review=False, content_status=Problem.ContentStatus.OK, solution_needs_review=False)
-            .exclude(status=Problem.Status.HIDDEN).exclude(problem_type__in=problem_types.TEST_TYPE_VALUES)
+            .exclude(status=Problem.Status.HIDDEN).exclude(problem_type__in=problem_types.TEST_TYPE_VALUES).exclude(pk__in=SHIFTED)
             .filter(Q(status=Problem.Status.PUBLISHED, hidden_pending_review=False) | Exists(kits))
             .annotate(_len=Length('solution')).filter(_len__gte=SOLUTION_MIN))
 

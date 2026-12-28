@@ -392,6 +392,7 @@ class Toolbox:
         # Листы перед моделью, прежние листы разговора, открытые сейчас и показанное чтение.
         self.pages, self.old_pages, self.opened = list(pages), list(old_pages), []
         self.read_ok, self.read_text, self.reading = bool(reading), reading, None
+        self.deep = False                        # внимательный режим уже включён сервером: think_harder не нужен
         # Вопрос с доски: кнопок «Верно» и карточек там нет (board.py).
         self.board = getattr(turn, 'surface', '') == 'board'
         self.canned = self.board and text.split('\n')[0] in board.CANNED
@@ -423,6 +424,8 @@ class Toolbox:
             off.add('search_knowledge')
         if not self.solve_asked:
             off.add('task_solution')
+        if self.deep:
+            off.add('think_harder')
         if self.asked:
             off.add('ask_choice')
         if self.board:
@@ -1326,7 +1329,7 @@ class Toolbox:
     def closed_solution(self, problem):
         """Проверка и спор по задаче каталога: авторское решение для сверки, ученику его не показываем."""
         if (not analogues.enabled() or self.homework(problem) or self._is_own(problem) or problem.solution_needs_review
-                or not problem.solution):
+                or not problem.solution or problem.pk in analogues.SHIFTED):
             return {}
         ours = analogues.payload(problem)
         ours.pop('statement')

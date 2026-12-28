@@ -176,11 +176,10 @@ class TalkTests(_Files):
     def test_confirmed_reading_brings_the_pages_back(self):
         pk = self.page()
         self.talk('найди ошибку', [call('confirm_reading', page=1, top=0, bottom=50, text='$Q=30$')], attachment_refs=[pk])
-        self.done(self.talk('Верно, ищи ошибку', [call('think_harder', kind='check')], ['Ошибка в строке 2.'],
-                            reading='$Q=30-P$', explicit_action='check'))
+        self.done(self.talk('Верно, ищи ошибку', ['Ошибка в строке 2.'], reading='$Q=30-P$', explicit_action='check'))
         self.assertEqual(len(images_in(self.rounds[-1][0])), 1)
         self.assertEqual(self.state()['student_confirmed_reading'], '$Q=30-P$')
-        self.assertNotIn('error', self.result()[0])
+        self.assertIn('deep_work', self.state())
 
     def test_earlier_pages_open_by_tool_only_in_this_thread(self):
         pk = self.page()

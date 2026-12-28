@@ -71,16 +71,17 @@ def model_for(setting, provider, model):
 class Job:
     """Один отдельный вызов в своём потоке. База и деньги остаются в главном."""
 
-    def __init__(self, pool, user, turn, provider, model, system, text, images=(), limit=READ_TOKENS, seconds=READ_SECONDS):
+    def __init__(self, pool, user, turn, provider, model, system, text, images=(), limit=READ_TOKENS, seconds=READ_SECONDS,
+                 effort=''):
         self.user, self.provider, self.model, self.limit = user, provider, model, limit
         self.chars = len(system) + len(text) + IMAGE_CHARS * len(images)
         self.hold = None if meter.is_free(provider.name) else meter.reserve(model, limit, self.chars, turn=turn)
-        self.began, self.closed, self.cost = time.monotonic(), False, 0.0
-        self.future = pool.submit(self._run, system, text, list(images), seconds)
+        self.began, self.closed, self.cost, self.seconds = time.monotonic(), False, 0.0, None
+        self.future = pool.submit(self._run, system, text, list(images), seconds, effort)
 
-    def _run(self, system, text, images, seconds):
+    def _run(self, system, text, images, seconds, effort=''):
         try:
-            with providers.no_retries(), providers.reasoning(settings.ASSISTANT_EFFORT), providers.plain_text():
+            with providers.no_retries(), providers.reasoning(effort or settings.ASSISTANT_EFFORT), providers.plain_text():
                 got = core.run(meter.PROFILE, text, None, self.user, max_tokens=self.limit, check_limit=False, check_budget=False,
                                timeout=seconds, images=images, provider=self.provider, model=self.model, system=[system],
                                parse=lambda reply: {'text': reply}, log=False, private=True)
@@ -113,6 +114,7 @@ class Job:
 
     def _spent(self, usage, seconds):
         meter.close(self.hold)
+        self.seconds = round(seconds, 1)
         if not meter.is_free(self.provider.name):
             self.cost = core.record_usage(meter.PROFILE, self.provider.name, self.model, [usage], seconds, user=self.user)['cost_usd']
 
