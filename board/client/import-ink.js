@@ -392,7 +392,27 @@ export async function parsePage(shapes, W, H, pause = null) {
   // Обложка, скан, просто печатный лист: страница целиком уходит картинкой.
   page.asImage = page.backdrop && (page.inks.length < 12 || page.rest.length > page.inks.length);
   if (page.asImage) page.backdrop = false;
+  else if (!page.backdrop) specks(page, usual);
   return page;
+}
+
+const MAX_REST = 60; // столько фигур ещё не жалко положить отдельными картинками
+
+// Точки, запятые и кляксы на штрих не похожи, но и картинка каждой ни к чему: на
+// доске iDroo их сотни, а сервер берёт 120 картинок за десять минут. Ставим
+// короткую линию той же площади. Если крупных фигур слишком много, картинками
+// остаются самые большие.
+function specks(page, usual) {
+  const side = (r) => Math.max(r.box.x1 - r.box.x0, r.box.y1 - r.box.y0);
+  const bySize = page.rest.map(side).sort((a, b) => b - a);
+  const limit = Math.max(usual * 5, isHuge(page.W, page.H) ? bySize[MAX_REST] || 0 : 0);
+  page.rest = page.rest.filter((r) => {
+    if (r.alpha < 0.95 || side(r) > limit) return true;
+    const dots = r.subs.map((s) => (s.length >= 6 ? capsule(s) : null)).filter(Boolean);
+    for (const axis of dots) page.inks.push({ axis, w: axis[2], even: true, color: r.color, alpha: r.alpha, order: r.order, at: r.at });
+    return !dots.length;
+  });
+  page.inks.sort((a, b) => a.order - b.order);
 }
 
 // Ровная линия вдоль края листа.

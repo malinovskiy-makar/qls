@@ -228,7 +228,17 @@ export async function importPdf(file, { lib, doc, origin, page: field, spot, sto
     };
     const addImage = async (pic, z, extra = {}, png = false) => {
       const enc = await encodeImage(pic.source, pic.source.width, pic.source.height, { local, png });
-      const src = await store(enc.blob);
+      let src;
+      try {
+        src = await store(enc.blob);
+      } catch (err) {
+        // Целый лист потерять нельзя, а одна вложенная картинка не дошла (сервер
+        // берёт их не больше 120 за десять минут) — не повод бросать доску на
+        // середине: их число вернётся в lost.
+        if (extra.pdf) throw err;
+        lost += 1;
+        return;
+      }
       check();
       images += 1;
       const b = pic.box;
@@ -269,6 +279,12 @@ export async function importPdf(file, { lib, doc, origin, page: field, spot, sto
       page.cleanup();
     }
     await flush();
+    // Полотно iDroo в левом верхнем углу часто пустое: показываем место, где
+    // писали последним.
+    const last = huge && parsed[0].got.inks.filter((k) => k.axis.length > 15).pop();
+    if (last) {
+      return { inks: moved, images, lost, pages: parsed.length, box: { x: at.x + last.axis[0] * z0 - 500, y: at.y + last.axis[1] * z0 - 250, w: 1000, h: 500 } };
+    }
     return { inks: moved, images, lost, pages: parsed.length, box: { x: at.x, y: at.y, w: width, h: y - at.y - PAGE_GAP } };
   } finally {
     await pdf.destroy();
