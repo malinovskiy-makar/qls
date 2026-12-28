@@ -629,3 +629,56 @@ test('оси одной линией, записанные с повторами
   assert.equal(res.ok, true, res.reason);
   assert.equal(res.add.filter((it) => it.shape === 'line').length, 2);
 });
+
+// Оси одним росчерком, горизонталь у угла провисла, линии проведены из угла.
+const oneMove = (extra = {}) => {
+  const L = [[96, 130], [98, 300], [104, 480], [130, 488], [220, 506], [330, 508], [600, 500]];
+  return [
+    pen('L', extra.L ? extra.L(L) : L, { wob: 0.8 }),
+    pen('d', [[92, 200], [250, 330], [420, 500]], { wob: 1 }),
+    pen('s', [[106, 476], [330, 330], [560, 190]], { wob: 1 }),
+  ];
+};
+
+test('оси одним росчерком: провисшая горизонталь, предложение выходит из начала координат', () => {
+  const r = neatGraph(oneMove());
+  const [a] = of(r, 'axes');
+  assert.ok(a, r.reason);
+  assert.equal(of(r, 'line').length, 2);
+  assert.ok(of(r, 'line').some((l) => has(l, a.x0, a.y0)), 'линия из угла идёт из угла');
+});
+
+test('пачки точек, записанные дважды (Safari на iPad), осей не прячут', () => {
+  const twice = (it) => {
+    const pts = [];
+    for (let i = 0; i < it.pts.length; i += 12) pts.push(...it.pts.slice(i, i + 12), ...it.pts.slice(i, i + 12));
+    return { ...it, pts };
+  };
+  const r = neatGraph(oneMove().map(twice));
+  assert.equal(of(r, 'axes').length, 1, r.reason);
+  assert.equal(of(r, 'line').length, 2);
+});
+
+test('стрелка тем же движением, что и ось: крючком и с возвратом', () => {
+  for (const [name, L] of [
+    ['крючок', (P) => [[70, 160], ...P, [575, 530]]],
+    ['с возвратом', (P) => [[70, 165], P[0], [122, 162], P[0], ...P.slice(1), [576, 476], [600, 500], [574, 528]]],
+  ]) {
+    const r = neatGraph(oneMove({ L }));
+    const [a] = of(r, 'axes');
+    assert.ok(a, `${name}: ${r.reason}`);
+    near(a.x1, 600, 12, name);
+    near(a.y1, 130, 12, name);
+    assert.ok(r.remove.includes('L') && r.add.every((x) => x.shape), `${name}: крючок не остаётся`);
+  }
+});
+
+test('ось и линия одним движением: линия не теряется', () => {
+  const r = neatGraph([
+    pen('all', [[100, 120], [100, 500], [330, 340], [560, 180]], { wob: 0.8 }),
+    pen('x', [[98, 502], [600, 498]], { wob: 0.8 }),
+    pen('d', [[100, 180], [420, 500]], { wob: 0.8 }),
+  ]);
+  assert.equal(of(r, 'axes').length, 1, r.reason);
+  assert.equal(of(r, 'line').length, 2);
+});
