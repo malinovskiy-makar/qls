@@ -8,9 +8,10 @@ export function judge(neatGraph,items){let r;try{r=neatGraph(items)}catch(e){ret
  const ax=[];for(const a of r.add)if(a.shape==='axes')ax.push({o:[a.x0,a.y0],e:[a.x1,a.y1]});const ar=r.add.filter(a=>a.shape==='arrow');if(!ax.length){const h=ar.find(a=>Math.abs(a.y0-a.y1)<1),v=ar.find(a=>Math.abs(a.x0-a.x1)<1);if(h&&v)ax.push({o:[v.x0,h.y0],e:[h.x1,Math.min(v.y0,v.y1)]})}
  if(!ax.length)return{v:'ok',r,un:0,inv:0,S:0};const A=ax.sort((a,b)=>H(b.e[0]-b.o[0],b.e[1]-b.o[1])-H(a.e[0]-a.o[0],a.e[1]-a.o[1]))[0];const S=Math.sqrt(Math.abs(A.e[0]-A.o[0])*Math.abs(A.e[1]-A.o[1]));
  const inside=p=>p[0]>A.o[0]-.05*S&&p[0]<A.e[0]+.2*S&&p[1]<A.o[1]+.05*S&&p[1]>A.e[1]-.15*S;const rm=new Set(r.remove);
+ const drawn=items.filter(i=>i.pts).map(i=>({P:samp(poly(i),60)})); // маркер кнопка двигает вместе с линией: он тоже нарисован
  const ink=items.filter(i=>i.pts&&i.tool!=='marker').map(i=>({i,P:samp(poly(i),60)}));let un=0,inv=0;
  for(const {i,P} of ink){if(rm.has(i.id))continue;const x=P.map(p=>p[0]),y=P.map(p=>p[1]);const c=H(P.at(-1)[0]-P[0][0],P.at(-1)[1]-P[0][1]);if(c>.35*S&&P.filter(inside).length>50)un++}
- for(const a of r.add){const Q=poly(a);if(!Q||Q.length<2)continue;const s=samp(Q);const far=s.filter(p=>!ink.some(k=>ds(p,k.P)<.05*S)).length;if(far/s.length>(a.dash?.55:.25))inv++}
+ for(const a of r.add){const Q=poly(a);if(!Q||Q.length<2)continue;const s=samp(Q);const far=s.filter(p=>!drawn.some(k=>ds(p,k.P)<.05*S)).length;if(far/s.length>(a.dash?.55:.25))inv++}
  return{v:'ok',r,un,inv,S,A}}
 if(process.argv[1].endsWith('neat-real.mjs')){const [,,dir,half='настройка',out]=process.argv;const {neatGraph}=await import(process.env.N ? pathToFileURL(path.resolve(process.env.N)).href : '../../client/neat.js');const T={},bad=[];let n=0,clean=0,slow=0;
 for(const f of fs.readdirSync(dir).filter(x=>/^[MAE]\d-\d+\.json$/.test(x)).sort()){const {d,items}=load(path.join(dir,f));const odd=Number(d.id.slice(3))%2;if(half!=='все'&&(half==='отложенные')!==!!odd)continue;if(!d.axesFound&&!process.env.ALL)continue;n++;const t=performance.now();const j=judge(neatGraph,items);slow=Math.max(slow,performance.now()-t);const k=j.v==='ok'?(j.un||j.inv?(j.un&&j.inv?'есть оба':j.un?'линии от руки остались':'линия мимо рисунка'):'чисто'):j.v;T[k]=(T[k]||0)+1;if(k!=='чисто')bad.push([d.id,k])}
