@@ -801,7 +801,9 @@ def _touch_thread(row):
     try:
         obj, created = AssistantThread.objects.get_or_create(
             user=row.user, thread=row.thread,
-            defaults={'title': auto_title(row.user_text), 'surface': row.surface,
+            defaults={'title': auto_title(row.user_text),
+                      # У списка разговоров два входа: вопрос с доски без карточки стоит среди общих.
+                      'surface': row.surface if row.surface != 'board' else 'card' if row.problem_id else 'home',
                       'problem_id': row.problem_id, 'kind': row_kind(row), 'updated_at': now})
         if created:
             return

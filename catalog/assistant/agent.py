@@ -24,6 +24,7 @@ from problems.ai import core, providers, talk
 
 from . import (
     analogues,
+    board,
     calc,
     context,
     files,
@@ -881,6 +882,8 @@ class Turn:
         box = self.box
         if box.notes:
             state['student_memory'] = box.notes
+        if box.board:
+            state['board'] = board.USE
         if box.shown:
             last = [t for t in box.shown if t['set'] == box.shown[0]['set']]
             state['last_shown_tasks'] = [{'n': t['n'], 'id': t['id'], 'title': t['title'][:80],
@@ -928,7 +931,7 @@ class Turn:
                 state['open_task'] = {'id': self.problem.pk, 'note': 'Эта задача открыта у ученика. Условие: get_task.'}
                 if self.attempt:
                     state['open_task']['has_student_solution'] = True
-        if self.explicit in ('', 'find'):
+        if self.explicit in ('', 'find') and not box.board:
             tasks = box.tasks_ahead()
             if tasks:
                 state['search_tasks'] = dict(tasks, use='Сервер уже поискал по словам ученика. Проверь start: просимая тема главная, запреты соблюдены. '

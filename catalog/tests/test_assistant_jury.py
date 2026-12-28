@@ -19,6 +19,8 @@ RULES = [
     {'id': 'J3', 'olymp': 'Высшая проба', 'stage': 'заключительный', 'seasons': '2026/27', 'core': 1, 'page': 2, 'checked': '2026-12-28',
      'rule': 'Ответ без решения получает 0 баллов.', 'source_url': 'https://olymp.hse.ru/rules.pdf',
      'asks': ['засчитают ли ответ без решения']},
+    {'id': 'J4', 'olymp': 'Миссия выполнима', 'seasons': '2025/26', 'core': 1, 'page': 1, 'checked': '2026-12-28',
+     'rule': 'Ошибка в счёте даёт 0 баллов.', 'source_url': 'https://www.fa.ru/rules.pdf', 'asks': ['снимут ли баллы за ошибку в счёте']},
 ]
 
 
@@ -46,6 +48,7 @@ class JuryRulesTests(_Agent):
 
     def test_other_olympiad_does_not_borrow_rules(self):
         self.assertEqual([r['olympiad'] for r in self.rules('засчитают ли ответ без решения на высшей пробе?')['found']], ['Высшая проба'])
+        self.assertEqual([r['olympiad'] for r in self.rules('снимут ли баллы за ошибку в счёте на Миссии выполнима?')['found']], ['Миссия выполнима'])
         self.assertEqual(self.rules('снимут ли баллы за арифметическую ошибку на мош?')['found'], [])
 
     def test_unnamed_olympiad_is_said_aloud(self):
