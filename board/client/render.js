@@ -267,6 +267,13 @@ export function paintShape(ctx, it) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const segs = shapeSegments(it);
+  if (it.fill && it.shape === 'ellipse') {
+    // Выколотая точка: линии графика под ней не видны.
+    ctx.fillStyle = it.fill;
+    ctx.beginPath();
+    for (let j = 0; j < segs[0].length; j += 2) ctx.lineTo(segs[0][j], segs[0][j + 1]);
+    ctx.fill();
+  }
   segs.forEach((seg, i) => {
     // Пунктир — только у основной линии, наконечники стрелок сплошные.
     ctx.setLineDash(it.dash && (i === 0 || (it.shape === 'axes' && i < 2)) ? [it.size * 4, it.size * 3] : []);

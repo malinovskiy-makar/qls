@@ -25,9 +25,10 @@ _FIELDS = {'method': (('title', 3), ('signals', 2), ('probe', 1), ('method', 1),
            'lore': (('title', 3), ('tags', 3), ('claim', 1)),
            'rule': (('trigger', 3), ('instruction', 1), ('example', 1)),
            'formula': (('title', 3), ('signals', 2), ('formula', 1), ('when', 1), ('mistake', 1), ('asks', 2)),
-           'book': (('title', 4), ('subsection', 3), ('section', 2), ('text', 1))}
+           'book': (('title', 4), ('subsection', 3), ('section', 2), ('text', 1)),
+           'jury': (('asks', 3), ('rule', 2))}
 _FILES = {'formula': 'formulas.jsonl', 'method': 'methods.jsonl', 'lore': 'lore.jsonl', 'rule': 'rules.jsonl',
-          'book': 'books.jsonl'}
+          'book': 'books.jsonl', 'jury': 'jury_rules.jsonl'}
 _STOP = {'как', 'что', 'это', 'для', 'или', 'при', 'если', 'она', 'они', 'его', 'мне', 'меня', 'надо', 'нужно',
          'почему', 'зачем', 'где', 'когда', 'какой', 'какая', 'какие', 'задача', 'задачи', 'задачу', 'ученик',
          'спрашивает', 'объясни', 'объяснить', 'можно', 'быть', 'есть', 'нет', 'чтобы',
@@ -52,8 +53,9 @@ def roots(text):
     return out
 
 
-#: Прибавка куску-определению, когда просят определение: иначе первой приходит глава, где слово чаще.
-DEFINITION = 1.0
+#: Прибавка, когда просят определение: куску, чей заголовок только об этом слове («Что такое монопсония»), и меньшая
+#: любому определению. Иначе первой приходит глава, где слово чаще.
+HEADING, DEFINITION = 3.0, 1.0
 
 
 def _index(kind):
@@ -99,10 +101,12 @@ def rank(query, kind, limit=LIMIT, floor=0.45, least=1):
             if tf:
                 idf = math.log(1 + (len(docs) - freq[r] + 0.5) / (freq[r] + 0.5))
                 score += idf * tf * (K1 + 1) / (tf + K1 * (1 - B + B * size / average))
-        if kind in ('method', 'formula', 'book') and score:
+        if kind in ('method', 'formula', 'book', 'jury') and score:
             told = _signal(row, query)
             score += 1.5 if told else 0
-            score += DEFINITION if defines and row.get('kind') == 'definition' else 0
+            if defines:
+                heading = set(roots(row.get('title')))
+                score += (HEADING if heading and heading <= set(asked) else 0) + DEFINITION * (row.get('kind') == 'definition')
             if not told and sum(r in counts for r in asked) < min(least, len(asked)):
                 continue
             if kind == 'book' and len(asked) == 1 and counts[asked[0]] < 4:
@@ -222,6 +226,25 @@ def advice(query, limit=2, least=1, floor=0):
     """Правила методички, как вести такой разговор. `floor`: какой вес нужен, чтобы прийти без запроса модели."""
     return [{'kind': 'правило разговора', 'when': c.get('trigger', ''), 'do': c.get('instruction', ''),
              'trust': 'методичка преподавателя'} for score, c in rank(query, 'rule', limit, least=least) if score >= floor]
+
+
+def jury(query, olympiad, check=False, limit=3):
+    """Правила жюри из официальных документов: как считают арифметическую ошибку, нужен ли график.
+
+    Правила другой олимпиады не берём. `check`: идёт проверка работы, тогда нужны главные правила (`core`), а слова
+    условия о них ничего не говорят."""
+    from .knowledge import named_olympiad
+
+    def ours(c):
+        return (named_olympiad(c.get('olymp')) or c.get('olymp')) == olympiad
+    if check:
+        cards = [c for c in evidence._jsonl(_FILES['jury']) if c.get('core') and c.get('mode') != 'disabled' and ours(c)]
+    else:
+        near = [(score, c) for score, c in rank(query, 'jury', None, floor=0, least=2) if ours(c)]
+        cards = [c for score, c in near if score >= near[0][0] * 0.45]
+    return [{'kind': 'правило жюри', 'olympiad': olympiad, 'rule': c.get('rule', ''), 'stage': c.get('stage') or 'не указан',
+             'season': c.get('seasons') or 'не указан', 'page': c.get('page'), 'url': c.get('source_url', ''),
+             'checked': c.get('checked')} for c in cards[:limit]]
 
 
 #: Сколько дней сверенной карточке верим без повторного открытия страницы: даты олимпиад меняют редко, но меняют.

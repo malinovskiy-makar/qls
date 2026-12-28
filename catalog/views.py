@@ -1254,6 +1254,33 @@ def api_board_ask(request):
     return JsonResponse({'reply': reply})
 
 
+@require_POST
+@ai_consent_required
+def api_board_labels(request):
+    """«Ровный график» доски `/board/`: прочитать рукописные подписи.
+
+    Только вошедшему и с согласием на помощника. Тело JSON: `scene` (рисунок с
+    номерами рамок), `tiles` (подписи крупно), `count`. Ответ — `{labels: {n:
+    строка}}`; непрочитанных номеров в нём нет. Отказ модели — 200 с `error`.
+    """
+    from . import board_labels
+
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'login', 'message': 'Войдите на сайте, чтобы переписать подписи.'},
+                            status=403)
+    data = _json_body(request)
+    if not isinstance(data, dict):
+        data = {}
+    try:
+        labels = board_labels.read(request.user, data.get('scene'), data.get('tiles'), data.get('count'))
+    except board_labels.BadRequest as exc:
+        return JsonResponse({'error': 'bad', 'message': str(exc)}, status=400)
+    except ai.AiUnavailable as exc:
+        message = LIMIT_TEXT % ai.daily_limit() if exc.kind == 'limit' else str(exc)
+        return JsonResponse({'error': exc.kind, 'message': message})
+    return JsonResponse({'labels': labels})
+
+
 def last_attempt_for(user, problem):
     """Последняя попытка человека по задаче; прежние до «Решить заново» не в счёт."""
     rows = CatalogAttempt.objects.filter(user=user, problem=problem)

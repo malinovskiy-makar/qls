@@ -26,6 +26,8 @@ import { importPdf } from './import-pdf.js';
 import { buildPdf } from './pdf-export.js';
 import * as Shelf from './shelf.js';
 import { neatGraph } from './neat.js';
+import { findLabels, placeLabels } from './neat-labels.js';
+import { readLabels } from './neat-read.js';
 import {
   isField, findSpot, alignLeft, fieldTiles, axesTemplate, AXES_TEMPLATES, TEMPLATE_W, TEMPLATE_H, SOLVE_GAP,
 } from './field.js';
@@ -1886,7 +1888,55 @@ function neatSelection() {
   const gone = new Set(res.remove);
   selection = { page, ids: new Set([...items.map((it) => it.id).filter((id) => !gone.has(id)), ...add.map((it) => it.id)]) };
   redraw();
+  neatLabels(items, res, add, page);
 }
+
+// Рукописные подписи читает помощник на сайте, это несколько секунд, поэтому
+// линии уже стоят. Не прочитал или нет входа — подписи остаются от руки.
+async function neatLabels(items, res, lines, page) {
+  const labels = findLabels(items, res);
+  if (!labels.length || LOCAL_ONLY) return;
+  const here = board;
+  const at = layer();
+  const step = undo.undoStack.at(-1);
+  let texts;
+  toast('Читаю подписи…', 25000);
+  try {
+    texts = await readLabels(items, labels, (c, it) => paintItem(c, it, pathFor, () => {}), async (body) => {
+      const { status, data } = await catalogJson('board-labels/', body);
+      if (status === 403) throw new Error(data.error === 'login' ? 'войдите на сайте' : 'примите согласие на помощника на странице любой задачи');
+      if (status !== 200) throw new Error(data.message || `ответ ${status}`);
+      return data;
+    });
+  } catch (err) {
+    if (here === board) toast(`Подписи остались от руки: ${err.message}`, 5000);
+    return;
+  }
+  if (here !== board) return;
+  toast('', 1);
+  const full = placeLabels(items, res, labels, texts);
+  const old = new Set(res.remove);
+  const remove = full.remove.filter((id) => !old.has(id));
+  const now = strokesOf(at);
+  // Пока читали, график могли отменить, сдвинуть или стереть: тогда не трогаем.
+  const was = new Map([...items, ...lines].map((it) => [it.id, it]));
+  const same = (id) => now.has(id) && boxKey(now.get(id)) === boxKey(was.get(id));
+  if (!remove.length || frozenForMe(page) || at !== layer() || ![...remove, ...lines.map((it) => it.id)].every(same)) return;
+  const t = Date.now();
+  const add = full.add.slice(res.add.length).map((it, i) => ({ ...it, id: newStrokeId(doc), page, t: t + i }));
+  // Подписи — часть того же шага: одно «Отменить» вернёт весь рисунок. Если
+  // человек успел сделать что-то ещё, это отдельный шаг.
+  if (step && undo.undoStack.at(-1) === step) undo.lastChange = t;
+  else undo.stopCapturing();
+  replaceItems(at, remove, add, LOCAL);
+  undo.stopCapturing();
+  if (selection?.page === page && lines.every((it) => selection.ids.has(it.id))) {
+    for (const id of remove) selection.ids.delete(id);
+    for (const it of add) selection.ids.add(it.id);
+  }
+  redraw();
+}
+const boxKey = (it) => Object.values(boxOf(it)).map((v) => Math.round(v * 10)).join();
 
 function buildSelectionMenu() {
   selMenu.innerHTML = '';
