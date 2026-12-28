@@ -51,6 +51,9 @@ MAX_ROUNDS = 6
 TURN_SECONDS = 90
 #: Проверка по листам в три шага (review.py): чтение и своё решение идут до первого круга.
 CHECK_SECONDS = 130
+#: Задача из трёх и более пунктов: додумать по черновику коротко, а уже потом писать без рассуждения. За 90 секунд glm-5.4 не успевала ни додумать, ни дописать (финал ВсОШ на dev, 28.12.2026).
+LONG_SECONDS, LONG_WRITE_SECONDS = 150, 70
+_PARTS = re.compile(r'(?:^|[\s*(])([а-ея])\)', re.I)
 #: Осталось меньше — новых инструментов не даём, модель пишет ответ.
 FINAL_SECONDS = 30
 #: Осталось меньше: круг идёт на коротком рассуждении. На трудной задаче два длинных круга съедали все 90 секунд.
@@ -350,7 +353,7 @@ class Turn:
 
     # ── Проверка по листам: прочитать, решить, сверить ────────────────
 
-    seconds = TURN_SECONDS
+    seconds, write_seconds = TURN_SECONDS, WRITE_SECONDS
     work_read, own_solution, no_condition = '', '', False
 
     def _review(self, past):
@@ -365,6 +368,7 @@ class Turn:
         except tools.Denied:
             return                       # лимит проверок: модель узнает о нём, когда позовёт инструмент
         self.seconds, jobs, pool = CHECK_SECONDS, {}, review.pool()
+        self.write_seconds = WRITE_SECONDS
         try:
             yield self._sent('status', {'text': 'Читаю листы построчно'})
             reader, solver = (review.model_for(name, self.provider, self.row.model)
@@ -432,9 +436,20 @@ class Turn:
 
     def _effort(self):
         """Уровень рассуждения круга. Времени мало: думаем коротко, иначе ход кончится без ответа."""
-        if self._left() < HURRY_SECONDS:
+        if self.rushed or self._left() < HURRY_SECONDS:
             return 'low'
         return (self.box.pages and settings.ASSISTANT_CHECK_EFFORT) or settings.ASSISTANT_EFFORT
+
+    def _too_long(self, specs):
+        """Пора ли оборвать рассуждение. Второй раз только на длинной задаче, где по черновику додумывала та же модель."""
+        if not self.rushed:
+            return specs is not None and self._left() < self.write_seconds
+        return self.rushed == 1 and self.write_seconds > WRITE_SECONDS and self._left() < WRITE_SECONDS
+
+    def _with_parts(self):
+        """Реплика и условие с пунктами. Намёк и вопрос по одному пункту длинного хода не просят."""
+        whole = analogues._whole(self.problem) if self.problem is not None and self.box.solve_asked else ''
+        return '%s\n%s' % (self.text, whole)
 
     def _draft_writer(self, messages):
         """Модель без рассуждения для ответа по черновику. Картинки она не читает: с ними пишет прежняя."""
@@ -556,6 +571,8 @@ class Turn:
                                sources=lambda: len(box.sources), links=box.links, figures=box.figures)
         self.gate.brief = box.one_step()
         rounds, retried, mark = 0, False, 0
+        if len({x.lower() for x in _PARTS.findall(self._with_parts())}) >= 3:
+            self.seconds, self.write_seconds = LONG_SECONDS, LONG_WRITE_SECONDS
         try:
             yield from self._review(past)
             messages = self._messages(past)
@@ -572,7 +589,8 @@ class Turn:
                 got = yield from self._round(messages, specs)
                 if self.draft is not None:
                     messages.append({'role': 'user', 'content': prompts.AGENT_DRAFT_NOTE % (self.draft[-DRAFT_CHARS:] or 'пуст')})
-                    self.draft, rounds, self.writer = None, MAX_ROUNDS, self._draft_writer(messages)
+                    first = self.rushed == 1 and self.write_seconds > WRITE_SECONDS      # времени хватит додумать самой
+                    self.draft, rounds, self.writer = None, MAX_ROUNDS, '' if first else self._draft_writer(messages)
                     continue
                 if self.gate.bad == 'enough':
                     # Намёк дан, дальше пошёл план решения: ответ готов, остаток не ждём и за него не платим.
@@ -696,8 +714,8 @@ class Turn:
                         break
                 elif kind == 'end':
                     got = value
-                elif specs is not None and not self.rushed and 'text' not in cell and self._left() < WRITE_SECONDS:
-                    self.rushed, self.draft, cell['cut'] = True, ''.join(thought), 'late'
+                elif 'text' not in cell and self._too_long(specs):
+                    self.rushed, self.draft, cell['cut'] = self.rushed + 1, ''.join(thought), 'late'
                     break
                 if time.monotonic() - self.last_sent >= BEAT_SECONDS:
                     yield self._sent('beat', {})
@@ -740,7 +758,7 @@ class Turn:
 
     held, hold, unchecked = (), 0, False
     writer = ''                          # модель, которая пишет ответ по черновику; пусто: та же, что вела ход
-    rushed, draft = False, None          # рассуждение оборвано раз за ход; его черновик живёт до следующего круга
+    rushed, draft = 0, None              # сколько раз обрывали рассуждение; его черновик живёт до следующего круга
 
     def _hold_for(self):
         """Сколько знаков круга не показывать: слова перед вызовом инструмента модель ещё может взять назад.
