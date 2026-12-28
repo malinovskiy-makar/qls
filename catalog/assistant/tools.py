@@ -600,7 +600,12 @@ class Toolbox:
                                           'web_search не нужен' % (card['checked'], n))
 
     def _search_knowledge(self, a):
-        found = [self._lore_card(f) for f in library.search(str(a['query'])[:400], a.get('about') or 'subject')]
+        about = a.get('about') or 'subject'
+        if about == 'subject' and self._only_olympiad():
+            # Вопрос только об олимпиаде, а модель ищет «по предмету»: приёмы по случайному слову тут вредны
+            # («проходной на заключительный этап» приносил дефлятор и базу цен, замер 28.12.2026).
+            about = 'olympiad'
+        found = [self._lore_card(f) for f in library.search(str(a['query'])[:400], about)]
         self.links |= {f['url'] for f in found if f.get('url')}
         return {'found': found} if found else {'found': [], 'note': 'В базе знаний об этом ничего нет.'}
 
