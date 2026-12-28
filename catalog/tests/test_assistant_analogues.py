@@ -55,6 +55,14 @@ class AnaloguesTests(_Agent):
         self.assertTrue(self.found()[0]['same_task'])
         self.assertNotIn('ВТОРОЙ', str(self.found()))
 
+    def test_short_condition_made_of_common_words_knows_itself(self):
+        for n in range(100):
+            make_problem('Найдите цену и выпуск монополиста, если спрос линейный, вариант %d.' % n, answer='1', solution=LONG * 4)
+        text = 'Найдите цену и выпуск монополиста, если спрос линейный, а завод кирпичный платит пошлину 77.'
+        same = make_problem(text, answer='5', title='Кирпич', solution=LONG * 4 + 'ОБРАЗЕЦ-КИРПИЧ')
+        analogues.index(wait=True)
+        self.assertEqual(analogues.find(text)[0], (same, True))
+
     def test_homework_twin_is_not_shown(self):
         from unittest import mock
 

@@ -70,9 +70,13 @@ def _pool():
             .annotate(_len=Length('solution')).filter(_len__gte=SOLUTION_MIN))
 
 
+def _common(count, total):
+    return total >= 100 and count > COMMON * total
+
+
 def _build():
     """{корень: (номера, частоты)}, длины и id задач."""
-    ids, sizes, post, own = array('l'), array('H'), {}, array('H')
+    ids, sizes, post, told = array('l'), array('H'), {}, []
     rows = _pool().prefetch_related('topics', 'parts').only('pk', 'title', 'statement', 'solution')
     for n, p in enumerate(rows.order_by('pk').iterator(chunk_size=500)):
         statement = library.roots('%s %s' % (p.statement or '', ' '.join(x.statement or '' for x in p.parts.all())))
@@ -88,7 +92,10 @@ def _build():
             tfs.append(min(tf, 60000))
         ids.append(p.pk)
         sizes.append(min(sum(counts.values()), 60000))
-        own.append(min(len(set(statement)), 60000))
+        told.append(set(statement))
+    # Частых слов в запросе не будет, поэтому и в условии их не считаем: иначе короткая задача сама себя не узнаёт.
+    common = {r for r, (docs, _) in post.items() if _common(len(docs), len(ids))}
+    own = array('H', (min(len(words - common), 60000) for words in told))
     return {'ids': ids, 'sizes': sizes, 'own': own, 'post': post, 'average': sum(sizes) / len(sizes) if sizes else 1}
 
 
@@ -133,7 +140,7 @@ def _search(text, limit):
     total, average, post = len(idx['ids']), idx['average'], idx['post']
     said = list(dict.fromkeys(library.roots(text)))
     known = [(math.log(1 + (total - len(post[r][0]) + 0.5) / (len(post[r][0]) + 0.5)), r) for r in said
-             if r in post and (total < 100 or len(post[r][0]) <= COMMON * total)]
+             if r in post and not _common(len(post[r][0]), total)]
     known.sort(reverse=True)
     # Самые редкие слова условия это имена и предметы сюжета, но по ним же узнаётся та же задача: берём и их, и остальные.
     known = known[:QUERY_ROOTS]
