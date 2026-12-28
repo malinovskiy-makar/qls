@@ -112,6 +112,7 @@ class Gate:
         self.rows = []                           # равенства условия: с ними сверяем формулы ответа
         self.shown = ''
         self.brief = False                       # намёк: показываем один шаг и останавливаем ответ
+        self.grades = set()                      # числа балла, который сервер сверил с критериями жюри
         self._buf = ''
 
     def allow(self, text):
@@ -183,8 +184,16 @@ class Gate:
         if piece:
             out.append(piece)
 
+    def _graded(self, piece):
+        """Балл в предложении тот самый, что сервер сверил с критериями (score_by_criteria)."""
+        if not self.grades:
+            return False
+        # Число балла может быть дробным («3,5 из 10»): сверяем все числа от слова об оценке до конца предложения.
+        said = {n.replace('.', ',') for n in re.findall(r'\d+(?:[.,]\d+)?', piece[_GRADE.search(piece).start():])}
+        return said <= self.grades
+
     def _reason(self, piece):
-        if _GRADE.search(piece) and _GRADE_MEANS.search(piece):
+        if _GRADE.search(piece) and _GRADE_MEANS.search(piece) and not self._graded(piece):
             return 'score'
         if self.language and self._foreign(piece):
             return 'language'

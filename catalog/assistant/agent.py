@@ -438,6 +438,7 @@ class Turn:
             except meter.OverBudget:
                 raise core.AiUnavailable(service.BUDGET_TEXT, kind='budget')
         self.gate.keys = self.box.secret
+        self.gate.grades = self.box.grades
         for text in self.box.known:
             self.gate.allow(text)
         self.gate.learn('\n'.join([self.text, self.row.quote or '', self.reading or ''] + list(self.box.known)))
@@ -528,6 +529,8 @@ class Turn:
 
     def _say(self, part, fresh):
         """Показать кусок ответа или придержать его до `hold` знаков."""
+        if not self.held and self.hold > HOLD_CHARS:
+            yield self._sent('status', {'text': 'Пишу ответ, покажу целиком'})
         beat = self.last_sent
         self.held = (*self.held, self._delta(part, fresh))
         if sum(len(data['text']) for _, data in self.held) >= self.hold:

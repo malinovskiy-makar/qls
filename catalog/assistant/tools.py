@@ -32,7 +32,7 @@ MAX_EMPTY = 3
 CLOSING = {'show_tasks', 'site_links'}
 ASKING = {'ask_choice', 'confirm_reading'}
 #: После этих вызовов слова модели на что-то опираются: счёт, страница, база, каталог.
-VERIFYING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_tasks'}
+VERIFYING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_tasks', 'score_by_criteria'}
 WHY_MAX = 140
 #: Начало условия в выдаче: по нему модель решает, о том ли задача.
 START_CHARS = 420
@@ -137,6 +137,17 @@ SPECS = {s['function']['name']: s for s in (
         ['page', 'top', 'bottom', 'text']),
     _fn('open_files', 'Снова посмотреть страницы, которые ученик присылал раньше в этом разговоре.', {
         'ids': _l('Номера из earlier_pages', 'integer')}, ['ids']),
+    _fn('score_by_criteria', 'Балл за решение ученика по критериям жюри этой задачи. Только когда ученик сам попросил '
+        'балл и его решение перед тобой. Первый вызов без rows и total вернёт критерии и скажет, что передать вторым: '
+        'rows (каждый критерий ровно один раз) или total (один общий балл).', {
+            'total': {'type': 'number', 'description': 'Общий балл за задачу, кратный 0,5: только если первый вызов попросил total'},
+            'rows': {'type': 'array', 'description': 'Оценка по каждому критерию', 'items': {
+                'type': 'object', 'properties': {
+                    'code': _s('Код критерия, как в списке: K1'),
+                    'score': {'type': 'number', 'description': 'Балл, кратный 0,5, не больше максимума критерия'},
+                    'verdict': _s('Выполнен ли критерий', enum=['ok', 'part', 'miss']),
+                    'why': _s('Одно предложение: что в решении ученика дало или сняло балл')},
+                'required': ['code', 'score', 'verdict', 'why']}}}),
 )}
 
 #: Человеческий статус, пока инструмент работает.
@@ -145,7 +156,8 @@ STATUS = {'search_tasks': 'Ищу задачи', 'get_task': 'Читаю усл�
           'web_search': 'Ищу в интернете', 'calculate': 'Считаю', 'site_links': 'Ищу раздел сайта',
           'task_solution': 'Открываю авторское решение', 'ask_choice': 'Уточняю',
           'think_harder': 'Разбираю внимательно', 'confirm_reading': 'Читаю страницу',
-          'open_files': 'Открываю твои страницы', 'own_condition': 'Сверяю условие'}
+          'open_files': 'Открываю твои страницы', 'own_condition': 'Сверяю условие',
+          'score_by_criteria': 'Сверяю с критериями жюри'}
 
 _CLOSED = ('Закрыто от ученика: сверяйся с этими числами сам, но не называй их и не намекай, что они у тебя есть. '
            'Не согласен с ними: скажи, в каком шаге расхождение, эталон не переписывай.')
@@ -295,6 +307,9 @@ class Toolbox:
         # Все слова ученика в разговоре: только для сверки, не ушло ли его имя в поисковый запрос.
         self.said = '%s. %s' % (text, said)
         self.solve_asked = full_asked(text, explicit)
+        # Балл ставим только по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026).
+        self.score_asked = bool(policy.SCORE_ASK.search(text or ''))
+        self._criteria, self.grades = False, set()      # план проверки (считаем один раз) и числа выставленного балла
         self.mode = mode
         self.hint, self._counted = hint_asked(text, explicit), set()
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
@@ -353,6 +368,8 @@ class Toolbox:
             off.add('confirm_reading')
         if not [p for p in self.old_pages if p not in self.pages]:
             off.add('open_files')
+        if not (self.score_asked and self.criteria()):
+            off.add('score_by_criteria')
         return [spec for name, spec in SPECS.items() if name not in off]
 
     def status(self, name, args):
@@ -470,7 +487,7 @@ class Toolbox:
             req['topics'] = [15]                 # пошлины и квоты в торговле: тема одна, слово держит `NARROW`
         if len(req['topics']) != 1 or req['similar']:
             return None                          # тема неясна или их несколько: пусть решает модель
-        if finder.unclear_ban(text):
+        if finder.unclear_ban(text) or finder.loose_narrow(text):
             return None                          # запрет понят не целиком: «без ценовой дискриминации» приводило её же
         minutes, want = finder.minutes_of(text), req['count']
         req, narrow = finder.topical(dict(req, order=req['order'] or 'ladder', broad=True), text)
@@ -1008,6 +1025,62 @@ class Toolbox:
             self.reading['look'] = lines['lines'][-1]['line']
         self.events.append(('reading', self.reading))
         return {'asked': True}
+
+    def criteria(self):
+        """План проверки по критериям жюри или None: задача с карточки, у неё есть критерии и максимум, не тур и не домашка.
+
+        Критерии разобраны по баллам и сходятся с максимумом: балл по каждому. Иначе один общий балл по тексту критериев
+        (`approximate`): в банке построчно разбираются десятки задач, а критерии текстом есть почти у двух тысяч."""
+        if self._criteria is False:
+            self._criteria = None
+            p = self.problem
+            if p is not None and not self.own and not self.attempt and not self.homework(p):
+                from olympiads import ai_check
+                scored, _ = ai_check.parse_criteria(ai_check.split_solution(p.solution)[1])
+                item = p.olympiad_items.exclude(max_score=None).first()
+                maximum = item.max_score if item else sum(c['max'] for c in scored)
+                how = ai_check.plan(p, maximum or None)
+                if how and not how.get('no_criteria') and how['maximum'] > 0:
+                    self._criteria = how
+        return self._criteria
+
+    def _score_by_criteria(self, a):
+        from olympiads import ai_check
+        how = self.criteria()
+        if not how:
+            raise Denied('У этой задачи нет критериев жюри по баллам: балл не ставь, разбери ход решения.')
+        if self.pages and not self.read_ok:
+            raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
+        rows, top = a.get('rows'), ai_check._num(how['maximum'])
+        if how['approximate']:
+            if a.get('total') is None:
+                return {'maximum': top, 'criteria_text': how['text'][:6000],
+                        'note': 'Критерии жюри даны текстом. Сверь с ними решение ученика и вызови ещё раз с total: один общий '
+                                'балл. Решения нет перед тобой: попроси его прислать и балл не ставь.'}
+            done = ai_check.validate({'score': a['total'], 'summary': ''}, how)
+            if done is None:
+                raise Denied('Балл должен быть кратен 0,5 и не больше %s.' % top)
+            total = ai_check._num(done['score'])
+            self.grades = {total, top}
+            return {'total': '%s из %s' % (total, top),
+                    'note': 'Назови ученику ровно этот балл и по критериям объясни, за что он снят. Скажи одной фразой, что '
+                            'это ориентир по критериям жюри, а не решение жюри.'}
+        if not rows:
+            return {'maximum': ai_check._num(how['maximum']),
+                    'criteria': ['%s (до %s): %s' % (c['code'], ai_check._num(c['max']), c['text']) for c in how['criteria']],
+                    'rules': ['%s: %s' % (r['code'], r['text']) for r in how['rules']],
+                    'note': 'Сверь решение ученика с каждым критерием и вызови ещё раз с rows. Решения нет перед тобой: '
+                            'попроси его прислать и балл не ставь.'}
+        done = ai_check.validate({'criteria': rows, 'summary': ''}, how)
+        if done is None:
+            raise Denied('Баллы не по критериям: каждый код ровно один раз, балл кратен 0,5 и не больше максимума критерия.')
+        total = ai_check._num(done['score'])
+        self.grades = {total, top} | {ai_check._num(r[k]) for r in done['criteria'] for k in ('score', 'max')}
+        return {'total': '%s из %s' % (total, top),
+                'lines': ['%s: %s из %s. %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max']), r['why'])
+                          for r in done['criteria']],
+                'note': 'Назови ученику ровно эти баллы и за что они сняты. Скажи одной фразой, что это ориентир по '
+                        'критериям жюри, а не решение жюри.'}
 
     def _open_files(self, a):
         known = {p.pk: p for p in self.old_pages}

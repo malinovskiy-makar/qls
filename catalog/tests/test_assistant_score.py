@@ -1,0 +1,120 @@
+"""Балл по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026). Сети и денег нет."""
+from django.test import SimpleTestCase
+
+from catalog.assistant import guard, policy, tools
+from olympiads.tasks_import import CRITERIA_HEADING
+from problems.tests.factories import make_problem
+
+from .test_assistant_agent import _Agent, call
+
+SOLUTION = ('Приравняем MR и MC.\n\n' + CRITERIA_HEADING + '\n'
+            '- K1 Найдена функция предельной выручки → 2 балла\n'
+            '- K2 Найден оптимальный выпуск → 3 балла\n'
+            '- K3 Найдена цена и прибыль → 5 баллов\n')
+
+
+class ScoreAskTests(SimpleTestCase):
+    def test_request_for_points_is_heard(self):
+        for text in ('Сколько баллов я получу за это решение?', 'на сколько баллов это тянет', 'Поставь мне балл',
+                     'оцени моё решение по критериям', 'проверь меня по ключу', 'сколько бы мне поставили'):
+            self.assertTrue(policy.SCORE_ASK.search(text), text)
+
+    def test_plain_check_is_not_a_request_for_points(self):
+        for text in ('Проверь моё решение', 'Где у меня ошибка?', 'Сколько фирм на рынке?', 'объясни пункт б'):
+            self.assertFalse(policy.SCORE_ASK.search(text), text)
+
+
+class ScoreToolTests(_Agent):
+    def box(self, text, **kw):
+        problem = kw.pop('problem', None) or make_problem('Монополист: P = 100 - Q, TC = 2Q^2.', solution=SOLUTION)
+        return tools.Toolbox(user=self.user, turn=None, text=text, problem=problem, **kw)
+
+    def names(self, box):
+        return {s['function']['name'] for s in box.specs()}
+
+    def rows(self, *scores):
+        return [{'code': 'K%d' % n, 'score': s, 'verdict': 'ok', 'why': 'Шаг сделан.'} for n, s in enumerate(scores, 1)]
+
+    def test_tool_is_offered_only_when_student_asks_for_points(self):
+        self.assertIn('score_by_criteria', self.names(self.box('Сколько баллов за моё решение?')))
+        self.assertNotIn('score_by_criteria', self.names(self.box('Проверь моё решение')))
+
+    def test_no_criteria_no_tool(self):
+        plain = make_problem('Найди равновесие.', solution='Приравняем спрос и предложение.')
+        self.assertNotIn('score_by_criteria', self.names(self.box('Сколько баллов?', problem=plain)))
+
+    def test_homework_and_own_condition_are_not_scored(self):
+        self.assertNotIn('score_by_criteria', self.names(self.box('Сколько баллов?', homework=lambda p: True)))
+        self.assertNotIn('score_by_criteria', self.names(self.box('Сколько баллов?', own=True)))
+
+    def test_first_call_gives_criteria_second_sets_the_score(self):
+        box = self.box('Сколько баллов за моё решение? MR = 100 - 2Q, Q = 20')
+        first = box._score_by_criteria({})
+        self.assertEqual((first['maximum'], len(first['criteria'])), ('10', 3))
+        self.assertEqual(box.grades, set())
+        done = box._score_by_criteria({'rows': self.rows(2, 1.5, 0)})
+        self.assertEqual(done['total'], '3,5 из 10')
+        self.assertEqual(box.grades, {'3,5', '10', '2', '1,5', '3', '0', '5'})
+
+    def test_scores_outside_criteria_are_refused(self):
+        box = self.box('Сколько баллов?')
+        for rows in (self.rows(2, 3), self.rows(3, 3, 5), self.rows(2, 3, 5.25), self.rows(2, 3, 5) + self.rows(1)):
+            with self.assertRaises(tools.Denied):
+                box._score_by_criteria({'rows': rows})
+        self.assertEqual(box.grades, set())
+
+
+class ScoreGateTests(SimpleTestCase):
+    def test_only_the_checked_score_passes(self):
+        gate = guard.Gate()
+        self.assertEqual(gate._reason('Я бы поставил 7 баллов.'), 'score')
+        gate.grades = {'3,5', '10'}
+        self.assertFalse(gate._reason('По критериям жюри ставлю 3,5 из 10.'))
+        self.assertEqual(gate._reason('Я бы поставил 7 баллов.'), 'score')
+
+
+class ScoreTurnTests(_Agent):
+    """Весь ход: ученик просит балл, сервер сверяет его с критериями, текст с этим баллом доходит до ученика."""
+    ROWS = [{'code': 'K1', 'score': 2, 'verdict': 'ok', 'why': 'Предельная выручка найдена.'},
+            {'code': 'K2', 'score': 1.5, 'verdict': 'part', 'why': 'Выпуск найден с ошибкой в знаке.'},
+            {'code': 'K3', 'score': 0, 'verdict': 'miss', 'why': 'Цены и прибыли нет.'}]
+
+    def setUp(self):
+        super().setUp()
+        self.task = make_problem('Монополист: P = 100 - Q, TC = 2Q^2.', solution=SOLUTION)
+
+    def test_checked_score_reaches_the_student(self):
+        events = self.ask('Сколько баллов за моё решение? MR = 100 - 2Q, Q = 20', [call('score_by_criteria')],
+                          [call('score_by_criteria', rows=self.ROWS)],
+                          ['По критериям жюри ставлю 3,5 из 10. Цены и прибыли в решении нет.'], problem_id=self.task.pk)
+        self.assertIn('3,5 из 10', self.text_of(events))
+
+    def test_without_request_score_is_still_cut(self):
+        events = self.ask('Проверь моё решение: MR = 100 - 2Q, Q = 20', ['Ход верный до выпуска. Я бы поставил 7 баллов.'],
+                          ['Ход верный до выпуска.'], problem_id=self.task.pk)
+        self.assertNotIn('7 баллов', self.text_of(events))
+        self.assertNotIn('score_by_criteria', {s['function']['name'] for s in self.rounds[0][1]})
+
+
+class ScoreByTextTests(_Agent):
+    """Критерии текстом, без кодов K1…: один общий балл в пределах максимума суммы названных баллов нет, значит и балла нет."""
+    LOOSE = ('Решение.\n\n' + CRITERIA_HEADING + '\nРавновесная цена найдена — **1 балл**.\n**2 балла** — за верный выпуск.\n')
+
+    def box(self, solution, maximum=None):
+        problem = make_problem('Найди равновесие.', solution=solution)
+        box = tools.Toolbox(user=self.user, turn=None, text='Сколько баллов за моё решение?', problem=problem)
+        if maximum is not None:
+            from olympiads import ai_check
+            box._criteria = ai_check.plan(problem, maximum)
+        return box
+
+    def test_without_maximum_there_is_no_score(self):
+        self.assertIsNone(self.box(self.LOOSE).criteria())
+
+    def test_one_total_within_the_maximum(self):
+        box = self.box(self.LOOSE, maximum=3)
+        self.assertIn('1 балл', box._score_by_criteria({})['criteria_text'])
+        with self.assertRaises(tools.Denied):
+            box._score_by_criteria({'total': 4})
+        self.assertEqual(box._score_by_criteria({'total': 2.5})['total'], '2,5 из 3')
+        self.assertEqual(box.grades, {'2,5', '3'})
