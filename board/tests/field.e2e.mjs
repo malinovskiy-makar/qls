@@ -327,6 +327,22 @@ try {
   const sheet = await items(imp);
   check('печатный лист с таблицей и графиком остался картинкой', sheet.length === 1 && sheet[0].pdf === true, sheet.map((i) => i.tool || i.kind).join());
 
+  // Настоящая доска iDroo бывает 170 × 490 тысяч единиц: «Вся доска» показывает и её.
+  const vast = await open('fieldroom9');
+  await vast.evaluate(() => window.__board.setTool('pen'));
+  await drag(vast, cx - 60, cy, cx + 60, cy + 20);
+  await count(vast, 1);
+  await vast.evaluate(() => {
+    const map = window.__board.doc.getMap('strokes');
+    const it = [...map.values()][0];
+    map.set('far', { ...it, id: 'far', pts: it.pts.map((v, i) => v + [160000, 480000, 0][i % 3]) });
+  });
+  await count(vast, 2);
+  await nav(vast, 'Вся доска').click();
+  await vast.waitForTimeout(200);
+  const ends = await items(vast);
+  check('«Вся доска» помещает доску в полмиллиона единиц', (await Promise.all(ends.map((i) => onScreen(vast, boxOf(i))))).every(Boolean), await vast.textContent('.zoomctl'));
+
   // ---------- Класс на поле ----------
   const teacher = await open('fieldroom5');
   await teacher.evaluate(() => window.__board.setTool('pen'));

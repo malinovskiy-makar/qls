@@ -418,11 +418,15 @@ function lookAtLast() {
   clampCam();
 }
 
+function wholeZoom() {
+  const { box } = extentOf(shownPage());
+  const pad = 48;
+  return box ? Math.min(1, (viewW - pad) / box.w, (viewH - pad) / box.h) : 1;
+}
+
 function overview() {
   const { box } = extentOf(shownPage());
-  if (!box) return;
-  const pad = 48;
-  centerOn(box.x + box.w / 2, box.y + box.h / 2, Math.min(1, (viewW - pad) / box.w, (viewH - pad) / box.h));
+  if (box) centerOn(box.x + box.w / 2, box.y + box.h / 2, wholeZoom());
 }
 
 // Кнопки в углу поля. На пустой доске их нет: появляются, когда есть куда вернуться.
@@ -2421,7 +2425,7 @@ async function insertPdf(file, from = null) {
     if (got) {
       undo.stopCapturing();
       reveal(got.box);
-      toast(`Перенёс линий: ${got.inks}`, 4000);
+      toast(`Перенёс линий: ${got.inks}${got.lost ? `, не перенеслось картинок: ${got.lost}` : ''}`, got.lost ? 8000 : 4000);
       return;
     }
   }
@@ -3994,7 +3998,9 @@ stage.addEventListener(
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const clampZoom = (z) => Math.max(onField() ? 0.03 : 0.2, Math.min(6, z));
+// Обычно меньше 3 % не нужно, но перенесённая доска бывает во много раз больше:
+// тогда уменьшать можно, пока она не поместится целиком.
+const clampZoom = (z) => Math.max(onField() ? Math.min(0.03, wholeZoom()) : 0.2, Math.min(6, z));
 
 // ---------- Камера: «следовать за» ----------
 
@@ -4983,7 +4989,7 @@ button(zoomBox, '+', 'Приблизить', false, () => zoomCenter(ZOOMS.find(
 stage.appendChild(zoomBox);
 
 function updateZoom() {
-  const text = `${Math.round(cam.z * 100)}%`;
+  const text = cam.z < 0.01 ? '<1%' : `${Math.round(cam.z * 100)}%`;
   if (zoomNow.textContent !== text) zoomNow.textContent = text;
 }
 
