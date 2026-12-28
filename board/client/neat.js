@@ -235,7 +235,18 @@ function continues(A, B, gap) {
 
 // Штрихи, лежащие на одной прямой, — одна линия: перо отрывали или обводили.
 // gap — разрыв, side — отклонение вбок, в единицах листа.
-function joinCollinear(segs, gap, side, maxAngle) {
+// Та же линия, сдвинутая целиком: оба конца ушли в одну сторону, след нигде не
+// пересёк. Обводка начинается и кончается там же, где сама линия.
+function shifted(A, B, S) {
+  const [da, db] = [offLine(A, B.a), offLine(A, B.b)];
+  const [a0, a1] = [along(A, A.a), along(A, A.b)];
+  const [b0, b1] = [along(A, B.a), along(A, B.b)].sort((x, y) => x - y);
+  return B.len > 0.2 * S && da * db > 0 && Math.min(Math.abs(da), Math.abs(db)) > 0.01 * S
+    && (b0 - a0) * (b1 - a1) > 0 && Math.min(Math.abs(b0 - a0), Math.abs(b1 - a1)) > 0.05 * S
+    && Math.min(a1, b1) - Math.max(a0, b0) > 0.5 * B.len;
+}
+
+function joinCollinear(segs, gap, side, maxAngle, S = 0) {
   const list = segs.slice().sort((a, b) => b.L.len - a.L.len);
   for (let changed = true; changed;) {
     changed = false;
@@ -255,6 +266,7 @@ function joinCollinear(segs, gap, side, maxAngle) {
         if (Math.max(a0, b0) - Math.min(a1, b1) > gap) continue;
         // Два пунктира бок о бок — проекции двух соседних точек, а не один.
         if (A.kind === 'dash' && Math.min(a1, b1) - Math.max(a0, b0) > 0.5 * (b1 - b0) && Math.abs(offLine(A.L, B.L.c)) > 0.3 * side) continue;
+        if (S && shifted(A.L, B.L, S)) continue;
         const P = A.P.concat(B.P).sort((p, q) => along(A.L, p) - along(A.L, q));
         const strokes = [...new Set([...A.strokes, ...B.strokes])];
         list[i] = { ...A, P, L: fitLine(P), strokes, size: Math.max(A.size, B.size), parts: [...(A.parts || []), ...(B.parts || [])], cover: [...(A.cover || []), ...(B.cover || [])] };
@@ -1032,7 +1044,7 @@ function findShapes(strokes, ax, points = []) {
     const own = strokes.filter((s) => s !== g.strokes[0] && s.color === g.color);
     return !arrowHeadAt(own, g.L.b, g.L.u, S).length && !arrowHeadAt(own, g.L.a, [-g.L.u[0], -g.L.u[1]], S).length;
   });
-  segs = joinCollinear(segs, 0.07 * S, 0.02 * S, 7 * DEG)
+  segs = joinCollinear(segs, 0.07 * S, 0.02 * S, 7 * DEG, S)
     .filter((g) => (g.parts.length || g.L.len >= T.minLine * S) && [g.L.c, ...g.strokes.map((s) => [s.box.cx, s.box.cy])].some((c) => ax.inside(c[0], c[1], 0.02 * S)));
   const curves = [];
   // Парабола двумя росчерками от вершины: порознь это две дуги, вместе — одна кривая.
@@ -1074,10 +1086,10 @@ function findShapes(strokes, ax, points = []) {
     if (like) segs.push({ ...curves.splice(k, 1)[0], kind: 'line' });
   }
   // Звено ломаной тоже может продолжать соседнюю прямую.
-  segs = joinCollinear(segs, 0.07 * S, 0.02 * S, 7 * DEG);
+  segs = joinCollinear(segs, 0.07 * S, 0.02 * S, 7 * DEG, S);
   // Большой разрыв прощаем только двум заметным кускам строго на одной прямой:
   // линия графика сплошная, пунктир к этому времени уже отобран.
-  const long = joinCollinear(segs.filter((g) => g.L.len > 0.15 * S), 0.16 * S, 0.012 * S, 4 * DEG);
+  const long = joinCollinear(segs.filter((g) => g.L.len > 0.15 * S), 0.16 * S, 0.012 * S, 4 * DEG, S);
   const shapes = long.concat(segs.filter((g) => g.L.len <= 0.15 * S), curves);
   shapes.arrows = arrows;
   return shapes;
@@ -1744,7 +1756,8 @@ function neatOne(ax, strokes, fixed) {
     // Обводка поверх уже найденной прямой: та же прямая со своими концами.
     const base = geos.find((h) => h.kind !== 'curve' && angleBetween(h.L.ang, g.L.ang) < 7 * DEG
       && Math.max(Math.abs(offLine(h.L, g.L.a)), Math.abs(offLine(h.L, g.L.b))) < 0.022 * S
-      && along(h.L, g.L.c) > along(h.L, h.L.a) && along(h.L, g.L.c) < along(h.L, h.L.b));
+      && along(h.L, g.L.c) > along(h.L, h.L.a) && along(h.L, g.L.c) < along(h.L, h.L.b)
+      && (h.axis || h.color !== g.color || !shifted(h.L, g.L, S)));
     if (base && g.kind === 'line') {
       if (base.axis && !base.fixed && g.color === base.color) {
         absorbed.push(...g.strokes);

@@ -842,3 +842,13 @@ test('пунктиры приходят в нарисованную точку, 
   assert.equal(D.length, 2);
   for (const l of D) assert.ok(has(l, p.x, p.y, 1), JSON.stringify([l, p]));
 });
+
+test('близкая параллельная копия линии — вторая линия, а не обводка', () => {
+  const L = (id, dx, dy) => pen(id, [[130 + dx, 160 + dy], [330 + dx, 420 + dy]], { wob: 0.5, color: '#3767eb' });
+  const two = neatGraph([...frame(), L('a', 0, 0), L('b', 22, 40)]);
+  const [a, b] = of(two, 'line');
+  assert.equal(of(two, 'line').length, 2);
+  assert.ok(Math.abs(a.y0 + slope(a) * (300 - a.x0) - b.y0 - slope(b) * (300 - b.x0)) > 5, 'линии не легли одна на другую');
+  const over = neatGraph([...frame(), L('a', 0, 0), L('b', 3, -3)]);
+  assert.equal(of(over, 'line').length, 1);
+});
