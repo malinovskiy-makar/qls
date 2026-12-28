@@ -130,6 +130,9 @@ try {
     // «⋯» на личной карточке работает и с общего листа.
     await p.locator('.cardbtn').first().click();
     check('карточка из личного слоя открывается с общего листа', await p.locator('.probpanel:not([hidden])').waitFor().then(() => true, () => false));
+    await p.evaluate(() => window.__board.doc.getMap('strokes').set('x', { kind: 'text', id: 'x', page: 'p1', x: 900, y: 900, text: 'сосед пишет', fs: 20, color: '#111827', t: 1 }));
+    await p.waitForTimeout(100);
+    check('сосед пишет — открытая карточка не закрывается', await p.locator('.probpanel').isVisible());
     await p.context().close();
   });
 

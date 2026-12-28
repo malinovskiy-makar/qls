@@ -5066,8 +5066,8 @@ function watchBoard(b) {
       scheduleGrid();
     }
     if (selection) {
-      const map = strokesOf(layer());
-      for (const id of [...selection.ids]) if (!map.has(id)) selection.ids.delete(id);
+      // Открытая карточка может лежать и в другом слое.
+      for (const id of [...selection.ids]) if (!strokesOf(doc).has(id) && !strokesOf(privDoc).has(id)) selection.ids.delete(id);
       if (!selection.ids.size) clearSelection();
     }
     redraw();
