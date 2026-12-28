@@ -24,6 +24,7 @@ from django.utils import timezone
 
 from problems.ai import core
 
+from . import criteria_plain
 from .criteria import split_solution
 
 PROFILE = 'olympiad_check'
@@ -108,7 +109,9 @@ def plan(problem, maximum):
     """Как проверять: `None` — критериев нет (модель не зовём), иначе словарь.
 
     Сумма максимумов разобранных критериев ≠ максимуму задания → проверка
-    целиком по тексту критериев одним баллом, «ориентировочно».
+    целиком по тексту критериев одним баллом, «ориентировочно». Кодов «K1» у
+    большинства задач нет — тогда пункты читает `criteria_plain` (28.12), и
+    тоже только при сошедшихся суммах.
     """
     _reference, text = split_solution(problem.solution)
     if not text.strip():
@@ -123,6 +126,11 @@ def plan(problem, maximum):
     total = sum(c['max'] for c in scored)
     exact = bool(scored) and maximum is not None and \
         abs(total - float(maximum)) < 1e-6
+    if not exact:
+        plain = criteria_plain.parse(text, maximum)
+        if plain:
+            scored, rules = plain
+            total, exact = sum(c['max'] for c in scored), True
     return {'text': text, 'criteria': scored if exact else [],
             'rules': rules if exact else [], 'approximate': not exact,
             'maximum': float(maximum) if maximum is not None else total}
