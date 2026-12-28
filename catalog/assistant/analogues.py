@@ -4,7 +4,7 @@
 перед разбором, проверкой и намёком модель получает одно-два решения близких задач.
 
 * Открыта задача каталога: берём заранее посчитанные `similar_problems` (плотный поиск, `cache_similar`).
-* Своё условие: BM25 по условиям, темам и решениям. Плотного поиска на сервере нет: модель весит 2,12 ГБ.
+* Своё условие: BM25 по условиям, темам и решениям, рядом поиск по смыслу (meaning.py), если он включён.
 
 Указатель держим в памяти процесса массивами чисел (около 5 байт на слово задачи), строим в фоне: пока он не готов,
 ход идёт без образцов и никого не ждёт. Видны только задачи каталога с проверенным решением.
@@ -16,13 +16,14 @@ import time
 from array import array
 from bisect import bisect_left
 
+import numpy as np
 from django.conf import settings
 from django.db import connection
 from django.db.models import Q
 
 from problems import problem_types
 
-from . import guard, library
+from . import guard, library, meaning
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +77,9 @@ def _common(count, total):
 
 def _build():
     """{корень: (номера, частоты)}, длины и id задач."""
-    ids, sizes, post, told = array('l'), array('H'), {}, []
-    rows = _pool().prefetch_related('topics', 'parts').only('pk', 'title', 'statement', 'solution')
+    ids, sizes, post, told, near = array('l'), array('H'), {}, [], {}
+    fields = ('pk', 'title', 'statement', 'solution') + (('embedding',) if meaning.enabled() else ())
+    rows = _pool().prefetch_related('topics', 'parts').only(*fields)
     for n, p in enumerate(rows.order_by('pk').iterator(chunk_size=500)):
         statement = library.roots('%s %s' % (p.statement or '', ' '.join(x.statement or '' for x in p.parts.all())))
         counts = {}
@@ -93,10 +95,14 @@ def _build():
         ids.append(p.pk)
         sizes.append(min(sum(counts.values()), 60000))
         told.append(set(statement))
+        vector = meaning.stored(p.embedding) if meaning.enabled() else None
+        if vector is not None:
+            near[n] = vector
     # Частых слов в запросе не будет, поэтому и в условии их не считаем: иначе короткая задача сама себя не узнаёт.
     common = {r for r, (docs, _) in post.items() if _common(len(docs), len(ids))}
     own = array('H', (min(len(words - common), 60000) for words in told))
-    return {'ids': ids, 'sizes': sizes, 'own': own, 'post': post, 'average': sum(sizes) / len(sizes) if sizes else 1}
+    # Матрица только тех, у кого вектор есть: места в ней и номера задач идут рядом.
+    return {'near': (list(near), np.stack(list(near.values()))) if near else None, 'ids': ids, 'sizes': sizes, 'own': own, 'post': post, 'average': sum(sizes) / len(sizes) if sizes else 1}
 
 
 def _refresh():
@@ -132,11 +138,32 @@ def index(wait=False):
     return _STATE['index']
 
 
-def _search(text, limit):
-    """[(доля совпавшего веса, id, та же ли это задача)] по убыванию BM25."""
+def _search(text, limit, vector=None):
+    """[(id, та же ли это задача)] от ближней: по словам и по смыслу вместе."""
     idx = index()
     if not idx or not idx['ids']:
         return []
+    words = _by_words(idx, text, limit)
+    same = {pk for _, pk, mine in words if mine}
+    if not idx['near']:
+        return [(pk, pk in same) for _, pk, _ in words]
+    if vector is None:
+        vector = meaning.query(text)
+    order = meaning.blend([pk for _, pk, _ in words], _by_meaning(idx, vector, limit))
+    return [(pk, pk in same) for pk in order[:limit]]
+
+
+def _by_meaning(idx, vector, limit):
+    if vector is None:
+        return []
+    places, matrix = idx['near']
+    near = matrix @ vector
+    least = meaning.floor('problem')
+    return [idx['ids'][places[n]] for n in np.argsort(-near)[:limit] if near[n] >= least]
+
+
+def _by_words(idx, text, limit):
+    """[(доля совпавшего веса, id, та же ли это задача)] по убыванию BM25."""
     total, average, post = len(idx['ids']), idx['average'], idx['post']
     said = list(dict.fromkeys(library.roots(text)))
     known = [(math.log(1 + (total - len(post[r][0]) + 0.5) / (len(post[r][0]) + 0.5)), r) for r in said
@@ -191,7 +218,8 @@ def find(text, problem=None, limit=LIMIT, skip=lambda p: False):
         found = [(p, False) for p in rows.prefetch_related('topics', 'parts')[:limit * 3]]
         text = '%s %s' % (problem.title or '', _whole(problem))
     if len(found) < limit * 3:
-        got = [(pk, same) for _, pk, same in _search(text, limit * 6) if problem is None or pk != problem.pk]
+        mine = meaning.stored(problem.embedding) if problem is not None and meaning.enabled() else None
+        got = [(pk, same) for pk, same in _search(text, limit * 6, mine) if problem is None or pk != problem.pk]
         rows = _pool().prefetch_related('topics', 'parts').in_bulk([pk for pk, _ in got])
         have = {p.pk for p, _ in found}
         found += [(rows[pk], same and problem is None and _numbers_match(rows[pk], text))

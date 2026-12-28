@@ -12,7 +12,7 @@ import math
 import re
 from datetime import date
 
-from . import evidence
+from . import evidence, meaning
 
 K1, B = 1.4, 0.7
 LIMIT = 4
@@ -149,10 +149,19 @@ def formulas(text, limit=3):
 _BOOKS = {'safronov': 'учебник Сафронова', 'baharev': 'учебник Бахарева'}
 
 
-def book(query, limit=1):
-    """Куски учебников по словам вопроса. Нужно хотя бы два общих слова: по одному приходит чужая глава."""
+def _both(query, kind, limit, vector):
+    """Карточки по словам и по смыслу. По словам нужно хотя бы два общих: по одному приходит чужая глава."""
+    found = [c for _, c in rank(query, kind, limit if vector is None else limit * 3, least=2)]
+    near = [c for _, c in meaning.nearest(vector, kind, evidence._jsonl(_FILES[kind]), limit * 3)]
+    cards = {id(c): c for c in found + near}
+    return [cards[key] for key in meaning.blend([id(c) for c in found], [id(c) for c in near])[:limit]] if near else found[:limit]
+
+
+def book(query, limit=1, vector=None):
+    """Куски учебников по вопросу ученика."""
+    vector = meaning.query(query) if vector is None else vector
     out = []
-    for _, c in rank(query, 'book', limit, least=2):
+    for c in _both(query, 'book', limit, vector):
         pages = c.get('pages') or []
         row = {'kind': 'учебник', 'where': ', '.join(str(x) for x in (
             _BOOKS.get(c.get('book'), 'учебник'), c.get('section') or c.get('chapter'), pages and 'с. %s' % pages[0]) if x),
@@ -261,6 +270,7 @@ def search(query, about='subject'):
     elif about == 'talk':
         out += advice(query)
     else:
-        out += [dict(_formula(c), kind='формула', trust='справочник по учебникам') for _, c in rank(query, 'formula', 2, least=2)]
-        out += [_method(c) for _, c in rank(query, 'method', 3, least=2)] + book(query, 2)
+        vector = meaning.query(query)
+        out += [dict(_formula(c), kind='формула', trust='справочник по учебникам') for c in _both(query, 'formula', 2, vector)]
+        out += [_method(c) for c in _both(query, 'method', 3, vector)] + book(query, 2, vector)
     return out

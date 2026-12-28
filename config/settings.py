@@ -1161,6 +1161,14 @@ ASSISTANT_ANALOGUES = os.environ.get('ASSISTANT_ANALOGUES', '0').strip() == '1'
 ASSISTANT_CHECK_STEPS = os.environ.get('ASSISTANT_CHECK_STEPS', '0').strip() == '1'
 ASSISTANT_READ_MODEL = os.environ.get('ASSISTANT_READ_MODEL', '').strip()
 ASSISTANT_SOLVE_MODEL = os.environ.get('ASSISTANT_SOLVE_MODEL', '').strip()
+# Поиск помощника по смыслу рядом с поиском по словам (catalog/assistant/meaning.py, ADR 0188). Вектор запроса считает сервис
+# `search`. Пороги косинуса по видам: JSON, до замера на настоящих вопросах предварительные.
+ASSISTANT_MEANING = os.environ.get('ASSISTANT_MEANING', '0').strip() == '1'
+ASSISTANT_MEANING_MIN = {'problem': 0.6, 'method': 0.55, 'formula': 0.55, 'book': 0.55}
+try:
+    ASSISTANT_MEANING_MIN.update(json.loads(os.environ.get('ASSISTANT_MEANING_MIN', '') or '{}'))
+except ValueError:
+    pass
 # Кнопка «на графике» из помощника (catalog/assistant/graph.py). Нужен вход calc2 #f=1j.
 ASSISTANT_GRAPHS = os.environ.get('ASSISTANT_GRAPHS', '0').strip() == '1'
 # Сколько прошлых сообщений разговора видит модель. Больше 6 нельзя, пока в согласии (legal/texts/consent_ai.md)
