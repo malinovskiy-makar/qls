@@ -206,9 +206,16 @@ const tallOf = (text) => (/^[^/]+\/[^/]+$/.test(text) && !/[_^]/.test(text) ? 1.
       : 0.74 + (/_/.test(text) ? 0.25 : 0) + (/\^/.test(text) ? 0.12 : 0));
 const fontOf = (text, h) => h / tallOf(text);
 const isNumber = (text) => /^[-−(]?\d/.test(text);
-const widthOf = (text, fs) => richRuns(text).reduce((w, r) => w + [...r.t].length * (r.v ? 0.4 : 0.58), 0) * fs;
+// Подписи на ровном графике пишутся шрифтом Shantell Sans (static/fonts/):
+// доска узнаёт их по полю font: 'hand'. Ширины букв, в сотых кегля, сняты с
+// самого файла шрифта; чего в списке нет — как средняя буква.
+const WIDE = new Map(Object.entries({
+  27: "jil.,;:!·'′", 36: 'f/ ', 42: '1t()г', 48: 'crs?[]-*зсть', 54: 'FILSepvx{}Гвеёклрхчэя',
+  66: 'DKRUVXdБКЛПХЭдий', 70: '02346789AHOQ<>=+−–×АИЙНОЦЪжыπ≤≥₽≈→', 78: 'GNДмф', 84: 'mwЫю', 93: '%∞ЖФшщMWМШЮЩ',
+}).flatMap(([w, chars]) => [...chars].map((c) => [c, w / 100])));
+const widthOf = (text, fs) => richRuns(text).reduce((w, r) => w + [...r.t].reduce((n, c) => n + (WIDE.get(c) ?? 0.6), 0) * (r.v ? 0.68 : 1), 0) * fs;
 // Середина заглавной буквы от верха текста, в кеглях (paintText в render.js).
-const CAP = 0.56;
+const CAP = 0.51;
 
 // Прочитанные подписи — текстом, засечки — ровными. Меняет ответ neatGraph.
 // texts: { номер группы: строка }; чего нет или null — остаётся от руки.
@@ -292,6 +299,6 @@ export function placeLabels(items, res, labels, texts) {
       for (const { t, c } of r) t[side === 'v' ? 'cy' : 'cx'] = c;
     }
   }
-  for (const t of put) add.push({ kind: 'text', text: t.text, x: r1(t.cx - t.w / 2), y: r1(t.cy - CAP * t.fs), fs: r1(t.fs), color: t.l.color });
+  for (const t of put) add.push({ kind: 'text', text: t.text, x: r1(t.cx - t.w / 2), y: r1(t.cy - CAP * t.fs), fs: r1(t.fs), color: t.l.color, font: 'hand' });
   return { ...res, remove, add };
 }
