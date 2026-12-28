@@ -99,8 +99,8 @@ export const TEMPLATE_H = 340;
 export const AXES_TEMPLATES = [
   ['pq', 'P, Q', 'Оси P и Q'],
   ['yx', 'Y, X', 'Оси Y и X'],
-  ['sd', 'Спрос и предложение', 'Оси, спрос и предложение'],
-  ['costs', 'Издержки', 'Оси и кривые MC, AC, AVC, AFC'],
+  ['sd', 'D, S', 'Оси, спрос и предложение'],
+  ['costs', 'MC, AC', 'Оси и кривые MC, AC, AVC, AFC'],
 ];
 
 const OX = 40; // начало координат внутри блока

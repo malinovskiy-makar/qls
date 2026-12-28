@@ -244,6 +244,7 @@ try {
   await drag(d, cx - 60, cy, cx + 60, cy);
   await count(d, 6);
   await d.evaluate(() => window.__board.setTool('eraser'));
+  await d.click('button[aria-label="Ластик стирает линию целиком"]');
   await drag(d, cx - 30, cy - 10, cx + 30, cy + 10);
   await count(d, 5).then(() => check('поверх PDF можно писать, ластик стирает запись, а не страницу', true), () => check('поверх PDF можно писать, ластик стирает запись, а не страницу', false));
   check('ластик не тронул страницы PDF', (await items(d)).filter((i) => i.pdf).length === 2);
@@ -267,7 +268,10 @@ try {
   await count(teacher, 4);
   check('класс: ученик пишет на своём листе, а не на общем поле', (await items(teacher)).filter((i) => i.page !== 'p1').length === 2);
   await teacher.waitForSelector('.classcard');
-  await teacher.waitForTimeout(400);
+  await teacher.waitForFunction(() => !/не начал/.test(document.querySelector('.classcard')?.textContent || 'не начал'), null, { timeout: 5000 }).then(
+    () => check('класс: учитель видит, что ученик начал писать', true),
+    () => check('класс: учитель видит, что ученик начал писать', false),
+  );
   await teacher.screenshot({ path: path.join(shotsDir, 'field-class.png') });
   await nav(pupil, 'Общая доска').click();
   await pupil.waitForTimeout(100);

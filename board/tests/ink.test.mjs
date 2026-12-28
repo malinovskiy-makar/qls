@@ -46,3 +46,23 @@ test('прямая остаётся прямой', () => {
   for (let i = 0; i <= 50; i++) pts.push([i * 3, i * 1.5, 0.5]);
   for (const [x, y] of smoothInk(pts, 1)) assert.ok(Math.abs(y - x / 2) < 1e-9);
 });
+
+// iPad часто отдаёт 60 замеров в секунду: на быстрой «о» это 8 точек на круг.
+test('быстрая буква остаётся круглой, а не многоугольником', () => {
+  const pts = [];
+  for (let i = 0; i <= 16; i++) pts.push([20 * Math.cos((i * Math.PI) / 4), 20 * Math.sin((i * Math.PI) / 4), 0.5]);
+  const sm = smoothInk(pts, 1);
+  const r = sm.slice(20, -20).map((p) => Math.hypot(p[0], p[1]));
+  assert.ok(Math.max(...r) - Math.min(...r) < 0.9, `${Math.min(...r)}–${Math.max(...r)}`); // по отрезкам было бы 1,5
+});
+
+test('дрожь руки уходит, а угол остаётся острым', () => {
+  const pts = [];
+  for (let i = 0; i <= 100; i++) pts.push([i * 1.5, i % 2 ? 0.4 : -0.4, 0.5]);
+  const mid = smoothInk(pts, 1).slice(10, -10);
+  assert.ok(Math.max(...mid.map((p) => Math.abs(p[1]))) < 0.08);
+  const v = [];
+  for (let i = 0; i <= 20; i++) v.push([i * 2, i * 4, 0.5]);
+  for (let i = 1; i <= 20; i++) v.push([40 + i * 2, 80 - i * 4, 0.5]);
+  assert.ok(Math.max(...smoothInk(v, 1).map((p) => p[1])) > 77.5);
+});
