@@ -3,7 +3,7 @@
 
 import { paintGraphOn } from './graph.js';
 import { FIGURE_SRC, FONT_FAMILY, layoutProblem } from './problem.js';
-import { getStroke, getStrokePoints } from 'perfect-freehand';
+import { getStroke } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
 import { kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
 import { fillRich, paintArea, paintPoint, paintTable, richRuns } from './econ.js';
@@ -42,69 +42,103 @@ export function outlinePath(outline) {
   return p;
 }
 
-// Сглаживание осевой линии. Координаты пера приходят с точностью пикселя
-// экрана: если писать издалека (масштаб 0,5), шаг «лесенки» — два пикселя
-// листа, а при приближении в 6 раз он становится заметным дрожанием края.
-// Поэтому точки сначала ставим равномерно по длине (шаг ~1,2 пикселя экрана
-// того масштаба, на котором писали, — поле q у линии), а потом дважды
-// сглаживаем ядром [1 4 6 4 1]. Концы линии остаются на месте.
+// Сглаживание осевой линии. Три шага, той же логики, что в открытых движках
+// (perfect-freehand, Google Ink Stroke Modeler), но своим кодом:
+//  1. Между замерами пера ведём кривую, а не отрезок. На iPad браузер часто
+//     отдаёт 60 замеров в секунду, при быстром письме между ними 10–20 пикселей,
+//     и по отрезкам «е» и «о» выходили многоугольниками.
+//  2. Точки ставим равномерно по длине (шаг ~1,2 пикселя экрана того масштаба,
+//     на котором писали, — поле q у линии) и слегка сглаживаем.
+//  3. Дрожь руки убираем широким окном, но только там, где оно почти не меняет
+//     линию: ровный ход становится чистым, углы и мелкие буквы остаются.
+// Концы линии остаются на месте.
 export function smoothInk(pts, q = 1) {
   if (pts.length < 3) return pts;
-  const step = Math.max(0.05, q * 1.2);
-  const out = [pts[0]];
-  let [px, py, pp] = pts[0];
+  const out = resample(pts, Math.max(0.05, q * 1.2));
+  if (out.length < 5) return out;
+  const light = blur(blur(out, LIGHT), LIGHT);
+  const wide = blur(blur(light, WIDE), WIDE);
+  const calm = q * 0.45; // до такого отличия это дрожь
+  const shape = q * 1.3; // от такого — уже форма буквы
+  const mix = light.map((p, i) => {
+    const d = Math.hypot(wide[i][0] - p[0], wide[i][1] - p[1]);
+    return [0, 0, Math.max(0, Math.min(1, (shape - d) / (shape - calm)))];
+  });
+  const soft = blur(mix, WIDE); // переход без ступеньки
+  return light.map((p, i) => {
+    if (i === 0 || i === light.length - 1) return [out[i][0], out[i][1], wide[i][2]];
+    const t = Math.min(mix[i][2], soft[i][2]);
+    return [p[0] + (wide[i][0] - p[0]) * t, p[1] + (wide[i][1] - p[1]) * t, wide[i][2]];
+  });
+}
+
+const LIGHT = [6 / 16, 4 / 16, 1 / 16];
+const WIDE = [0.2, 0.18, 0.12, 0.07, 0.03]; // половина симметричного окна, сумма с зеркалом = 1
+
+// Окно, у концов отражённое: концы не съёживаются.
+function blur(pts, half) {
+  const n = pts.length;
+  const at = (i, k) => {
+    if (i < 0) return 2 * pts[0][k] - pts[Math.min(n - 1, -i)][k];
+    if (i >= n) return 2 * pts[n - 1][k] - pts[Math.max(0, 2 * n - 2 - i)][k];
+    return pts[i][k];
+  };
+  return pts.map((p, i) => {
+    const r = [p[0] * half[0], p[1] * half[0], p[2] * half[0]];
+    for (let j = 1; j < half.length; j++) for (let k = 0; k < 3; k++) r[k] += half[j] * (at(i - j, k) + at(i + j, k));
+    return r;
+  });
+}
+
+// Равномерные точки на кривой Катмулла — Рома (центростремительной: на резких
+// углах она не даёт петель и выбросов).
+function resample(pts, step) {
+  const src = pts.filter((p, i) => !i || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+  if (src.length < 2) return [pts[0]];
+  const out = [src[0]];
   let carry = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const [x, y, pr] = pts[i];
-    let seg = Math.hypot(x - px, y - py);
-    let sx = px;
-    let sy = py;
-    let sp = pp;
+  let prev = src[0];
+  const walk = (p) => {
+    let seg = Math.hypot(p[0] - prev[0], p[1] - prev[1]);
     while (carry + seg >= step) {
       const t = (step - carry) / seg;
-      sx += (x - sx) * t;
-      sy += (y - sy) * t;
-      sp += (pr - sp) * t;
-      out.push([sx, sy, sp]);
-      seg = Math.hypot(x - sx, y - sy);
+      prev = [prev[0] + (p[0] - prev[0]) * t, prev[1] + (p[1] - prev[1]) * t, prev[2] + (p[2] - prev[2]) * t];
+      out.push(prev);
+      seg = Math.hypot(p[0] - prev[0], p[1] - prev[1]);
       carry = 0;
     }
     carry += seg;
-    px = x;
-    py = y;
-    pp = pr;
-  }
-  const last = pts[pts.length - 1];
-  const tail = out[out.length - 1];
-  if (tail[0] !== last[0] || tail[1] !== last[1]) out.push(last.slice());
-  if (out.length < 5) return out;
-  let cur = out;
-  for (let pass = 0; pass < 2; pass++) {
-    const next = new Array(cur.length);
-    next[0] = cur[0];
-    next[cur.length - 1] = cur[cur.length - 1];
-    for (let i = 1; i < cur.length - 1; i++) {
-      if (i === 1 || i === cur.length - 2) {
-        const a = cur[i - 1];
-        const b = cur[i];
-        const c = cur[i + 1];
-        next[i] = [(a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4, (a[2] + 2 * b[2] + c[2]) / 4];
-      } else {
-        const a = cur[i - 2];
-        const b = cur[i - 1];
-        const c = cur[i];
-        const d = cur[i + 1];
-        const e = cur[i + 2];
-        next[i] = [
-          (a[0] + 4 * b[0] + 6 * c[0] + 4 * d[0] + e[0]) / 16,
-          (a[1] + 4 * b[1] + 6 * c[1] + 4 * d[1] + e[1]) / 16,
-          (a[2] + 4 * b[2] + 6 * c[2] + 4 * d[2] + e[2]) / 16,
-        ];
+    prev = p;
+  };
+  const mirror = (a, b) => [2 * a[0] - b[0], 2 * a[1] - b[1], a[2]];
+  for (let i = 0; i < src.length - 1; i++) {
+    const p1 = src[i];
+    const p2 = src[i + 1];
+    const len = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    if (len > step * 1.5) {
+      const p0 = src[i - 1] || mirror(p1, p2);
+      const p3 = src[i + 2] || mirror(p2, p1);
+      const a = Math.sqrt(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]));
+      const b = Math.sqrt(len);
+      const c = Math.sqrt(Math.hypot(p3[0] - p2[0], p3[1] - p2[1]));
+      const tangent = (k, u, v, w, d1, d2) => ((v[k] - u[k]) / d1 - (w[k] - u[k]) / (d1 + d2) + (w[k] - v[k]) / d2) * b;
+      const m1 = [0, 1].map((k) => tangent(k, p0, p1, p2, a, b));
+      const m2 = [0, 1].map((k) => tangent(k, p1, p2, p3, b, c));
+      const n = Math.ceil(len / step);
+      for (let j = 1; j < n; j++) {
+        const t = j / n;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        const at = (k) => (2 * t3 - 3 * t2 + 1) * p1[k] + (t3 - 2 * t2 + t) * m1[k] + (3 * t2 - 2 * t3) * p2[k] + (t3 - t2) * m2[k];
+        walk([at(0), at(1), p1[2] + (p2[2] - p1[2]) * t]);
       }
     }
-    cur = next;
+    walk(p2);
   }
-  return cur;
+  const last = src[src.length - 1];
+  const tail = out[out.length - 1];
+  if (tail[0] !== last[0] || tail[1] !== last[1]) out.push(last.slice());
+  return out;
 }
 
 export function inkPath(s, last, extra) {
@@ -115,30 +149,27 @@ export function inkPath(s, last, extra) {
   // Ручка непрозрачная: рисуем её не контуром, а самой осевой линией с круглыми
   // концами и толщиной по нажиму. Контур perfect-freehand при сильном
   // приближении давал «бусины» и белые треугольнички на резком развороте пера.
-  if (!s.tool || s.tool === 'pen') return penPath(pts, opts);
+  if (!s.tool || s.tool === 'pen') return penPath(pts, opts, s.q || 1);
   return outlinePath(getStroke(pts, opts));
 }
 
 // Осевая линия ручки, разложенная на пачки одной толщины: каждая пачка — один
 // Path2D из квадратичных кусков между серединами соседних точек.
-function penPath(pts, o) {
-  const spine = getStrokePoints(pts, o);
+function penPath(P, o, q) {
   const { size, thinning } = o;
-  const widths = [];
-  let prev = spine.length ? spine[0].pressure : 0.5;
-  for (const sp of spine) {
-    let pr = sp.pressure;
-    if (o.simulatePressure) {
-      const sp2 = Math.min(1, sp.distance / size);
-      pr = Math.min(1, prev + (Math.min(1, 1 - sp2) - prev) * (sp2 * 0.275));
-    }
-    prev = pr;
-    const r = thinning ? size * (0.5 - thinning * (0.5 - pr)) : size / 2;
-    widths.push(Math.max(0.3, r * 2));
-  }
+  // Перо касается листа и набирает толщину за несколько пикселей: начало и конец
+  // линии чуть тоньше, без «шляпки» на первой точке. Точки и короткие чёрточки не трогаем.
+  const ramp = P.length > 40 && thinning ? 12 : 0;
+  const widths = P.map((p, i) => {
+    const pr = o.simulatePressure ? 0.7 : p[2];
+    const w = thinning ? size * (1 - thinning * (1 - 2 * pr)) : size;
+    const e = ramp ? Math.min(1, Math.min(i, P.length - 1 - i) / ramp) : 1;
+    const edge = 0.8 + 0.2 * e * e * (3 - 2 * e);
+    return Math.max(0.6 * q, w * edge);
+  });
   const groups = new Map();
   const add = (w, fn) => {
-    const key = Math.round(w * 8) / 8;
+    const key = Math.round(w * 20) / 20;
     let p = groups.get(key);
     if (!p) {
       p = new Path2D();
@@ -146,7 +177,6 @@ function penPath(pts, o) {
     }
     fn(p);
   };
-  const P = spine.map((sp) => sp.point);
   if (P.length === 1) {
     add(widths[0], (p) => {
       p.moveTo(P[0][0], P[0][1]);
