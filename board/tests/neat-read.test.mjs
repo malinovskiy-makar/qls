@@ -21,7 +21,7 @@ test('на первой картинке весь рисунок, на втор�
   drawn.length = 0;
   const p = labelPictures(items, labels, paint);
   assert.deepEqual(drawn, ['axis', 'p', 'q', 'p', 'q']);
-  assert.deepEqual(Object.keys(p).sort(), ['count', 'scene', 'tiles']);
+  assert.deepEqual(Object.keys(p).sort(), ['count', 'places', 'scene', 'tiles']);
   assert.equal(p.count, 2);
   assert.match(p.scene, /1060x/);
 });

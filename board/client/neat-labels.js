@@ -49,6 +49,9 @@ function isTick({ b }, axes, S) {
     // За концом оси и у самого острия засечек нет: там буква или наконечник.
     const [lo, hi, mid] = flat ? [Math.min(x0, x1), Math.max(x0, x1) - 0.06 * S, (b.x0 + b.x1) / 2] : [Math.min(y0, y1) + 0.06 * S, Math.max(y0, y1), (b.y0 + b.y1) / 2];
     if (mid < lo || mid > hi) return false;
+    // Висит с одной стороны оси — засечка, только если короткая: иначе это
+    // бок буквы, написанной вплотную к оси (Q под ней, 1 слева).
+    if ((d[0] > -0.015 * S || d[1] < 0.015 * S) && across > 0.04 * S) return false;
     return across < 0.11 * S && along < 0.025 * S && d[0] < 0.015 * S && d[1] > -0.015 * S;
   });
 }
@@ -84,6 +87,25 @@ function outside(b, axes) {
   return cx < Math.min(...xs) || cx > Math.max(...xs) || cy < Math.min(...ys) || cy > Math.max(...ys);
 }
 
+// Знак «=»: две лежачие чёрточки одна над другой.
+function equals(p, S) {
+  if (p.items.length !== 2) return false;
+  const [a, b] = p.items.map(box);
+  const flat = [a, b].every((c) => c.x1 - c.x0 > 0.015 * S && c.x1 - c.x0 < 0.12 * S && c.y1 - c.y0 < 0.6 * (c.x1 - c.x0));
+  const over = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+  return flat && over > 0.5 * Math.min(a.x1 - a.x0, b.x1 - b.x0) && Math.abs(a.y0 + a.y1 - b.y0 - b.y1) > 0.012 * S;
+}
+
+// «P = 40» — одна надпись: к знаку равенства берём соседей слева и справа.
+function besideEquals(p, q, S) {
+  const [e, o] = p.eq ? [p.eq, q.box] : [q.eq, p.box];
+  if (!e || (p.eq && q.eq)) return false;
+  const y = (e.y0 + e.y1) / 2;
+  const h = o.y1 - o.y0;
+  const gap = Math.max(o.x0 - e.x1, e.x0 - o.x1);
+  return y > o.y0 && y < o.y1 && h > 0.02 * S && gap < Math.max(0.05 * S, 1.2 * h) && gap > -0.02 * S;
+}
+
 // Дробь: число, черта, число — одно под другим.
 function fraction(p, q, S) {
   const [a, b] = p.box.y0 < q.box.y0 ? [p, q] : [q, p];
@@ -95,6 +117,25 @@ function fraction(p, q, S) {
     const y = (c.y0 + c.y1) / 2;
     return w > 0.03 * S && h < 0.35 * w && y > a.box.y0 + 0.02 * S && y < b.box.y1 - 0.02 * S && y > a.box.y1 - 0.02 * S && y < b.box.y0 + 0.02 * S;
   });
+}
+
+// Где стоит подпись. По этому чтение узнаёт, чего ждать: у концов осей P и Q,
+// у засечек числа, у линий D, S, MC. up/right — имя оси, left/below — засечки.
+function roleOf(b, axes, S) {
+  const [cx, cy] = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+  let role = null;
+  for (const [x0, y0, x1, y1] of axes) {
+    if (Math.abs(y1 - y0) < Math.abs(x1 - x0)) {
+      const [lo, hi] = [Math.min(x0, x1), Math.max(x0, x1)];
+      if (cx > hi - 0.1 * S && cx < hi + 0.3 * S && Math.abs(cy - y0) < 0.25 * S) return 'right';
+      if (b.y0 > y0 - 0.03 * S && cy < y0 + 0.25 * S && cx > lo - 0.05 * S) role ||= 'below';
+    } else {
+      const [top, low] = [Math.min(y0, y1), Math.max(y0, y1)];
+      if (cy < top + 0.06 * S && cy > top - 0.3 * S && Math.abs(cx - x0) < 0.25 * S) return 'up';
+      if (b.x1 < x0 + 0.03 * S && cx > x0 - 0.3 * S && cy < low + 0.05 * S) role ||= 'left';
+    }
+  }
+  return role || 'inside';
 }
 
 export function findLabels(items, res) {
@@ -114,8 +155,10 @@ export function findLabels(items, res) {
     changed = false;
     for (let i = 0; i < parts.length; i++) {
       for (let j = i + 1; j < parts.length; j++) {
-        if (parts[i].items[0].color !== parts[j].items[0].color || !(together(parts[i].box, parts[j].box, S) || fraction(parts[i], parts[j], S))) continue;
-        parts[i] = { box: join(parts[i].box, parts[j].box), items: parts[i].items.concat(parts[j].items) };
+        if (parts[i].items[0].color !== parts[j].items[0].color || !(together(parts[i].box, parts[j].box, S) || fraction(parts[i], parts[j], S) || besideEquals(parts[i], parts[j], S) || equals({ items: [...parts[i].items, ...parts[j].items] }, S))) continue;
+        const one = { box: join(parts[i].box, parts[j].box), items: parts[i].items.concat(parts[j].items), eq: parts[i].eq || parts[j].eq };
+        if (equals(one, S)) one.eq = one.box;
+        parts[i] = one;
         parts.splice(j--, 1);
         changed = true;
       }
@@ -126,7 +169,7 @@ export function findLabels(items, res) {
   const tips = axes.flatMap((a) => (Math.abs(a[3] - a[1]) < Math.abs(a[2] - a[0]) ? [[Math.max(a[0], a[2]), a[1], true]] : [[a[0], Math.min(a[1], a[3]), false]]));
   const head = ({ box: b, items: its }) => tips.some(([x, y, flat]) => {
     const [dx, dy] = [Math.abs((b.x0 + b.x1) / 2 - x), Math.abs((b.y0 + b.y1) / 2 - y)];
-    if (dx < 0.05 * S && dy < 0.09 * S) return true;
+    if (flat ? dx < 0.05 * S && dy < 0.035 * S : dx < 0.035 * S && dy < 0.09 * S) return true;
     if (flat ? dy < 0.03 * S && b.x0 < x && b.x1 > x : dx < 0.03 * S && b.y0 < y && b.y1 > y) return true;
     return its.length === 1 && Math.hypot(dx, dy) < 0.12 * S && straight(its[0].pts);
   });
@@ -136,7 +179,7 @@ export function findLabels(items, res) {
       const [w, h] = size(g.box);
       return h > 0.025 * S && h < (outside(g.box, axes) ? 0.28 : 0.2) * S && w < 0.6 * S;
     })
-    .map((g, i) => ({ n: i + 1, ids: g.items.map((it) => it.id), color: g.items[0].color, box: g.box }));
+    .map((g, i) => ({ n: i + 1, ids: g.items.map((it) => it.id), color: g.items[0].color, box: g.box, role: roleOf(g.box, axes, S) }));
 }
 
 // Соседи по ряду не налезают друг на друга: раздвигаем поровну.
@@ -155,8 +198,14 @@ function spread(row, gap) {
 
 const r1 = (v) => Math.round(v * 10) / 10;
 
-// Кегль по высоте рукописной подписи: индекс и степень добавляют высоты.
-const fontOf = (text, h) => h / (/^[^/]+\/[^/]+$/.test(text) && !/[_^]/.test(text) ? 1.7 : 0.74 + (/_/.test(text) ? 0.25 : 0) + (/\^/.test(text) ? 0.12 : 0));
+// Кегль по высоте рукописной подписи: индекс и степень добавляют высоты, а
+// одинокая строчная x ниже заглавной.
+const tallOf = (text) => (/^[^/]+\/[^/]+$/.test(text) && !/[_^]/.test(text) ? 1.7
+  : /^[acemnorsuvwxz]+$/.test(text) ? 0.5
+    : /^[ygpq]$/.test(text) ? 0.66
+      : 0.74 + (/_/.test(text) ? 0.25 : 0) + (/\^/.test(text) ? 0.12 : 0));
+const fontOf = (text, h) => h / tallOf(text);
+const isNumber = (text) => /^[-−(]?\d/.test(text);
 const widthOf = (text, fs) => richRuns(text).reduce((w, r) => w + [...r.t].length * (r.v ? 0.4 : 0.58), 0) * fs;
 // Середина заглавной буквы от верха текста, в кеглях (paintText в render.js).
 const CAP = 0.56;
@@ -201,17 +250,23 @@ export function placeLabels(items, res, labels, texts) {
   const read = labels.filter((l) => typeof texts[l.n] === 'string' && plainText(texts[l.n]).trim()
     && (!/^[1lI|-]$/.test(texts[l.n].trim()) || outside(l.box, axes)));
   if (!read.length) return { ...res, remove, add };
-  // Один кегль на весь график — от этого он и выглядит ровным.
-  const all = read.map((l) => fontOf(texts[l.n], l.box.y1 - l.box.y0)).sort((a, b) => a - b);
-  const fs = Math.max(0.05 * S, Math.min(0.088 * S, all[all.length >> 1]));
+  // Числа на графике одного кегля, буквы тоже: от этого он и выглядит ровным.
+  // Кегль — средний из того, как писал сам человек, и чуть меньше.
+  const own = (l) => 0.92 * fontOf(texts[l.n].trim(), l.box.y1 - l.box.y0);
+  const middle = (list, spare) => {
+    const all = list.map(own).sort((a, b) => a - b);
+    return all.length ? Math.max(0.05 * S, Math.min(0.085 * S, all[(all.length - 1) >> 1])) : spare;
+  };
+  const nums = middle(read.filter((l) => isNumber(texts[l.n].trim())), 0.06 * S);
+  const words = Math.max(nums, middle(read.filter((l) => !isNumber(texts[l.n].trim())), nums));
   const v = stops.find((s) => !s.flat);
   const h = stops.find((s) => s.flat);
-  const common = fs;
   const put = [];
   for (const l of read) {
     const text = texts[l.n].trim();
-    // Буквы у осей и линий чуть крупнее чисел, если такими и были.
-    const fs = /\d/.test(plainText(text)[0]) ? common : Math.max(common, Math.min(1.3 * common, 0.095 * S, fontOf(text, l.box.y1 - l.box.y0)));
+    const common = isNumber(text) ? nums : words;
+    // Мелкая пометка внутри рисунка остаётся мелкой.
+    const fs = l.role === 'inside' && own(l) < 0.8 * common ? Math.max(0.035 * S, own(l)) : common;
     const w = widthOf(text, fs);
     let [cx, cy] = [(l.box.x0 + l.box.x1) / 2, (l.box.y0 + l.box.y1) / 2];
     let row = null;
@@ -233,7 +288,7 @@ export function placeLabels(items, res, labels, texts) {
     // Числа, записанные в две строки под осью, друг другу не мешают.
     const rows = side === 'v' ? [row] : [row.filter(({ t }) => t.cy < h.at + 0.1 * S), row.filter(({ t }) => t.cy >= h.at + 0.1 * S)];
     for (const r of rows) {
-      spread(r, side === 'v' ? 0.12 * common : 0.35 * common);
+      spread(r, side === 'v' ? 0.12 * nums : 0.35 * nums);
       for (const { t, c } of r) t[side === 'v' ? 'cy' : 'cx'] = c;
     }
   }

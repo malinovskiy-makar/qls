@@ -41,7 +41,7 @@ FLASH, VISION = 'glm-5.3-flash', 'glm-4.6v'
 SCHEMA = {'type': 'object', 'additionalProperties': {'type': ['string', 'null']}}
 RULES = """Правила:
 - Индекс пиши через _, степень или звёздочку сверху через ^: P_2^*, Q^*, MC_s, Q_{SR}. Дробь — через косую черту: 1/2.
-- На осях обычно P, Q, x, y, K, L, q; у линий D, S, MC, MR, AC, ATC, AVC, AFC; у засечек числа. Используй это, чтобы различить похожие буквы и цифры, но не выдумывай: пиши то, что нарисовано. Бывают русские слова и сокращения: МПВ, КПВ, рынок, фирма, потолок, пол, дефицит, излишек, налог, субсидия.
+- На осях обычно P, Q, x, y, K, L, q; у линий D, S, MC, MR, AC, ATC, AVC, AFC, TC, VC, FC, TR, у областей CS, PS, DWL, Ex, Im, Tx, GS; у засечек числа. Используй это, чтобы различить похожие буквы и цифры, но не выдумывай: пиши то, что нарисовано. Бывают русские слова и сокращения: МПВ, КПВ, рынок, фирма, потолок, пол, дефицит, излишек, налог, субсидия.
 - Если внутри не подпись (стрелка, точка, штриховка, кусок линии, скобка) или прочесть уверенно нельзя, ставь null.
 - Если рамка захватила только часть числа или слова, тоже null.
 Верни один JSON-объект: ключ — номер, значение — строка или null."""
@@ -50,12 +50,24 @@ SCENE = ('На картинке график по экономике, нарис
 TILES = ('На картинке клетки с номерами. В каждой клетке крупно показана одна рукописная подпись '
          'с графика по экономике. Прочитай каждую.\n' + RULES)
 
-_NAME = (r'(?:\d+(?:[.,]\d+)?|MC|MR|AC|ATC|AVC|AFC|TC|TR|VC|FC|CS|PS|DWL|SW|Pr|min|max|MU|MRS'
+_NAME = (r'(?:\d+(?:[.,]\d+)?|MC|MR|AC|ATC|AVC|AFC|TC|TR|VC|FC|CS|PS|DWL|SW|GS|NE|Ex|Im|Tx|Pr|min|max|MU|MRS'
          r'|[A-Za-z]\d?|π)')
 _INDEX = r'(?:_(?:\{[^}]{1,4}\}|\w)|\^(?:\{[^}]{1,4}\}|[\w*])|\*)*'
 #: Как выглядит подпись графика: 120, P_2^*, MR=D=AR, 200-2t.
 _LABEL = re.compile(r'^[-(]?%s%s(?:[-+=/·;,()]?%s%s[;)]*)*$' % (_NAME, _INDEX, _NAME, _INDEX))
 WORDS = {'мпв', 'кпв', 'рынок', 'фирма', 'потолок', 'пол', 'дефицит', 'излишек', 'налог', 'субсидия'}
+#: Где стоит подпись (`roleOf` в neat-labels.js) и чего там ждать. Счёт по
+#: 729 графикам с уроков (28.12.2026), подписаны оси у 541: вертикальная —
+#: P 272, y 165, TC 16, π 9, q 7; горизонтальная — Q 309, x 184, q 15, L 4.
+PLACES = {
+    'up': 'имя вертикальной оси, чаще всего P или y, реже TC, π, MC, q',
+    'right': 'имя горизонтальной оси, чаще всего Q или x, реже q, L, t',
+    'left': 'у засечки вертикальной оси: число или P с индексом',
+    'below': 'у засечки горизонтальной оси: число или Q с индексом',
+}
+#: Русские буквы, неотличимые на письме от латинских.
+_TWINS = str.maketrans('АВЕКМНОРСТХУ', 'ABEKMHOPCTXY')
+_DIGIT = {'S': '5', 's': '5', 'O': '0', 'o': '0', 'I': '1', 'l': '1', '|': '1', 'Z': '2', 'B': '8'}
 _SUBSCRIPTS = str.maketrans('₀₁₂₃₄₅₆₇₈₉', '0123456789')
 
 
@@ -89,6 +101,32 @@ def _parse(text):
     return data if isinstance(data, dict) else {}
 
 
+def by_place(text, place):
+    """Прочитанное с поправкой на место: D у верха вертикальной оси — это P."""
+    if not isinstance(text, str):
+        return None
+    s = text.strip()
+    if 0 < len(s) <= 3 and s.translate(_TWINS).isascii():
+        s = s.translate(_TWINS)
+    # Средние и предельные издержки: скруглённая C читается как e.
+    s = re.sub(r'^(M|A|AV|AF|AT)[eе]$', r'\1C', s)
+    if s.upper() in ('MC', 'MR', 'AC', 'ATC', 'AVC', 'AFC', 'TC', 'TR', 'VC', 'FC', 'DWL'):
+        s = s.upper()
+    base, rest = s[:1], s[1:]
+    star = rest in ('', '*', '^*')
+    if place == 'up' and star and base in tuple('DRpρþÞ'):
+        return 'P' + rest
+    if place == 'right' and star and base in tuple('DRaGO&@ΩЯ'):
+        return 'Q' + rest
+    if place == 'left' and rest[:1] in tuple('_^*') and base in tuple('DRpρþÞ'):
+        return 'P' + rest
+    if place == 'below' and rest[:1] in tuple('_^*') and base in tuple('DRaGO&@Ω'):
+        return 'Q' + rest
+    if place in ('left', 'below') and not rest:
+        return _DIGIT.get(s, s)
+    return s
+
+
 def vote(answers):
     """Что показали хотя бы два чтения из трёх. `None` — читать не взялись."""
     keys = [_key(a) for a in answers]
@@ -111,9 +149,9 @@ def vote(answers):
     return _tidy(raw)
 
 
-def _one(provider, model, system, image, count):
+def _one(provider, model, system, image, count, hint):
     media, body, digest = image
-    text = 'Номера: %s.\n[картинка подписей, sha256 %s]' % (', '.join(map(str, range(1, count + 1))), digest)
+    text = 'Номера: %s.%s\n[картинка подписей, sha256 %s]' % (', '.join(map(str, range(1, count + 1))), hint, digest)
     try:
         # Без рассуждения (где модель это умеет) и без повторов: человек ждёт.
         # Чтения идут в потоках, поэтому расход пишет поток запроса (`log=False`).
@@ -127,7 +165,17 @@ def _one(provider, model, system, image, count):
         connections.close_all()
 
 
-def read(user, scene, tiles, count):
+def _hint(places):
+    """Подсказка о местах: только наши слова, из запроса берётся лишь выбор места."""
+    lines = []
+    for place, words in PLACES.items():
+        numbers = [str(i) for i, p in enumerate(places, 1) if p == place]
+        if numbers:
+            lines.append('%s — %s.' % (', '.join(numbers), words))
+    return '\nГде стоят (это подсказка, пиши то, что нарисовано):\n' + '\n'.join(lines) if lines else ''
+
+
+def read(user, scene, tiles, count, places=None):
     """Прочитать `count` подписей. Возвращает {номер строкой: текст}."""
     try:
         count = int(count)
@@ -135,6 +183,9 @@ def read(user, scene, tiles, count):
         count = 0
     if not 1 <= count <= MAX_LABELS:
         raise BadRequest('Не понял, сколько подписей на рисунке.')
+    # Места необязательны: старая вкладка доски их не присылает.
+    places = places if isinstance(places, list) and len(places) == count else [None] * count
+    hint = _hint(places)
     scene, tiles = decode_png(scene), decode_png(tiles)
     provider = chat.chat_provider()
     if not provider.is_available():
@@ -149,7 +200,7 @@ def read(user, scene, tiles, count):
     answers, spent = [], {}
     pool = ThreadPoolExecutor(len(jobs), thread_name_prefix='board-labels')
     try:
-        futures = {pool.submit(_one, provider, model, system, image, count): model
+        futures = {pool.submit(_one, provider, model, system, image, count, hint): model
                    for model, system, image in jobs}
         for future in as_completed(futures, timeout=WAIT + 2):
             try:
@@ -171,5 +222,5 @@ def read(user, scene, tiles, count):
                               user=None if i else user)
     if len(answers) < 2:
         raise core.AiUnavailable('Подписи прочитать не удалось: они остались как были.')
-    out = {str(n): vote([a.get(str(n)) for a in answers]) for n in range(1, count + 1)}
+    out = {str(n): vote([by_place(a.get(str(n)), places[n - 1]) for a in answers]) for n in range(1, count + 1)}
     return {n: text for n, text in out.items() if text}

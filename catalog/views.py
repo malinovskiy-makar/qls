@@ -1260,7 +1260,8 @@ def api_board_labels(request):
     """«Ровный график» доски `/board/`: прочитать рукописные подписи.
 
     Только вошедшему и с согласием на помощника. Тело JSON: `scene` (рисунок с
-    номерами рамок), `tiles` (подписи крупно), `count`. Ответ — `{labels: {n:
+    номерами рамок), `tiles` (подписи крупно), `count`, `places` (где стоит
+    каждая). Ответ — `{labels: {n:
     строка}}`; непрочитанных номеров в нём нет. Отказ модели — 200 с `error`.
     """
     from . import board_labels
@@ -1272,7 +1273,8 @@ def api_board_labels(request):
     if not isinstance(data, dict):
         data = {}
     try:
-        labels = board_labels.read(request.user, data.get('scene'), data.get('tiles'), data.get('count'))
+        labels = board_labels.read(request.user, data.get('scene'), data.get('tiles'),
+                                   data.get('count'), data.get('places'))
     except board_labels.BadRequest as exc:
         return JsonResponse({'error': 'bad', 'message': str(exc)}, status=400)
     except ai.AiUnavailable as exc:

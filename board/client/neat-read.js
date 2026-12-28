@@ -2,8 +2,8 @@
 //
 // Линии уже выпрямлены (neat.js), подписи найдены (findLabels). Здесь из
 // штрихов рисуются две картинки: весь рисунок с пронумерованными рамками и те
-// же подписи крупно, по одной в клетке. Наружу уходят только они и число
-// рамок. Сервер — catalog/board_labels.py: нужны вход и согласие на помощника.
+// же подписи крупно, по одной в клетке. Наружу уходят только они, число рамок
+// и место каждой: конец оси, засечка, поле рисунка. Сервер — catalog/board_labels.py: нужны вход и согласие на помощника.
 
 const FRAME = '#e11d9b';
 const PAD = 30;
@@ -76,7 +76,7 @@ export function labelPictures(items, labels, paint) {
     for (const id of l.ids) paint(t, byId.get(id));
     t.restore();
   });
-  return { scene: scene.toDataURL('image/png'), tiles: tiles.toDataURL('image/png'), count: labels.length };
+  return { scene: scene.toDataURL('image/png'), tiles: tiles.toDataURL('image/png'), count: labels.length, places: labels.map((l) => l.role) };
 }
 
 // post(body) → ответ сервера объектом. Возвращает { номер: строка }.

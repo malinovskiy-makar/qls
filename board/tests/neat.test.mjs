@@ -476,3 +476,54 @@ test('крутая парабола от руки: дрогнувшие мест
   near(low[0], 200, 6, 'вершина');
   near(low[1], 658, 8, 'вершина');
 });
+
+test('дрожащая ломаная с тупыми углами — прямые звенья, концы сходятся', () => {
+  const r = neatGraph([
+    ...axesHand([100, 500], 400, 380, 0),
+    pen('k', [[100, 210], [190, 245], [330, 390], [385, 500]], { wob: 2.6, seed: 5 }),
+  ]);
+  const lines = of(r, 'line');
+  assert.ok(r.remove.includes('k'));
+  assert.equal(lines.length, 3);
+  lines.sort((a, b) => Math.min(a.x0, a.x1) - Math.min(b.x0, b.x1));
+  assert.ok(has(lines[1], lines[0].x1, lines[0].y1, 1) || has(lines[1], lines[0].x0, lines[0].y0, 1), 'звенья сходятся');
+});
+
+test('две дуги с впадиной (сложенная КПВ) — две кривые, а не одна сглаженная', () => {
+  const r = neatGraph([
+    ...axesHand([100, 500], 400, 380, 0),
+    pen('kpv', [
+      ...arc((t) => [100 + 110 * Math.sin(t), 330 - 120 * Math.cos(t)], 0, 1.25, 20),
+      ...arc((t) => [204 + 110 * Math.sin(t), 500 - 200 * Math.cos(t)], 0.05, 1.57, 24),
+    ], { wob: 0.4 }),
+  ]);
+  assert.ok(r.remove.includes('kpv'));
+  assert.equal(r.add.filter((a) => a.tool === 'pen').length, 2);
+});
+
+test('редкий пунктир из длинных штрихов: до оси и до вершины, буквы у конца не мешают', () => {
+  const r = neatGraph([
+    ...axesHand([100, 500], 400, 380, 0),
+    pen('a', [[100, 500], [400, 200]], { wob: 0.5 }),
+    pen('b', [[100, 500], [290, 440], [400, 200]], { wob: 0.5 }),
+    ...[[402, 210, 60], [400, 316, 26], [399, 382, 40], [398, 470, 30]].map(([x, y, l], i) => pen(`v${i}`, [[x, y], [x - 1, y + l]], { wob: 0.4 })),
+    ...[[104, 14], [148, 14], [196, 16], [262, 54], [346, 52]].map(([x, l], i) => pen(`h${i}`, [[x, 200], [x + l, 201]], { wob: 0.4 })),
+    pen('t1', [[414, 180], [410, 196]], { wob: 0.2 }),
+    pen('t2', [[424, 178], [420, 198]], { wob: 0.2 }),
+  ]);
+  const ds = of(r, 'line', true);
+  assert.equal(ds.length, 2);
+  for (const l of ds) assert.ok(has(l, 400, 200, 14), 'до вершины');
+  assert.ok(ds.some((l) => Math.abs(Math.min(l.x0, l.x1) - 100) < 3) && ds.some((l) => Math.abs(Math.max(l.y0, l.y1) - 500) < 3), 'до осей');
+  assert.ok(!r.remove.includes('t1') && !r.remove.includes('t2'));
+});
+
+test('линия от оси с закорючкой на конце — линия, а не стрелка', () => {
+  const r = neatGraph([
+    ...axesHand([100, 500], 400, 380, 0),
+    pen('l', [[100, 200], [270, 250]]),
+    pen('c1', arc((t) => [276 + 8 * Math.cos(t), 252 + 8 * Math.sin(t)], 2.6, 5.4, 10), { wob: 0.1 }),
+  ]);
+  assert.equal(of(r, 'line').length, 1);
+  assert.ok(!r.add.some((a) => a.shape === 'arrow'));
+});
