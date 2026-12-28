@@ -61,7 +61,8 @@ TABLES=$(dev_sh 'python manage.py bank_mirror --tables' | tr -d '\r' | grep -E '
 ARGS=()
 for TABLE in $TABLES; do ARGS+=(-t "$TABLE"); done
 
-trap 'sql "DROP DATABASE IF EXISTS ${BANK_DB};" || true' EXIT
+# Обрыв на любом шаге не оставляет на диске ни временной базы, ни недописанной копии.
+trap 'sql "DROP DATABASE IF EXISTS ${BANK_DB};" || true; rm -f "$DEV_BACKUP_DIR"/*.part' EXIT
 sql "DROP DATABASE IF EXISTS ${BANK_DB};"
 sql "CREATE DATABASE ${BANK_DB} OWNER ${PGUSER};"
 echo "── достаю таблицы банка ──"
@@ -82,6 +83,13 @@ if [ "${1:-}" = "--yes" ]; then
     APPLY="--apply --similar"
     echo "── копия базы площадки ──"
     mkdir -p "$DEV_BACKUP_DIR" && chmod 700 "$DEV_BACKUP_DIR"
+    # Копия весит меньше самой базы, запись добавит примерно размер временной.
+    NEED_GB=$(pg psql -tA -U "$PGUSER" -d postgres -c \
+        "SELECT ceil((pg_database_size('${DEV_DB}') + pg_database_size('${BANK_DB}')) / 1e9)")
+    FREE_GB=$(df -BG --output=avail "$DEV_DIR" | tail -1 | tr -dc '0-9')
+    echo "Свободно ${FREE_GB} ГБ, нужно до ${NEED_GB} ГБ и запас ${MIN_FREE_GB} ГБ"
+    [ "$((FREE_GB - NEED_GB))" -ge "$MIN_FREE_GB" ] || {
+        echo "ОТКАЗ: после записи сайту останется меньше ${MIN_FREE_GB} ГБ." >&2; exit 1; }
     OUT="${DEV_BACKUP_DIR}/${DEV_DB}-$(date +%Y%m%d-%H%M%S).dump"
     pg pg_dump -Fc -U "$PGUSER" -d "$DEV_DB" > "${OUT}.part"
     pg pg_restore --list < "${OUT}.part" > /dev/null
