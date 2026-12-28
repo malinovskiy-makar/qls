@@ -6,7 +6,7 @@ import { FIGURE_SRC, FONT_FAMILY, layoutAi, layoutProblem } from './problem.js';
 import { loadMath, mathPieces, mathReady, paintMath } from './math.js';
 import { getStroke } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
-import { kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
+import { dropRepeats, kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
 import { fillRich, paintArea, paintPoint, paintTable, richRuns } from './econ.js';
 
 export function strokeOptions(s, last) {
@@ -143,7 +143,7 @@ function resample(pts, step) {
 }
 
 export function inkPath(s, last, extra) {
-  const raw = pointsOf(s.pts);
+  const raw = pointsOf(dropRepeats(s.pts));
   if (extra && extra.length) raw.push(...extra);
   const pts = smoothInk(raw, s.q || 1);
   const opts = strokeOptions(s, last);

@@ -1,6 +1,6 @@
 // «Ровный график»: рисунок от руки → ровные оси, прямые, пунктиры и кривые.
 //
-// Без DOM, сети и зависимостей. На входе элементы листа (формат — model.js и
+// Без DOM и сети. На входе элементы листа (формат — model.js и
 // geom.js), на выходе — что убрать и что положить. Документ модуль не меняет:
 // замену делает вызывающий, одной правкой (replaceItems).
 //
@@ -22,6 +22,7 @@
 //
 // Размеры в долях S — среднего размера осей, поэтому масштаб рисунка не важен.
 
+import { dropRepeats } from './geom.js';
 import { moveColour, shifter } from './neat-colour.js';
 
 const DEG = Math.PI / 180;
@@ -204,8 +205,9 @@ function cross(a, b, c, d) {
 
 function readStroke(it, index) {
   const raw = [];
-  for (let i = 0; i + 1 < it.pts.length; i += 3) {
-    const p = [it.pts[i], it.pts[i + 1]];
+  const pts = dropRepeats(it.pts); // линии с iPad, записанные до 28.12
+  for (let i = 0; i + 1 < pts.length; i += 3) {
+    const p = [pts[i], pts[i + 1]];
     if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
     if (!raw.length || dist(raw[raw.length - 1], p) > 1e-6) raw.push(p);
   }
