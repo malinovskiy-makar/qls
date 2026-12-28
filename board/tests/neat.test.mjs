@@ -612,3 +612,20 @@ test('прямой угол из линий вдали от рисунка ос�
   const r = neatGraph([line('v', 100, 100, 100, 40), line('h', 100, 100, 160, 100), pen('d', [[600, 600], [900, 900]])]);
   assert.equal(r.ok, false);
 });
+
+// Живой рисунок с iPad 28.12: оси одной линией «Г», и каждая пачка пера повторяет
+// прошлую. Путь вдвое длиннее рисунка, и осей было «не видно».
+test('оси одной линией, записанные с повторами Safari, видны', () => {
+  const twice = (it, size = 4) => {
+    const p = [];
+    for (let i = 0; i < it.pts.length; i += size * 3) p.push(...it.pts.slice(Math.max(0, i - size * 3), i + size * 3));
+    return { ...it, pts: p.map((v, i) => (i % 3 === 2 ? v : Math.round(v * 10) / 10)) };
+  };
+  const res = neatGraph([
+    twice(pen('ax', [[340, 95], [345, 215], [560, 225]], { seed: 3 })),
+    twice(pen('d', [[365, 110], [520, 205]], { seed: 5 }), 3),
+    twice(pen('s', [[365, 200], [515, 115]], { seed: 9 }), 5),
+  ]);
+  assert.equal(res.ok, true, res.reason);
+  assert.equal(res.add.filter((it) => it.shape === 'line').length, 2);
+});

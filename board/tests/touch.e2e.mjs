@@ -151,6 +151,29 @@ try {
   const grown = await where();
   check('точка размера с пером в руке меняет размер, а не рисует линию', grown.fs > knob.fs * 1.2 && (await state()).lines === before, `кегль ${knob.fs} → ${grown.fs}`);
 
+  // Safari на iPad кладёт в пачку замеров и прошлую пачку. Подделываем это:
+  // линия должна записаться один раз, туда-обратно перо не ходило.
+  await p.evaluate(() => {
+    let past = [];
+    PointerEvent.prototype.getCoalescedEvents = function repeats() {
+      const now = [this];
+      const list = [...past, ...now];
+      past = list.slice(-3);
+      return list;
+    };
+    window.__board.setTool('pen');
+    window.__board.clearSelection?.();
+    window.__board.zoomTo(1, 0, 0);
+  });
+  const known = await p.evaluate(() => [...window.__board.doc.getMap('strokes').keys()]);
+  await penLine(200, 300, 520, 420);
+  const drawn = await p.evaluate((ids) => {
+    const it = [...window.__board.doc.getMap('strokes').values()].find((v) => !ids.includes(v.id) && v.pts);
+    const xs = it ? it.pts.filter((_, i) => i % 3 === 0) : [];
+    return { n: xs.length, back: xs.filter((x, i) => i && x < xs[i - 1]).length };
+  }, known);
+  check('повторы замеров Safari не попадают в линию', drawn.n >= 8 && drawn.back === 0, JSON.stringify(drawn));
+
   check('ошибок JavaScript нет', errors.length === 0, errors.join('; '));
 } finally {
   await browser.close();

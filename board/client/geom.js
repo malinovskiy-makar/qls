@@ -347,3 +347,65 @@ export function unionBox(boxes) {
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
+
+// Safari на iPad в каждой пачке замеров повторяет предыдущую, и доска до 28.12
+// записывала каждый кусок линии дважды: перо «возвращалось» и шло снова по тем же
+// точкам. Повтор — это путь, который попал точь-в-точь в недавнюю точку и дошёл по
+// записанным точкам до самого конца. Рукой так провести нельзя, поэтому такие
+// куски выбрасываем; точка, пропущенная прореживанием, повтору не мешает.
+const REPEAT_WINDOW = 80;
+export function dropRepeats(pts) {
+  const n = pts.length / 3;
+  const out = [];
+  const same = (i, j) => pts[i * 3] === out[j * 3] && pts[i * 3 + 1] === out[j * 3 + 1];
+  let i = 0;
+  while (i < n) {
+    const m = out.length / 3;
+    let skip = 0;
+    for (let j = m - 1; j >= Math.max(0, m - REPEAT_WINDOW) && !skip; j--) {
+      if (!same(i, j)) continue;
+      let at = j; // докуда повтор дошёл по записанному
+      let k = i;
+      while (at < m - 1 && k + 1 < n) {
+        const hit = [[1, 1], [1, 2], [2, 1], [2, 2], [1, 3], [3, 1]].find(([a, b]) => k + a < n && at + b < m && same(k + a, at + b));
+        if (!hit) break;
+        k += hit[0];
+        at += hit[1];
+      }
+      // Одна общая точка — это перекрестье, а не повтор.
+      if (at === m - 1 && (k > i || j === m - 1)) skip = k - i + 1;
+    }
+    if (skip) i += skip;
+    else {
+      out.push(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]);
+      i++;
+    }
+  }
+  if (out.length === pts.length) return pts;
+  // Первую точку повтора прореживание могло когда-то выбросить, и осталась
+  // зазубрина: шаг-два назад и снова в ту же точку. Убираем и её.
+  const clean = [];
+  for (let k = 0; k < out.length; k += 3) {
+    let back = 0;
+    for (let b = 6; b <= 12 && b <= clean.length && !back; b += 3) {
+      const at = clean.length - b;
+      if (clean[at] === out[k] && clean[at + 1] === out[k + 1]
+        && Math.hypot(clean[at + 3] - out[k], clean[at + 4] - out[k + 1]) < 8) back = b - 3;
+    }
+    if (back) clean.length -= back;
+    else clean.push(out[k], out[k + 1], out[k + 2]);
+  }
+  return clean;
+}
+
+// Новые замеры пачки: начало, совпавшее с концом прошлой пачки, уже записано.
+// prev и list — массивы { clientX, clientY }.
+export function freshSamples(prev, list) {
+  const eq = (a, b) => a.clientX === b.clientX && a.clientY === b.clientY;
+  for (let k = Math.min(prev.length, list.length); k > 0; k--) {
+    let ok = true;
+    for (let i = 0; i < k && ok; i++) ok = eq(prev[prev.length - k + i], list[i]);
+    if (ok) return list.slice(k);
+  }
+  return list;
+}
