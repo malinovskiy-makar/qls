@@ -164,14 +164,21 @@ def card(row):
             'url': reverse('catalog:chat_attachment', args=[row.pk])}
 
 
+def raw(row):
+    """Байты сохранённой страницы или None, если файла уже нет."""
+    try:
+        with default_storage.open(row.file.name, 'rb') as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
 def parts(rows, label='Страница %d', first=1):
     """Страницы для модели: подпись и картинка парами. Имён файлов модели не говорим."""
     out = []
     for n, row in enumerate(rows, first):
-        try:
-            with default_storage.open(row.file.name, 'rb') as handle:
-                data = handle.read()
-        except OSError:
+        data = raw(row)
+        if data is None:
             continue
         out += [{'type': 'text', 'text': label % n},
                 {'type': 'image_url', 'image_url': {

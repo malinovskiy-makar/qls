@@ -13,7 +13,26 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, analogues, calc, context, entry, files, finder, graph, guard, knowledge, library, limits, memory, policy, quota, site, web
+from . import (
+    algebra,
+    analogues,
+    calc,
+    context,
+    entry,
+    files,
+    finder,
+    graph,
+    guard,
+    knowledge,
+    library,
+    limits,
+    memory,
+    policy,
+    quota,
+    review,
+    site,
+    web,
+)
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -129,7 +148,7 @@ SPECS = {s['function']['name']: s for s in (
     _fn('think_harder', 'Вызови до ответа, если проверяешь ход ученика, разбираешь спор или решаешь задачу целиком.', {
         'kind': _s('Что делаешь', enum=['check', 'dispute', 'solve'])}, ['kind']),
     _fn('confirm_reading', 'Показать ученику, как ты прочитал главное или спорное место его листа, с кнопками «Верно» '
-        'и «Исправить». Обязательно до поиска ошибки в рукописи. После него ход заканчивается.', {
+        'и «Исправить». Обязательно до поиска ошибки в рукописи, если нет work_read. После него ход заканчивается.', {
             'page': _i('Номер страницы, с единицы'),
             'top': _i('Где начинается место: процент высоты страницы сверху'),
             'bottom': _i('Где оно кончается: процент высоты страницы'),
@@ -364,6 +383,9 @@ class Toolbox:
         # Листы перед моделью, прежние листы разговора, открытые сейчас и показанное чтение.
         self.pages, self.old_pages, self.opened = list(pages), list(old_pages), []
         self.read_ok, self.read_text, self.reading = bool(reading), reading, None
+        self.unsure = False                      # в прочитанном отдельно листе остались двоякие места
+        self.seen = []                           # тексты, чьи числа ученик и так знает: его собственная работа
+        self.condition = ''                      # условие, найденное не в этой реплике: в прошлых словах или на листе
         for s in past_sources:
             self._source(s['title'], s['url'], s.get('status', ''), s.get('checked_at'), old=True)
 
@@ -1117,7 +1139,7 @@ class Toolbox:
         how = self.criteria()
         if not how:
             raise Denied('У этой задачи нет критериев жюри по баллам: балл не ставь, разбери ход решения.')
-        if self.pages and not self.read_ok:
+        if self.pages and (not self.read_ok or self.unsure):
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         rows, top = a.get('rows'), ai_check._num(how['maximum'])
         if how['approximate']:
@@ -1248,7 +1270,7 @@ class Toolbox:
         about = self.problem if self.problem is not None and not self.own else None
         if about is not None and not close:
             return None                    # вопрос может быть не о задаче карточки
-        text = self.text
+        text = self.condition or self.text
         if about is None and len(library.roots(text)) < 12:
             if not close:
                 return None                # условия в реплике нет
@@ -1275,6 +1297,26 @@ class Toolbox:
         ours = analogues.payload(problem)
         ours.pop('statement')
         return {'closed_solution': dict(ours, rule=_CLOSED + ' По критериям жюри смотри, какие шаги и обоснования обязательны.')}
+
+    def judge(self):
+        """Начинаем проверку листов: место в суточном лимите проверок. Нет его: Denied."""
+        self._heavy('check')
+
+    def take_reading(self, text):
+        """Листы переписаны отдельным вызовом: подтверждение ученика нужно только спорным местам."""
+        self.seen.append(text)
+        self.unsure = bool(review.doubts(text)) and not self.read_ok
+        if not self.unsure and not self.read_text:
+            self.read_text = review.plain(text)
+        self.read_ok = True
+
+    def close_numbers(self, answer):
+        """Итог нашего решения ученику не называем, пока он не попросил разбор."""
+        self._keys[0] = guard.numbers(answer)
+
+    def same_task(self):
+        """Есть ли условие ученика в банке вместе с решением: тогда решать его заново незачем."""
+        return analogues.enabled() and any(same for _, same in analogues.find(self.condition[:6000], skip=self.homework))
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.
