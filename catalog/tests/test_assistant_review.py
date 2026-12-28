@@ -54,6 +54,12 @@ class ReviewTests(_Files):
         self.assertNotIn('MC = 30', json.dumps(out, ensure_ascii=False))
         self.assertIn('Страница 1', ChatTurn.objects.get().envelope['read'])
 
+    def test_separate_solution_can_be_switched_off(self):
+        with self.helper(), override_settings(ASSISTANT_SOLVE_MODEL='off'):
+            self.done(self.talk('Проверь моё решение. ' + CONDITION, ['Ход верен.'], attachment_refs=[self.page()]))
+        self.assertEqual(self.kinds(), ['read'])
+        self.assertNotIn('own_solution', self.state())
+
     def test_check_button_is_careful_without_an_extra_round(self):
         with self.helper():
             self.done(self.talk(CONDITION, ['Ход верен.'], attachment_refs=[self.page()], explicit_action='check'))
@@ -103,6 +109,16 @@ class ReviewTests(_Files):
                                attachment_refs=[self.page()])
         self.assertEqual(self.done(events)['reading']['text'], '$Q = 16$')
 
+    def test_corrected_number_reaches_the_solver(self):
+        """Прочли 16, ученик поправил на 76: решаем с 76 и сверяем с ней же."""
+        work = '1| УСЛОВИЕ: ' + CONDITION.replace('100 - P', '16 - P') + '\n2| $MR = 100 - 2Q$'
+        said = CONDITION.replace('100 - P', '76 - P')
+        with self.helper(work=work):
+            self.done(self.talk('Верно', ['Смотрю.'], attachment_refs=[self.page()], explicit_action='check',
+                                reading=said))
+        self.assertIn('Q = 76 - P', dict(self.calls)['solve'])
+        self.assertIn('Q = 76 - P', self.state()['work_read']['pages'])
+
     def test_failed_reading_falls_back_to_the_old_way(self):
         with self.helper(work='Извините, не могу прочитать.', solved=ProviderError('нет связи')):
             self.done(self.talk('Проверь. ' + CONDITION, ['Смотрю на лист.'], attachment_refs=[self.page()]))
@@ -131,6 +147,13 @@ class ParsingTests(SimpleTestCase):
         text = '1| $2+2=4$\n2| ~~5+5=11~~ $P=30$\n3| $Q=⟦16|76⟧$\n4| ГРАФИК: оси P и Q\n5| УСЛОВИЕ: спрос'
         self.assertEqual(review.plain(text), '$2+2=4$\n$P=30$')
         self.assertEqual(review.doubts(text), ['⟦16|76⟧'])
+
+    def test_student_correction_goes_into_the_reading(self):
+        text = '1| УСЛОВИЕ: спрос Q = 16 - P\n2| $MR = 16 - 2Q$\n3| $Q = 4$'
+        fixed, stale = review.corrected(text, 'спрос Q = 16 - P', 'спрос Q = 76 - P')
+        self.assertEqual(fixed.splitlines(), ['1| УСЛОВИЕ: спрос Q = 76 - P', '2| $MR = 16 - 2Q$', '3| $Q = 4$'])
+        self.assertEqual(stale, {'16'})
+        self.assertEqual(review.corrected(text, '', 'Верно')[0], text)
 
     def test_unfinished_solution_is_not_used(self):
         self.assertIsNone(review.solution('1. MR = 100 - 2Q'))

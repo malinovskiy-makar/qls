@@ -159,7 +159,8 @@ def formulas(text, limit=3):
     return [_formula(c) for _, c in rank(text, 'formula', None, floor=0) if _signal(c, text, start=True)][:limit]
 
 
-_BOOKS = {'safronov': 'учебник Сафронова', 'baharev': 'учебник Бахарева'}
+#: weco: наши короткие справки по понятиям, которых в учебниках нет или мало.
+_BOOKS = {'safronov': 'учебник Сафронова', 'baharev': 'учебник Бахарева', 'weco': 'справка'}
 
 
 def _both(query, kind, limit, vector):
@@ -180,6 +181,9 @@ def book(query, limit=1, vector=None):
             _BOOKS.get(c.get('book'), 'учебник'), c.get('section') or c.get('chapter'), pages and 'с. %s' % pages[0]) if x),
                'title': c.get('title', ''), 'text': str(c.get('text') or '')[:BOOK_MAX],
                'trust': 'учебник: определения и условия бери отсюда, но объясняй своими словами, дословно не больше одной фразы'}
+        if c.get('book') == 'weco':
+            row['kind'] = 'справка'
+            row['trust'] = 'своя короткая справка, проверена: на учебник не ссылайся'
         if c.get('math_broken'):
             row['trust'] += '; формулы в этом куске могли испортиться, выведи их сам'
         if c.get('source_error'):       # кусок полезен целиком, неверно в нём одно место

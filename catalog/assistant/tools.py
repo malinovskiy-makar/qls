@@ -938,6 +938,9 @@ class Toolbox:
             # Спрос и предложение при цене самого ученика ответом не являются: на них и держится подсказка.
             open_now = ' '.join([said] + [x.get('rule', '') for x in got['lines']])
             self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(open_now)
+        if not self.read_text:
+            out['cite'] = ('Строки пронумеровал сервер, ученик этих номеров не видит: называй место его же словами в кавычках-ёлочках, '
+                           'не «строка 3».')
         return dict(out, already='Это calculate find=steps по словам ученика. Зови его ещё раз, только если строки сняты неверно '
                                  'или надо добавить данные задачи.')
 
@@ -1168,7 +1171,7 @@ class Toolbox:
             if done is None:
                 raise Denied('Балл должен быть кратен 0,5 и не больше %s.' % top)
             total = ai_check._num(done['score'])
-            self.grades = {total, top}
+            self.grades = {(total, top)}
             return {'total': '%s из %s' % (total, top),
                     'note': 'Назови ученику ровно этот балл и по критериям объясни, за что он снят. Скажи одной фразой, что '
                             'это ориентир по критериям жюри, а не решение жюри.'}
@@ -1181,8 +1184,11 @@ class Toolbox:
         done = ai_check.validate({'criteria': rows, 'summary': ''}, how)
         if done is None:
             raise Denied('Баллы не по критериям: каждый код ровно один раз, балл кратен 0,5 и не больше максимума критерия.')
+        odd = [r['code'] for r in done['criteria'] if r['verdict'] == 'miss' and r['score']]
+        if odd:
+            raise Denied('Вердикт спорит с баллом у %s: miss это 0, засчитано частично это part.' % ', '.join(odd))
         total = ai_check._num(done['score'])
-        self.grades = {total, top} | {ai_check._num(r[k]) for r in done['criteria'] for k in ('score', 'max')}
+        self.grades = {(total, top)} | {(ai_check._num(r['score']), ai_check._num(r['max'])) for r in done['criteria']}
         return {'total': '%s из %s' % (total, top),
                 'lines': ['%s: %s из %s. %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max']), r['why'])
                           for r in done['criteria']],

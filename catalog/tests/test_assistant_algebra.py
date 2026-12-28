@@ -346,6 +346,7 @@ class ToolTests(_Agent):
         self.assertEqual(got['first_error'], 5)
         self.assertEqual(got['lines'][0], '1) Qd = 50 - P: новое')
         self.assertIn('P = 20', got['lines'][4])
+        self.assertIn('его же словами', got['cite'])          # номера ставит сервер, на экране их нет
         self.ask('проверь: фирма 1: Q = 10, P = 5. фирма 2: Q = 20, P = 4', ['Верно.'])
         self.assertNotIn('student_steps', self.state())
         self.ask('проверь: 2 + 2 = 4', ['Верно.'])
