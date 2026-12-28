@@ -238,11 +238,11 @@ def jury_olympiad(text):
          if (words := set(roots(name)) - {'олимп'}) and words <= said), '')
 
 
-def jury(query, olympiad, check=False, limit=3):
+def jury(query, olympiad, check=False, limit=3, core=5):
     """Правила жюри из официальных документов: как считают арифметическую ошибку, нужен ли график.
 
-    Правила другой олимпиады не берём. `check`: идёт проверка работы, тогда нужны главные правила (`core`), а слова
-    условия о них ничего не говорят."""
+    Правила другой олимпиады не берём. `check`: идёт проверка работы, тогда нужны главные правила (отметка `core` в
+    файле, у ВсОШ и Высшей пробы их по пять), а слова условия о них ничего не говорят."""
     from .knowledge import named_olympiad
 
     def ours(c):
@@ -254,7 +254,7 @@ def jury(query, olympiad, check=False, limit=3):
         cards = [c for score, c in near if score >= near[0][0] * 0.45]
     return [{'kind': 'правило жюри', 'olympiad': olympiad, 'rule': c.get('rule', ''), 'stage': c.get('stage') or 'не указан',
              'season': c.get('seasons') or 'не указан', 'page': c.get('page'), 'url': c.get('source_url', ''),
-             'checked': c.get('checked')} for c in cards[:limit]]
+             'checked': c.get('checked')} for c in cards[:core if check else limit]]
 
 
 #: Сколько дней сверенной карточке верим без повторного открытия страницы: даты олимпиад меняют редко, но меняют.
