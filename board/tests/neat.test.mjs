@@ -1,0 +1,313 @@
+// «Ровный график»: рисунок от руки → ровные оси, прямые, пунктиры, кривые.
+// Рисунки здесь придуманы: линия с наклоном, дугой и дрожью, как от руки.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { neatGraph } from '../client/neat.js';
+
+// ---------- Рука ----------
+
+function rng(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return s / 2147483647 - 0.5;
+  };
+}
+
+// Линия пера через точки: шаг ~5, плавная дрожь wob, прогиб bow (доля длины).
+function pen(id, points, { seed = 7, wob = 1.2, bow = 0, color = '#111111', ...rest } = {}) {
+  const rnd = rng(seed * 7919 + 13);
+  const ph = [rnd() * 6, rnd() * 6, rnd() * 6];
+  const pts = [];
+  let run = 0;
+  for (let k = 0; k + 1 < points.length; k++) {
+    const [a, b] = [points[k], points[k + 1]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const n = Math.max(2, Math.round(len / 5));
+    const [nx, ny] = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+    for (let i = k ? 1 : 0; i <= n; i++) {
+      const t = i / n;
+      run += len / n;
+      const d = wob * (Math.sin(run / 23 + ph[0]) + 0.5 * Math.sin(run / 9 + ph[1])) + bow * len * 4 * t * (1 - t);
+      pts.push(a[0] + (b[0] - a[0]) * t + nx * d, a[1] + (b[1] - a[1]) * t + ny * d, 0.5);
+    }
+  }
+  return { id, page: 'p1', t: 1, tool: 'pen', color, size: 2.5, th: 0.45, sim: 1, q: 1, pts, ...rest };
+}
+
+const arc = (f, a, b, n = 40) => Array.from({ length: n + 1 }, (_, i) => f(a + ((b - a) * i) / n));
+
+function dashes(id, a, b, opts = {}) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const n = Math.round(len / 22);
+  const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  return Array.from({ length: n }, (_, i) => pen(`${id}${i}`, [at((i + 0.15) / n), at((i + 0.7) / n)], { seed: i + 3, wob: 0.6, ...opts }));
+}
+
+// Буквы: подпись P (палка и петля) и Q.
+const letterP = (id, x, y, s = 22) => [
+  pen(`${id}1`, [[x, y], [x + 1, y + s]], { wob: 0.4 }),
+  pen(`${id}2`, arc((t) => [x + s * 0.5 * Math.sin(t), y + s * 0.28 - s * 0.28 * Math.cos(t)], 0, Math.PI, 12), { wob: 0.3 }),
+];
+const letterQ = (id, x, y, s = 22) => [
+  pen(`${id}1`, arc((t) => [x + s * 0.5 * Math.cos(t), y + s * 0.5 * Math.sin(t)], 0, 6.2, 24), { wob: 0.3 }),
+  pen(`${id}2`, [[x + 3, y + 3], [x + s * 0.7, y + s * 0.7]], { wob: 0.2 }),
+];
+
+const axesHand = (o = [100, 500], w = 400, h = 380, tilt = 0.05) => [
+  pen('ay', [[o[0] + tilt * h, o[1] - h], o], { seed: 11, bow: 0.012 }),
+  pen('ax', [[o[0] - 6, o[1] + 2], [o[0] + w, o[1] - tilt * w * 0.6]], { seed: 12, bow: -0.012 }),
+  pen('hy', [[o[0] + tilt * h - 11, o[1] - h + 18], [o[0] + tilt * h, o[1] - h - 2], [o[0] + tilt * h + 12, o[1] - h + 17]], { wob: 0.3 }),
+  pen('hx1', [[o[0] + w - 16, o[1] - tilt * w * 0.6 - 10], [o[0] + w, o[1] - tilt * w * 0.6]], { wob: 0.3 }),
+  pen('hx2', [[o[0] + w, o[1] - tilt * w * 0.6], [o[0] + w - 17, o[1] - tilt * w * 0.6 + 11]], { wob: 0.3 }),
+];
+
+// ---------- Проверялки ----------
+
+const of = (r, shape, dash = false) => r.add.filter((a) => a.shape === shape && !!a.dash === dash);
+const slope = (l) => (l.y1 - l.y0) / (l.x1 - l.x0);
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''}: ${a} и ${b}`);
+const has = (l, x, y, eps = 0.35) => Math.min(Math.hypot(l.x0 - x, l.y0 - y), Math.hypot(l.x1 - x, l.y1 - y)) <= eps;
+function meet(l, m) {
+  const d = (l.x1 - l.x0) * (m.y1 - m.y0) - (l.y1 - l.y0) * (m.x1 - m.x0);
+  const t = ((m.x0 - l.x0) * (m.y1 - m.y0) - (m.y0 - l.y0) * (m.x1 - m.x0)) / d;
+  return [l.x0 + (l.x1 - l.x0) * t, l.y0 + (l.y1 - l.y0) * t];
+}
+
+// Где две линии пера пересеклись на самом деле, с учётом прогиба и дрожи.
+function crossing(a, b) {
+  for (let i = 0; i + 5 < a.pts.length; i += 3) {
+    for (let j = 0; j + 5 < b.pts.length; j += 3) {
+      const l = { x0: a.pts[i], y0: a.pts[i + 1], x1: a.pts[i + 3], y1: a.pts[i + 4] };
+      const m = { x0: b.pts[j], y0: b.pts[j + 1], x1: b.pts[j + 3], y1: b.pts[j + 4] };
+      const p = meet(l, m);
+      const on = (q) => (p[0] - q.x0) * (p[0] - q.x1) <= 0 && (p[1] - q.y0) * (p[1] - q.y1) <= 0;
+      if (on(l) && on(m)) return p;
+    }
+  }
+  return null;
+}
+
+const D = pen('D', [[112, 170], [430, 470]], { seed: 21, bow: 0.03 });
+const S = pen('S', [[108, 440], [440, 160]], { seed: 22, bow: 0.02 });
+const E = crossing(D, S);
+const market = () => [
+  ...axesHand(), D, S,
+  ...dashes('h', [112, E[1] - 6], [E[0], E[1] + 3]), ...dashes('v', [E[0] + 2, E[1]], [E[0] - 1, 486]),
+  ...letterP('P', 70, 90), ...letterQ('Q', 520, 505),
+];
+
+// ---------- Проверки ----------
+
+test('спрос и предложение: ровные оси, две прямые, проекции сходятся в равновесии', () => {
+  const r = neatGraph(market());
+  assert.equal(r.ok, true);
+  assert.equal(r.reason, null);
+  assert.ok(r.confidence > 0.8);
+  const [ax] = of(r, 'axes');
+  const lines = of(r, 'line');
+  const dash = of(r, 'line', true);
+  assert.equal(of(r, 'axes').length, 1);
+  assert.equal(lines.length, 2);
+  assert.equal(dash.length, 2);
+  const e = meet(...lines);
+  near(e[0], E[0], 6, 'равновесие по x осталось на месте');
+  near(e[1], E[1], 6, 'равновесие по y осталось на месте');
+  const h = dash.find((d) => d.y0 === d.y1);
+  const v = dash.find((d) => d.x0 === d.x1);
+  assert.ok(h && v, 'проекции строго по осям');
+  assert.ok(has(h, ...e) && has(h, ax.x0, e[1]), 'горизонтальная: от равновесия до оси');
+  assert.ok(has(v, ...e) && has(v, e[0], ax.y0), 'вертикальная: от равновесия до оси');
+});
+
+test('подписи остаются, линии и наконечники убираются', () => {
+  const items = market();
+  const r = neatGraph(items);
+  const gone = new Set(r.remove);
+  for (const id of ['P1', 'P2', 'Q1', 'Q2']) assert.ok(!gone.has(id), `подпись ${id} на месте`);
+  for (const it of items) if (!/^[PQ]/.test(it.id)) assert.ok(gone.has(it.id), `${it.id} заменена`);
+  assert.equal(gone.size, r.remove.length);
+});
+
+test('вход не меняется, у новых элементов нет id, page и t, цвет сохраняется', () => {
+  const items = [...axesHand(), { ...D, color: '#dc2626' }];
+  const copy = JSON.stringify(items);
+  const r = neatGraph(items);
+  assert.equal(JSON.stringify(items), copy);
+  for (const a of r.add) assert.ok(!('id' in a) && !('page' in a) && !('t' in a));
+  assert.equal(of(r, 'line')[0].color, '#dc2626');
+  assert.equal(of(r, 'axes')[0].color, '#111111');
+  assert.equal(of(r, 'line')[0].size, 2.5);
+});
+
+test('обе оси одним движением, буквой L', () => {
+  const r = neatGraph([pen('L', [[118, 110], [100, 500], [500, 482]], { bow: 0.01 }), pen('D', [[112, 220], [400, 486]])]);
+  assert.equal(r.ok, true);
+  const [ax] = of(r, 'axes');
+  const [d] = of(r, 'line');
+  near(Math.min(d.x0, d.x1), ax.x0, 0.2, 'касание вертикальной оси');
+  near(Math.max(d.y0, d.y1), ax.y0, 0.2, 'касание горизонтальной оси');
+});
+
+test('выравниваем, но не исправляем: наклон спроса вверх остаётся ошибкой ученика', () => {
+  const r = neatGraph([...axesHand(), pen('a', [[150, 420], [420, 250]]), pen('b', [[150, 350], [420, 200]])]);
+  const [a, b] = of(r, 'line').sort((p, q) => q.y0 - p.y0);
+  near(slope(a), -170 / 270, 0.04, 'наклон первой');
+  near(slope(b), -150 / 270, 0.04, 'наклон второй');
+});
+
+test('сдвиг кривой: почти параллельные прямые становятся параллельными', () => {
+  const r = neatGraph([...axesHand(), pen('a', [[140, 440], [400, 220]]), pen('b', [[140, 360], [400, 148]])]);
+  const [a, b] = of(r, 'line');
+  near(slope(a), slope(b), 0.005, 'наклоны');
+});
+
+test('цена почти горизонтальна — становится горизонтальной и доходит до оси', () => {
+  const r = neatGraph([...axesHand(), pen('p', [[110, 300], [430, 290]], { color: '#2563eb' })]);
+  const [p] = of(r, 'line');
+  assert.equal(p.y0, p.y1);
+  assert.equal(Math.min(p.x0, p.x1), of(r, 'axes')[0].x0);
+});
+
+test('ломаная остаётся ломаной, звенья сходятся в вершине', () => {
+  const r = neatGraph([...axesHand(), pen('k', [[113, 180], [230, 370], [440, 478]], { wob: 0.8 })]);
+  const seg = of(r, 'line');
+  assert.equal(seg.length, 2);
+  const e = meet(...seg);
+  near(e[0], 230, 6, 'вершина x');
+  near(e[1], 370, 6, 'вершина y');
+  assert.ok(has(seg[0], ...e) && has(seg[1], ...e));
+});
+
+test('парабола становится симметричной, вершина на месте', () => {
+  const f = (x) => [x, 200 + ((x - 270) / 150) ** 2 * 270];
+  const r = neatGraph([...axesHand(), pen('u', arc(f, 125, 415), { wob: 1.5 })]);
+  const curve = r.add.find((a) => a.pts);
+  assert.ok(curve, 'кривая распознана');
+  assert.deepEqual([curve.tool, curve.th, curve.sim, curve.q], ['pen', 0, 0, 1]);
+  let top = [0, Infinity];
+  for (let i = 0; i < curve.pts.length; i += 3) if (curve.pts[i + 1] < top[1]) top = [curve.pts[i], curve.pts[i + 1]];
+  near(top[0], 270, 8, 'вершина x');
+  near(top[1], 200, 8, 'вершина y');
+});
+
+test('издержки: MC по-прежнему проходит через минимум AC', () => {
+  const f = (x) => [x, 300 - ((x - 270) / 130) ** 2 * 90];
+  const r = neatGraph([...axesHand(), pen('AC', arc(f, 150, 420), { wob: 1 }), pen('MC', arc((x) => [x, 400 - ((x - 170) / 100) ** 2 * 100], 130, 330), { wob: 1 })]);
+  const curves = r.add.filter((a) => a.pts);
+  assert.equal(curves.length, 2);
+  for (const c of curves) {
+    let d = Infinity;
+    for (let i = 0; i < c.pts.length; i += 3) d = Math.min(d, Math.hypot(c.pts[i] - 270, c.pts[i + 1] - 300));
+    assert.ok(d < 7, `кривая прошла в ${d} от минимума`);
+  }
+});
+
+test('штриховка, маркер и стрелка сдвига остаются как нарисованы', () => {
+  const hatch = Array.from({ length: 7 }, (_, i) => pen(`z${i}`, [[130 + i * 14, 300 + i * 13], [160 + i * 14, 240 + i * 13]], { seed: i + 1, wob: 0.5, color: '#2563eb' }));
+  const marker = { ...pen('m', [[112, 180], [420, 470]]), tool: 'marker' };
+  const shift = [pen('s1', [[300, 230], [370, 225]], { wob: 0.4 }), pen('s2', [[356, 215], [371, 225], [357, 236]], { wob: 0.2 })];
+  const r = neatGraph([...axesHand(), D, ...hatch, marker, ...shift]);
+  assert.equal(r.ok, true);
+  for (const id of [...hatch.map((h) => h.id), 'm', 's1', 's2']) assert.ok(!r.remove.includes(id), id);
+});
+
+test('буква у самого конца оси, скобка, знак «=» и выноска остаются', () => {
+  const brace = pen('br', [[150, 440], [153, 452], [200, 455], [207, 466], [214, 455], [262, 452], [265, 440]], { wob: 0.3 });
+  const same = [pen('e1', [[430, 210], [450, 209]], { wob: 0.2 }), pen('e2', [[430, 220], [450, 219]], { wob: 0.2 })];
+  const note = [pen('n1', [[E[0] + 6, E[1] - 75], [E[0] + 2, E[1] - 14]], { wob: 0.3 }), pen('n2', [[E[0] - 6, E[1] - 26], [E[0] + 2, E[1] - 13], [E[0] + 11, E[1] - 25]], { wob: 0.2 })];
+  const items = [...market().filter((it) => !/^Q/.test(it.id)), ...letterQ('Q', 514, 488), brace, ...same, ...note];
+  const r = neatGraph(items);
+  assert.equal(r.ok, true);
+  for (const id of ['Q1', 'Q2', 'br', 'e1', 'e2', 'n1', 'n2']) assert.ok(!r.remove.includes(id), id);
+  assert.equal(of(r, 'line', true).length, 2);
+});
+
+test('нет осей или одни буквы — ничего не меняем', () => {
+  const words = [];
+  for (let i = 0; i < 12; i++) words.push(...letterP(`p${i}`, 100 + i * 34, 200 + (i % 3) * 3), ...letterQ(`q${i}`, 110 + i * 34, 260));
+  const scribble = pen('s', arc((t) => [200 + 120 * Math.sin(t * 3.1), 200 + 90 * Math.cos(t * 4.3)], 0, 12, 300));
+  for (const [items, reason] of [[[], 'empty'], [words, 'no-axes'], [[scribble], 'no-axes'], [[D, S], 'no-axes']]) {
+    assert.deepEqual(neatGraph(items), { ok: false, remove: [], add: [], confidence: 0, reason });
+  }
+});
+
+test('битые линии не роняют: одна точка, повторы, пустая, не числа', () => {
+  const odd = [
+    { id: 'a', tool: 'pen', color: '#000', size: 2, pts: [] },
+    { id: 'b', tool: 'pen', color: '#000', size: 2, pts: [200, 300, 0.5] },
+    { id: 'c', tool: 'pen', color: '#000', size: 2, pts: [200, 300, 0.5, 200, 300, 0.5, 200, 300, 0.5] },
+    { id: 'd', tool: 'pen', color: '#000', size: 2, pts: [NaN, 1, 0.5, 5, 6, 0.5] },
+    { id: 'e', kind: 'text', text: 'P', x: 1, y: 1, fs: 18, color: '#000' },
+  ];
+  assert.equal(neatGraph(odd).ok, false);
+  const r = neatGraph([...odd, ...market()]);
+  assert.equal(r.ok, true);
+  assert.ok(!r.remove.some((id) => 'abcde'.includes(id)));
+});
+
+test('два графика рядом — у каждого свои оси', () => {
+  const move = (it) => ({ ...it, id: `n${it.id}`, pts: it.pts.map((v, i) => (i % 3 === 0 ? v + 620 : v)) });
+  const r = neatGraph([...market(), ...market().map(move)]);
+  assert.equal(of(r, 'axes').length, 2);
+  assert.equal(of(r, 'line').length, 4);
+  assert.equal(of(r, 'line', true).length, 4);
+});
+
+test('оси поставлены инструментом: их не трогаем, линии от руки выравниваем по ним', () => {
+  const ax = { id: 'A', kind: 'shape', shape: 'axes', x0: 100, y0: 500, x1: 500, y1: 120, color: '#111', size: 2.5 };
+  const r = neatGraph([ax, D, S]);
+  assert.equal(r.ok, true);
+  assert.ok(!r.remove.includes('A'));
+  assert.equal(of(r, 'axes').length, 0);
+  assert.equal(of(r, 'line').length, 2);
+});
+
+test('график с отрицательной частью: две стрелки, хвосты осей целы', () => {
+  const r = neatGraph([
+    pen('y', [[300, 100], [296, 560]]), pen('x', [[80, 400], [560, 394]]),
+    pen('u', arc((x) => [x, 480 - ((x - 330) / 100) ** 2 * 150], 180, 480), { wob: 1 }),
+  ]);
+  assert.equal(of(r, 'axes').length, 0);
+  assert.equal(of(r, 'arrow').length, 2);
+  near(Math.min(...of(r, 'arrow').map((a) => a.x0)), 80, 3, 'левый хвост');
+});
+
+test('место и масштаб не важны: отрицательные координаты, мелко и крупно', () => {
+  for (const [k, dx, dy] of [[1, -3000, -5000], [0.4, 0, 0], [3, 100, -900]]) {
+    const items = market().map((it) => ({ ...it, pts: it.pts.map((v, i) => (i % 3 === 0 ? v * k + dx : i % 3 === 1 ? v * k + dy : v)) }));
+    const r = neatGraph(items);
+    assert.equal(r.ok, true, `масштаб ${k}`);
+    assert.deepEqual([of(r, 'axes').length, of(r, 'line').length, of(r, 'line', true).length], [1, 2, 2], `масштаб ${k}`);
+  }
+});
+
+test('сто разных рук: оси, обе прямые и равновесие на месте', () => {
+  let good = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const rnd = rng(seed * 104729);
+    const j = (v) => v + rnd() * 24;
+    const o = [100, 500];
+    const tilt = rnd() * 0.16;
+    const items = axesHand(o, 400 + rnd() * 100, 380 + rnd() * 100, tilt);
+    const a = [[j(125), j(190)], [j(420), j(450)]];
+    const b = [[j(130), j(440)], [j(430), j(170)]];
+    items.push(pen('a', a, { seed, bow: rnd() * 0.07, wob: 2 }), pen('b', b, { seed: seed + 500, bow: rnd() * 0.07, wob: 2 }));
+    const want = crossing(items.at(-2), items.at(-1));
+    const r = neatGraph(items);
+    const lines = of(r, 'line');
+    if (!r.ok || of(r, 'axes').length !== 1 || lines.length !== 2) continue;
+    const e = meet(...lines);
+    if (Math.hypot(e[0] - want[0], e[1] - want[1]) < 0.03 * 400) good++;
+  }
+  assert.ok(good >= 97, `ровно вышло ${good} из 100`);
+});
+
+test('скорость: 60 линий быстрее 100 мс', () => {
+  const items = market();
+  for (let i = 0; items.length < 60; i++) items.push(pen(`x${i}`, [[130 + i * 3, 200 + i * 9], [420 - i * 4, 260 + i * 6]], { seed: i + 40, color: i % 2 ? '#111111' : '#2563eb' }));
+  neatGraph(items);
+  const t = performance.now();
+  neatGraph(items);
+  assert.ok(performance.now() - t < 100, `${Math.round(performance.now() - t)} мс`);
+});
