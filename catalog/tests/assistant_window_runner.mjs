@@ -154,5 +154,19 @@ await check('limit', async ({ p, open, ask, has }) => {
   must((await p.innerText('#aw-limit')).includes('10 из 10 вопросов на сегодня'), 'карточки лимита нет');
   must(await p.isHidden('#aw-form'), 'поле ещё открыто');
 });
+/* Память: список заметок открывается из истории, одна стирается, потом все; на телефоне помещается. */
+await check('memory', async ({ p, open }) => {
+  await open();
+  await p.click('#aw-burger'); await p.click('#aw-mem-b');
+  await p.waitForFunction(() => document.querySelectorAll('#aw-mem-l li').length === 3);
+  must(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'страница едет вбок');
+  must(await p.evaluate(() => [...document.querySelectorAll('#aw-mem button')].every(n => n.getBoundingClientRect().height >= 44)), 'мелкие цели');
+  await p.click('#aw-mem-l li:first-child button');
+  await p.waitForFunction(() => document.querySelectorAll('#aw-mem-l li').length === 2);
+  must(!(await p.innerText('#aw-mem-l')).includes('10 класс'), 'стёрлась не та заметка');
+  await p.click('#aw-mem-all');
+  await p.waitForFunction(() => !document.querySelectorAll('#aw-mem-l li').length && document.querySelector('#aw-mem-n').textContent.startsWith('Пока ничего'));
+  await p.click('#aw-mem-x'); must(await p.isHidden('#aw-mem'), 'окно не закрылось');
+}, { width: 390, height: 844 });
 await browser.close();
 console.log('###WINDOW-JSON###' + JSON.stringify(out));

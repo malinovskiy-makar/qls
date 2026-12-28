@@ -527,6 +527,33 @@
   Array.prototype.forEach.call(document.querySelectorAll('[data-pick]'), function (b) { b.addEventListener('click', pickTask); });
   Array.prototype.forEach.call(document.querySelectorAll('[data-unbind]'), function (b) { b.addEventListener('click', unbind); });
 
+  // Память помощника: список заметок об ученике, стереть одну или все (ADR 0185).
+  var mem = $('aw-mem');
+  if (mem) {
+    var memL = $('aw-mem-l'), memN = $('aw-mem-n'), memAll = $('aw-mem-all');
+    var drawMem = function (rows) {
+      memL.textContent = ''; memAll.hidden = rows.length < 2;
+      memN.textContent = rows.length ? '' : 'Пока ничего. Расскажи в разговоре, в каком ты классе и к чему готовишься.';
+      rows.forEach(function (r) {
+        var li = el('li'), t = el('span', 't', r.note), x = button('aw-link', 'Стереть', function () { wipe({id: r.id}); });
+        x.setAttribute('aria-label', 'Стереть: ' + r.note);
+        t.appendChild(el('span', 's', r.since)); li.appendChild(t); li.appendChild(x); memL.appendChild(li);
+      });
+    };
+    var memCall = function (opts) {
+      return req(API.memory, opts).then(function (x) {
+        if (x.ok) drawMem(x.d.notes || []); else memN.textContent = 'Не получилось. Попробуй ещё раз.';
+      }).catch(function () { memN.textContent = 'Нет связи. Попробуй ещё раз.'; });
+    };
+    var wipe = function (what) { memCall({method: 'POST', json: what}).then(function () { $('aw-mem-x').focus(); }); };
+    $('aw-mem-b').addEventListener('click', function () {
+      closeSide(); memL.textContent = ''; memAll.hidden = true; memN.textContent = 'Загружаю'; mem.showModal(); memCall();
+    });
+    $('aw-mem-x').addEventListener('click', function () { mem.close(); });
+    memAll.addEventListener('click', function () { wipe({all: true}); });
+    mem.addEventListener('click', function (e) { if (e.target === mem) mem.close(); });
+  }
+
   // ── Реплика ─────────────────────────────────────────────────────────────
   function viewOpts() {
     return {

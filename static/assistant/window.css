@@ -241,6 +241,15 @@ html:has(.ck-bar:not([hidden])){--aw-ck:var(--ck-h,64px)}
 .aw-found .s{color:var(--text2);font-size:13px;line-height:1.45}
 .aw-dlg-n{margin:0;color:var(--text2);font-size:14px}
 .aw-dlg-n:empty{display:none}
+.aw-mem-b{flex:none;min-height:44px;padding:0 6px;border:0;background:none;color:var(--text2);font-size:14px;text-align:left}
+.aw-mem-b:hover,.aw-mem-b:focus-visible{color:var(--text)}
+.aw-mem-s{margin:0;color:var(--text2);font-size:14px;line-height:1.45}
+.aw-mem-l{display:flex;flex-direction:column;min-height:0;margin:0;padding:0;overflow:auto;list-style:none}
+.aw-mem-l li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border-soft)}
+.aw-mem-l .t{min-width:0;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.aw-mem-l .s{display:block;color:var(--text3);font-size:12px}
+.aw-mem-l .aw-link,.aw-mem-all{flex:none;min-height:44px}
+.aw-mem-all{align-self:flex-start}
 
 /* До 1180 px полка превращается в строку под шапкой */
 @media (max-width:1180px){
@@ -250,7 +259,7 @@ html:has(.ck-bar:not([hidden])){--aw-ck:var(--ck-h,64px)}
 }
 /* Планшет и телефон: история шторкой, поле в один ряд, цели от 44 px */
 @media (max-width:900px){
- .aw-side{position:fixed;top:48px;bottom:0;left:0;z-index:40;width:min(320px,86vw);visibility:hidden;transform:translateX(-100%);transition:transform var(--t),visibility var(--t)}
+ .aw-side{position:fixed;top:48px;bottom:var(--aw-ck,0px);left:0;z-index:40;width:min(320px,86vw);visibility:hidden;transform:translateX(-100%);transition:transform var(--t),visibility var(--t)}
  .aw[data-side=open] .aw-side{visibility:visible;transform:none}
  .aw-scrim{position:fixed;inset:48px 0 0;z-index:39;background:rgba(0,0,0,.42)}
  .aw-top,.has-title .aw-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;height:60px;padding:0 16px}
