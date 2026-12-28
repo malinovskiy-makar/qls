@@ -396,3 +396,18 @@ test('через адрес канала не достать страницу, �
   assert.equal(board.rooms.size, 0);
   assert.equal((await raw('/board/')).status, 200);
 });
+
+test('перенесённая без связи доска в 10+ МБ уходит на сервер одним сообщением', async () => {
+  const { board, url } = await startServer(null);
+  const a = client(url);
+  await waitFor(() => a.provider.synced);
+  const big = stroke(a.doc);
+  big.pts = Array.from({ length: 1500000 }, (_, i) => (i % 3 === 2 ? 0.5 : i / 7));
+  addStroke(a.doc, big, 'me');
+  const b = client(url);
+  await waitFor(() => strokesOf(b.doc).size === 1, 10000);
+  assert.ok(Y.encodeStateAsUpdate(b.doc).length > 9e6);
+  a.provider.destroy();
+  b.provider.destroy();
+  await board.close();
+});

@@ -251,6 +251,27 @@ try {
   const back = await items(g);
   check('ровный график: одно «Отменить» вернуло рисунок', back.length === 4 && back.every((i) => i.tool === 'pen'));
 
+  // Точки: пустая в равновесии, закрашенная на пересечении со второй линией.
+  await g.evaluate(() => window.__board.setTool('pen'));
+  const ring = async (x, y, r, turns) => {
+    await g.mouse.move(x + r, y);
+    await g.mouse.down();
+    for (let i = 1; i <= 16 * turns; i++) await g.mouse.move(x + r * Math.cos((i * Math.PI) / 8), y + r * Math.sin((i * Math.PI) / 8));
+    await g.mouse.up();
+  };
+  await hand([[520, 210], [840, 502]]); // второй спрос, параллельно первому
+  await ring(607, 412, 9, 1);
+  await ring(684, 360, 6, 3);
+  await count(g, 7);
+  await g.screenshot({ path: path.join(shotsDir, 'field-points-hand.png') });
+  await g.evaluate(() => window.__board.setTool('lasso'));
+  await drag(g, 350, 150, 900, 660);
+  await g.click('.selmenu button[aria-label="Ровный график"]');
+  const pts = await items(g);
+  check('ровный график: пустая и закрашенная точки встали на доску', pts.filter((i) => i.shape === 'ellipse').length === 1 && pts.filter((i) => i.kind === 'pt').length === 1 && !pts.some((i) => i.tool === 'pen' && i.kind !== 'shape' && i.kind !== 'pt'), pts.map((i) => i.shape || i.kind || i.tool).join());
+  await g.keyboard.press('Escape');
+  await g.screenshot({ path: path.join(shotsDir, 'field-points-neat.png') });
+
   // ---------- PDF ----------
   const d = await open('fieldroom4');
   await d.evaluate(() => window.__board.setTool('pen'));
@@ -277,6 +298,34 @@ try {
   await drag(d, cx - 30, cy - 10, cx + 30, cy + 10);
   await count(d, 5).then(() => check('поверх PDF можно писать, ластик стирает запись, а не страницу', true), () => check('поверх PDF можно писать, ластик стирает запись, а не страницу', false));
   check('ластик не тронул страницы PDF', (await items(d)).filter((i) => i.pdf).length === 2);
+
+  // ---------- Чужая доска из PDF ----------
+  const imp = await open('fieldroom8');
+  const maker = await imp.context().newPage();
+  const scrawl = Array.from({ length: 30 }, (_, k) => {
+    const x = 60 + (k % 6) * 90;
+    const y = 60 + Math.floor(k / 6) * 90;
+    const wave = Array.from({ length: 24 }, (__, i) => `${x + i * 2.5},${(y + 14 * Math.sin(i / 3 + k)).toFixed(1)}`).join(' ');
+    return `<polyline points="${wave}" fill="none" stroke="#1a56db" stroke-width="2" stroke-linecap="round"/>`;
+  }).join('');
+  await maker.setContent(`<body style="margin:0"><svg width="700" height="520">${scrawl}</svg></body>`);
+  const board30 = await maker.pdf({ width: '700px', height: '540px' });
+  await maker.setContent('<h1>Задача 1</h1><p>Спрос Q = 100 - P</p><table border="1"><tr><td>P</td><td>10</td></tr><tr><td>Q</td><td>90</td></tr></table><svg width="300" height="300"><path d="M20 10V280H290M20 20L280 270M20 270L280 20" fill="none" stroke="#000"/></svg>');
+  const printed = await maker.pdf({ format: 'A4' });
+  await maker.close();
+  await imp.setInputFiles('input[type=file]', { name: 'idroo.pdf', mimeType: 'application/pdf', buffer: board30 });
+  await count(imp, 30).catch(() => {});
+  const moved = await items(imp);
+  check('чужая доска из PDF: 30 штрихов стали 30 линиями', moved.length === 30 && moved.every((i) => i.tool === 'pen' && i.color === '#1a56db'), `${moved.length}: ${[...new Set(moved.map((i) => i.tool || i.kind))]}`);
+  await imp.waitForTimeout(400);
+  check('чужая доска из PDF: сразу видна на экране', await onScreen(imp, boxOf(moved[0])));
+  await imp.screenshot({ path: path.join(shotsDir, 'field-import.png') });
+  await imp.keyboard.press('Control+z');
+  await count(imp, 0).then(() => check('чужая доска из PDF: одно «Отменить» убирает её целиком', true), () => check('чужая доска из PDF: одно «Отменить» убирает её целиком', false));
+  await imp.setInputFiles('input[type=file]', { name: 'tasks.pdf', mimeType: 'application/pdf', buffer: printed });
+  await count(imp, 1).catch(() => {});
+  const sheet = await items(imp);
+  check('печатный лист с таблицей и графиком остался картинкой', sheet.length === 1 && sheet[0].pdf === true, sheet.map((i) => i.tool || i.kind).join());
 
   // ---------- Класс на поле ----------
   const teacher = await open('fieldroom5');

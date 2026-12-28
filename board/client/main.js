@@ -19,7 +19,8 @@ import {
 import { TEMPLATES, paramsOf } from './graph.js';
 import { encodeRec, encodeLog, decodeRec, Replay } from './recording.js';
 import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.js';
-import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
+import { decodeFile, encodeImage, storeImage, renderPdf, loadPdfjs, MAX_PDF_PAGES } from './assets.js';
+import { importPdf } from './import-pdf.js';
 import { buildPdf } from './pdf-export.js';
 import * as Shelf from './shelf.js';
 import { neatGraph } from './neat.js';
@@ -634,7 +635,9 @@ function paintBaseItem(it) {
         path.item = it;
         const p = it.pts;
         path.moveTo(p[0], p[1]);
-        for (let i = 6; i < p.length - 3; i += 6) path.lineTo(p[i], p[i + 1]);
+        // Короткую линию не прореживаем: у перенесённых букв точек мало.
+        const every = p.length > 120 ? 6 : 3;
+        for (let i = every; i < p.length - 3; i += every) path.lineTo(p[i], p[i + 1]);
         path.lineTo(p[p.length - 3] + 0.01, p[p.length - 2]);
         thinCache.set(it.id, path);
       }
@@ -2401,6 +2404,27 @@ async function insertPdf(file, from = null) {
   let next = from; // на поле страницы идут одна под другой
   let first = null;
   undo.stopCapturing();
+  if (field && !privateMode) {
+    // Доска из iDroo или GoodNotes: переносим линиями, их можно стирать и двигать.
+    // null — линий в файле нет, тогда PDF ложится картинками, как обычно.
+    const got = await importPdf(file, {
+      lib: await loadPdfjs(),
+      doc,
+      origin: LOCAL,
+      page: fieldPage,
+      spot: (w, h) => freePlace(w, h, { from }),
+      store: (blob) => storeImage(blob, { local: LOCAL_ONLY, room: here.room }),
+      step: (text) => toast(text, 60000),
+      alive: () => here === board,
+      local: LOCAL_ONLY,
+    });
+    if (got) {
+      undo.stopCapturing();
+      reveal(got.box);
+      toast(`Перенёс линий: ${got.inks}`, 4000);
+      return;
+    }
+  }
   await renderPdf(
     file,
     async (i, n, img, total) => {
