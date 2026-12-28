@@ -8,7 +8,7 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.views import LogoutView
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
-from django.views.generic import RedirectView
+from django.views.generic import RedirectView, TemplateView
 
 from catalog import seo, views as catalog_views, views_assistant_files, views_assistant_page
 from problems import views_parent, views_platform, views_stats
@@ -65,6 +65,13 @@ urlpatterns = [
     # Учебник — заглушка «Скоро»: раздел пишется, но пункт в шапке нужен уже
     # на бете, иначе о нём не узнают.
     path('textbook/', catalog_views.textbook, name='textbook'),
+    # Страница для координаторов сборных IEO (28.12.2026): сезон подготовки
+    # 2027. Английская, открыта без входа. В шапке сайта ссылки на неё нет:
+    # адрес уходит в письмах. Ссылка вида `/teams/#team-uzbekistan` сразу
+    # открывает разбор этой сборной. Счётчика на странице нет, поэтому и окна
+    # cookie на ней нет.
+    path('teams/', TemplateView.as_view(template_name='teams/landing.html'),
+         name='teams_landing'),
     # ⚠️ СМЕНА ПАРОЛЯ ЖИВЁТ ВО ВКЛАДКЕ «БЕЗОПАСНОСТЬ» ПРОФИЛЯ (04.09.2026,
     # ADR 0073) и спрашивает только новый пароль дважды. Отдельные страницы
     # `password/change/` и `.../done/` остаются РЕДИРЕКТАМИ ради закладок и
