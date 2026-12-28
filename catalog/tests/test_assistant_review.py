@@ -1,10 +1,11 @@
 """Проверка работы по листам в три шага: переписать, решить, сверить (catalog/assistant/review.py). Сети и денег нет."""
 import json
+from unittest import mock
 
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
-from catalog.assistant import board, context, review
+from catalog.assistant import agent, board, context, review
 from problems.ai.providers import ProviderError
 from problems.models_platform import ChatTurn
 from problems.tests.factories import make_problem
@@ -53,6 +54,18 @@ class ReviewTests(_Files):
         self.assertNotIn('Монополист', said['read'])
         self.assertNotIn('MC = 30', json.dumps(out, ensure_ascii=False))
         self.assertIn('Страница 1', ChatTurn.objects.get().envelope['read'])
+
+    def test_effort_of_a_turn_with_pages_is_its_own(self):
+        seen, real = [], agent.core.converse
+
+        def converse(*a, **k):
+            seen.append(k['effort'])
+            return real(*a, **k)
+
+        with self.helper(), override_settings(ASSISTANT_CHECK_EFFORT='medium'), mock.patch.object(agent.core, 'converse', converse):
+            self.done(self.talk('Проверь моё решение. ' + CONDITION, ['Ход верен.'], attachment_refs=[self.page()]))
+            self.done(self.talk('Что такое эластичность?', ['Это отклик.']))
+        self.assertEqual(seen, ['medium', 'high'])
 
     def test_separate_solution_can_be_switched_off(self):
         with self.helper(), override_settings(ASSISTANT_SOLVE_MODEL='off'):
@@ -154,6 +167,14 @@ class ParsingTests(SimpleTestCase):
         self.assertEqual(fixed.splitlines(), ['1| УСЛОВИЕ: спрос Q = 76 - P', '2| $MR = 16 - 2Q$', '3| $Q = 4$'])
         self.assertEqual(stale, {'16'})
         self.assertEqual(review.corrected(text, '', 'Верно')[0], text)
+
+    def test_correction_in_one_line_and_correction_we_cannot_place(self):
+        text = '1| УСЛОВИЕ: спрос $p = 16 - q$\n2| $q = 16$'
+        fixed, _ = review.corrected(text, 'p = 16 - q\nq = 16', 'p = 76 - q, q = 16')
+        self.assertIn('p = 76 - q', fixed)
+        fixed, stale = review.corrected(text, 'p = 16 - q\nq = 16', 'там семьдесят шесть, то есть 76, а не 16')
+        self.assertIn('важнее строк выше: там семьдесят шесть', fixed)
+        self.assertIn('16', stale)               # по старому числу условие не решаем
 
     def test_unfinished_solution_is_not_used(self):
         self.assertIsNone(review.solution('1. MR = 100 - 2Q'))

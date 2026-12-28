@@ -234,6 +234,8 @@ class BaseProvider(object):
             return user_text
         return content
 
+    #: Как поставщик называет предел длины ответа.
+    LIMIT = 'max_tokens'
     #: Причины конца, означающие обрыв: Z.AI, OpenRouter, DeepSeek.
     BROKEN = ('network_error', 'error', 'insufficient_system_resource')
 
@@ -251,8 +253,8 @@ class BaseProvider(object):
         got, usage, stream = talk.Collector(), None, None
         try:
             stream = client.chat.completions.create(
-                model=model, max_tokens=max_tokens, messages=messages, stream=True,
-                extra_body=extra, timeout=timeout, **params)
+                model=model, messages=messages, stream=True,
+                extra_body=extra, timeout=timeout, **{self.LIMIT: max_tokens}, **params)
             if opened is not None:
                 opened(stream)
             for n, part in enumerate(stream):
@@ -265,7 +267,7 @@ class BaseProvider(object):
                     thought = getattr(delta, 'reasoning_content', None) or getattr(delta, 'reasoning', None)
                     if thought:
                         got.reasoning.append(thought)
-                        yield ('think', None)
+                        yield ('think', thought)
                     for call in getattr(delta, 'tool_calls', None) or []:
                         fn = getattr(call, 'function', None)
                         got.call(getattr(call, 'index', 0) or 0, getattr(call, 'id', None),
@@ -1170,6 +1172,53 @@ class OpenRouterProvider(BaseProvider):
         )
 
 
+class MoonshotProvider(BaseProvider):
+    """Kimi напрямую у Moonshot (Сингапур), только разговор потоком: проверка и чтение листов.
+
+    Документация 28.12.2026 (platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart): рассуждение не выключается,
+    уровень `low`, `high` или `max` (без него `max`); предел длины называется `max_completion_tokens`; температуру
+    слать нельзя; картинки только base64; прошлые ответы возвращаются вместе с рассуждением. Живым ключом ещё не
+    проверено: на замере 28.12.2026 модель вызывали через OpenRouter.
+    """
+
+    name = 'moonshot'
+    key_env = 'MOONSHOT_API_KEY'
+    BASE_URL = 'https://api.moonshot.ai/v1'
+    LIMIT = 'max_completion_tokens'
+
+    def is_available(self):
+        return not self.unavailable_reason()
+
+    def unavailable_reason(self):
+        if not self.api_key():
+            return 'Работа с моделью выключена: не задан ключ MOONSHOT_API_KEY.'
+        try:
+            import openai  # noqa: F401
+        except ImportError:
+            return 'Работа с моделью выключена: на этом сервере не установлена библиотека openai.'
+        return ''
+
+    def converse(self, messages, tools, model, max_tokens, effort='low', timeout=None,
+                 opened=None):
+        messages = [dict(m, reasoning_content=m.get('reasoning_content') or '')
+                    if m.get('role') == 'assistant' else m for m in messages]
+        extra = {'reasoning_effort': effort if effort in ('low', 'high', 'max') else 'low'}
+        yield from self._chat_stream(messages, tools, model, max_tokens, extra, timeout, opened,
+                                     stream_options={'include_usage': True})
+
+    def _reply_from(self, response):
+        usage = getattr(response, 'usage', None)
+        cached = (_num(usage, 'cached_tokens')
+                  or _num(getattr(usage, 'prompt_tokens_details', None), 'cached_tokens'))
+        return Reply(
+            text='',
+            input_tokens=max(_num(usage, 'prompt_tokens') - cached, 0),
+            output_tokens=_num(usage, 'completion_tokens'),
+            cache_read_tokens=cached,
+            reasoning_tokens=_num(getattr(usage, 'completion_tokens_details', None), 'reasoning_tokens'),
+        )
+
+
 class FakeProvider(BaseProvider):
     """Подставной поставщик — доказательство сменяемости, а не заглушка.
 
@@ -1230,7 +1279,7 @@ class FakeProvider(BaseProvider):
                 yield ('text', piece)
             elif 'think' in piece:
                 got.reasoning.append(piece['think'])
-                yield ('think', None)
+                yield ('think', piece['think'])
             else:
                 args = piece.get('args', {})
                 got.call(n, 'call_%d' % n, piece['tool'],
@@ -1247,6 +1296,7 @@ PROVIDERS = {
     GLMProvider.name: GLMProvider,
     DeepSeekProvider.name: DeepSeekProvider,
     OpenRouterProvider.name: OpenRouterProvider,
+    MoonshotProvider.name: MoonshotProvider,
     FakeProvider.name: FakeProvider,
 }
 

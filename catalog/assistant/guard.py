@@ -34,6 +34,9 @@ _RESULT = r'(?:=|≈|\\approx|\bответ\w*|\bполуч\w*|\bвыход\w*|\b
 _GRADE = re.compile(
     r'(?:постав\w+(?:\s+бы)?|ставлю|(?:я\s+)?дал\w?\s+бы|\bдам|оцен(?:ю|иваю|ил\s+бы)|(?:ты\s+)?получишь|'
     r'твоя\s+оценка|заслуживает\w*)\W+(?:(?!не\b)[а-яё]+\W+){0,4}?\d+(?:\W+балл|\W+из\s+\d+|\s*/\s*\d+|\W*$|\W*[.!,])', re.I)
+#: Балл за всю работу: он один, балл за отдельный критерий итогом не назовёшь.
+_IN_ALL = re.compile(r'(?:\bитого|\bв\s+сумме|\bвсего|\bза\s+(?:всю\s+)?(?:работу|решение|задачу)|\bобщий\s+балл)'
+                     r'\W+(?:(?!не\b|по\b)[а-яё]+\W+){0,4}?(\d+(?:[.,]\d+)?)(?:\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:[.,]\d+)?)', re.I)
 _GRADE_MEANS = re.compile(r'балл|оцен|постав|ставлю|\bдам\b', re.I)
 _NUMBER = re.compile(r'\d+(?:,\d+)?')
 _OUT_OF = re.compile(r'(\d+(?:,\d+)?)(?:\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:,\d+)?)', re.I)
@@ -42,11 +45,14 @@ _MATH = re.compile(r'(\$\$[^$]*\$\$|\$[^$\n]*\$)')
 _GLYPH = r'[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]'
 _GLYPHS = re.compile(_GLYPH + '+')
 # Английское слово среди русских: строчное, без скобок, кавычек, курсива, точки адреса и дефиса рядом.
-_FOREIGN = re.compile(r"[a-zA-Z]{2,}['’]?[а-яё]+\b|\b[А-Яа-яЁё]+[a-zA-Z]{2,}|[А-Яа-яЁё]{2}[a-zA-Z](?:[А-Яа-яЁё]|\b)|(?<=[а-яё] )[a-z]{4,}(?=[ ,.;:!?](?:[а-яё]|\s|$))", re.M)
+_FOREIGN = re.compile(r"[a-zA-Z]{2,}['’]?[а-яё]+\b|\b[А-Яа-яЁё]+[a-zA-Z]{2,}|[А-Яа-яЁё]{2}[a-zA-Z](?:[А-Яа-яЁё]|\b)|(?<=[а-яё] )[a-z]{4,}(?=[ ,.;:!?](?:[а-яё]|\s|$))"
+                      # «связывающий: monopoly price выше 45», «поэтому Optimization идёт»
+                      r"|(?<=[а-яё][:;,] )(?!ceteris|laissez|status)[a-z]{4,}(?=[ ,.;:!?])|\b[A-Z][a-z]{3,}(?:tion|ment|ness|ally)\b(?= [а-яё])", re.M)
 _QUOTED = re.compile(r'`[^`]*`|\([^()]*\)|«[^»]*»|"[^"]*"|(?<!\*)\*[^*\n]+\*(?!\*)|https?://\S+|\\[a-zA-Z]+')
 # Модель передумывает на глазах у ученика: «то есть 60?», «Стоп, пересчитаю». Вопрос ученику сюда не попадает.
 _ALOUD = re.compile(r'^\W*(?:(?:стоп|погоди|подожди|хотя\s+нет|хм+|ой)\b\s*[,.:;!…—-]|нет,\s+(?:проверь|провер[юи]|пересчит|посчита|счита|ошиб|снова|ещё\s+раз))|'
-                    r'^(?!.*\b(?:сколько|как\w*|что|чему|где|почему|зачем|кто|верно|правда)\b).*\b(?:то\s+есть|итого|выходит)\s[^.?!\n]{0,30}\d[^.?!\n]{0,12}\?\s*$', re.I)
+                    r'^(?!.*\b(?:сколько|как\w*|что|чему|где|почему|зачем|кто|верно|правда)\b).*\b(?:то\s+есть|итого|выходит)\s[^.?!\n]{0,30}\d[^.?!\n]{0,12}\?\s*$|'
+                    r'^\s*\|.*=\s*\$?\s*-?\d[\d\s.,{}]*\$?\s*\?\s*(?:\||$)', re.I)      # «| Прибыль | 900? |»: число с вопросом в ячейке таблицы
 _FIELD = r'(?:серверн\w+\s+(?:проверк|пров)\w*|student_steps|server_checked|task_solution|closed_numbers|work_read|own_condition|think_harder|score_by_criteria|deep_work)'
 _FIELDS = re.compile(_FIELD, re.I)
 _INSIDE = re.compile(r'\s*\([^()\n]*' + _FIELD + r'[^()\n]*\)', re.I)
@@ -55,6 +61,8 @@ _NOTE = re.compile(r' ?\[(\d{1,2})\](?!\()')
 #: Рядом с такими словами неверное равенство приводят как чужую ошибку, а не утверждают.
 _ABOUT_ERROR = re.compile(r'ошиб|неверн|неправ|\bне\s+(?:равн|сход|получ|выход|может)|\bа\s+не\b|\bу\s+тебя\b|\bты\b|противореч|'
                           r'должно|на самом деле|вместо|если бы|проверь|предположим|допустим', re.I)
+_AGREED = re.compile(r'(?:^|[.!?]\s+|\n)\W*(?:да,\s+)?(?:(?:всё|это|у\s+тебя|ты)\s+)*(?:верно|правильно|прав\w?|согласен|всё\s+так|так\s+и\s+есть)\b', re.I)
+_DENIED = re.compile(r'ошиб|неверн|неправ|\bне\b|\bно\b|\bа\b|должно|на самом деле|вместо|если бы|противореч|кроме|до\s+(?:строки|шага)', re.I)
 _MD_LINK = re.compile(r'\[([^\]\n]*)\]\((https?://[^)\s]+)\)')
 _URL = re.compile(r'https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?»"\']')
 
@@ -133,6 +141,7 @@ class Gate:
         self.shown = ''
         self.brief = False                       # намёк: показываем один шаг и останавливаем ответ
         self.grades = set()                      # (балл, максимум): что сервер сверил с критериями жюри, всего и по критериям
+        self.total = None                        # из них пара за всю работу
         self._buf = ''
 
     def allow(self, text):
@@ -178,6 +187,17 @@ class Gate:
             self.slips += 1
         self.bad, self._buf = '', ''
 
+    def mend(self, text):
+        """Остановленная фраза, сказанная по-русски: идёт на её место, если это она же: те же числа и слова. None: замена не годится."""
+        was, now = (set(re.findall('[а-яё]{4,}', x.lower())) for x in (self.dropped, text))
+        if (not text or self._foreign(text) or sequence(text) != sequence(self.dropped)
+                or len(was & now) * 2 < len(was) or len(text) > 2 * len(self.dropped) + 40):
+            return None
+        out, tail = [], self.dropped[len(self.dropped.rstrip()):]
+        self.bad = ''
+        self._pass(text.strip() + tail, out)
+        return out + self.feed('')
+
     def _cut(self):
         last = 0
         for m in _EDGE.finditer(self._buf):
@@ -222,12 +242,15 @@ class Gate:
     def _reason(self, piece):
         if _GRADE.search(piece) and _GRADE_MEANS.search(piece) and not self._graded(piece):
             return 'score'
+        if self.total and any((a.replace('.', ','), b.replace('.', ',')) != self.total for a, b in _IN_ALL.findall(piece)):
+            return 'score'                       # «Итого 10 из 10», когда сверено 7 из 10; балл за часть назван итогом
         if self.language and self._foreign(piece):
             return 'language'
         if self.aloud and self.shown and _ALOUD.search(piece.strip()):
             return 'aloud'
-        if self.sums and '=' in piece and not _ABOUT_ERROR.search(piece):
-            wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if self._sum(x) not in self.quoted]
+        agreed = _AGREED.search(piece) and not _DENIED.search(piece)     # «Верно, 90/3 = 31»: чужую ошибку подтвердили
+        if self.sums and '=' in piece and (agreed or not _ABOUT_ERROR.search(piece)):
+            wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if agreed or self._sum(x) not in self.quoted]
             if wrong:
                 self.detail = '; '.join('%s это %s, а не %s' % (left, real, said) for left, said, real in wrong[:3])
                 if self.slips < SLIPS_MAX:

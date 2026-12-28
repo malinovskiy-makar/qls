@@ -57,7 +57,7 @@ class GateTests(SimpleTestCase):
         self.assertIn('30', gate.unproved[0][1])
 
     def test_thinking_aloud_is_stopped_once(self):
-        for piece in ('Итог 32 рубля против старой прибыли 40, то есть 60? ', 'Стоп, пересчитаю. ', 'Нет, проверь: к 40 добавляется 32. '):
+        for piece in ('| Прибыль | $60\\cdot 15 = 900$? | см. ниже |\n', 'Итог 32 рубля против старой прибыли 40, то есть 60? ', 'Стоп, пересчитаю. ', 'Нет, проверь: к 40 добавляется 32. '):
             gate = self.gate(keys=())
             run(gate, 'При цене 18 покупают шестеро. ', piece + 'Дальше')
             self.assertEqual(gate.bad, 'aloud', piece)
@@ -79,6 +79,14 @@ class GateTests(SimpleTestCase):
         gate = self.gate(keys=())
         run(gate, 'Сдвиг на $MC$ lawful только при постоянных издержках. ')
         self.assertEqual(gate.bad, 'language')
+        for piece in ('Потолок связывающий: monopoly price $P$ выше 45. ', 'Урожай ограничен, поэтому Optimization идёт сразу по двум рынкам. '):
+            gate = self.gate(keys=())
+            run(gate, piece)
+            self.assertEqual(gate.bad, 'language', piece)
+        for piece in ('Сдвиг спроса, ceteris paribus, меняет цену. ', 'Фирма Boeing снижает цену. '):
+            gate = self.gate(keys=())
+            run(gate, piece)
+            self.assertEqual(gate.bad, '', piece)
 
     def test_clean_text_passes_byte_for_byte(self):
         text = 'Запиши $MR = 100 - 2Q$.\n\n1. Приравняй к $MC$.  \n2. Проверь\tграницу: $\\frac{a}{b}$!\n'

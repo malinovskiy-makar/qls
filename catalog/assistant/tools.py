@@ -12,6 +12,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError as FutureTimeout, as_completed, wait
 from datetime import datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
 
 from . import (
     algebra,
@@ -59,7 +60,7 @@ START_CHARS = 420
 INTRO_MAX = 400
 
 #: Что умеет calculate.
-FIND = ('value', 'solve', 'max', 'min', 'integral', 'same', 'steps')
+FIND = ('value', 'solve', 'max', 'min', 'integral', 'same', 'gini', 'steps')
 
 _TOPICS = '; '.join('%d %s' % (n, name) for n, name in finder.V2_TOPIC_NAMES.items())
 
@@ -125,9 +126,10 @@ SPECS = {s['function']['name']: s for s in (
         'можно оставить буквами. Модель целиком считай одним вызовом: все условия в given.', {
         'find': _s('Что сделать: value посчитать, solve решить уравнения из given и expression, max или min по variable, '
                    'integral площадь под графиком от from до to (TC из MC), same равны ли две записи, '
+                   'gini коэффициент Джини по группам из expression, '
                    'steps проверить выкладки ученика из lines до первой ошибки', enum=list(FIND)),
         'lines': _l('Для steps: только написанные учеником строки по порядку, каждая с «=», своих не добавляй. Один пункт и один случай за вызов; данные задачи клади в given'),
-        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для same: (a-c)^2/4 = (c-a)^2/4. '
+        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для gini группы «люди : доход группы» в любых единицах: 40 : 10; 40 : 40 ; для same: (a-c)^2/4 = (c-a)^2/4. '
                          'Умеет + - * / ^ √ ln exp min(x; y) max(x; y)'),
         'given': _l('Условия равенствами и неравенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC», «Q <= 12»'),
         'variable': _s('По какой букве ищем max, min или площадь: Q. Перебор целых наборов: a, b, c и whole=true, сам не перебирай. Число заводов и выпуск: n, Q'),
@@ -293,6 +295,8 @@ def method_asked(text, task=False):
                 and not full_asked(text) and not policy._RX['check'].search(text))
 
 
+#: Ученик показал ход или итог: без этого балл ставить не за что.
+_SOLVED = re.compile(r'=|≈|\bответ\w*\W{0,3}\d|\b(?:получил|вышл|нашёл|нашел|нашла)\w*\W+(?:\w+\W+){0,3}\d', re.I)
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
                     r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
 
@@ -362,6 +366,7 @@ class Toolbox:
         # Балл ставим только по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026).
         self.score_asked = bool(policy.SCORE_ASK.search(text or ''))
         self._criteria, self.grades = False, set()      # план проверки (считаем один раз) и числа выставленного балла
+        self.total = None                        # балл за всю работу: (балл, максимум)
         # Память об ученике: заметки прошлых разговоров и было ли в этом ходе «запомнил» или «стёр».
         self.memory_on = memory.enabled() and getattr(user, 'is_authenticated', False)
         self.notes, self.noted = (memory.notes(user) if self.memory_on else []), False
@@ -778,6 +783,25 @@ class Toolbox:
         return out
 
     @staticmethod
+    def _count_gini(text, given, a):
+        """Джини по группам с равным доходом внутри. Доли считаем сами: модель забывала пересчитать их, когда группа исчезала."""
+        rows = [x.split(':') for x in re.split(r'[;\n]', text or ';'.join(given)) if x.strip()]
+        if len(rows) < 2 or any(len(x) != 2 for x in rows):
+            raise calc.CalcError('Для gini дай от двух групп вида «люди : доход группы» через «;».')
+        groups = [[Fraction(algebra.number(algebra.parse(x), {})).limit_denominator(10 ** 6) for x in row] for row in rows]
+        people, income = (sum(g[k] for g in groups) for k in (0, 1))
+        if income <= 0 or any(n <= 0 or m < 0 for n, m in groups):
+            raise calc.CalcError('Для gini число людей в группе больше нуля, доход не меньше нуля.')
+        x = y = under = Fraction(0)
+        points = ['(0; 0)']
+        for n, m in sorted(groups, key=lambda g: g[1] / g[0]):
+            under += n / people * (2 * y + m / income) / 2
+            x, y = x + n / people, y + m / income
+            points.append('(%s; %s)' % (calc.fmt(x), calc.fmt(y)))
+        return {'gini': calc.fmt(1 - 2 * under), 'lorenz': points,
+                'note': 'Группы по возрастанию дохода на человека, доли от суммы по названным группам, внутри группы доходы равны.'}
+
+    @staticmethod
     def _below_zero(defs):
         """Какие объёмы и цены из условий вышли отрицательными: «Q1 + Q2» при высокой цене складывать уже нельзя."""
         out = []
@@ -1162,6 +1186,8 @@ class Toolbox:
         if self.pages and (not self.read_ok or self.unsure):
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         rows, top = a.get('rows'), ai_check._num(how['maximum'])
+        if (rows or a.get('total') is not None) and not (self.pages or self.read_ok or _SOLVED.search(self.said) or len(self.said) > 300):
+            raise Denied('Решения ученика перед тобой нет: попроси прислать его и балл не ставь.')
         if how['approximate']:
             if a.get('total') is None:
                 return {'maximum': top, 'criteria_text': how['text'][:6000],
@@ -1171,7 +1197,7 @@ class Toolbox:
             if done is None:
                 raise Denied('Балл должен быть кратен 0,5 и не больше %s.' % top)
             total = ai_check._num(done['score'])
-            self.grades = {(total, top)}
+            self.grades, self.total = {(total, top)}, (total, top)
             return {'total': '%s из %s' % (total, top),
                     'note': 'Назови ученику ровно этот балл и по критериям объясни, за что он снят. Скажи одной фразой, что '
                             'это ориентир по критериям жюри, а не решение жюри.'}
@@ -1188,6 +1214,7 @@ class Toolbox:
         if odd:
             raise Denied('Вердикт спорит с баллом у %s: miss это 0, засчитано частично это part.' % ', '.join(odd))
         total = ai_check._num(done['score'])
+        self.total = (total, top)
         self.grades = {(total, top)} | {(ai_check._num(r['score']), ai_check._num(r['max'])) for r in done['criteria']}
         return {'total': '%s из %s' % (total, top),
                 'lines': ['%s: %s из %s. %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max']), r['why'])

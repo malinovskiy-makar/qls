@@ -9,7 +9,7 @@ import threading
 import uuid
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from catalog.assistant import guard, knowledge, prompts, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
@@ -103,6 +103,24 @@ class ForeignRetryTests(_Agent):
         out = self.done(self.ask('что такое MR?', ['Это выручка. ', 'Она 公布 падает. '], ['Она падает.']))
         self.assertEqual(out['reply'].split(), 'Это выручка. Она падает.'.split())
         self.assertEqual(self.rounds[1][0][-1]['content'], prompts.AGENT_RETRY['language'])
+
+
+    def test_one_phrase_is_said_in_russian_without_a_new_round(self):
+        said = []
+
+        def reply(system, text):
+            said.append((system[0], text))
+            return 'Она падает при Q = 5.'
+        with override_settings(AI_FAKE_REPLY=reply):
+            out = self.done(self.ask('что такое MR?', ['Это выручка. ', 'Она 公布 падает при Q = 5. ', 'Проверь край.']))
+        self.assertEqual(out['reply'], 'Это выручка. Она падает при Q = 5. Проверь край.')
+        self.assertEqual(said, [(prompts.RUSSIAN, 'Она 公布 падает при Q = 5.')])
+        self.assertEqual(len(self.rounds), 1)
+
+    def test_phrase_with_another_number_is_not_taken(self):
+        with override_settings(AI_FAKE_REPLY=lambda system, text: 'Она падает при Q = 6.'):
+            out = self.done(self.ask('что такое MR?', ['Это выручка. ', 'Она 公布 падает при Q = 5. '], ['Она падает.']))
+        self.assertEqual((out['reply'].split(), len(self.rounds)), ('Это выручка. Она падает.'.split(), 2))
 
 
 class PagesTests(_Agent):
