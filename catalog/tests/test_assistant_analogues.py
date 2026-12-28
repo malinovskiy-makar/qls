@@ -1,0 +1,100 @@
+"""Решения похожих задач банка перед моделью и длина истории (ADR 0186)."""
+import uuid
+
+from django.test import override_settings
+
+from catalog.assistant import analogues
+from problems.tests.factories import make_problem
+
+from .test_assistant import CANARY_SOLUTION
+from .test_assistant_agent import _Agent
+
+LONG = 'Прибыль максимальна там, где предельная выручка равна предельным издержкам; проверяем край и закрытие. '
+TAX = ('Монополист производит чай. Спрос $Q = 120 - 2P$, издержки $TC = 10Q$. Государство вводит потоварный налог 6 на единицу. '
+       'Найдите цену, выпуск и сборы от налога, а также потери общества.')
+
+
+@override_settings(ASSISTANT_ANALOGUES=True)
+class AnaloguesTests(_Agent):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(analogues._STATE.update, index=None, built=0.0, busy=False)
+        self.tax = make_problem(TAX, answer='P = 38', title='Чай и налог', solution=LONG * 4 + 'ОБРАЗЕЦ-НАЛОГ')
+        self.trade = make_problem('Две страны производят сукно и вино, найдите выигрыш от торговли и общую КПВ.', answer='7',
+                                  title='Сукно и вино', solution=LONG * 4 + 'ОБРАЗЕЦ-ТОРГОВЛЯ')
+        for n in range(8):
+            make_problem('Инфляция в стране %d составила несколько процентов, найдите реальный ВВП и дефлятор.' % n,
+                         answer='3', title='ВВП %d' % n, solution=LONG * 4)
+        analogues.index(wait=True)
+
+    def found(self):
+        return (self.state().get('solved_examples') or {}).get('found') or []
+
+    def test_close_solution_reaches_the_model_for_own_condition(self):
+        self.ask('Реши: монополист шьёт шапки, спрос $Q = 90 - P$, издержки $TC = 20Q$, введён потоварный налог на единицу. '
+                 'Найдите цену, выпуск, сборы от налога и потери общества.', ['Решаю.'])
+        self.assertIn('ОБРАЗЕЦ-НАЛОГ', self.found()[0]['solution'])
+        self.assertNotIn('same_task', self.found()[0])
+        self.assertNotIn('ОБРАЗЕЦ-ТОРГОВЛЯ', str(self.found()))
+
+    def test_same_task_brings_its_answer_and_closes_it(self):
+        out = self.done(self.ask('Дай намёк. ' + TAX, ['Цена равна $P = 38$.'], ['Начни с предельной выручки.']))
+        self.assertTrue(self.found()[0]['same_task'])
+        self.assertNotIn('38', out['reply'])
+
+    def test_homework_twin_is_not_shown(self):
+        from unittest import mock
+
+        from catalog.assistant import service
+        with mock.patch.object(service, '_homework', side_effect=lambda user, p: p.pk == self.tax.pk):
+            self.ask('Проверь моё решение, $P = 40$. ' + TAX, ['Смотрю.'])
+        self.assertNotIn('ОБРАЗЕЦ-НАЛОГ', str(self.rounds))
+
+    def test_unreviewed_and_hidden_solutions_stay_out(self):
+        type(self.tax).objects.filter(pk=self.tax.pk).update(solution_needs_review=True)
+        type(self.trade).objects.filter(pk=self.trade.pk).update(hidden_pending_review=True)
+        self.ask('Реши. ' + TAX, ['Решаю.'])          # указатель старый: права сверяем с базой каждый раз
+        self.assertNotIn('ОБРАЗЕЦ', str(self.rounds))
+
+    def test_talk_theory_and_search_get_nothing(self):
+        for text in ('Почему монополист не работает на неэластичном участке?', 'Подбери пять задач на налог для монополии',
+                     'Когда региональный этап ВсОШ?'):
+            self.ask(text, ['Ок.'])
+            self.assertEqual(self.found(), [], text)
+
+    def test_card_uses_ready_neighbours_and_check_gets_the_author_solution(self):
+        self.problem.similar_problems.add(self.tax)
+        self.ask('Проверь: у меня $MR = 100 - 4Q$', ['Верно.'], problem_id=self.problem.pk)
+        self.assertIn('ОБРАЗЕЦ-НАЛОГ', str(self.found()))
+        self.assertIn(CANARY_SOLUTION, self.state()['open_task']['closed_solution']['text'])
+
+    def test_flag_off_changes_nothing(self):
+        with override_settings(ASSISTANT_ANALOGUES=False):
+            self.ask('Проверь: у меня $MR = 100 - 4Q$', ['Верно.'], problem_id=self.problem.pk)
+        self.assertNotIn('solved_examples', self.state())
+        self.assertNotIn('closed_solution', self.state()['open_task'])
+
+    def test_index_is_built_in_the_background_once(self):
+        from unittest import mock
+
+        analogues._STATE.update(index=None, built=0.0, busy=False)
+        with mock.patch.object(analogues.threading, 'Thread') as thread:
+            self.assertIsNone(analogues.index())
+            self.assertIsNone(analogues.index())
+        self.assertEqual(thread.call_count, 1)
+
+
+class HistoryTests(_Agent):
+    def test_longer_history_is_a_setting(self):
+        thread = str(uuid.uuid4())
+        with override_settings(ASSISTANT_HISTORY=20):
+            for n in range(6):
+                self.ask('вопрос %d' % n, ['ответ %d.' % n], thread_id=thread)
+        self.assertEqual(len(self.rounds[-1][0][1:-1]), 10)
+
+    def test_old_long_replies_do_not_pile_up(self):
+        thread = str(uuid.uuid4())
+        with override_settings(ASSISTANT_HISTORY=20):
+            for n in range(7):
+                self.ask('вопрос %d' % n, ['Спрос падает, а цена растёт. ' * 250], thread_id=thread)
+        self.assertEqual(len(self.rounds[-1][0][1:-1]), 6)

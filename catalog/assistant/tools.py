@@ -13,7 +13,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, limits, memory, policy, quota, site, web
+from . import algebra, analogues, calc, context, entry, files, finder, guard, knowledge, library, limits, memory, policy, quota, site, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -169,6 +169,11 @@ STATUS = {'search_tasks': 'Ищу задачи', 'get_task': 'Читаю усл�
 
 _CLOSED = ('Закрыто от ученика: сверяйся с этими числами сам, но не называй их и не намекай, что они у тебя есть. '
            'Не согласен с ними: скажи, в каком шаге расхождение, эталон не переписывай.')
+#: Решения похожих задач: образец хода и записи, а не ответ на вопрос ученика.
+EXAMPLES_USE = ('Авторские решения из банка, подобраны сервером. Возьми из них ход рассуждения, случаи, которые там разбирают, '
+                'и то, как записывают обоснование. Чужих чисел, имён и ответов не переноси, допущения сверяй с условием '
+                'ученика. Не похожа по сути: забудь о ней. Об этих решениях ученику не говори. same_task: это та же задача, '
+                'её решение это эталон, сверяйся с ним и, пока не просили полный разбор, итог не называй.')
 _OWN = ('Ученик решает по своему условию: авторский ответ и решение карточки к нему не относятся, бери числа и формулы '
         'только из слов ученика и решай сам. Его условия в сообщениях выше уже нет: попроси прислать ещё раз, из карточки не бери.')
 _REFUSED = {'host': 'Этот адрес открывать нельзя: только страницы из выдачи, официальные сайты и ссылка ученика.',
@@ -1208,6 +1213,40 @@ class Toolbox:
         # Бытовая фраза точнее одиночного слова-признака, поэтому она первая.
         return (library.formulas(text) if close or '=' in text else []) + (
             library.heard(self.text) or library.cues(text, 2 if close else 1)) or None
+
+    def analogues_ahead(self, deep=False):
+        """Одно-два авторских решения близких задач (analogues.py). Разговору, лору и подбору они не нужны."""
+        close = deep or self.hint or self.method
+        if not analogues.enabled() or policy._RX['find'].search(self.text) or self._only_olympiad():
+            return None
+        about = self.problem if self.problem is not None and not self.own else None
+        if about is not None and not close:
+            return None                    # вопрос может быть не о задаче карточки
+        text = self.text
+        if about is None and len(library.roots(text)) < 12:
+            if not close:
+                return None                # условия в реплике нет
+            text = self.said               # «проверь»: условие было раньше в разговоре
+        elif about is None and not close and not _COUNTS.search(text):
+            return None
+        out = []
+        for problem, same in analogues.find(text[:6000], about, skip=self.homework):
+            row = dict(analogues.payload(problem), title=finder.title(problem))
+            source = context.source_of(problem)
+            if source:
+                row['source'] = source
+            if same:
+                row['same_task'], row['answer'] = True, (problem.answer or '')[:600]
+                self._keys[problem.pk] = guard.keys_of(problem)
+            out.append(row)
+        return out or None
+
+    def closed_solution(self, problem):
+        """Проверка и спор по задаче каталога: авторское решение для сверки, ученику его не показываем."""
+        if (not analogues.enabled() or self.homework(problem) or self._is_own(problem) or problem.solution_needs_review
+                or not problem.solution):
+            return {}
+        return {'closed_solution': {'rule': _CLOSED, 'text': analogues.payload(problem)['solution']}}
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

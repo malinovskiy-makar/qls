@@ -44,7 +44,8 @@ SAID_MIN = 200
 #: Сколько знаков круга держим на сервере: вслед за коротким «проверю» приходит вызов инструмента, и текст забирают.
 #: Замер по 139 ответам 22 и 26.12.2026: 120 знаков отодвигают первый текст на 0,5 с, 240 на 1,0, весь круг на 2,9.
 HOLD_CHARS = 120
-HISTORY_MESSAGES = 6
+#: Прошлые реплики: их число задаёт ASSISTANT_HISTORY, а сверх трёх последних пар они ограничены ещё и длиной.
+HISTORY_CHARS = 16000
 #: Кнопки карточки: режим для журнала и лимитов известен до модели.
 _BUTTON = {'hint': 'Дай один намёк к этой задаче.', 'more': 'Дай следующий намёк.',
            'explain': 'Объясни теорию, которая нужна для этой задачи, без решения самой задачи.',
@@ -677,13 +678,16 @@ class Turn:
         return [rows[i] for i in ids if i in rows]
 
     def _past(self):
-        """До шести прошлых реплик разговора (согласие на ИИ больше не разрешает)."""
+        """Прошлые реплики разговора: по умолчанию шесть (согласие на ИИ больше не разрешает), см. ASSISTANT_HISTORY."""
         rows = self._rows().filter(error='').exclude(reply='').exclude(
             effective_mode__in=('tour', 'tour_ask', 'tour_over', 'media_off', 'fallback'))
-        out = []
-        for old in rows[:HISTORY_MESSAGES // 2]:
+        out, size = [], 0
+        for n, old in enumerate(rows[:max(1, settings.ASSISTANT_HISTORY // 2)]):
             if old.problem_id == self.row.problem_id and old.revision and old.revision != self.row.revision:
                 continue  # условие с тех пор изменилось
+            size += len(old.reply) + len(old.user_text)
+            if n >= 3 and size > HISTORY_CHARS:
+                break
             out += [('assistant', old.reply), ('user', old.user_text)]
         out.reverse()
         # Прошлый ответ сорвался, а условие было в том вопросе: на «дай ещё намёк» помощник терял задачу.
@@ -764,11 +768,16 @@ class Turn:
         if reference:
             state['reference'] = {'use': 'Возможно, подходит: подобрано по словам. Сначала проверь по вопросу и условию, о том ли карточка и верны ли здесь её допущения. Да: сверь с ней свой ход и search_knowledge не зови. Нет: забудь о ней и не упоминай.',
                                   'found': reference}
+        solved = box.analogues_ahead(deep)
+        if solved:
+            state['solved_examples'] = {'use': tools.EXAMPLES_USE, 'found': solved}
         if self.problem is not None:
             # Условие сразу отдаём, только когда вопрос точно о задаче: кнопка, цитата, проверка, разбор или намёк.
             # Иначе модель сама возьмёт его через get_task, и на посторонний вопрос оно не уходит.
             if self.explicit in _BUTTON or self.row.quote or (not box.own and (deep or box.hint)):
                 state['open_task'] = box.task_payload(self.problem)
+                if deep and not self.box.solve_asked:
+                    state['open_task'].update(box.closed_solution(self.problem))
                 if self.attempt:
                     state['student_last_solution'] = self.attempt[:2400]
             else:

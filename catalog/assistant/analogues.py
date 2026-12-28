@@ -1,0 +1,168 @@
+"""Похожие решённые задачи банка: образец метода для модели (28.12.2026, ADR 0186).
+
+Карточки приёмов говорят, что сделать, а как это пишут на олимпиаде, видно только по авторскому решению. Поэтому
+перед разбором, проверкой и намёком модель получает одно-два решения близких задач.
+
+* Открыта задача каталога: берём заранее посчитанные `similar_problems` (плотный поиск, `cache_similar`).
+* Своё условие: BM25 по условиям, темам и решениям. Плотного поиска на сервере нет: модель весит 2,12 ГБ.
+
+Указатель держим в памяти процесса массивами чисел (около 5 байт на слово задачи), строим в фоне: пока он не готов,
+ход идёт без образцов и никого не ждёт. Видны только задачи каталога с проверенным решением.
+"""
+import logging
+import math
+import threading
+import time
+from array import array
+from bisect import bisect_left
+
+from django.conf import settings
+from django.db import connection
+
+from . import library
+
+logger = logging.getLogger(__name__)
+
+LIMIT = 2
+#: Короче этого решение не показывает хода: «Ответ: 40».
+SOLUTION_MIN = 200
+STATEMENT_MAX, SOLUTION_MAX = 900, 2400
+#: Доля веса слов запроса, найденных в задаче: ниже это уже другая задача, а не похожая.
+NEAR = 0.35
+#: Почти все слова совпали в обе стороны: ученик прислал условие самой этой задачи.
+SAME = 0.8
+QUERY_ROOTS = 60
+REFRESH_SECONDS = 6 * 3600
+K1, B = 1.4, 0.7
+_LOCK = threading.Lock()
+_STATE = {'index': None, 'built': 0.0, 'busy': False}
+
+
+def enabled():
+    return bool(getattr(settings, 'ASSISTANT_ANALOGUES', False))
+
+
+def _pool():
+    """Задачи каталога с решением, которому можно верить."""
+    from django.db.models.functions import Length
+
+    from catalog.filters import base_queryset
+
+    return (base_queryset('catalog').filter(solution_needs_review=False)
+            .annotate(_len=Length('solution')).filter(_len__gte=SOLUTION_MIN))
+
+
+def _build():
+    """{корень: (номера, частоты)}, длины и id задач."""
+    ids, sizes, post, own = array('l'), array('H'), {}, array('H')
+    rows = _pool().prefetch_related('topics', 'parts').only('pk', 'title', 'statement', 'solution')
+    for n, p in enumerate(rows.order_by('pk').iterator(chunk_size=500)):
+        statement = library.roots('%s %s' % (p.statement or '', ' '.join(x.statement or '' for x in p.parts.all())))
+        counts = {}
+        for words, weight in ((statement, 2), (library.roots(p.title or ''), 2),
+                              (library.roots(' '.join(t.name for t in p.topics.all())), 4),
+                              (library.roots((p.solution or '')[:4000]), 1)):
+            for r in words:
+                counts[r] = counts.get(r, 0) + weight
+        for r, tf in counts.items():
+            docs, tfs = post.setdefault(r, (array('i'), array('H')))
+            docs.append(n)
+            tfs.append(min(tf, 60000))
+        ids.append(p.pk)
+        sizes.append(min(sum(counts.values()), 60000))
+        own.append(min(len(set(statement)), 60000))
+    return {'ids': ids, 'sizes': sizes, 'own': own, 'post': post, 'average': sum(sizes) / len(sizes) if sizes else 1}
+
+
+def _refresh():
+    try:
+        started = time.monotonic()
+        index = _build()
+        _STATE.update(index=index, built=time.monotonic())
+        logger.info('assistant: указатель решений готов, задач %d, секунд %.1f', len(index['ids']), time.monotonic() - started)
+    except Exception:
+        logger.exception('assistant: указатель решений не построился')
+        _STATE['built'] = time.monotonic()        # следующая попытка по сроку, а не на каждый вопрос
+    finally:
+        _STATE['busy'] = False
+
+
+def _background():
+    try:
+        _refresh()
+    finally:
+        connection.close()
+
+
+def index(wait=False):
+    """Готовый указатель или None, пока он строится. `wait` строит сразу: для тестов и замеров."""
+    if wait:
+        _refresh()
+        return _STATE['index']
+    if not _STATE['built'] or time.monotonic() - _STATE['built'] > REFRESH_SECONDS:
+        with _LOCK:
+            start, _STATE['busy'] = not _STATE['busy'], True
+        if start:
+            threading.Thread(target=_background, name='assistant-analogues', daemon=True).start()
+    return _STATE['index']
+
+
+def _search(text, limit):
+    """[(доля совпавшего веса, id, та же ли это задача)] по убыванию BM25."""
+    idx = index()
+    if not idx or not idx['ids']:
+        return []
+    total, average, post = len(idx['ids']), idx['average'], idx['post']
+    said = list(dict.fromkeys(library.roots(text)))
+    known = [(math.log(1 + (total - len(post[r][0]) + 0.5) / (len(post[r][0]) + 0.5)), r) for r in said if r in post]
+    known.sort(reverse=True)
+    # Самые редкие слова условия это имена и предметы сюжета, но по ним же узнаётся та же задача: берём и их, и остальные.
+    known = known[:QUERY_ROOTS]
+    if len(known) < 3:
+        return []
+    weight, score, seen = sum(w for w, _ in known), {}, {}
+    for idf, r in known:
+        docs, tfs = post[r]
+        for n, tf in zip(docs, tfs):
+            score[n] = score.get(n, 0) + idf * tf * (K1 + 1) / (tf + K1 * (1 - B + B * idx['sizes'][n] / average))
+            seen[n] = seen.get(n, 0) + 1
+    best = sorted(score, key=lambda n: (-score[n], n))[:limit]
+    out = []
+    for n in best:
+        near = sum(w for w, r in known if _has(post[r][0], n)) / weight
+        same = near >= SAME and seen[n] >= SAME * max(1, min(idx['own'][n], QUERY_ROOTS))
+        if near >= NEAR:
+            out.append((near, idx['ids'][n], same))
+    return out
+
+
+def _has(docs, n):
+    """Есть ли номер в списке: номера идут по возрастанию."""
+    at = bisect_left(docs, n)
+    return at < len(docs) and docs[at] == n
+
+
+def find(text, problem=None, limit=LIMIT, skip=lambda p: False):
+    """[(задача, та же ли это задача)]: решённые задачи, близкие к открытой `problem` или к условию `text`."""
+    if problem is not None:
+        rows = _pool().filter(pk__in=problem.similar_problems.values('pk')).exclude(pk=problem.pk)
+        found = [(p, False) for p in rows.prefetch_related('topics', 'parts')[:limit * 3]]
+        text = '%s %s' % (problem.title or '', problem.statement or '')
+    else:
+        found = []
+    if len(found) < limit:
+        got = [(pk, same) for _, pk, same in _search(text, limit * 4) if problem is None or pk != problem.pk]
+        rows = _pool().prefetch_related('topics', 'parts').in_bulk([pk for pk, _ in got])
+        have = {p.pk for p, _ in found}
+        found += [(rows[pk], same and problem is None) for pk, same in got if pk in rows and pk not in have]
+    return [(p, same) for p, same in found if not skip(p)][:limit]
+
+
+def payload(problem):
+    """Условие и авторское решение без раздела критериев, с пунктами."""
+    from olympiads.criteria import split_solution
+
+    parts = list(problem.parts.all())
+    statement = '\n'.join([problem.statement or ''] + ['%s) %s' % (p.label, p.statement) for p in parts])
+    solution = split_solution(problem.solution)[0] or problem.solution or ''
+    return {'statement': statement[:STATEMENT_MAX], 'solution': solution[:SOLUTION_MAX]}
