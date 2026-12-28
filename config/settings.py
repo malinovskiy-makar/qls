@@ -1174,6 +1174,8 @@ ASSISTANT_CHECK_STEPS = os.environ.get('ASSISTANT_CHECK_STEPS', '0').strip() == 
 ASSISTANT_READ_MODEL = os.environ.get('ASSISTANT_READ_MODEL', '').strip()
 #: Кто ведёт ход с листами ученика (catalog/assistant/route.py). Пусто: та же модель, что и всё остальное.
 ASSISTANT_CHECK_MODEL = os.environ.get('ASSISTANT_CHECK_MODEL', '').strip()
+#: Уровень рассуждения хода с листами. Пусто: ASSISTANT_EFFORT. Для Sonnet 5.6 нужен medium: на high дольше и не точнее.
+ASSISTANT_CHECK_EFFORT = os.environ.get('ASSISTANT_CHECK_EFFORT', '').strip()
 #: Переписчику листа рассуждать почти не о чем. Пусто: как у всего хода (ASSISTANT_EFFORT).
 ASSISTANT_READ_EFFORT = os.environ.get('ASSISTANT_READ_EFFORT', '').strip()
 #: `off`: отдельного решения не делать, модель проверки решает сама.

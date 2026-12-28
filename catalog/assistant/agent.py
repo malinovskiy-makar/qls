@@ -614,7 +614,7 @@ class Turn:
         began, cell = time.monotonic(), {}
         self.env['timing'].append(cell)
         pieces = core.converse(PROFILE, messages, specs, self.user, self.provider, self.row.model, limit,
-                               effort=settings.ASSISTANT_EFFORT, timeout=max(5, self._left()), tick=0.5)
+                               effort=(self.box.pages and settings.ASSISTANT_CHECK_EFFORT) or settings.ASSISTANT_EFFORT, timeout=max(5, self._left()), tick=0.5)
         try:
             for kind, value in pieces:
                 self._watch()
