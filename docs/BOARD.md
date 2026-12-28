@@ -342,34 +342,19 @@ root, проверка `/board/healthz`).
 1. Из дев-клона:
    ```bash
    cd /srv/weconomics/dev/app
-   git fetch && git checkout <ветка с доской>
+   git fetch origin main && git merge --ff-only origin/main
    docker compose -f deploy/docker-compose.board-dev.yml up -d --build
    docker compose -f deploy/docker-compose.board-dev.yml ps    # healthy
    ```
-2. В блок `server` для `dev.weconomics.ai` в действующем конфиге nginx добавить
-   (выше `location /`):
-   ```nginx
-   location /board/ {
-       # auth_basic off;   # см. ниже: решение владельца
-       proxy_pass http://board-dev:8090;
-       proxy_http_version 1.1;
-       proxy_set_header Upgrade    $http_upgrade;
-       proxy_set_header Connection "upgrade";
-       proxy_set_header Host       $host;
-       proxy_set_header X-Real-IP  $remote_addr;
-       proxy_read_timeout 3600s;
-       proxy_send_timeout 3600s;
-       client_max_body_size 10m;   # картинки до 8 МБ
-   }
-   ```
-   затем `docker compose exec nginx nginx -t` и `docker compose restart nginx`
-   (из `/srv/weconomics/app/deploy`).
+2. Адрес `/board/` уже есть в `deploy/nginx/available/django.conf`, в блоке
+   площадки. Действующий конфиг общий с боем, поэтому: копия старого, замена,
+   `docker compose exec nginx nginx -t` и только при `ok` — `nginx -s reload`
+   (из `/srv/weconomics/app/deploy`). Не прошла проверка — вернуть копию.
 3. Проверка: `https://dev.weconomics.ai/board/healthz` → `ok rooms=0`.
 
-**Решение за владельцем: пароль площадки на доске.** Площадка dev закрыта
-паролем nginx. Если оставить его и на `/board/`, ученикам придётся дать этот
-пароль. Если поставить `auth_basic off` только для `/board/`, на доску пускает
-одна ссылка со случайным именем комнаты, а остальная площадка остаётся закрытой.
+Пароль: страница доски под общим паролем площадки, без пароля только
+`/board/ws/` (Safari не передаёт пароль в WebSocket). Автовыкатка dev доску НЕ
+пересобирает: после слияния правок в `board/` повторить команду из пункта 1.
 
 Память: предел контейнера 256 МБ (сервису хватает около 100 МБ).
 
