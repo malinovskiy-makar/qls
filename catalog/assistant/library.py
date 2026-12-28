@@ -228,6 +228,16 @@ def advice(query, limit=2, least=1, floor=0):
              'trust': 'методичка преподавателя'} for score, c in rank(query, 'rule', limit, least=least) if score >= floor]
 
 
+def jury_olympiad(text):
+    """Олимпиада, названная в тексте: известная помощнику или любая из файла правил."""
+    from .knowledge import named_olympiad
+
+    said = set(roots(text))
+    return named_olympiad(text) or next(
+        (name for name in dict.fromkeys(c.get('olymp') or '' for c in evidence._jsonl(_FILES['jury']))
+         if (words := set(roots(name)) - {'олимп'}) and words <= said), '')
+
+
 def jury(query, olympiad, check=False, limit=3):
     """Правила жюри из официальных документов: как считают арифметическую ошибку, нужен ли график.
 

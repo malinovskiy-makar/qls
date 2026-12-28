@@ -20,7 +20,7 @@ from django.utils import timezone
 from . import policy
 
 MSK = ZoneInfo('Europe/Moscow')
-SURFACES = ('home', 'card')
+SURFACES = ('home', 'card', 'board')
 #: Ответы модели, которые тратят квоту.
 COUNTED = policy.MODEL_MODES + ('olympiad', 'talk')
 #: Тяжёлые: полный разбор, проверка, спор и распознавание фото.

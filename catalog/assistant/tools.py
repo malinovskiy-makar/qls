@@ -16,6 +16,7 @@ from decimal import Decimal
 from . import (
     algebra,
     analogues,
+    board,
     calc,
     context,
     entry,
@@ -391,6 +392,9 @@ class Toolbox:
         # Листы перед моделью, прежние листы разговора, открытые сейчас и показанное чтение.
         self.pages, self.old_pages, self.opened = list(pages), list(old_pages), []
         self.read_ok, self.read_text, self.reading = bool(reading), reading, None
+        # Вопрос с доски: кнопок «Верно» и карточек там нет (board.py).
+        self.board = getattr(turn, 'surface', '') == 'board'
+        self.canned = self.board and text.split('\n')[0] in board.CANNED
         self.unsure = False                      # в прочитанном отдельно листе остались двоякие места
         self.seen = []                           # тексты, чьи числа ученик и так знает: его собственная работа
         self.condition = ''                      # условие, найденное не в этой реплике: в прошлых словах или на листе
@@ -421,6 +425,8 @@ class Toolbox:
             off.add('task_solution')
         if self.asked:
             off.add('ask_choice')
+        if self.board:
+            off |= board.OFF
         if not self.pages:
             off.add('confirm_reading')
         if not [p for p in self.old_pages if p not in self.pages]:
@@ -1190,7 +1196,7 @@ class Toolbox:
 
     def _think_harder(self, a):
         kind = a['kind'] if a['kind'] in quota.HEAVY else 'check'
-        if kind == 'check' and self.pages and not self.read_ok:
+        if kind == 'check' and self.pages and not self.read_ok and not self.board:
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         self._heavy(kind)
         return {'ok': True, 'note': 'Пересчитай сам каждый переход, числа проверь через calculate, потом отвечай.'}
@@ -1262,6 +1268,9 @@ class Toolbox:
         if not library.evidence.enabled() or policy._RX['find'].search(self.text) or self._only_olympiad():
             return None
         close, text = deep or self.hint, self.text
+        if self.canned:                    # слова кнопки ни о чём не говорят, говорит условие рядом
+            text = self.problem.statement or '' if self.problem is not None else '\n'.join(self.text.split('\n')[1:])
+            return library.formulas(text) + library.cues(text, 2) or None
         if close and self.problem is not None and not self.own:
             text += '\n' + (self.problem.statement or '')[:1500]
         # Приём по своему признаку заменяет круг с search_knowledge и в объяснении; формулы только там, где считают.
@@ -1305,7 +1314,7 @@ class Toolbox:
             return None
         about = self.problem if self.problem is not None and not self.own else None
         source = (context.source_of(about) or analogues.origin(about)) if about is not None else ''
-        named = knowledge.named_olympiad(self.text) or knowledge.named_olympiad(source)
+        named = library.jury_olympiad(self.text) or library.jury_olympiad(source)
         found = library.jury(self.text[:400], named or 'ВсОШ', check=not asked)
         for row in found:
             url, checked = row.pop('url'), row.pop('checked')
@@ -1330,7 +1339,7 @@ class Toolbox:
     def take_reading(self, text):
         """Листы переписаны отдельным вызовом: подтверждение ученика нужно только спорным местам."""
         self.seen.append(text)
-        self.unsure = bool(review.doubts(text)) and not self.read_ok
+        self.unsure = bool(review.doubts(text)) and not self.read_ok and not self.board
         if not self.unsure and not self.read_text:
             self.read_text = review.plain(text)
         self.read_ok = True

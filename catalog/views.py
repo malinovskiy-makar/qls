@@ -1217,6 +1217,27 @@ def api_attempt(request):
                          'remaining': ai.remaining_today(request.user)})
 
 
+def _board_turn(request, data):
+    """Вопрос с доски основному помощнику: поток SSE или один JSON."""
+    from . import board_ask
+    from .assistant import board, service, stream
+
+    try:
+        turn = board.open_turn(request.user, data, board_ask.decode_png)
+    except service.KeyConflict as exc:
+        return JsonResponse({'error': 'conflict', 'message': str(exc)}, status=409)
+    except service.Missing as exc:
+        return JsonResponse({'error': 'missing', 'message': str(exc)}, status=404)
+    except (service.BadRequest, board_ask.BadRequest) as exc:
+        return JsonResponse({'error': 'bad', 'message': str(exc)}, status=400)
+    if data.get('stream') is True:
+        return stream.response(turn)
+    out = [payload for name, payload in turn.events() if name in ('done', 'error')][-1]
+    if out.get('error'):
+        out['message'] = out['reply']
+    return JsonResponse(out)
+
+
 @require_POST
 @ai_consent_required
 def api_board_ask(request):
@@ -1226,8 +1247,12 @@ def api_board_ask(request):
     (`explain` / `mistake` / `notes`), `image` (data URL PNG или JPEG куска),
     `problem_id` (необязательно: карточка задачи рядом). Ответ — `{reply}`;
     отказ модели — 200 с `error` и человеческим текстом, как у чата.
+
+    С ключом `turn_uuid` вопрос ведёт основной помощник (`assistant/board.py`): со `stream: true`
+    ответ идёт событиями SSE, как у окна помощника, иначе одним JSON.
     """
     from . import board_ask
+    from .assistant import board
 
     if not request.user.is_authenticated:
         return JsonResponse({'error': 'login', 'message': 'Войдите на сайте, чтобы спросить помощника.'},
@@ -1241,6 +1266,8 @@ def api_board_ask(request):
             problem = _visible(Problem.objects.filter(pk=int(data['problem_id']))).first()
         except (TypeError, ValueError):
             problem = None
+    if data.get('turn_uuid') and board.enabled(request.user):
+        return _board_turn(request, data)
     try:
         reply = board_ask.ask(request.user, data.get('mode'), data.get('image'), problem)
     except board_ask.BadRequest as exc:
