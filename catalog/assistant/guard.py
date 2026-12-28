@@ -38,7 +38,7 @@ _GRADE = re.compile(
 _IN_ALL = re.compile(r'(\bитого|\bв\s+сумме|\bвсего|\bза\s+(?:всю\s+)?(?:работу|решение|задачу)|\bобщий\s+балл)'
                      r'\W+(?:(?!не\b|по\b)[а-яё]+\W+){0,4}?(\d+(?:[.,]\d+)?)(\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:[.,]\d+)?)'
                      r'(?!\s*\d)(\s+балл\w*\b)?', re.I)
-_PART = re.compile(r'\s+(?:за|по|в)\s', re.I)
+_PART = re.compile(r'\s+(?:за|по|в)\s+(?!вс[юеё]|работ|решени|задач|итог)', re.I)
 _END = re.compile(r'\W*(?:$|[.!;,]\s|\n)')
 _GRADE_MEANS = re.compile(r'балл|оцен|постав|ставлю|\bдам\b', re.I)
 _NUMBER = re.compile(r'\d+(?:,\d+)?')
@@ -54,7 +54,7 @@ _FOREIGN = re.compile(r"[a-zA-Z]{2,}['’]?[а-яё]+\b|\b[А-Яа-яЁё]+[a-zA
 _MIXED = re.compile(r'\b[а-яё]{3,}[a-z]{2,}[а-яё]*\b', re.I)
 _QUOTED = re.compile(r'`[^`]*`|\([^()]*\)|«[^»]*»|"[^"]*"|(?<!\*)\*[^*\n]+\*(?!\*)|https?://\S+|\\[a-zA-Z]+')
 # Модель передумывает на глазах у ученика: «то есть 60?», «Стоп, пересчитаю». Вопрос ученику сюда не попадает.
-_ALOUD = re.compile(r'^\W*(?:(?:стоп|погоди|подожди|хотя\s+нет|хм+|ой)\b\s*[,.:;!…—-]|нет,\s+(?:проверь|провер[юи]|пересчит|посчита|счита|ошиб|снова|ещё\s+раз))|'
+_ALOUD = re.compile(r'^\W*(?:(?:стоп|погоди|подожди|хотя\s+нет|хм+|ой)\b\s*[,.:;!…—-]|нет,\s+(?:аккуратн|проверь|провер[юи]|пересчит|посчита|счита|ошиб|снова|ещё\s+раз))|'
                     r'^(?!.*\b(?:сколько|как\w*|что|чему|где|почему|зачем|кто|верно|правда)\b).*\b(?:то\s+есть|итого|выходит)\s[^.?!\n]{0,30}\d[^.?!\n]{0,12}\?\s*$|'
                     r'^\s*\|.*=\s*\$?\s*-?\d[\d\s.,{}]*\$?\s*\?\s*(?:\||$)', re.I)      # «| Прибыль | 900? |»: число с вопросом в ячейке таблицы
 _FIELD = r'(?:серверн\w+\s+(?:проверк|пров)\w*|student_steps|server_checked|task_solution|closed_numbers|work_read|own_condition|think_harder|score_by_criteria|deep_work)'
@@ -138,7 +138,7 @@ class Gate:
         self.figures = figures if figures is not None else {}    # номер источника → числа его страницы
         self.bad, self.dropped, self.cited = '', '', set()
         self.sums, self.detail = True, ''        # арифметику проверяем до второй повторной попытки, формулы до первой
-        self.aloud = True                        # рассуждение вслух останавливаем один раз
+        self.aloud = 2                           # рассуждение вслух останавливаем дважды
         self.slips, self.unproved = 0, []        # сколько раз останавливали счёт; что осталось неверным после этого
         # Равенства, которые написал ученик: повторить их, даже неверные, помощник вправе.
         self.quoted = {self._sum(pair) for parts in calc._chains(known.replace('$', ' ')) for pair in zip(parts, parts[1:])}
@@ -187,7 +187,7 @@ class Gate:
         if self.bad == 'language':
             self.language = False
         if self.bad == 'aloud':
-            self.aloud = False
+            self.aloud -= 1
         if self.bad == 'math':
             self.slips += 1
         self.bad, self._buf = '', ''

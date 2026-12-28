@@ -76,7 +76,8 @@ class ScoreToolTests(_Agent):
         with self.assertRaisesMessage(tools.Denied, 'Решения ученика перед тобой нет'):
             box._score_by_criteria({'rows': self.rows(2, 3, 5)})
         self.assertEqual((box.grades, box.total), (set(), None))
-        for text in ('Условие: P = 100 - Q, TC = 2Q^2. Сколько баллов мне поставят?',):
+        for text in ('Условие: P = 100 - Q, TC = 2Q^2. Сколько баллов мне поставят?',
+                     'Пока ничего не решил. Сколько баллов из 20 мне поставят?', 'Ответ не получился, сколько баллов дадут?'):
             self.assertFalse(self.box(text)._solution_seen(), text)
         for text in ('Приравнял 60−p и 2p. Цена 20, объём 40. Сколько баллов из 20 мне поставят?',
                      'Сколько баллов за это: цена вырастет, потому что предложение упало'):
@@ -88,7 +89,8 @@ class ScoreGateTests(SimpleTestCase):
     def test_points_for_a_part_are_not_the_total(self):
         gate = guard.Gate()
         gate.grades, gate.total = {('7', '10'), ('2', '3'), ('5', '7')}, ('7', '10')
-        for text in ('Итого 10 из 10 баллов.', 'За всю работу ставлю 2 из 3 баллов.', 'Всего у тебя 5 из 7.', 'Общий балл: 8/10.'):
+        for text in ('Итого 10 из 10 баллов.', 'За всю работу ставлю 2 из 3 баллов.', 'Всего у тебя 5 из 7.', 'Общий балл: 8/10.',
+                     'Итого 2 из 3 баллов за всю работу.', 'Всего 2 из 3 баллов за решение.'):
             self.assertEqual(gate._reason(text), 'score', text)
         for text in ('Итого 2/3 дохода тратится на еду.', 'Всего 2 из 3 покупателей согласны на эту цену.', 'Итого 2 из 3 баллов за первый пункт.',
                      'Всего 3/10 рынка, по второму критерию полный балл.', 'Итого 7 из 10 баллов.', 'За решение 7 из 10, по первому критерию 2 из 3.', 'По К1 ставлю 2 из 3 баллов.'):
@@ -131,6 +133,14 @@ class ScoreTurnTests(_Agent):
                           [call('score_by_criteria', rows=self.ROWS)],
                           ['По критериям жюри ставлю 3,5 из 10. Цены и прибыли в решении нет.'], problem_id=self.task.pk)
         self.assertIn('3,5 из 10', self.text_of(events))
+        self.assertIn('Сверено с критериями: 3,5 из 10 (K1 2 из 2, K2 1,5 из 3, K3 0 из 5). Это ориентир, а не решение жюри.',
+                      self.done(events)['notes'])
+
+    def test_wrong_sum_of_the_student_is_named_by_the_server(self):
+        # Как бы модель ни согласилась с ошибкой, верное число ученик увидит.
+        for reply, seen in (('К этой строке замечаний нет.', True), ('Пересчитай деление: выйдет 30.', False)):
+            notes = self.done(self.ask('Три товара за 90. У меня 90/3=31. Правильно ли я посчитал?', [reply]))['notes']
+            self.assertEqual('Сервер пересчитал твою строку: 90/3 это 30, а не 31.' in notes, seen, reply)
 
     def test_without_request_score_is_still_cut(self):
         events = self.ask('Проверь моё решение: MR = 100 - 2Q, Q = 20', ['Ход верный до выпуска. Я бы поставил 7 баллов.'],

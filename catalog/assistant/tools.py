@@ -299,6 +299,8 @@ def method_asked(text, task=False):
 _SCORE_QUESTION = re.compile(r'(?:%s)[^:.!?\n]*' % policy.SCORE_ASK.pattern, re.I)
 #: Ученик показал ход или итог: без этого балл ставить не за что.
 _SOLVED = re.compile(r'\b(?:приравн|подстав|получ|вышл|выш[её]л|наш[её]л|нашла|посчитал|решил|решал|потому|поэтому|значит|следовательно|так\s+как|ответ)', re.I)
+#: «Пока ничего не решил», «ответ не получился»: хода нет.
+_UNSOLVED = re.compile(r'\bответ\w*\s+(?:пока\s+|ещё\s+)?не\s+\w+|(?:ничего|пока|ещё|совсем|\bне\b)[^.!?\n]{0,20}\bне\s+(?:\w+\s+)?(?:реш|наш|получ|посчит)\w*|\bне\s+(?:реш|наш|получ|посчит)\w*', re.I)
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
                     r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
 
@@ -368,7 +370,7 @@ class Toolbox:
         # Балл ставим только по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026).
         self.score_asked = bool(policy.SCORE_ASK.search(text or ''))
         self._criteria, self.grades = False, set()      # план проверки (считаем один раз) и числа выставленного балла
-        self.total = None                        # балл за всю работу: (балл, максимум)
+        self.total, self.split = None, ''        # балл за всю работу: (балл, максимум) и его разбивка по критериям
         # Память об ученике: заметки прошлых разговоров и было ли в этом ходе «запомнил» или «стёр».
         self.memory_on = memory.enabled() and getattr(user, 'is_authenticated', False)
         self.notes, self.noted = (memory.notes(user) if self.memory_on else []), False
@@ -1184,7 +1186,7 @@ class Toolbox:
         """Есть ли что оценивать: лист, попытка или слова ученика кроме самого вопроса о балле и пересказа условия."""
         if self.pages or self.old_pages or self.read_ok or self.attempt:
             return True
-        own = _SCORE_QUESTION.sub(' ', self.said)
+        own = _UNSOLVED.sub(' ', _SCORE_QUESTION.sub(' ', self.said))
         given = analogues._whole(self.problem) if self.problem is not None else ''
         return bool(_SOLVED.search(own) or guard.numbers(own) - guard.numbers(given))
 
@@ -1225,6 +1227,7 @@ class Toolbox:
             raise Denied('Вердикт спорит с баллом у %s: miss это 0, засчитано частично это part.' % ', '.join(odd))
         total = ai_check._num(done['score'])
         self.total = (total, top)
+        self.split = ', '.join('%s %s из %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max'])) for r in done['criteria'])
         self.grades = {(total, top)} | {(ai_check._num(r['score']), ai_check._num(r['max'])) for r in done['criteria']}
         return {'total': '%s из %s' % (total, top),
                 'lines': ['%s: %s из %s. %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max']), r['why'])
