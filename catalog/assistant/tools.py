@@ -1215,7 +1215,8 @@ class Toolbox:
         # Приём по своему признаку заменяет круг с search_knowledge и в объяснении; формулы только там, где считают.
         # Бытовая фраза точнее одиночного слова-признака, поэтому она первая.
         return (library.formulas(text) if close or '=' in text else []) + (
-            library.heard(self.text) or library.cues(text, 2 if close else 1)) or None
+            library.heard(self.text) or library.cues(text, 2 if close else 1)) + (
+            library.book(self.text) if not close and policy._RX['explain'].search(self.text) else []) or None
 
     def analogues_ahead(self, deep=False):
         """Одно-два авторских решения близких задач (analogues.py). Разговору, лору и подбору они не нужны."""
