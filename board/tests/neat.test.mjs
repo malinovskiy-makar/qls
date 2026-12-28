@@ -311,3 +311,25 @@ test('скорость: 60 линий быстрее 100 мс', () => {
   neatGraph(items);
   assert.ok(performance.now() - t < 100, `${Math.round(performance.now() - t)} мс`);
 });
+
+test('линию прервали и продолжили: короткий кусок ушёл вбок, а выходит одна прямая', () => {
+  const r = neatGraph([
+    ...axesHand(),
+    pen('d1', [[130, 192], [180, 234]], { wob: 0.8 }),
+    pen('d2', [[180, 234], [206, 274], [300, 345], [400, 425]], { wob: 0.8 }),
+    pen('price', [[108, 230], [480, 228]], { color: '#2563eb' }),
+  ]);
+  assert.equal(r.ok, true);
+  const black = of(r, 'line').filter((l) => l.color === '#111111');
+  assert.equal(black.length, 1);
+  assert.ok(r.remove.includes('d1') && r.remove.includes('d2'));
+});
+
+test('настоящий излом из двух штрихов прямой не становится', () => {
+  const r = neatGraph([
+    ...axesHand(),
+    pen('d1', [[130, 180], [230, 230]], { wob: 0.8 }),
+    pen('d2', [[230, 230], [400, 440]], { wob: 0.8 }),
+  ]);
+  assert.equal(of(r, 'line').length, 2);
+});

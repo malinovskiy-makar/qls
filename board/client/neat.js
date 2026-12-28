@@ -213,6 +213,16 @@ function readStroke(it, index) {
   return { id: it.id, index, color: it.color, size, len, P, box: boxOf(P), used: false };
 }
 
+// Линию прервали и продолжили с того же места: конец одного штриха у начала
+// другого, а вместе они прямые. Короткий кусок от руки легко уходит вбок на
+// несколько градусов, и по одному отклонению его не узнать.
+function continues(A, B, gap) {
+  const ends = Math.min(...[A.L.a, A.L.b].flatMap((p) => [dist(p, B.L.a), dist(p, B.L.b)]));
+  if (ends > 0.65 * gap) return false;
+  const both = fitLine(A.P.concat(B.P));
+  return both.spread <= 0.04 * both.len && both.len > 0.9 * (A.L.len + B.L.len);
+}
+
 // Штрихи, лежащие на одной прямой, — одна линия: перо отрывали или обводили.
 // gap — разрыв, side — отклонение вбок, в единицах листа.
 function joinCollinear(segs, gap, side, maxAngle) {
@@ -226,7 +236,7 @@ function joinCollinear(segs, gap, side, maxAngle) {
         if (A.color !== B.color || A.noJoin || B.noJoin || angleBetween(A.L.ang, B.L.ang) > maxAngle) continue;
         // Продолжение за концом линии может чуть уйти вбок: рука ведёт дугой.
         const off = (p) => Math.abs(offLine(A.L, p)) - side - 0.06 * Math.max(0, Math.abs(along(A.L, p)) - A.L.len / 2);
-        if (off(B.L.a) > 0 || off(B.L.b) > 0) continue;
+        if ((off(B.L.a) > 0 || off(B.L.b) > 0) && !continues(A, B, gap)) continue;
         const [a0, a1] = [along(A.L, A.L.a), along(A.L, A.L.b)];
         const [b0, b1] = [along(A.L, B.L.a), along(A.L, B.L.b)].sort((x, y) => x - y);
         if (Math.max(a0, b0) - Math.min(a1, b1) > gap) continue;
@@ -603,7 +613,6 @@ function findShapes(strokes, ax) {
     return !arrowHeadAt(own, g.L.b, g.L.u, S).length && !arrowHeadAt(own, g.L.a, [-g.L.u[0], -g.L.u[1]], S).length;
   });
   segs = joinCollinear(segs, 0.07 * S, 0.02 * S, 7 * DEG)
-    
     .filter((g) => (g.parts.length || g.L.len >= T.minLine * S) && ax.inside(g.L.c[0], g.L.c[1], 0.02 * S));
   const curves = [];
   for (const s of bent) {
@@ -614,7 +623,8 @@ function findShapes(strokes, ax) {
     const own = parts.map((g, k) => ({ ...g, strokes: [s], color: s.color, size: s.size, parts: [[s, k]] }));
     for (const g of own) (g.kind === 'curve' ? curves : segs).push(g);
   }
-  return segs.concat(curves);
+  // Звено ломаной тоже может продолжать соседнюю прямую.
+  return joinCollinear(segs, 0.07 * S, 0.02 * S, 7 * DEG).concat(curves);
 }
 
 // ---------- 3. Узлы ----------
