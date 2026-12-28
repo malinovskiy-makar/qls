@@ -174,6 +174,14 @@ function send(ws, data) {
   }
 }
 
+// new URL() молча меняет адрес: «\» становится «/», «..» и «%2e%2e» поднимают
+// на папку выше. nginx считает иначе и решил бы про пароль по одному адресу, а
+// мы отдали бы другой. Наш клиент таких адресов не шлёт, поэтому отказ.
+function isPlainTarget(target) {
+  const p = String(target).split(/[?#]/, 1)[0];
+  return /^\/(?!\/)/.test(p) && !p.includes('\\') && !/(^|\/)(\.|%2e){1,2}(\/|$)/i.test(p);
+}
+
 // Секрет пропуска лежит рядом с досками, чтобы перезапуск не отключал открытые страницы.
 function passSecret(dataDir) {
   if (!dataDir) return crypto.randomBytes(32);
@@ -229,6 +237,12 @@ export function createBoardServer({
   };
 
   const server = http.createServer((req, res) => {
+    // Адрес канала открыт без пароля, обычных ответов на нём не бывает.
+    if (!isPlainTarget(req.url) || req.url.startsWith(`${base}/ws`)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
     const url = new URL(req.url, 'http://x');
     let p = url.pathname;
     if (p === `${base}/healthz`) {
@@ -472,9 +486,9 @@ export function createBoardServer({
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
 
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url, 'http://x');
+    const target = isPlainTarget(req.url) ? new URL(req.url, 'http://x').pathname : '';
     const prefix = `${base}/ws/`;
-    const name = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : '';
+    const name = target.startsWith(prefix) ? target.slice(prefix.length) : '';
     if (!ROOM_RE.test(name)) {
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
       socket.destroy();

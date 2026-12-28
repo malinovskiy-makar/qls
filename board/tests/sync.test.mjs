@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { createBoardServer } from '../server/server.mjs';
@@ -362,4 +363,36 @@ test('с BOARD_PASS в комнату пускает только кука, вы
   port = await board.listen();
   assert.equal(await attempt({ cookie }), 'open');
   await board.close();
+});
+
+// Канал /ws/ открыт в nginx без пароля. Всё, что начинается с него, обязано
+// остаться каналом: new URL() превращает «ws/..\\» в «/board/», и страница
+// вместе с кукой уходила бы любому.
+test('через адрес канала не достать страницу, записи и куку', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-esc-'));
+  const board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir: dir, pass: true });
+  t.after(() => board.close());
+  const port = await board.listen();
+  const raw = (p, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, headers, agent: false }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, cookie: res.headers['set-cookie'] }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  const bad = [
+    '/board/ws/..\\', '/board/ws/..\\index.html', '/board/ws/..\\api/rec/passroom1', '/board/ws/../',
+    '/board/ws/%2e%2e/', '/board/ws/.%2e/', '/board/ws/.%2E/index.html', '/board/ws/passroom1', '/board/ws/',
+    '/board/x/..\\', '/board/ws/x\\..\\..\\', 'http://h/board/ws/..\\', '/board/x/../ws/../', '//',
+  ];
+  for (const p of bad) {
+    const r = await raw(p);
+    assert.equal(r.status, 404, p);
+    assert.equal(r.cookie, undefined, p);
+  }
+  const up = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' };
+  for (const p of ['/board/ws/..\\ws/passroom1', '/board/ws/../ws/passroom1']) assert.equal((await raw(p, up)).status, 400, p);
+  assert.equal(board.rooms.size, 0);
+  assert.equal((await raw('/board/')).status, 200);
 });
