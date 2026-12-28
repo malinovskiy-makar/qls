@@ -412,7 +412,7 @@ class Turn:
                         break
                 if said and closing:
                     # «Сосредоточься на главном:» и сразу кнопки сайта: мысль не закончена, это ещё не ответ.
-                    if box.tasks or (box.actions and not said.rstrip(' *_').endswith((':', ',', '-'))):
+                    if box.tasks or box.noted or (box.actions and not said.rstrip(' *_').endswith((':', ',', '-'))):
                         break
                     yield self._retract(mark)   # показать не вышло: модель скажет заново
                 rounds += 1
@@ -736,6 +736,8 @@ class Turn:
         now = timezone.localtime(timezone.now(), quota.MSK)
         state = {'today': now.strftime('%d.%m.%Y, %H:%M по Москве'), 'season': current_academic_year()}
         box = self.box
+        if box.notes:
+            state['student_memory'] = box.notes
         if box.shown:
             last = [t for t in box.shown if t['set'] == box.shown[0]['set']]
             state['last_shown_tasks'] = [{'n': t['n'], 'id': t['id'], 'title': t['title'][:80],

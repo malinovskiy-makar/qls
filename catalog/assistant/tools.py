@@ -13,7 +13,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, limits, policy, quota, site, web
+from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, limits, memory, policy, quota, site, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -29,7 +29,7 @@ QUESTION_MAX = 160
 #: Столько пустых подборок подряд хватает: каждый новый поиск это ещё круг ожидания.
 MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
-CLOSING = {'show_tasks', 'site_links'}
+CLOSING = {'show_tasks', 'site_links', 'remember', 'forget'}
 ASKING = {'ask_choice', 'confirm_reading'}
 #: После этих вызовов слова модели на что-то опираются: счёт, страница, база, каталог.
 VERIFYING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_tasks', 'score_by_criteria'}
@@ -148,6 +148,14 @@ SPECS = {s['function']['name']: s for s in (
                     'verdict': _s('Выполнен ли критерий', enum=['ok', 'part', 'miss']),
                     'why': _s('Одно предложение: что в решении ученика дало или сняло балл')},
                 'required': ['code', 'score', 'verdict', 'why']}}}),
+    _fn('remember', 'Запомнить об ученике то, что пригодится в следующих разговорах: класс, к какой олимпиаде и этапу '
+        'готовится, какая тема даётся трудно, как ему удобнее объяснять. Только то, что он сам сказал или показал '
+        'в этом разговоре. Вызывай в том же сообщении после готового ответа: ответ на этом заканчивается.', {
+            'note': _s('Одна короткая фраза об учёбе, без имён и контактов: «10 класс, готовится к региону ВсОШ»')},
+        ['note']),
+    _fn('forget', 'Стереть то, что ты помнишь об ученике: когда он просит забыть или говорит, что заметка неверна. '
+        'В том же сообщении скажи, что стёрто.', {
+            'ids': _l('Номера заметок из student_memory. Пусто: стереть всё', 'integer')}),
 )}
 
 #: Человеческий статус, пока инструмент работает.
@@ -157,7 +165,7 @@ STATUS = {'search_tasks': 'Ищу задачи', 'get_task': 'Читаю усл�
           'task_solution': 'Открываю авторское решение', 'ask_choice': 'Уточняю',
           'think_harder': 'Разбираю внимательно', 'confirm_reading': 'Читаю страницу',
           'open_files': 'Открываю твои страницы', 'own_condition': 'Сверяю условие',
-          'score_by_criteria': 'Сверяю с критериями жюри'}
+          'score_by_criteria': 'Сверяю с критериями жюри', 'remember': 'Запоминаю', 'forget': 'Стираю заметку'}
 
 _CLOSED = ('Закрыто от ученика: сверяйся с этими числами сам, но не называй их и не намекай, что они у тебя есть. '
            'Не согласен с ними: скажи, в каком шаге расхождение, эталон не переписывай.')
@@ -310,6 +318,9 @@ class Toolbox:
         # Балл ставим только по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026).
         self.score_asked = bool(policy.SCORE_ASK.search(text or ''))
         self._criteria, self.grades = False, set()      # план проверки (считаем один раз) и числа выставленного балла
+        # Память об ученике: заметки прошлых разговоров и было ли в этом ходе «запомнил» или «стёр».
+        self.memory_on = memory.enabled() and getattr(user, 'is_authenticated', False)
+        self.notes, self.noted = (memory.notes(user) if self.memory_on else []), False
         self.mode = mode
         self.hint, self._counted = hint_asked(text, explicit), set()
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
@@ -370,6 +381,10 @@ class Toolbox:
             off.add('open_files')
         if not (self.score_asked and self.criteria()):
             off.add('score_by_criteria')
+        if not self.memory_on:
+            off |= {'remember', 'forget'}
+        elif not self.notes:
+            off.add('forget')
         return [spec for name, spec in SPECS.items() if name not in off]
 
     def status(self, name, args):
@@ -1048,6 +1063,24 @@ class Toolbox:
                 if how and not how.get('no_criteria') and how['maximum'] > 0:
                     self._criteria = how
         return self._criteria
+
+    def _remember(self, a):
+        if not self.memory_on:
+            raise Denied('Память выключена.')
+        try:
+            text = memory.add(self.user, a.get('note'), self.turn)
+        except memory.Refused as exc:
+            raise Denied(str(exc))
+        self.noted = True
+        return {'remembered': text, 'say': 'Не объявляй об этом отдельно: ответ уже дан.'}
+
+    def _forget(self, a):
+        if not self.memory_on:
+            raise Denied('Память выключена.')
+        ids = a.get('ids') or None
+        count = memory.forget(self.user, ids)
+        self.noted, self.notes = True, memory.notes(self.user)
+        return {'forgotten': count}
 
     def _score_by_criteria(self, a):
         from olympiads import ai_check
