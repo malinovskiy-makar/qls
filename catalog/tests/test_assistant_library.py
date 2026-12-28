@@ -65,6 +65,12 @@ class LibraryTests(SimpleTestCase):
         self.assertEqual([(g['url'], g['trust']) for g in got if g['kind'] == 'справочник'],
                          [('https://a.example/', 'прошлый сезон')])
 
+    def test_word_forms_are_one_root(self):
+        """«Школа», «школы», «школу»: окончание короткого слова не делает его другим словом."""
+        self.assertEqual(len(set(library.roots('школа школы школу школой'))), 1)
+        self.assertEqual(len(set(library.roots('летняя летние летнюю'))), 1)
+        self.assertEqual(library.roots('MR и MC при цене 5'), ['mr', 'mc', 'цен'])
+
     def test_without_folder_nothing(self):
         with override_settings(ASSISTANT_RETRIEVAL=False):
             self.assertEqual(library.search('склейка'), [])
