@@ -18,6 +18,7 @@ from bisect import bisect_left
 
 from django.conf import settings
 from django.db import connection
+from django.db.models import Q
 
 from . import library
 
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 LIMIT = 2
 #: Короче этого решение не показывает хода: «Ответ: 40».
 SOLUTION_MIN = 200
-STATEMENT_MAX, SOLUTION_MAX = 900, 2400
+STATEMENT_MAX, SOLUTION_MAX, CRITERIA_MAX = 900, 2400, 2000
 #: Доля веса слов запроса, найденных в задаче: ниже это уже другая задача, а не похожая.
 NEAR = 0.35
 #: Почти все слова совпали в обе стороны: ученик прислал условие самой этой задачи.
@@ -43,12 +44,22 @@ def enabled():
 
 
 def _pool():
-    """Задачи каталога с решением, которому можно верить."""
+    """Задачи с решением, которому можно верить: каталог и чистые задания показанных комплектов олимпиад.
+
+    Задачи комплектов скрыты в каталоге до ревью, но в разделе олимпиад открыты, а решения и критерии у них от
+    организаторов: это лучшие образцы. Ученику их помощник не показывает, они идут только модели."""
+    from django.db.models import Exists, OuterRef
     from django.db.models.functions import Length
 
-    from catalog.filters import base_queryset
+    from olympiads.models import OlympiadVariant, OlympiadVariantItem
+    from problems.models import Problem
 
-    return (base_queryset('catalog').filter(solution_needs_review=False)
+    kits = OlympiadVariantItem.objects.filter(
+        problem=OuterRef('pk'), quality=OlympiadVariantItem.Quality.CLEAN, excluded=False, absent_in_last_import=False,
+        variant__visibility=OlympiadVariant.Visibility.PUBLISHED)
+    return (Problem.objects.filter(needs_quality_review=False, content_status=Problem.ContentStatus.OK, solution_needs_review=False)
+            .exclude(status=Problem.Status.HIDDEN)
+            .filter(Q(status=Problem.Status.PUBLISHED, hidden_pending_review=False) | Exists(kits))
             .annotate(_len=Length('solution')).filter(_len__gte=SOLUTION_MIN))
 
 
@@ -159,10 +170,19 @@ def find(text, problem=None, limit=LIMIT, skip=lambda p: False):
 
 
 def payload(problem):
-    """Условие и авторское решение без раздела критериев, с пунктами."""
+    """Условие и авторское решение; критерии жюри, если они есть, отдельным полем: по ним видно, что в решении обязательно."""
     from olympiads.criteria import split_solution
 
     parts = list(problem.parts.all())
     statement = '\n'.join([problem.statement or ''] + ['%s) %s' % (p.label, p.statement) for p in parts])
-    solution = split_solution(problem.solution)[0] or problem.solution or ''
-    return {'statement': statement[:STATEMENT_MAX], 'solution': solution[:SOLUTION_MAX]}
+    body, criteria = split_solution(problem.solution)
+    out = {'statement': statement[:STATEMENT_MAX], 'solution': (body or problem.solution or '')[:SOLUTION_MAX]}
+    if body and criteria:
+        out['jury_criteria'] = criteria[:CRITERIA_MAX]
+    return out
+
+
+def origin(problem):
+    """Откуда задача, если она из комплекта олимпиады."""
+    item = problem.olympiad_items.select_related('variant__olympiad').first()
+    return str(item.variant)[:120] if item else ''

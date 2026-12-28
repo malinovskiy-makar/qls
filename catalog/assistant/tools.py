@@ -386,6 +386,9 @@ class Toolbox:
             off.add('open_files')
         if not (self.score_asked and self.criteria()):
             off.add('score_by_criteria')
+        if self._only_olympiad() and not self.solve_asked and not re.search(r'\d', self.text):
+            # «Во сколько начинается рег» ушло в пересчёт и счёт: семь кругов и 42 секунды (dev, 26.12.2026).
+            off |= {'think_harder', 'calculate'}
         if not self.memory_on:
             off |= {'remember', 'forget'}
         elif not self.notes:
@@ -1232,7 +1235,7 @@ class Toolbox:
         out = []
         for problem, same in analogues.find(text[:6000], about, skip=self.homework):
             row = dict(analogues.payload(problem), title=finder.title(problem))
-            source = context.source_of(problem)
+            source = context.source_of(problem) or analogues.origin(problem)
             if source:
                 row['source'] = source
             if same:
@@ -1246,7 +1249,9 @@ class Toolbox:
         if (not analogues.enabled() or self.homework(problem) or self._is_own(problem) or problem.solution_needs_review
                 or not problem.solution):
             return {}
-        return {'closed_solution': {'rule': _CLOSED, 'text': analogues.payload(problem)['solution']}}
+        ours = analogues.payload(problem)
+        ours.pop('statement')
+        return {'closed_solution': dict(ours, rule=_CLOSED + ' По критериям жюри смотри, какие шаги и обоснования обязательны.')}
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

@@ -56,6 +56,19 @@ class AnaloguesTests(_Agent):
         self.ask('Реши. ' + TAX, ['Решаю.'])          # указатель старый: права сверяем с базой каждый раз
         self.assertNotIn('ОБРАЗЕЦ', str(self.rounds))
 
+    def test_olympiad_kit_task_is_a_model_only_example(self):
+        from olympiads.models import Olympiad, OlympiadVariant, OlympiadVariantItem
+
+        type(self.tax).objects.filter(pk=self.tax.pk).update(status='draft', hidden_pending_review=True)
+        kit = OlympiadVariant.objects.create(olympiad=Olympiad.objects.create(slug='x', name_short='Икс', kind='other'), year=2024)
+        item = OlympiadVariantItem.objects.create(variant=kit, ref_key='x:1', problem=self.tax)
+        self.ask('Реши. ' + TAX, ['Решаю.'])
+        self.assertIn('ОБРАЗЕЦ-НАЛОГ', str(self.found()))
+        for change in ({'quality': 'flagged'}, {'quality': 'clean', 'excluded': True}):
+            type(item).objects.filter(pk=item.pk).update(**change)
+            self.ask('Реши. ' + TAX, ['Решаю.'])
+            self.assertNotIn('ОБРАЗЕЦ-НАЛОГ', str(self.found()), change)
+
     def test_talk_theory_and_search_get_nothing(self):
         for text in ('Почему монополист не работает на неэластичном участке?', 'Подбери пять задач на налог для монополии',
                      'Когда региональный этап ВсОШ?'):
@@ -66,7 +79,7 @@ class AnaloguesTests(_Agent):
         self.problem.similar_problems.add(self.tax)
         self.ask('Проверь: у меня $MR = 100 - 4Q$', ['Верно.'], problem_id=self.problem.pk)
         self.assertIn('ОБРАЗЕЦ-НАЛОГ', str(self.found()))
-        self.assertIn(CANARY_SOLUTION, self.state()['open_task']['closed_solution']['text'])
+        self.assertIn(CANARY_SOLUTION, self.state()['open_task']['closed_solution']['solution'])
 
     def test_flag_off_changes_nothing(self):
         with override_settings(ASSISTANT_ANALOGUES=False):
@@ -82,6 +95,17 @@ class AnaloguesTests(_Agent):
             self.assertIsNone(analogues.index())
             self.assertIsNone(analogues.index())
         self.assertEqual(thread.call_count, 1)
+
+
+class ToolsForTheQuestionTests(_Agent):
+    def names(self, text):
+        self.ask(text, ['Ок.'])
+        return {t['function']['name'] for t in self.rounds[-1][1]}
+
+    def test_olympiad_question_has_no_deep_work(self):
+        self.assertFalse({'think_harder', 'calculate'} & self.names('а во сколько начинается рег в клг'))
+        for text in ('проверь: MR = 10', 'на рег нужно 45 из 100, у меня 60 процентов из 80'):
+            self.assertLessEqual({'think_harder', 'calculate'}, self.names(text), text)
 
 
 class HistoryTests(_Agent):
