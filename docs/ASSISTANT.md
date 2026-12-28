@@ -37,6 +37,7 @@ error`. Окно, карточка задачи и главная читают �
 | `WECO_ASSISTANT` | `off` | кому виден: `off`, `staff`, `pilot` (список `ASSISTANT_PILOT_USER_IDS`) |
 | `ASSISTANT_ENGINE` | `legacy` | `agent` включает новый движок |
 | `ASSISTANT_AGENT_MODEL` | `glm-5.4` | модель; цена обязана быть в `AI_PRICES` |
+| `ASSISTANT_MEMORY` | `0` | память об ученике: заметки из его слов, инструменты `remember` и `forget` (`catalog/assistant/memory.py`, ADR 0185) |
 | `ASSISTANT_ROUTES` | пусто | простые ходы другой модели: JSON «намерение → поставщик:модель», `{"lore": "deepseek:deepseek-flash"}`; ход у задачи, со страницами или с формулой остаётся на основной (`catalog/assistant/route.py`) |
 | `ASSISTANT_EFFORT` | `high` | уровень рассуждения; ниже только для сравнения моделей: на low были ошибки в теории |
 | `ASSISTANT_WEB` | `0` | поиск и чтение страниц; сейчас только у сотрудников |

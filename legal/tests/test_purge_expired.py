@@ -26,7 +26,7 @@ from PIL import Image
 from problems import retention
 from problems.models import Assignment, FileAsset, Submission
 from problems.models_platform import (
-    ChatAttachment, ChatTurn, Event, Feedback, ProblemReport, SearchLog,
+    AssistantNote, ChatAttachment, ChatTurn, Event, Feedback, ProblemReport, SearchLog,
 )
 from problems.tests.factories import make_problem, make_user
 
@@ -103,6 +103,8 @@ class PurgeExpiredTests(TestCase):
         self.files['чат'] = ([old_a.file.name] + old_a.pages_json, [fresh_a.file.name] + fresh_a.pages_json)
         pair(ChatTurn, 'problems.ChatTurn',
              lambda tag: ChatTurn.objects.create(user=self.user, problem=self.problem, user_text=tag))
+        pair(AssistantNote, 'problems.AssistantNote',
+             lambda tag: AssistantNote.objects.create(user=self.user, text='10 класс, заметка %s' % tag))
 
         def asset(tag):
             a = FileAsset(uploaded_by=self.user)
