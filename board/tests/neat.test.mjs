@@ -987,9 +987,9 @@ test('редкая штриховка не становится линиями: 
 });
 
 test('штриховка в клетку остаётся целиком', () => {
-  const h = [0, 1, 2, 3, 4].flatMap((i) => [
-    pen(`u${i}`, [[106 + 30 * i, 190 + 30 * i], [170 + 22 * i, 252 + 14 * i]], { seed: i + 1, wob: 0.4, color: '#2563eb' }),
-    pen(`f${i}`, [[104, 210 + 32 * i], [126 + 16 * i, 186 + 18 * i]], { seed: i + 9, wob: 0.4, color: '#2563eb' }),
+  const h = [0, 1, 2, 3].flatMap((i) => [
+    pen(`u${i}`, [[106, 180 + 34 * i], [214 - 18 * i, 288 + 16 * i]], { seed: i + 1, wob: 0.4, color: '#2563eb' }),
+    pen(`f${i}`, [[106, 220 + 40 * i], [126 + 20 * i, 200 + 20 * i]], { seed: i + 9, wob: 0.4, color: '#2563eb' }),
   ]);
   assert.deepEqual(kept(neatGraph([...plain(), ...h]), h), []);
 });
@@ -1014,4 +1014,20 @@ test('закраска маркером туда-сюда не превраща�
   const r = neatGraph([...plain(), m]);
   const got = r.add.find((a) => a.tool === 'marker');
   assert.equal(got.pts.length, m.pts.length);
+});
+
+test('засечки на оси не делают крутую линию штриховкой', () => {
+  const r = neatGraph([...frame(), pen('d', [[96, 270], [162, 500]], { wob: 0.4 }), pen('s', [[102, 498], [420, 120]], { wob: 0.4 }),
+    ...[164, 200, 236].map((x, i) => pen(`t${i}`, [[x - 4, 486], [x + 4, 514]], { wob: 0.1 }))]);
+  assert.ok(r.remove.includes('d'));
+  assert.equal(of(r, 'line').length, 2);
+});
+
+test('штрихи двух областей с одним наклоном не мешают друг другу', () => {
+  // Нижняя полоса и треугольник выше: в проекции штрихи обеих областей чередуются.
+  const low = [0, 1, 2, 3, 4, 5].map((i) => pen(`l${i}`, [[116 + 24 * i, 440 - 20 * i], [106 + 24 * i, 486 - 20 * i]], { seed: i + 1, wob: 0.3 }));
+  const top = [0, 1, 2, 3, 4].map((i) => pen(`t${i}`, [[196 + 24 * i, 252 + 12 * i], [186 + 24 * i, 298 + 8 * i]], { seed: i + 9, wob: 0.3 }));
+  const r = neatGraph([...plain(), ...low, ...top]);
+  assert.deepEqual(kept(r, [...low, ...top]), []);
+  assert.equal(of(r, 'line', true).length, 0);
 });

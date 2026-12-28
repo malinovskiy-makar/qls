@@ -604,6 +604,12 @@ function waves(P, S) {
   return t[Math.floor(0.9 * t.length)] - t[Math.floor(0.1 * t.length)] > 0.4 * L.len;
 }
 
+// Штрих до разворота: перо дошло до края области и вернулось назад.
+function oneWay(P) {
+  const far = P.reduce((m, p, i) => (dist(p, P[0]) > dist(P[m], P[0]) ? i : m), 0);
+  return far > 2 && pathLength(P.slice(far)) < 0.8 * pathLength(P.slice(0, far + 1)) ? P.slice(0, far + 1) : P;
+}
+
 // Штриховка области: короткие штрихи стоят бок о бок, через похожие
 // промежутки. Помечаем до поиска пунктиров и линий, чтобы те её не разобрали.
 // Штрихи пунктира, наоборот, идут друг за другом: у них есть продолжение.
@@ -616,39 +622,43 @@ function findHatch(strokes, ax) {
       continue;
     }
     if (s.used || s.len > 0.85 * S || s.box.ext < 0.025 * S || !ax.inside(s.box.cx, s.box.cy, 0)) continue;
-    // Перо часто цепляет крючок в начале или в конце штриха.
-    const P = unhook(s.P) || s.P;
+    // Перо часто цепляет крючок в начале или в конце штриха, а то и возвращается.
+    const P = unhook(oneWay(s.P)) || oneWay(s.P);
     const L = fitLine(P);
     if (L.spread > 0.12 * L.len || pathLength(P) > 1.2 * L.len) continue;
     cand.push({ s, L });
   }
   const meets = (L, A) => angleBetween(A.ang, L.ang) > 20 * DEG && [L.a, L.b].some((e) => Math.abs(offLine(A, e)) < 0.03 * S && Math.abs(along(A, e)) < A.len / 2);
-  const follows = (g) => cand.some((h) => h !== g && h.s.color === g.s.color && angleBetween(h.L.ang, g.L.ang) < 14 * DEG
-    && Math.abs(offLine(g.L, h.L.c)) < 0.015 * S && Math.abs(Math.abs(along(g.L, h.L.c)) - (g.L.len + h.L.len) / 2 - 0.05 * S) < 0.07 * S);
+  // Из скольких штрихов друг за другом сложена прямая: у пунктира их много.
+  const pieces = (g) => 1 + cand.filter((h) => h !== g && h.s.color === g.s.color && angleBetween(h.L.ang, g.L.ang) < 14 * DEG
+    && Math.abs(offLine(g.L, h.L.c)) < 0.015 * S && Math.abs(Math.abs(along(g.L, h.L.c)) - (g.L.len + h.L.len) / 2 - 0.05 * S) < 0.07 * S).length;
+  const follows = (g) => pieces(g) > (g.L.len < 0.08 * S ? 1 : 2);
   // Линия графика идёт от оси до оси; остальное может быть штриховкой.
   const free = cand.filter((g) => g.s.len < 0.6 * S && !(meets(g.L, ax.V.L) && meets(g.L, ax.H.L) && g.L.len > 0.2 * S));
   // Длинный штрих или штрих от оси до оси — штриховка, только если он не похож
-  // на линии графика: другого цвета или тоньше.
-  const apart = (g) => [ax.V, ax.H].every((A) => A.strokes?.length && (A.color !== g.s.color || g.s.size < 0.75 * A.size));
+  // на линии графика: другого цвета или толщины.
+  const apart = (g) => [ax.V, ax.H].every((A) => A.strokes?.length && (A.color !== g.s.color || g.s.size < 0.75 * A.size || g.s.size > 1.4 * A.size));
   for (const few of [false, true]) for (const g of free) {
     const pal = free.filter((h) => h.s.color === g.s.color && h.s.size < 1.6 * g.s.size && g.s.size < 1.6 * h.s.size && angleBetween(h.L.ang, g.L.ang) < 13 * DEG)
       .map((h) => ({ h, d: offLine(g.L, h.L.c), t: along(g.L, h.L.c), half: h.L.len / 2 })).sort((p, q) => p.d - q.d);
+    // Соседи по ряду стоят бок о бок и схожи по длине: засечка на оси линии не пара.
     const beside = (p, q) => {
       const lap = Math.min(p.t + p.half, q.t + q.half) - Math.max(p.t - p.half, q.t - q.half);
-      return q.d - p.d < 0.15 * S && lap > 0.3 * Math.min(2 * p.half, 2 * q.half);
+      return Math.abs(q.d - p.d) < 0.15 * S && lap > 0.3 * Math.min(2 * p.half, 2 * q.half) && Math.min(p.half, q.half) > 0.25 * Math.max(p.half, q.half);
     };
+    // Штрихи другой области с тем же наклоном ряд не рвут: их пропускаем.
     const at = pal.findIndex((p) => p.h === g);
-    let [i, j] = [at, at];
-    while (i > 0 && beside(pal[i - 1], pal[i])) i--;
-    while (j + 1 < pal.length && beside(pal[j], pal[j + 1])) j++;
-    const run = pal.slice(i, j + 1);
+    const run = [pal[at]];
+    for (const p of pal.slice(0, at).reverse()) if (beside(run[0], p)) run.unshift(p);
+    for (const p of pal.slice(at + 1)) if (beside(run[run.length - 1], p)) run.push(p);
     // Одну линию обвели несколько раз — это ещё не штриховка.
     // Трёх штрихов хватает, если они явно не из линий графика и коротки.
     const least = few && apart(g) && run.every((p) => p.half < 0.2 * S) ? 3 : 4;
-    if (run.length < least || run[run.length - 1].d - run[0].d < 0.05 * S) continue;
+    if (run.length < least || run[run.length - 1].d - run[0].d < (apart(g) ? 0.03 : 0.05) * S) continue;
     const gaps = run.slice(1).map((p, k) => p.d - run[k].d).sort((p, q) => p - q);
     if (run.length < 6 && gaps[gaps.length - 1] > 2.6 * gaps[gaps.length >> 1]) continue;
-    if (run.filter((p) => follows(p.h)).length > 0.4 * run.length) continue;
+    const long = run.map((p) => p.half).sort((p, q) => p - q)[run.length >> 1] > 0.035 * S;
+    if (run.filter((p) => pieces(p.h) > (long ? 2 : 1)).length > 0.4 * run.length) continue;
     // Линию набросали короткими штрихами внахлёст: ряд идёт вдоль самих штрихов.
     const row = [run[run.length - 1].t - run[0].t, run[run.length - 1].d - run[0].d];
     if (Math.abs(row[1]) < 0.35 * Math.abs(row[0])) continue;
@@ -858,7 +868,6 @@ function dotSeeds(cand, S) {
 
 const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
 
-// Штриховка: четыре и больше похожих коротких штриха рядом. Её не трогаем.
 // Конец линии чуть зашёл за нарисованную ось: ось его пересекает.
 function ownSide(L, A, e, S) {
   const other = dist(L.a, e) < dist(L.b, e) ? L.b : L.a;
@@ -867,28 +876,6 @@ function ownSide(L, A, e, S) {
     if (k && k[0] >= 0 && k[1] >= 0 && k[1] <= 1 && k[0] * dist(e, other) < 0.06 * S) return true;
   }
   return false;
-}
-
-function markHatching(segs, S) {
-  const short = segs.filter((g) => g.L.len < 0.55 * S);
-  for (const g of short) {
-    const pal = short.filter((h) => h.color === g.color && angleBetween(h.L.ang, g.L.ang) < 14 * DEG)
-      .sort((p, q) => offLine(g.L, p.L.c) - offLine(g.L, q.L.c));
-    let run = [pal[0]];
-    const close = () => {
-      if (run.length >= 4) for (const h of run) h.hatch = true;
-    };
-    for (let i = 1; i < pal.length; i++) {
-      const d = offLine(g.L, pal[i].L.c) - offLine(g.L, pal[i - 1].L.c);
-      const shift = Math.abs(along(g.L, pal[i].L.c) - along(g.L, pal[i - 1].L.c));
-      if (d < 0.1 * S && d > 0.004 * S && shift < 0.3 * S) run.push(pal[i]);
-      else {
-        close();
-        run = [pal[i]];
-      }
-    }
-    close();
-  }
 }
 
 // Один штрих с острыми углами (ломаная, кривая с изломом) — несколько кусков.
@@ -1139,12 +1126,7 @@ function findShapes(strokes, ax, points = []) {
       if (st.L.len >= 0.05 * S) segs.push({ kind: 'line', ...st, strokes: [s], color: s.color, size: s.size, parts: [] });
     } else if (s.len > 0.24 * S && ax.inside(s.box.cx, s.box.cy, 0.1 * S)) bent.push(s);
   }
-  // Семейство линий от оси до оси (спрос при разных доходах) — не штриховка.
-  const drawnAxis = (L, A, e) => angleBetween(A.L.ang, L.ang) > 20 * DEG && (Math.min(...A.P.map((p) => dist(p, e))) < 0.03 * S || ownSide(L, A, e, S));
-  const between = (g) => [[g.L.a, g.L.b], [g.L.b, g.L.a]].some(([a, b]) => drawnAxis(g.L, ax.V, a) && drawnAxis(g.L, ax.H, b));
-  markHatching(segs.filter((g) => !between(g)), S);
-  const hatched = new Set(strokes.filter((s) => s.hatch).concat(segs.filter((g) => g.hatch).map((g) => g.strokes[0])));
-  segs = segs.filter((g) => !g.hatch);
+  const hatched = new Set(strokes.filter((s) => s.hatch));
   // Стрелки сдвига — не линии графика: они ни с чем не сходятся.
   // Длинная линия от самой оси — тоже: это линия графика, на конце которой точка.
   const onAxis = (L, e) => [ax.V.L, ax.H.L].some((A) => angleBetween(A.ang, L.ang) > 20 * DEG && Math.abs(offLine(A, e)) < 0.02 * S && Math.abs(along(A, e)) < A.len / 2)
