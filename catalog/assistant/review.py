@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 READ_TOKENS, SOLVE_TOKENS = 6000, 9000
 #: Сколько секунд от начала хода ждём каждый из шагов.
-READ_SECONDS, SOLVE_SECONDS = 45, 60
+READ_SECONDS, SOLVE_SECONDS = 45, 45
 WORKERS = 5
 #: Верхняя оценка входа за картинку до 1600 px, в знаках для meter (как в fragment.py).
 IMAGE_CHARS = 4200

@@ -437,6 +437,8 @@ class Turn:
         box.condition = condition
         if self.problem is None and box.same_task():
             return None
+        if settings.ASSISTANT_SOLVE_MODEL == 'off':
+            return None                  # сильная модель решает сама по ходу проверки, отдельное решение только задерживает
         old = review.kept(review.solve_key(condition, solver[1]))
         if old is None:
             jobs['solve'] = self._job(pool, solver, review.SOLVE, condition, limit=review.SOLVE_TOKENS, seconds=review.SOLVE_SECONDS)
