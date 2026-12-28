@@ -1172,6 +1172,8 @@ ASSISTANT_ANALOGUES = os.environ.get('ASSISTANT_ANALOGUES', '0').strip() == '1'
 # выключена. Модель чтения и решения: «поставщик:модель» с ценой в AI_PRICES; пусто: та же, что ведёт разговор.
 ASSISTANT_CHECK_STEPS = os.environ.get('ASSISTANT_CHECK_STEPS', '0').strip() == '1'
 ASSISTANT_READ_MODEL = os.environ.get('ASSISTANT_READ_MODEL', '').strip()
+#: Кто ведёт ход с листами ученика (catalog/assistant/route.py). Пусто: та же модель, что и всё остальное.
+ASSISTANT_CHECK_MODEL = os.environ.get('ASSISTANT_CHECK_MODEL', '').strip()
 #: Переписчику листа рассуждать почти не о чем. Пусто: как у всего хода (ASSISTANT_EFFORT).
 ASSISTANT_READ_EFFORT = os.environ.get('ASSISTANT_READ_EFFORT', '').strip()
 ASSISTANT_SOLVE_MODEL = os.environ.get('ASSISTANT_SOLVE_MODEL', '').strip()

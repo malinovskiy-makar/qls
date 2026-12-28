@@ -429,6 +429,43 @@ class AnthropicProvider(BaseProvider):
         )
 
 
+    def converse(self, messages, tools, model, max_tokens, effort='low', timeout=None, opened=None):
+        """Поток с инструментами: перевод формата в `claude_talk.py`. Рассуждение у 5.x не выключается: `none` это `low`."""
+        import anthropic
+
+        from . import claude_talk
+
+        system, said, specs, choice = claude_talk.request(messages, tools)
+        params = {'tools': specs, 'tool_choice': choice} if specs else {}
+        if system:
+            params['system'] = system
+        got, usage, stream = talk.Collector(), {}, None
+        try:
+            stream = _claude_client(anthropic.Anthropic, self.api_key()).beta.messages.create(
+                model=model, max_tokens=max_tokens, messages=said, stream=True, timeout=timeout, betas=claude_talk.BETAS,
+                cache_control={'type': 'ephemeral'},
+                thinking={'type': 'adaptive', 'block_binding': {'prefix_mismatch_behavior': 'drop_block'}},
+                output_config={'effort': effort if effort in claude_talk.EFFORTS else 'low'}, **params)
+            if opened is not None:
+                opened(stream)
+            yield from claude_talk.read(stream, got, usage)
+        except anthropic.RateLimitError as error:
+            raise self._fail(error, 'Сервис ИИ сейчас перегружен. Попробуй через минуту.', kind='limit')
+        except anthropic.APIStatusError as error:
+            raise self._fail(error, 'Сервис ИИ вернул ошибку (%s).' % error.status_code,
+                             kind='no_key' if error.status_code in (401, 403) else 'refused')
+        except Exception as error:  # сеть, таймаут, закрытое соединение
+            raise self._fail(error, 'Связь с сервисом ИИ оборвалась.')
+        finally:
+            if stream is not None:
+                stream.close()      # здесь, в потоке чтения: см. talk.hang_up
+        if not got.finish or got.finish in self.BROKEN:
+            raise ProviderError('Связь с сервисом ИИ оборвалась.')
+        reply = Reply('', **(usage or claude_talk.estimate(messages, tools, got)))
+        reply.estimated = not usage
+        yield ('end', got.fill(reply))
+
+
 class OpenAIProvider(BaseProvider):
     """GPT через OpenAI Responses API. Тот же контракт, что у Anthropic.
 
@@ -641,6 +678,12 @@ class _Usage(object):
 
     def __init__(self, usage):
         self.usage = usage
+
+
+@functools.lru_cache(maxsize=2)
+def _claude_client(factory, key):
+    """Один клиент на процесс, без повторов SDK: резерв денег рассчитан ровно на один вызов."""
+    return factory(api_key=key, max_retries=0)
 
 
 @functools.lru_cache(maxsize=4)
