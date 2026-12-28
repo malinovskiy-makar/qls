@@ -49,6 +49,8 @@ button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke
 #live[data-tool="eraser"] { cursor: cell; }
 #live[data-tool="lasso"] { cursor: default; }
 #live { cursor: crosshair; }
+#live:focus { outline: none; }
+#live:focus-visible { outline: 2px solid var(--wb-accent-ink); outline-offset: -2px; }
 #live.panning { cursor: grabbing !important; }
 @media (max-width: 700px) { .txt { display: none; } }
 /* Панель: одна заметная кнопка (задача из каталога), остальное спокойное. */
@@ -77,7 +79,7 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .pop-row button { border-color: #dde1e6; }
 .pop-col { display: flex; flex-direction: column; }
 .pop-col button { justify-content: flex-start; }
-.selmenu { position: absolute; z-index: 5; display: flex; gap: 2px; padding: 4px; background: #fff;
+.selmenu { position: absolute; z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100% - 8px); box-sizing: border-box; gap: 2px; padding: 4px; background: #fff;
   border: 1px solid #dde1e6; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
 .selmenu[hidden] { display: none; }
 .chip { width: 18px; height: 18px; border-radius: 50%; background: var(--c); }
@@ -263,6 +265,7 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .popover .symbols { display: grid; grid-template-columns: repeat(6, 40px); border: 0; padding: 0; }
 .popover .symbols button { justify-content: center; min-width: 30px; padding: 4px 6px; }
 .popover .symbols .sym { font-size: 16px; line-height: 1; }
+@media (max-width: 480px) { .selmenu .neatbtn { flex-basis: 100%; justify-content: center; } }
 .selmenu button[hidden] { display: none; }
 #options > * { flex-shrink: 0; }
 /* ---------- «Мои доски» (полка с папками), 28.12.2026 ----------
