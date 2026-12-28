@@ -86,8 +86,27 @@ export function newStrokeId(doc) {
 
 const round = (v) => Math.round(v * 10) / 10;
 
+// Время нового элемента: он всегда поверх того, что уже лежит. У соседа часы
+// могут спешить, и тогда свежая линия по своим часам ложилась бы под старые.
+const tops = new WeakMap();
+export function nextT(doc) {
+  let top = tops.get(doc);
+  if (!top) {
+    top = { t: 0 };
+    tops.set(doc, top);
+    const map = strokesOf(doc);
+    const see = (it) => {
+      if (it?.t > top.t) top.t = it.t;
+    };
+    map.forEach(see);
+    map.observe((ev) => ev.keysChanged.forEach((id) => see(map.get(id))));
+  }
+  top.t = Math.max(Date.now(), top.t + 1);
+  return top.t;
+}
+
 function normalize(doc, item) {
-  const s = { ...item, author: item.author ?? doc.clientID, t: item.t ?? Date.now() };
+  const s = { ...item, author: item.author ?? doc.clientID, t: item.t ?? nextT(doc) };
   // Координаты — до десятой доли, нажим у линии пера (каждое третье число) —
   // до сотой: при шаге 0,1 толщина линии менялась ступеньками.
   if (s.pts) {

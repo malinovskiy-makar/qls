@@ -276,6 +276,7 @@ test('запись урока: загрузка, список, отдача; ч�
     assert.equal(up.status, 200);
     const { id } = await up.json();
     assert.match(id, /^[a-f0-9]{16}$/);
+    assert.equal((await (await post(rec)).json()).id, id, 'та же запись второй раз — без копии');
     const list = await (await fetch(`http://127.0.0.1:${port}/board/api/rec/${ROOM}`)).json();
     assert.deepEqual(list.recs.map((r) => [r.id, r.title, r.audio]), [[id, 'Урок 17.12', true]]);
     const got = new Uint8Array(await (await fetch(`http://127.0.0.1:${port}/board/rec/${ROOM}/${id}.wrec`)).arrayBuffer());

@@ -464,7 +464,7 @@ export function createBoardServer({
       const buf = Buffer.concat(chunks);
       if (!recHeader(buf)) return reply(res, 415, { error: 'это не запись доски' });
       // Номер — хеш файла: повторная отправка (ответ потерялся в сети) не плодит копий.
-      const id = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 32);
+      const id = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
       const dir = path.join(recDir, roomName);
       const file = path.join(dir, `${id}.wrec`);
       if (!fs.existsSync(file) && !keepFile(dir, file, buf)) return reply(res, 507, { error: 'сервер не смог сохранить файл' });

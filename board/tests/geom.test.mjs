@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as Y from 'yjs';
 import { cutInk, inLasso, itemHit, transformItem, itemBBox, shapeSegments } from '../client/geom.js';
 import { buildPdf } from '../client/pdf-export.js';
-import { replaceItems, addItem, strokesOf, makeUndoManager, sameStep, clearPage, addPage, pageList, pageMeta, setPageMeta } from '../client/model.js';
+import { replaceItems, addItem, strokesOf, makeUndoManager, sameStep, sortedStrokes, clearPage, addPage, pageList, pageMeta, setPageMeta } from '../client/model.js';
 
 const line = (x0, x1, y = 100, step = 5) => {
   const pts = [];
@@ -152,4 +152,11 @@ test('вставка файла кусками отменяется одним �
   undo.undo();
   undo.undo();
   assert.deepEqual(ids(), []);
+});
+
+test('новая линия ложится поверх, даже если у соседа часы спешат', () => {
+  const doc = new Y.Doc();
+  addItem(doc, { kind: 'text', id: 'сосед', page: 'p', x: 0, y: 0, text: 'а', t: Date.now() + 86400000 }, 'он');
+  for (const id of ['я1', 'я2']) addItem(doc, { kind: 'text', id, page: 'p', x: 0, y: 0, text: id }, 'я');
+  assert.deepEqual(sortedStrokes(doc).map((it) => it.id), ['сосед', 'я1', 'я2']);
 });

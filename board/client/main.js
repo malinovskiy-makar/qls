@@ -9,11 +9,13 @@ import { BoardProvider } from './provider.js';
 import { RecStore } from './rec-store.js';
 import {
   PAGE_W, PAGE_H, PAGE_GAP, FIRST_PAGE, pageList, ensureFirstPage, addPage, newStrokeId, addItem, eraseStrokes,
-  replaceItems, makeUndoManager, sameStep, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
+  replaceItems, makeUndoManager, sameStep, nextT, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
   placeBelowLast,
 } from './model.js';
-import { kindOf, itemHit, itemBBox, inLasso, cutInk, dropRepeats, freshSamples, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
-import { inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, loadHandFont, HAND_FAMILY, problemLayout, smoothInk } from './render.js';
+import { kindOf, itemHit, itemBBox, inLasso, cutInk, dropRepeats, freshSamples, transformItem, unionBox, textBox, measureTextWith, TEXT_LINE } from './geom.js';
+import {
+  inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, loadHandFont, HAND_FAMILY, problemLayout, smoothInk, textLineWidth,
+} from './render.js';
 import {
   SYMBOLS, axesAt, nextLabels, paintArea, paintPoint, snapLines, snapPoint,
 } from './econ.js';
@@ -54,6 +56,8 @@ const store = {
     }
   },
 };
+
+measureTextWith(textLineWidth);
 
 // ---------- Комната и соединение ----------
 
@@ -455,6 +459,16 @@ stage.appendChild(fieldNav);
 let navKey = '';
 let backCam = null; // откуда ушли смотреть всю доску
 
+// Мой лист из последней раздачи: после перезагрузки ученик снова на общей доске.
+function mySheet() {
+  let best = null;
+  let at = -1;
+  pageMetaOf(doc).forEach((m, id) => {
+    if (m.owner === me.id && (m.roundAt || 0) > at && pageList(doc).includes(id)) [best, at] = [id, m.roundAt || 0];
+  });
+  return best;
+}
+
 function updateFieldNav() {
   const page = shownPage();
   const show = [];
@@ -462,6 +476,7 @@ function updateFieldNav() {
     const { box, last } = extentOf(page);
     const v = viewRect();
     if (page !== FIRST_PAGE) show.push('home');
+    if (mySheet() && page !== mySheet()) show.push('mine');
     if (last && !crosses(boxOf(last), v)) show.push('last');
     if (backCam) show.push('back');
     else if (box && (box.x < v.x || box.y < v.y || box.x + box.w > v.x + v.w || box.y + box.h > v.y + v.h)) show.push('all');
@@ -484,6 +499,7 @@ function updateFieldNav() {
     fieldNav.appendChild(b);
   };
   if (show.includes('home')) go('← Общая доска', 'Вернуться с отдельного листа на общую доску', () => showPage(FIRST_PAGE));
+  if (show.includes('mine')) go('Мой лист', 'Вернуться на лист, который раздал учитель', () => showPage(mySheet()));
   if (show.includes('last')) go('К последней записи', 'Показать то, что написали последним', lookAtLast);
   if (show.includes('all')) {
     go('Вся доска', 'Показать всю доску целиком', () => {
@@ -1117,6 +1133,11 @@ liveCanvas.addEventListener('pointerdown', (e) => {
     /* синтетические события в тестах */
   }
 
+  // Прошлая линия не закончена, а перо пишет новую: событие о том, что его
+  // оторвали, до нас не дошло. Сохраняем, что успели.
+  // Начатое пальцем до пера — это легла рука.
+  if (current && e.pointerType !== 'touch') current.touch ? dropCurrent() : finishLost();
+
   // Рисуют пальцем, и почти сразу коснулся второй палец — это не линия, а
   // жест (щипок, тап двумя пальцами): начатую линию бросаем.
   // Так с любым инструментом; только ластик, который уже стёр, не отменяем.
@@ -1407,6 +1428,13 @@ function finish(e, cancelled) {
   }
   redraw();
 }
+
+// Конец линии потерялся (окно свернули, вмешался жест системы).
+function finishLost() {
+  if (current && !touches.has(current.pointerId)) finish({ pointerId: current.pointerId, pointerType: 'pen' }, false);
+}
+window.addEventListener('blur', finishLost);
+document.addEventListener('visibilitychange', () => document.hidden && finishLost());
 
 liveCanvas.addEventListener('pointerup', (e) => finish(e, false));
 liveCanvas.addEventListener('pointercancel', (e) => finish(e, true));
@@ -1825,7 +1853,7 @@ function duplicateSelection() {
   const items = selectedItems();
   if (!items.length || !writable(selection.page)) return;
   undo.stopCapturing();
-  const t = Date.now();
+  const t = nextT(layer());
   const copies = items.map((it, i) => ({ ...transformItem(it, 24, 24), id: newStrokeId(doc), t: t + i, author: doc.clientID }));
   replaceItems(layer(), [], copies, LOCAL);
   selection = { page: selection.page, ids: new Set(copies.map((c) => c.id)) };
@@ -1866,7 +1894,7 @@ function pasteClip() {
     dx = to.x - from.x;
     dy = to.y - from.y;
   }
-  const t = Date.now();
+  const t = nextT(layer());
   const copies = clip.items.map((it, i) => ({
     ...transformItem(it, dx, dy), id: newStrokeId(doc), page, t: t + i, author: doc.clientID,
   }));
@@ -1946,7 +1974,7 @@ function neatSelection() {
     toast(res.reason === 'no-axes' ? 'Не вижу осей. Обведите график вместе с обеими осями' : 'Не получилось выровнять', 4000);
     return;
   }
-  const t = Date.now();
+  const t = nextT(layer());
   const add = res.add.map((it, i) => ({ ...it, id: newStrokeId(doc), page, t: t + i }));
   undo.stopCapturing();
   replaceItems(layer(), res.remove, add, LOCAL);
@@ -1991,11 +2019,11 @@ async function neatLabels(items, res, lines, page) {
   const was = new Map([...items, ...lines].map((it) => [it.id, it]));
   const same = (id) => now.has(id) && boxKey(now.get(id)) === boxKey(was.get(id));
   if (!remove.length || frozenForMe(page) || at !== layer() || ![...remove, ...lines.map((it) => it.id)].every(same)) return;
-  const t = Date.now();
+  const t = nextT(at);
   const add = full.add.slice(res.add.length).map((it, i) => ({ ...it, id: newStrokeId(doc), page, t: t + i }));
   // Подписи — часть того же шага: одно «Отменить» вернёт весь рисунок. Если
   // человек успел сделать что-то ещё, это отдельный шаг.
-  if (step && undo.undoStack.at(-1) === step) undo.lastChange = t;
+  if (step && undo.undoStack.at(-1) === step) undo.lastChange = Date.now();
   else undo.stopCapturing();
   replaceItems(at, remove, add, LOCAL);
   undo.stopCapturing();
@@ -3998,10 +4026,10 @@ function distributePages() {
       if (srcMeta.img) meta.img = srcMeta.img;
       if (v) Object.assign(meta, { field: true, from: { x: Math.round(v.x), y: Math.round(v.y), w: Math.round(v.w), h: Math.round(v.h) } });
       const page = addPage(doc, LOCAL, meta, at++);
-      const t = Date.now();
+      const t = nextT(doc);
       replaceItems(doc, [], items.map((it, i) => {
         const { res, ans, ...rest } = it;
-        return { ...rest, id: newStrokeId(doc), page, t: t + i, author: doc.clientID };
+        return { ...rest, id: newStrokeId(doc), page, t: t + i, author: doc.clientID, given: 1 };
       }), LOCAL);
     }
   }, LOCAL);
@@ -4024,13 +4052,17 @@ function checkClassRound() {
   }
 }
 
+const inkSeen = new Map(); // лист → когда на нём при нас появилась чужая линия
+
 function pageStatus(page) {
   const items = sortedStrokes(doc).filter((it) => it.page === page);
   const card = items.find((it) => kindOf(it) === 'problem' && it.res);
   if (card) return card.res.ok ? { text: '✓ тест верно', css: 'ok' } : { text: '✗ пока не то', css: 'bad' };
-  const mine = items.filter((it) => kindOf(it) === 'ink' && it.author !== doc.clientID);
+  const mine = items.filter((it) => kindOf(it) === 'ink' && !it.given && it.author !== doc.clientID);
   if (!mine.length) return { text: 'не начал', css: 'idle' };
-  const ago = Math.round((Date.now() - Math.max(...mine.map((it) => it.t || 0))) / 1000);
+  // «Сейчас» — по своим часам, когда линия пришла: часы ученика могут врать.
+  const last = inkSeen.get(page) || Math.min(Date.now() - 20000, Math.max(...mine.map((it) => it.t || 0)));
+  const ago = Math.round((Date.now() - last) / 1000);
   return ago < 20 ? { text: 'пишет сейчас', css: 'go' } : { text: `писал ${ago < 120 ? `${ago} с` : `${Math.round(ago / 60)} мин`} назад`, css: 'idle' };
 }
 
@@ -4562,9 +4594,10 @@ function printSheets(items) {
       continue;
     }
     for (const t of fieldTiles(own.map(boxOf), PAGE_W, PAGE_H)) {
+      const k = Math.min(1, PAGE_W / t.w, PAGE_H / t.h);
       out.push({
         page, clip: t, items: own.filter((it) => crosses(boxOf(it), t)),
-        ox: Math.min(32, (PAGE_W - t.w) / 2), oy: Math.min(32, (PAGE_H - t.h) / 2),
+        k, ox: Math.min(32, (PAGE_W - t.w * k) / 2), oy: Math.min(32, (PAGE_H - t.h * k) / 2),
       });
     }
   }
@@ -4580,9 +4613,11 @@ function paintSheet(g, sheet, scale) {
     for (const it of sheet.items) paintItem(g, it, pathFor, () => {});
     return;
   }
-  const { clip, ox, oy } = sheet;
-  g.translate(ox - clip.x, oy - clip.y);
-  paintField(g, meta, scale, { x: clip.x - ox, y: clip.y - oy, w: PAGE_W, h: PAGE_H });
+  const { clip, ox, oy, k } = sheet;
+  g.translate(ox, oy);
+  g.scale(k, k);
+  g.translate(-clip.x, -clip.y);
+  paintField(g, meta, scale * k, { x: clip.x - ox / k, y: clip.y - oy / k, w: PAGE_W / k, h: PAGE_H / k });
   g.save();
   g.beginPath();
   g.rect(clip.x - 1, clip.y - 1, clip.w + 2, clip.h + 2);
@@ -4859,10 +4894,21 @@ function cameraMoved(byUser = false) {
 
 function follow(id) {
   following = id;
+  followUser = awareness.getStates().get(id)?.user?.id || null;
   applyFollow();
   renderPeople();
   const st = awareness.getStates().get(id);
   toast(`Следую за: ${st?.user?.name || 'участник'}`, 2000);
+}
+
+const FOLLOW_WAIT_MS = 30000;
+let followUser = null;
+let followLost = 0;
+function checkFollowLost() {
+  followLost = 0;
+  if (following == null || awareness.getStates().has(following)) return;
+  if (provider && !provider.synced) followLost = setTimeout(checkFollowLost, FOLLOW_WAIT_MS);
+  else stopFollowing();
 }
 
 function stopFollowing() {
@@ -4872,11 +4918,20 @@ function stopFollowing() {
 
 function applyFollow() {
   if (following == null) return;
-  const st = awareness.getStates().get(following);
+  let st = awareness.getStates().get(following);
   if (!st) {
-    stopFollowing();
-    return;
+    // У него или у нас моргнула сеть, или он обновил страницу: ждём и находим
+    // того же человека под новым номером.
+    const again = followUser && [...awareness.getStates()].find(([id, s]) => id !== doc.clientID && s.user?.id === followUser);
+    if (!again) {
+      followLost ||= setTimeout(checkFollowLost, FOLLOW_WAIT_MS);
+      return;
+    }
+    [following, st] = again;
+    renderPeople();
   }
+  clearTimeout(followLost);
+  followLost = 0;
   if (!st.view) return;
   if (onField() && st.view.page) showPage(st.view.page);
   cam.z = clampZoom(viewW / st.view.w);
@@ -5000,6 +5055,10 @@ function watchBoard(b) {
     for (const [id, change] of ev.changes.keys) {
       if (change.action !== 'add') pathCache.delete(id);
       else remoteLive.delete(id);
+      if (d === b.doc && !tr.local && change.action === 'add' && provider?.synced) {
+        const it = strokesOf(d).get(id);
+        if (kindOf(it) === 'ink' && !it.given) inkSeen.set(it.page, Date.now());
+      }
     }
     if (d === b.doc) {
       announceChange();
@@ -5374,7 +5433,7 @@ function insertTemplate(id) {
     at = findSpot(own, { x: 48, y, w: TEMPLATE_W, h: TEMPLATE_H });
     if (at.y + TEMPLATE_H > PAGE_H) at.y = Math.min(y, PAGE_H - TEMPLATE_H);
   }
-  const t = Date.now();
+  const t = nextT(layer());
   const items = axesTemplate(id, settings.axes).map((it, i) => ({ ...transformItem(it, at.x, at.y), id: newStrokeId(doc), page, t: t + i }));
   undo.stopCapturing();
   replaceItems(layer(), [], items, LOCAL);

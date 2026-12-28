@@ -7,6 +7,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -484,7 +485,7 @@ try {
     const p = await open(newRoom(), { viewport: { width: 390, height: 844 } });
     await p.evaluate(() => {
       const s = JSON.parse(localStorage.getItem('weco-board-shelf'));
-      s.folders = [{ id: 'f1', name: 'Очень длинное название папки для группы девятого класса по микроэкономике' }, { id: 'f2', name: 'Вторая' }];
+      s.folders = [{ id: 'f1', name: 'Щ'.repeat(80) }, { id: 'f2', name: 'Вторая' }];
       localStorage.setItem('weco-board-shelf', JSON.stringify(s));
     });
     await p.click('#bar .shelfbtn');
@@ -496,6 +497,176 @@ try {
     });
     check('меню доски на телефоне помещается на экран, длинное название целиком', box.l >= 0 && box.r <= 390 && !box.cut, JSON.stringify(box));
     await p.context().close();
+  });
+
+  // ---------- Урок вдвоём ----------
+  const setMe = (p, name) => p.evaluate((n) => {
+    localStorage.setItem('weco-board-me', JSON.stringify({ name: n, color: '#2563eb', id: `u-${n}` }));
+  }, name).then(() => p.reload()).then(() => p.waitForFunction(() => window.__board?.provider?.synced));
+
+  await part('урок: следование и свой лист', async () => {
+    const room = newRoom();
+    const t = await open(room);
+    await setMe(t, 'teacher');
+    const s = await open(room);
+    await setMe(s, 'student');
+    await t.waitForFunction(() => document.querySelectorAll('#people .person.other').length === 1);
+    await use(t, 'pen');
+    await line(t, 400, 300, 700, 330);
+    await s.waitForFunction(() => window.__board.strokeCount() === 1);
+
+    // «Все ко мне», учитель обновил страницу — ученик по-прежнему за ним.
+    await t.click('#bar .morebtn');
+    await t.click('.popover button[aria-label^="Позвать всех"]');
+    await s.waitForFunction(() => window.__board.following() != null);
+    await t.reload();
+    await t.waitForFunction(() => window.__board?.provider?.synced);
+    await s.waitForTimeout(500);
+    await t.evaluate(() => window.__board.zoomTo(1.5, 3000, 2000));
+    await s.waitForFunction(() => Math.abs(window.__board.cam().x + innerWidth / window.__board.cam().z / 2 - 3000) < 60, null, { timeout: 4000 }).catch(() => {});
+    const cx = await s.evaluate(() => { const c = window.__board.cam(); return Math.round(c.x + innerWidth / c.z / 2); });
+    check('учитель обновил страницу — ученик по-прежнему следует за ним', Math.abs(cx - 3000) < 60, `середина экрана ученика ${cx}`);
+
+    // Раздали листы; учитель обновил страницу — «не начал», а не «пишет сейчас».
+    await t.evaluate(() => window.__board.zoomTo(1, 500, 300));
+    await t.waitForTimeout(300);
+    await t.click('#bar .morebtn');
+    await t.click('.popover button[aria-label="Режим класса: лист каждому ученику"]');
+    await t.click('.popover button[aria-label="Раздать каждому копию этого листа"]');
+    await s.waitForFunction(() => window.__board.currentMeta().owner === window.__board.me().id);
+    await t.reload();
+    await t.waitForFunction(() => window.__board?.provider?.synced);
+    await t.click('#bar .morebtn');
+    await t.click('.popover button[aria-label="Режим класса: лист каждому ученику"]');
+    await t.click('.popover button[aria-label="Сетка класса"]');
+    const st = await t.textContent('.classcard');
+    check('учитель обновил страницу — ученик, который не писал, «не начал»', /не начал/.test(st), st);
+
+    // Ученик обновил страницу — на свой лист есть дорога.
+    await s.reload();
+    await s.waitForFunction(() => window.__board?.provider?.synced);
+    const back = s.locator('.fieldnav button', { hasText: 'Мой лист' });
+    await back.click();
+    check('ученик после обновления возвращается на свой лист', await s.evaluate(() => window.__board.currentMeta().owner === window.__board.me().id));
+    await use(s, 'pen');
+    await line(s, 400, 420, 600, 430);
+    await t.waitForFunction(() => /пишет сейчас/.test(document.querySelector('.classcard').textContent), null, { timeout: 5000 }).catch(() => {});
+    check('ученик пишет — учитель видит «пишет сейчас»', /пишет сейчас/.test(await t.textContent('.classcard')));
+    await t.context().close();
+    await s.context().close();
+  });
+
+  await part('перо: потерянный конец линии', async () => {
+    const p = await open(newRoom());
+    await use(p, 'pen');
+    const pen = (type, id, x, y) => p.evaluate(([t, i, x0, y0]) => document.querySelector('#live').dispatchEvent(new PointerEvent(t, { pointerId: i, pointerType: 'pen', clientX: x0, clientY: y0, buttons: 1, pressure: 0.5, bubbles: true })), [type, id, x, y]);
+    await pen('pointerdown', 11, 300, 300);
+    for (let i = 1; i < 8; i++) await pen('pointermove', 11, 300 + i * 20, 300);
+    // pointerup не пришёл: вмешался жест системы. Пишут дальше.
+    await pen('pointerdown', 12, 300, 400);
+    for (let i = 1; i < 8; i++) await pen('pointermove', 12, 300 + i * 20, 400);
+    await pen('pointerup', 12, 440, 400);
+    await same('линия, конец которой потерялся, сохранилась', p, 2, 0);
+    await p.context().close();
+  });
+
+  await part('PDF: широкая надпись', async () => {
+    const p = await open(newRoom());
+    await p.evaluate(() => window.__board.doc.getMap('strokes').set('w', { kind: 'text', id: 'w', page: 'p1', x: 0, y: 0, text: 'Ш'.repeat(16), fs: 40, color: '#111827', t: 1 }));
+    const r = await p.evaluate(async () => {
+      const g = document.createElement('canvas').getContext('2d');
+      const [s] = await window.__board.snapshot();
+      const img = new Image();
+      img.src = s.png;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const q = c.getContext('2d');
+      q.drawImage(img, 0, 0);
+      const d = q.getImageData(0, 0, c.width, c.height).data;
+      let x1 = 0;
+      let x0 = 1e9;
+      for (let i = 0; i < d.length; i += 4) if (d[i] < 90) { const x = (i / 4) % c.width; x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+      g.font = `40px ${getComputedStyle(document.body).fontFamily}`;
+      return { drawn: x1 - x0, box: window.__board.textBox({ text: 'Ш'.repeat(16), fs: 40, x: 0, y: 0 }).w };
+    });
+    check('широкая надпись в PDF целиком', r.drawn > 16 * 40 * 0.62 && r.box >= r.drawn, JSON.stringify(r));
+    await p.context().close();
+  });
+
+  await part('урок с обрывами связи', async () => {
+    // Между браузерами и сервером — провод, который можно выдернуть.
+    const socks = new Set();
+    let cut = false;
+    const wire = net.createServer((c) => {
+      if (cut) return c.destroy();
+      const up = net.connect(port, '127.0.0.1');
+      for (const x of [c, up]) {
+        socks.add(x);
+        x.on('error', () => {});
+        x.on('close', () => { socks.delete(x); c.destroy(); up.destroy(); });
+      }
+      c.pipe(up).pipe(c);
+    });
+    await new Promise((ok) => wire.listen(0, '127.0.0.1', ok));
+    const room = newRoom();
+    const people = [];
+    for (let i = 0; i < 3; i++) {
+      const p = await open(room);
+      await p.goto(`http://127.0.0.1:${wire.address().port}/board/?b=${room}`);
+      await p.waitForFunction(() => window.__board?.provider?.synced);
+      await use(p, 'pen');
+      people.push(p);
+    }
+    let seed = 7;
+    const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+    const act = async (p, who) => {
+      for (let i = 0; i < 25; i++) {
+        const what = rnd(10);
+        const y = 200 + rnd(500);
+        if (what < 6) await line(p, 150 + rnd(400), y, 600 + rnd(500), y + rnd(60));
+        else if (what < 8) await p.keyboard.press('Control+z');
+        else if (what === 8) await p.keyboard.press('Control+Shift+z');
+        else {
+          await use(p, 'eraser');
+          await line(p, 500, y, 520, y + 40);
+          await use(p, 'pen');
+        }
+        if (who === 2 && i === 12) {
+          await priv(p, true);
+          await line(p, 200, 300, 400, 300);
+          await priv(p, false);
+        }
+      }
+    };
+    const breaks = (async () => {
+      for (let i = 0; i < 4; i++) {
+        await new Promise((ok) => setTimeout(ok, 700));
+        cut = true;
+        for (const x of [...socks]) x.destroy();
+        await new Promise((ok) => setTimeout(ok, 500));
+        cut = false;
+      }
+    })();
+    await Promise.all([...people.map(act), breaks]);
+    const dump = (p) => p.evaluate(() => JSON.stringify([...window.__board.doc.getMap('strokes').entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1))));
+    let all = [];
+    for (let i = 0; i < 60; i++) {
+      all = await Promise.all(people.map(dump));
+      if (new Set(all).size === 1) break;
+      await people[0].waitForTimeout(250);
+    }
+    const late = await open(room); // опоздавший видит то же, что и все
+    all.push(await dump(late));
+    check('трое пишут, связь рвётся четыре раза — у всех и у опоздавшего одна доска', new Set(all).size === 1 && JSON.parse(all[0]).length > 5, all.map((d) => JSON.parse(d).length).join(' / '));
+    const mine = await people[2].evaluate(() => window.__board.privCount());
+    check('личное осталось личным', mine === 1 && !(await people[0].evaluate(() => window.__board.privCount())));
+    await people[1].reload();
+    await people[1].waitForFunction(() => window.__board?.provider?.synced);
+    check('после обновления страницы доска та же', (await dump(people[1])) === all[0]);
+    for (const p of [...people, late]) await p.context().close();
+    wire.close();
   });
 
   check('ошибок JavaScript нет', errors.length === 0, errors.join('; '));

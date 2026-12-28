@@ -7,7 +7,7 @@ import { loadMath, mathPieces, mathReady, paintMath } from './math.js';
 import { getStroke } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
 import { dropRepeats, kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
-import { fillRich, paintArea, paintPoint, paintTable, richRuns } from './econ.js';
+import { fillRich, measureRich, paintArea, paintPoint, paintTable, richRuns } from './econ.js';
 
 export function strokeOptions(s, last) {
   const marker = s.tool === 'marker';
@@ -299,6 +299,22 @@ export function loadHandFont() {
     handWaiting.clear();
   });
   return handLoad;
+}
+
+// Ширина строки надписи — тем же шрифтом, которым её рисуем.
+let ruler = null;
+const widths = new Map();
+export function textLineWidth(line, it) {
+  const hand = it.font === 'hand';
+  const key = `${hand ? (handReady ? 2 : 1) : 0}|${it.fs}|${line}`;
+  let w = widths.get(key);
+  if (w === undefined) {
+    ruler ||= document.createElement('canvas').getContext('2d');
+    w = measureRich(ruler, richRuns(line), it.fs, hand ? HAND_FAMILY : FONT_FAMILY);
+    if (widths.size > 5000) widths.clear();
+    widths.set(key, w);
+  }
+  return w;
 }
 
 export function paintText(ctx, it, onLoad) {

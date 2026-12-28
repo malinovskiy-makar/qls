@@ -7,7 +7,7 @@
 // нет (скан, PDF с Android), возвращает null — тогда PDF кладут картинкой, как
 // раньше.
 
-import { PAGE_GAP, newStrokeId, strokesOf } from './model.js';
+import { nextT, PAGE_GAP, newStrokeId, strokesOf } from './model.js';
 import { encodeImage } from './assets.js';
 import { PAINT, readShapes } from './pdf-ink.js';
 import { cornersOf, inkItem, isHuge, parsePage, scaleFor, textItem } from './import-ink.js';
@@ -217,7 +217,7 @@ export async function importPdf(file, { lib, doc, origin, page: field, spot, sto
     const z0 = scaleFor(parsed[0].got);
     const at = spot(parsed[0].got.W * z0, parsed[0].got.H * z0);
     const map = strokesOf(doc);
-    const started = Date.now();
+    const started = nextT(doc);
     let order = 0;
     let y = at.y;
     let lost = 0;
