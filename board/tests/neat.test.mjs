@@ -333,3 +333,73 @@ test('настоящий излом из двух штрихов прямой н
   ]);
   assert.equal(of(r, 'line').length, 2);
 });
+
+const circle = (id, x, y, r, turns = 1, opts = {}) => pen(id, arc((t) => [x + r * Math.cos(t), y + r * Math.sin(t)], 0, 6.28 * turns, 16 * turns), { wob: 0.3, ...opts });
+
+test('выколотая точка: ровный кружок встаёт на пересечение, закрашенная — точкой', () => {
+  const r = neatGraph([
+    ...axesHand(),
+    pen('s', [[130, 440], [400, 200]], { bow: 0.02 }),
+    pen('d', [[130, 200], [400, 440]], { bow: 0.02 }),
+    pen('d2', [[230, 160], [440, 347]], { bow: 0.01 }),
+    circle('c1', 266, 322, 9),
+    circle('c2', 336, 254, 6, 3),
+  ]);
+  const [s, d] = of(r, 'line');
+  const [x, y] = meet(s, d);
+  const [ring] = of(r, 'ellipse');
+  near((ring.x0 + ring.x1) / 2, x, 1, 'центр кружка по x');
+  near((ring.y0 + ring.y1) / 2, y, 1, 'центр кружка по y');
+  near(ring.x1 - ring.x0, ring.y1 - ring.y0, 0.2, 'кружок ровный');
+  const dot = r.add.find((a) => a.kind === 'pt');
+  assert.ok(dot, 'закрашенная точка');
+  assert.ok(r.remove.includes('c1') && r.remove.includes('c2'));
+});
+
+test('ноль и буква у оси точкой не становятся', () => {
+  const r = neatGraph([...axesHand(), pen('d', [[130, 200], [400, 440]]), circle('zero', 80, 520, 9), circle('o', 420, 200, 10)]);
+  assert.ok(!r.remove.includes('zero') && !r.remove.includes('o'));
+  assert.equal(of(r, 'ellipse').length, 0);
+});
+
+test('хвостик за осью убирается, а подписанный остаётся', () => {
+  const d = pen('d', [[130, 200], [440, 525]]);
+  const bare = of(neatGraph([...axesHand(), d]), 'line')[0];
+  const axes = (r) => of(r, 'axes')[0];
+  const r1 = neatGraph([...axesHand(), d]);
+  near(Math.max(bare.y0, bare.y1), Math.max(axes(r1).y0, axes(r1).y1), 0.3, 'конец на оси');
+  const r2 = neatGraph([...axesHand(), d, ...letterP('mr', 455, 520)]);
+  const kept = of(r2, 'line')[0];
+  assert.ok(Math.max(kept.y0, kept.y1) > Math.max(axes(r2).y0, axes(r2).y1) + 8, 'подписанный хвост на месте');
+});
+
+test('пунктир доводится до оси и до пересечения', () => {
+  const r = neatGraph([
+    ...axesHand([100, 500], 400, 380, 0),
+    pen('s', [[130, 440], [400, 200]]),
+    pen('d', [[130, 200], [400, 440]]),
+    ...dashes('v', [266, 360], [266, 420]),
+    ...dashes('h', [170, 321], [230, 321]),
+  ]);
+  const [s, d] = of(r, 'line');
+  const [x, y] = meet(s, d);
+  const ax = of(r, 'axes')[0];
+  const ds = of(r, 'line', true);
+  assert.equal(ds.length, 2);
+  for (const l of ds) assert.ok(has(l, x, y, 1), 'конец в равновесии');
+  assert.ok(ds.some((l) => has(l, x, Math.max(ax.y0, ax.y1), 1)), 'до оси Q');
+  assert.ok(ds.some((l) => has(l, Math.min(ax.x0, ax.x1), y, 1)), 'до оси P');
+});
+
+test('ось и линия с большим разрывом — одна ось и одна сплошная линия', () => {
+  const r = neatGraph([
+    pen('ay', [[100, 120], [102, 500]]),
+    pen('ax1', [[98, 501], [270, 499]]),
+    pen('ax2', [[330, 500], [500, 498]]),
+    pen('d1', [[110, 180], [230, 300]], { wob: 0.6 }),
+    pen('d2', [[270, 340], [400, 470]], { wob: 0.6 }),
+  ]);
+  const ax = of(r, 'axes')[0];
+  assert.ok(Math.max(ax.x0, ax.x1) > 490, 'ось до конца');
+  assert.equal(of(r, 'line').length, 1);
+});
