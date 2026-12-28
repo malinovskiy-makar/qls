@@ -97,10 +97,14 @@ _WORK_READ = ('Листы уже переписаны построчно отд�
               'Строку, на которой строишь вывод об ошибке, найди и на картинке: расходятся, верь картинке. ⟦а|б⟧ это место, которое читается '
               'двояко. Зависит от него вывод: сначала confirm_reading с этим местом. Не зависит или таких мест нет: confirm_reading не зови, '
               'проверяй сразу и одной фразой скажи, как прочитал ключевую строку. server_checked и student_steps посчитаны по этой же переписи: '
-              'нашли ошибку, сначала сверь строку с картинкой.')
+              'нашли ошибку, сначала сверь строку с картинкой. Слово или величина из переписи, которых нет в условии, чаще прочитаны неверно, '
+              'чем написаны: похоже на слово условия, считай, что там оно, и ошибкой это не называй. '
+              'В условии несколько пунктов или вопросов: пройди все по порядку. Начни с одной строки о каждом: верно, ошибка или на листах '
+              'его нет. Ошибка в одном пункте не мешает проверить независимые от неё. Потом разбери первую ошибку.')
 _OWN_SOLUTION = ('Независимое решение того же условия, сделано без работы ученика. Оно тоже может ошибаться. Сошлись по существу: ход верен, даже если путь другой. '
                  'Разошлись: найди первую строку расхождения и пересчитай её через calculate, только потом называй ошибку. Чего из ОБЯЗАТЕЛЬНО '
-                 'у ученика нет, назови отдельно: за это снимают баллы. Об этом решении не говори, его итог без просьбы о разборе не называй.')
+                 'у ученика нет, назови отдельно: за это снимают баллы. Об этом решении не говори, его итог без просьбы о разборе не называй: верное число вместо ошибочного ученик '
+                 'получит сам, назови только место и что пересчитать.')
 _NO_CONDITION = 'Условия задачи не видно ни в разговоре, ни на листах: проверь то, что можно без него, и попроси прислать условие.'
 HINT_END = 'Сделай этот шаг и напиши, что вышло.'
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
@@ -357,7 +361,8 @@ class Turn:
                 else:
                     image = files.raw(page)
                     if image:
-                        jobs[n] = self._job(pool, reader, review.READ, 'Перепиши страницу.', images=[('image/jpeg', image)])
+                        jobs[n] = self._job(pool, reader, review.READ, 'Перепиши страницу.', images=[('image/jpeg', image)],
+                                            effort=settings.ASSISTANT_READ_EFFORT)
             condition = self._condition(past)
             asked_solution = self._solve(pool, solver, condition, jobs) if condition else None
             yield from self._wait([job for n, job in jobs.items() if n != 'solve' and job], review.READ_SECONDS)
@@ -391,6 +396,7 @@ class Turn:
                 if job:
                     job.take()
                     self.row.cost_usd += Decimal(str(job.cost))
+            self.env['review_steps'] = {str(name): job.seconds for name, job in jobs.items() if job}    # какой шаг ест время
             self.env['review_seconds'] = round(time.monotonic() - self.started, 1)
             pool.shutdown(wait=False, cancel_futures=True)
 
@@ -897,7 +903,10 @@ class Turn:
             state['previous_answer_sources'] = [{'n': s['n'], 'title': s['title'], 'host': s['host'],
                                                  'checked_at': s['checked_at']} for s in box.sources]
         deep = not self.explicit and box.deep_ahead(bool(past))
-        if deep:
+        judging = deep or self.explicit in quota.HEAVY
+        if deep or judging and (box.read_ok or not box.pages):
+            # Кнопка «проверить» говорит то же, что и слова: отдельный круг на think_harder стоил 5–10 секунд.
+            box.deep = True
             state['deep_work'] = 'Внимательный режим включён: пересчитай каждый переход, числа проверь через calculate.'
             if box.mode == 'solve':
                 state['read_condition'] = _READING
@@ -906,7 +915,6 @@ class Turn:
                 state['student_steps'] = steps
         if box.method:
             state['wants_method'] = 'Спросили, как решать, а не ответ: дай ход по порядку и нужные формулы, до итоговых чисел не доводи.'
-        judging = deep or self.explicit in quota.HEAVY
         reference = box.reference_ahead(deep)
         if reference:
             state['reference'] = {'use': 'Возможно, подходит: подобрано по словам. Сначала проверь по вопросу и условию, о том ли карточка и верны ли здесь её допущения. Да: сверь с ней свой ход и search_knowledge не зови. Нет: забудь о ней и не упоминай.',

@@ -1,5 +1,6 @@
 """Решения похожих задач банка перед моделью и длина истории (ADR 0186)."""
 import uuid
+from unittest import mock
 
 from django.test import override_settings
 
@@ -77,6 +78,11 @@ class AnaloguesTests(_Agent):
         self.ask('Реши. ' + TAX, ['Решаю.'])          # указатель старый: права сверяем с базой каждый раз
         self.assertNotIn('ОБРАЗЕЦ', str(self.rounds))
 
+    def test_task_with_a_foreign_solution_is_not_an_example(self):
+        with mock.patch.object(analogues, 'SHIFTED', frozenset([self.tax.pk])):
+            self.ask('Реши. ' + TAX, ['Решаю.'])
+        self.assertNotIn('ОБРАЗЕЦ-НАЛОГ', str(self.rounds))
+
     def test_olympiad_kit_task_is_a_model_only_example(self):
         from olympiads.models import Olympiad, OlympiadVariant, OlympiadVariantItem
 
@@ -125,8 +131,11 @@ class ToolsForTheQuestionTests(_Agent):
 
     def test_olympiad_question_has_no_deep_work(self):
         self.assertFalse({'think_harder', 'calculate'} & self.names('а во сколько начинается рег в клг'))
-        for text in ('проверь: MR = 10', 'на рег нужно 45 из 100, у меня 60 процентов из 80'):
-            self.assertLessEqual({'think_harder', 'calculate'}, self.names(text), text)
+        self.assertLessEqual({'think_harder', 'calculate'}, self.names('на рег нужно 45 из 100, у меня 60 процентов из 80'))
+        # Проверку сервер узнал по словам и включил внимательный режим сам: круга на think_harder больше нет.
+        names = self.names('проверь: MR = 10')
+        self.assertIn('calculate', names)
+        self.assertNotIn('think_harder', names)
 
 
 class HistoryTests(_Agent):

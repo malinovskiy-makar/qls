@@ -5,6 +5,7 @@
 """
 import datetime
 import json
+import socket
 import tempfile
 import threading
 import time
@@ -13,11 +14,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from catalog.assistant import agent, guard, knowledge, policy, prompts, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
-from problems.ai import providers
+from problems.ai import providers, talk
 from problems.models import AiUsageLog, AssistantReservation, ProblemPart, Topic
 from problems.models_platform import ChatTurn
 from problems.sections import V2_TOPIC_NAMES
@@ -321,6 +322,42 @@ class OneConnectionTests(TestCase):
         self.assertIs(providers._talk_client(made, 'k', 'https://x.example'), first)
         self.assertEqual(made.call_count, 1)
         self.assertEqual(made.call_args.kwargs['max_retries'], 0)
+
+
+class HangUpTests(SimpleTestCase):
+    """Оборванный круг не отдаёт свой номер сокета следующему, пока его поток ещё читает (28.12.2026)."""
+
+    def stream(self, closed=False):
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        line = mock.Mock(**{'get_extra_info.return_value': ours})
+        return ours, mock.Mock(response=mock.Mock(is_closed=closed, extensions={'network_stream': line}))
+
+    def test_reader_wakes_and_the_socket_is_still_its_own(self):
+        ours, stream = self.stream()
+        seen, done = {}, threading.Event()
+
+        def make(opened):
+            opened(stream)
+            yield 'начало'
+            number = ours.fileno()
+            seen['data'], seen['same'] = ours.recv(1), ours.fileno() == number
+            done.set()
+
+        pieces = talk.pump(make, tick=0.05)
+        self.assertEqual(next(pieces), 'начало')
+        self.assertEqual(next(pieces)[0], 'tick')           # поток уже ждёт в чтении
+        pieces.close()
+        self.assertTrue(done.wait(3), 'поток остался висеть в чтении')
+        self.assertEqual(seen, {'data': b'', 'same': True})
+        stream.close.assert_not_called()
+
+    def test_finished_stream_is_left_alone(self):
+        ours, stream = self.stream(closed=True)
+        with mock.patch.object(talk.socket.socket, 'shutdown') as cut:
+            talk.hang_up(stream)
+        cut.assert_not_called()
 
 
 @override_settings(**WEB_ON)

@@ -13,6 +13,7 @@
 """
 import json
 import queue
+import socket
 import threading
 
 #: Сколько токенов даёт один знак в худшем случае (кириллица, формулы), как в meter.py.
@@ -77,11 +78,28 @@ class _Failed(object):
 _DONE = object()
 
 
+def hang_up(stream):
+    """Оборвать чужой поток: соединение больше ничего не пришлёт, а закроет его тот, кто из него читает.
+
+    ⚠️ Закрывать сокет из другого потока нельзя. Номер сокета освобождается сразу, его получает следующее соединение
+    процесса, а поток, который ещё ждёт в чтении, забирает байты оттуда. Так следующий круг падал с «record layer
+    failure», и ответ обрывался на полуслове: 2 обрыва на 3 остановленных круга (замер 28.12.2026).
+    """
+    response = getattr(stream, 'response', None)
+    if response is None:
+        stream.close()                    # подставной поток в тестах: сокета нет
+        return
+    if response.is_closed:
+        return                            # дочитан: соединение уже в общем запасе, его мог взять другой запрос
+    sock = response.extensions['network_stream'].get_extra_info('socket')
+    socket.socket.shutdown(sock, socket.SHUT_RDWR)      # именно сокета: у SSLSocket.shutdown ещё и своё состояние
+
+
 def pump(make, tick=1.0):
     """Куски `make(opened)` и тики. Закрыли генератор — рвём соединение и отпускаем поток.
 
     `make` получает функцию `opened(stream)`: поставщик отдаёт ей открытое соединение, и его
-    можно закрыть отсюда, не дожидаясь следующего куска.
+    можно оборвать отсюда, не дожидаясь следующего куска. Закрывает его сам поставщик, в своём потоке.
     """
     box = queue.Queue()
     stop = threading.Event()
@@ -119,6 +137,6 @@ def pump(make, tick=1.0):
         stop.set()
         for stream in streams:
             try:
-                stream.close()
+                hang_up(stream)
             except Exception:  # noqa: BLE001 — соединение уже закрыто
                 pass
