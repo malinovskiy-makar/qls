@@ -4,6 +4,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+from django.conf import settings
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from catalog.assistant import knowledge, library
@@ -110,6 +111,14 @@ class BookTests(SimpleTestCase):
 
     def test_definition_comes_first_when_asked_for_one(self):
         self.assertEqual(library.book('что такое КПВ')[0]['where'], 'учебник Сафронова, КПВ, с. 40')
+
+    def test_heading_about_the_word_beats_a_narrower_definition(self):
+        rows = [{'title': 'Дуговая эластичность спроса', 'kind': 'definition', 'text': 'эластичность ' * 9},
+                {'title': 'Что такое эластичность', 'kind': 'theory', 'text': 'Чуткость спроса к цене.'}]
+        Path(settings.ASSISTANT_KNOWLEDGE_DIR, 'books.jsonl').write_text(
+            '\n'.join(json.dumps(r, ensure_ascii=False) for r in rows), encoding='utf-8')
+        library.evidence._CACHE.clear()
+        self.assertEqual(library.book('что такое эластичность')[0]['title'], 'Что такое эластичность')
 
     def test_single_word_must_be_in_the_heading(self):
         self.assertEqual(library.book('что такое страна'), [])
