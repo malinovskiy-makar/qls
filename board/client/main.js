@@ -1422,7 +1422,7 @@ function finish(e, cancelled) {
   } else if (done.kind === 'lasso') {
     finishLasso(done);
   } else if (done.kind === 'move') {
-    finishMove(done);
+    if (!(cancelled && e.pointerType === 'touch')) finishMove(done); // система отняла касание — остаётся на месте
   } else if (done.kind === 'ptdrag' || done.kind === 'area' || done.kind === 'laser') {
     finishEcon(done, cancelled);
   }
