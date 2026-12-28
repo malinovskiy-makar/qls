@@ -590,3 +590,25 @@ test('дроби и знаки «=» рядом с графиком пункти
   for (const t of text) assert.ok(!r.remove.includes(t.id), t.id);
   assert.equal(of(r, 'line', true).length, 1);
 });
+
+
+test('оси поставлены двумя линиями или стрелками: видны, сами не меняются', () => {
+  for (const shape of ['line', 'arrow']) {
+    const axis = (id, x0, y0, x1, y1) => ({ id, page: 'p1', kind: 'shape', shape, dash: false, color: '#111', size: 3, x0, y0, x1, y1 });
+    const r = neatGraph([
+      axis('v', 100, 500, 100, 120),
+      axis('h', 500, 500, 100, 500),
+      pen('d', [[130, 160], [440, 460]]),
+      pen('s', [[130, 460], [440, 160]]),
+    ]);
+    assert.ok(r.ok, shape);
+    assert.deepEqual([...r.remove].sort(), ['d', 's']);
+    assert.equal(of(r, 'line').length, 2);
+  }
+});
+
+test('прямой угол из линий вдали от рисунка осями не считается', () => {
+  const line = (id, x0, y0, x1, y1) => ({ id, page: 'p1', kind: 'shape', shape: 'line', dash: false, color: '#111', size: 3, x0, y0, x1, y1 });
+  const r = neatGraph([line('v', 100, 100, 100, 40), line('h', 100, 100, 160, 100), pen('d', [[600, 600], [900, 900]])]);
+  assert.equal(r.ok, false);
+});

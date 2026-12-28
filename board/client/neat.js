@@ -1654,18 +1654,54 @@ function givenAxes(it) {
   return frame({ fixed: true, V: seg(o, top), H: seg(o, right), fv: 0, fh: 0, tilt: 0, o, bottom: o, top, left: o, right, S });
 }
 
+// Оси, собранные из двух отдельных линий или стрелок инструмента «Фигуры»:
+// отвесная и лежачая, которые сходятся. Они тоже уже ровные.
+function drawnAxes(lines) {
+  const up = [];
+  const flat = [];
+  for (const it of lines) {
+    const dx = Math.abs(it.x1 - it.x0);
+    const dy = Math.abs(it.y1 - it.y0);
+    if (dx < 0.07 * dy) up.push(it);
+    else if (dy < 0.07 * dx) flat.push(it);
+  }
+  let best = null;
+  for (const v of up) {
+    const [b, t] = v.y0 > v.y1 ? [[v.x0, v.y0], [v.x1, v.y1]] : [[v.x1, v.y1], [v.x0, v.y0]];
+    for (const h of flat) {
+      const [l, r] = h.x0 < h.x1 ? [[h.x0, h.y0], [h.x1, h.y1]] : [[h.x1, h.y1], [h.x0, h.y0]];
+      const k = cross(b, t, l, r);
+      if (!k) continue;
+      const [fv, fh] = k;
+      const ratio = dist(b, t) / dist(l, r);
+      if (ratio < 0.22 || ratio > 4.5 || fv < -0.1 || fh < -0.1 || fv > 0.7 || fh > 0.7) continue;
+      const S = Math.sqrt(dist(b, t) * dist(l, r));
+      const score = S * (1 - 0.9 * Math.max(0, fv)) * (1 - 0.9 * Math.max(0, fh));
+      if (!best || score > best.score) best = { score, S, v, h, b, t, l, r, fv, fh };
+    }
+  }
+  if (!best) return null;
+  const { S, v, h, b, t, l, r, fv, fh } = best;
+  const seg = (p, q, it) => ({ P: [p, q], L: fitLine([p, q]), strokes: [], color: it.color, size: it.size });
+  const o = [b[0] + (t[0] - b[0]) * fv, b[1] + (t[1] - b[1]) * fv];
+  return { used: [v, h], ax: frame({ fixed: true, V: seg(b, t, v), H: seg(l, r, h), fv, fh, tilt: 0, o, bottom: b, top: t, left: l, right: r, S }) };
+}
+
 export function neatGraph(items) {
   const no = (reason, confidence = 0) => ({ ok: false, remove: [], add: [], confidence, reason });
   const strokes = [];
   const fixed = [];
   const given = [];
+  const straight = [];
   items.forEach((it, i) => {
     const kind = it.kind || 'ink';
     if (kind === 'ink' && it.tool !== 'marker' && it.pts && it.pts.length >= 3) {
       const s = readStroke(it, i);
       if (s) strokes.push(s);
-    } else if (kind === 'shape' && it.shape === 'line') fixed.push(it);
-    else if (kind === 'shape' && it.shape === 'axes') given.push(it);
+    } else if (kind === 'shape' && (it.shape === 'line' || it.shape === 'arrow')) {
+      straight.push(it);
+      if (it.shape === 'line') fixed.push(it);
+    } else if (kind === 'shape' && it.shape === 'axes') given.push(it);
   });
   if (!strokes.length) return no('empty');
 
@@ -1717,6 +1753,16 @@ export function neatGraph(items) {
     if (!ax) break;
     first = Math.max(first, ax.S);
     run(frame(ax));
+  }
+  // Рукой осей нет — может быть, их поставили линиями или стрелками. Кривые,
+  // которые findAxes принял бы за оси, сюда не доходят: он идёт первым.
+  if (!add.length && !given.length && left.length) {
+    const found = drawnAxes(straight);
+    if (found) {
+      given.push(found);
+      for (const it of found.used) if (fixed.includes(it)) fixed.splice(fixed.indexOf(it), 1);
+      run(found.ax);
+    }
   }
   if (!add.length) return unsure || given.length ? no('unsure', unsure) : no('no-axes');
   return { ok: true, remove: [...new Set(remove)], add, confidence: Math.round(confidence * 100) / 100, reason: null };
