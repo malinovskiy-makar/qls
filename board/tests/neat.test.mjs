@@ -910,3 +910,42 @@ test('вертикальный пунктир идёт к пересечению
   const [h, v] = Math.abs(D[0].y1 - D[0].y0) < Math.abs(D[0].x1 - D[0].x0) ? D : [D[1], D[0]];
   near(Math.min(v.y0, v.y1), h.y0, 1, 'пунктиры сошлись углом');
 });
+
+test('крупная буква C на линии остаётся буквой', () => {
+  const [d, s] = [pen('d', [[102, 120], [500, 498]], { wob: 0.4 }), pen('s', [[102, 460], [420, 130]], { wob: 0.4 })];
+  const c = pen('c', arc((t) => [350 + 17 * Math.cos(t), 355 + 19 * Math.sin(t)], 0.45, 5.55, 20), { wob: 0 });
+  const r = neatGraph([...frame(), d, s, c]);
+  assert.ok(r.ok && !r.remove.includes('c'));
+});
+
+test('вторая проекция из двух коротких штрихов достраивается по первой', () => {
+  const [d, s] = [pen('d', [[102, 180], [400, 498]], { wob: 0.4 }), pen('s', [[102, 330], [330, 100]], { wob: 0.4 })];
+  const at = crossing(d, s);
+  const r = neatGraph([...frame(), d, s, ...dashes('v', [at[0] + 1, at[1] + 8], [at[0] + 3, 498]), pen('q1', [[112, at[1] - 1], [126, at[1]]], { wob: 0.2 }), pen('q2', [[at[0] - 22, at[1]], [at[0] - 16, at[1] + 1]], { wob: 0.1 })]);
+  assert.ok(r.remove.includes('q1') && r.remove.includes('q2'));
+  assert.equal(of(r, 'line', true).length, 2);
+});
+
+test('две линии начаты из одного места у оси — на оси у них одна точка', () => {
+  const r = neatGraph([pen('ay', [[150, 100], [100, 500]], { wob: 0.4 }), pen('ax', [[100, 500], [560, 500]], { wob: 0.4 }), pen('d', [[119, 302], [320, 498]], { wob: 0.4 }), pen('s', [[119, 300], [300, 60]], { wob: 0.4 })]);
+  const L = of(r, 'line');
+  assert.equal(L.length, 2);
+  const start = (l) => (l.x0 < l.x1 ? l.y0 : l.y1);
+  near(start(L[0]), start(L[1]), 1, 'общая точка на оси');
+});
+
+test('косой пунктир от излома к оси становится проекцией', () => {
+  const r = neatGraph([...frame(), pen('d1', [[102, 160], [230, 330]], { wob: 0.4 }), pen('d2', [[232, 328], [500, 496]], { wob: 0.4 }), ...dashes('v', [234, 338], [272, 490])]);
+  const D = of(r, 'line', true);
+  assert.equal(D.length, 1);
+  near(D[0].x0, D[0].x1, 0.5, 'пунктир вертикален');
+  near((D[0].x0 + D[0].x1) / 2, 231, 16, 'и стоит под изломом');
+});
+
+test('пунктир, дорисованный почти чёрным пером, — один', () => {
+  const [d, s] = [pen('d', [[102, 160], [480, 498]], { wob: 0.4 }), pen('s', [[102, 470], [400, 110]], { wob: 0.4 })];
+  const at = crossing(d, s);
+  const mid2 = (at[1] + 498) / 2;
+  const r = neatGraph([...frame(), d, s, ...dashes('v', [at[0] + 6, at[1] + 6], [at[0] + 2, mid2]), ...dashes('w', [at[0] - 5, mid2 + 4], [at[0] - 4, 498], { color: '#2e2e2e' })]);
+  assert.equal(of(r, 'line', true).length, 1);
+});

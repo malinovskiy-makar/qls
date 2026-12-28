@@ -246,6 +246,13 @@ function shifted(A, B, S) {
     && Math.min(a1, b1) - Math.max(a0, b0) > 0.5 * B.len;
 }
 
+// Чёрный и почти чёрный: пунктир дорисовали другим пером.
+function alike(a, b) {
+  const rgb = (c) => [1, 3, 5].map((i) => parseInt(String(c).slice(i, i + 2), 16));
+  const [p, q] = [rgb(a), rgb(b)];
+  return a === b || p.every((v, i) => Math.abs(v - q[i]) < 60);
+}
+
 function joinCollinear(segs, gap, side, maxAngle, S = 0) {
   const list = segs.slice().sort((a, b) => b.L.len - a.L.len);
   for (let changed = true; changed;) {
@@ -254,7 +261,7 @@ function joinCollinear(segs, gap, side, maxAngle, S = 0) {
       for (let j = i + 1; j < list.length; j++) {
         const A = list[i];
         const B = list[j];
-        if (A.color !== B.color || A.noJoin || B.noJoin) continue;
+        if ((A.kind === 'dash' ? !alike(A.color, B.color) : A.color !== B.color) || A.noJoin || B.noJoin) continue;
         const turn = angleBetween(A.L.ang, B.L.ang);
         const tail = B.L.len < 0.3 * A.L.len && turn < 12 * DEG && continues(A, B, gap);
         if (turn > maxAngle && !tail) continue;
@@ -693,7 +700,33 @@ function findDashes(strokes, ax) {
       size: median(chain.map((d) => d.s.size)), pairOnly: chain.length < 3,
     });
   }
-  return joinCollinear(out, 0.3 * S, 0.03 * S, 14 * DEG).map((g) => ({ ...g, pairOnly: g.strokes.length < 3 }));
+  const all = joinCollinear(out, 0.3 * S, 0.03 * S, 14 * DEG).map((g) => ({ ...g, pairOnly: g.strokes.length < 3 }));
+  // Проекции рисуют парой: от точки к обеим осям. Одна найдена — у её конца
+  // на пути ко второй оси хватает и двух коротких штрихов.
+  for (const g of all.slice()) {
+    const down = angleBetween(g.L.ang, Math.PI / 2) < 30 * DEG;
+    if (!down && angleBetween(g.L.ang, 0) > 30 * DEG) continue;
+    const [own, other, ang] = down ? [ax.H, ax.V, 0] : [ax.V, ax.H, Math.PI / 2];
+    const e = Math.abs(offLine(own.L, g.L.a)) > Math.abs(offLine(own.L, g.L.b)) ? g.L.a : g.L.b;
+    const f = footOn(other.L, e);
+    const span = dist(e, f);
+    if (span < 0.08 * S || all.some((h) => h !== g && angleBetween(h.L.ang, ang) < 30 * DEG && Math.min(dist(h.L.a, e), dist(h.L.b, e), Math.abs(offLine(h.L, e)) + 0.03 * S) < 0.07 * S)) continue;
+    const row = cand.filter((d) => !taken.has(d) && d.s.color === g.color && (d.dot || angleBetween(d.L.ang, ang) < 32 * DEG)
+      && Math.abs(offLine({ c: e, u: [(f[0] - e[0]) / span, (f[1] - e[1]) / span] }, d.c)) < 0.035 * S
+      && (d.c[0] - e[0]) * (f[0] - e[0]) + (d.c[1] - e[1]) * (f[1] - e[1]) > 0 && dist(d.c, e) < span);
+    const ink = row.reduce((v, d) => v + d.len, 0);
+    if (row.length < 2 || (row.length < 3 && row.every((d) => d.dot)) || ink < 0.25 * span || ink > 0.93 * span || row.some((d) => inText(d, row))) continue;
+    const P = row.flatMap((d) => d.s.P);
+    for (const d of row) taken.add(d);
+    all.push({ kind: 'dash', P, L: fitLine(P), strokes: row.map((d) => d.s), color: g.color, size: median(row.map((d) => d.s.size)), pairOnly: true });
+  }
+  return all;
+}
+
+// Основание перпендикуляра из точки на прямую.
+function footOn(L, p) {
+  const t = along(L, p);
+  return [L.c[0] + L.u[0] * t, L.c[1] + L.u[1] * t];
 }
 
 // Пунктир из одних точек: направление задаёт пара соседних точек.
@@ -1116,7 +1149,7 @@ function findPoints(strokes, ax) {
     if (dist([s.box.cx, s.box.cy], ax.top) < 0.09 * S || dist([s.box.cx, s.box.cy], ax.right) < 0.09 * S) continue;
     // Каракули на одном месте — закрашенная точка, где бы росчерк ни кончился.
     const blot = s.len > 5 * d;
-    const ring = s.len >= 2.2 * d && dist(s.P[0], s.P[s.P.length - 1]) <= 0.6 * d && Math.min(w, h) >= 0.5 * d && fitLine(s.P).spread > 0.22 * fitLine(s.P).len;
+    const ring = s.len >= 2.2 * d && dist(s.P[0], s.P[s.P.length - 1]) <= (d > 0.045 * S ? 0.5 : 0.6) * d && Math.min(w, h) >= 0.5 * d && fitLine(s.P).spread > 0.22 * fitLine(s.P).len;
     if (!blot && !ring && !soft) continue;
     const flat = resample(s.P, 60);
     const c = blot ? [median(flat.map((p) => p[0])), median(flat.map((p) => p[1]))] : [s.box.cx, s.box.cy];
@@ -1133,16 +1166,16 @@ function findPoints(strokes, ax) {
 }
 
 // Продолжить линию за концы на e: недотянутый конец всё равно касается.
-function extended(P, e) {
+function extended(P, e, e2 = e) {
   const n = P.length;
   const k = Math.min(n - 1, Math.max(1, Math.round(n * 0.12)));
   const out = P.slice();
-  const add = (p, q) => {
+  const add = (p, q, r) => {
     const d = dist(p, q) || 1;
-    return [p[0] + ((p[0] - q[0]) / d) * e, p[1] + ((p[1] - q[1]) / d) * e];
+    return [p[0] + ((p[0] - q[0]) / d) * r, p[1] + ((p[1] - q[1]) / d) * r];
   };
-  out.unshift(add(P[0], P[k]));
-  out.push(add(P[n - 1], P[n - 1 - k]));
+  out.unshift(add(P[0], P[k], e));
+  out.push(add(P[n - 1], P[n - 1 - k], e2));
   return out;
 }
 
@@ -1191,10 +1224,15 @@ function buildNodes(geos, S, points = []) {
   const [low, left] = [V.P.reduce((m, p) => (p[1] > m[1] ? p : m)), H.P.reduce((m, p) => (p[0] < m[0] ? p : m))];
   const corner = zero && dist(low, left) < 0.1 * S && dist(mid(low, left), zero) < 0.12 * S ? mid(low, left) : null;
   const fromCorner = (g) => corner && g.kind === 'line' && !g.axis && !g.fixed && Math.min(dist(g.a, corner), dist(g.b, corner)) < T.touch * S;
-  const reach = (g) => (g.axis ? 0.06 : g.kind === 'dash' ? 0.11 : fromZero(g) || fromCorner(g) ? 0.1 : g.trail ? T.touch + Math.min(0.05, g.trail / S + 0.015) : T.touch) * S;
+  const reach = (g) => (g.axis ? 0.06 : g.kind === 'dash' ? 0.11 : fromZero(g) || fromCorner(g) ? 0.1 : T.touch) * S;
+  // Конец, дорисованный отдельным штрихом, тянется дальше — но только он.
+  const tail = (g, end) => {
+    const far = dist(g.a, end) < dist(g.b, end) ? g.trail?.a : g.trail?.b;
+    return far ? Math.min(0.05 * S, far + 0.015 * S) : 0;
+  };
   for (const g of geos) {
     const P = g.kind === 'curve' ? resample(g.P, 40) : g.kind === 'dash' || g.axis || g.fixed ? [g.a, g.b] : resample(g.P, 9);
-    g.ext = extended(P, reach(g));
+    g.ext = extended(P, reach(g) + tail(g, P[0]), reach(g) + tail(g, P[P.length - 1]));
   }
   // Почти параллельные прямые через одну точку не проводим: они бы слиплись.
   // Наклонённая рукой ось станет ровной, поэтому угол к ней меряем и так, и так.
@@ -1268,6 +1306,14 @@ function buildNodes(geos, S, points = []) {
     const t = along(h.L, q.c);
     return [h.L.c[0] + h.L.u[0] * t, h.L.c[1] + h.L.u[1] * t];
   };
+  // Две линии начаты из одного места у оси: на оси у них одна точка.
+  const together = (n, f) => {
+    const [A, g] = f.g.axis ? [f.g, f.h] : [f.h, f.g];
+    if (!A.axis || g.kind !== 'line' || g.axis || !n.members.has(A)) return false;
+    const near = (h, p) => (dist(h.a, p) < dist(h.b, p) ? h.a : h.b);
+    const e = near(g, f.p);
+    return dist(e, f.p) < 0.1 * S && [...n.members].some((h) => h !== g && h.kind === 'line' && !h.axis && dist(near(h, n.p), e) < 0.035 * S);
+  };
   const apartAll = (n, g) => [...n.members].every((m) => m === g || m.par === g.par || apart(m, g, n.p));
   for (const f of found) {
     // Кривая и прямая уже сошлись в общей точке рядом: второй раз не считаем.
@@ -1304,24 +1350,26 @@ function buildNodes(geos, S, points = []) {
     let best = null;
     for (const n of nodes) {
       const d = dist(n.p, f.p);
-      if (d <= (dash ? 0.055 : kink ? 0.045 : T.node) * S && (!best || d < best.d) && fits(n, f.g) && fits(n, f.h)) best = { n, d };
+      if (d <= (dash ? 0.055 : kink ? 0.045 : together(n, f) ? 0.09 : T.node) * S && (!best || d < best.d) && fits(n, f.g) && fits(n, f.h)) best = { n, d };
     }
     const n = best ? best.n : { p: f.p, members: new Set(), ends: new Map() };
     if (!best) nodes.push(n);
     n.members.add(f.g);
     n.members.add(f.h);
   }
+  // Излом: в этой точке начинается следующее звено.
+  const turn = (n, g) => g.kind === 'line' && !g.axis && [...n.members].some((m) => m !== g && m.kind === 'line' && !m.axis && endAt(m, n.p, 0.03 * S));
   for (const n of nodes) {
     n.axis = [...n.members].some((g) => g.axis);
     for (const g of n.members) {
       // Лишний хвостик за осью обрезаем, за другой линией — только совсем малый.
-      const over = [...n.members].some((m) => m !== g && m.axis) ? T.touch : g.kind === 'dash' ? 0.05 : 0.022;
+      const over = [...n.members].some((m) => m !== g && m.axis) ? T.touch : g.kind === 'dash' ? 0.05 : turn(n, g) ? 0.045 : 0.022;
       const e = endAt(g, n.p, 1);
       const end = endAt(g, n.p, Infinity);
       const q = end === 'a' ? g.a : g.b;
       const other = end === 'a' ? g.b : g.a;
       const outside = dist(n.p, other) > dist(q, other);
-      if (e || dist(n.p, q) <= (outside ? 1.35 * reach(g) : over * S)) n.ends.set(g, end);
+      if (e || dist(n.p, q) <= (outside ? 1.35 * (reach(g) + tail(g, end === 'a' ? g.a : g.b)) : over * S)) n.ends.set(g, end);
     }
   }
   return nodes;
@@ -1812,8 +1860,12 @@ function neatOne(ax, strokes, fixed) {
     const tiltV = Math.min(angleBetween(g.L.ang, Math.PI / 2), angleBetween(g.L.ang, V.L.ang));
     // Из самого угла идёт крутой луч, а не вторая ось поверх первой.
     const ray = g.kind === 'line' && Math.min(tiltH, tiltV) > 2.5 * DEG && Math.min(dist(g.a, [V.par.c, H.par.c]), dist(g.b, [V.par.c, H.par.c])) < 0.06 * S;
-    g.par = makePar(g, !ray && Math.min(tiltH, tiltV) < lim);
-    g.par.data = [{ P: resample(g.P, 24), w: g.kind === 'dash' ? 0.35 : 1 }];
+    // Пунктир, который кончается у оси Q, — проекция, даже если рука его увела.
+    const foot = g.kind === 'dash' && tiltV < 20 * DEG && Math.min(Math.abs(offLine(H.L, g.L.a)), Math.abs(offLine(H.L, g.L.b))) < 0.08 * S
+      && Math.min(Math.abs(offLine(V.L, g.L.a)), Math.abs(offLine(V.L, g.L.b))) > 0.1 * S;
+    if (foot) g.lean = Math.sin(tiltV) * g.L.len; // насколько пунктир увело вбок
+    g.par = makePar(g, foot || (!ray && Math.min(tiltH, tiltV) < lim));
+    g.par.data = [{ P: resample(g.P, 24), w: g.kind !== 'dash' ? 1 : foot && tiltV > 6 * DEG ? 0.08 : 0.35 }];
     pars.push(g.par);
   }
   for (const s of absorbed) s.used = true;
@@ -1839,13 +1891,18 @@ function neatOne(ax, strokes, fixed) {
     for (const s of loose) {
       if (s.P.some((p) => Math.abs(offLine(g.L, p)) > 0.035 * S)) continue;
       const far = Math.max(...s.P.map((p) => Math.abs(along(g.L, p)))) - g.L.len / 2;
-      if (far > 0.012 * S && far < 0.12 * S && s.P.some((p) => Math.min(dist(p, g.a), dist(p, g.b)) < 0.05 * S)) g.trail = Math.max(g.trail || 0, far);
+      const tip = s.P.reduce((m, p) => (Math.abs(along(g.L, p)) > Math.abs(along(g.L, m)) ? p : m));
+      if (Math.min(Math.abs(offLine(V.L, tip)), Math.abs(offLine(H.L, tip))) > 0.05 * S) continue;
+      if (far > 0.012 * S && far < 0.12 * S && s.P.some((p) => Math.min(dist(p, g.a), dist(p, g.b)) < 0.05 * S)) {
+        const end = along(g.L, tip) * along(g.L, g.a) > 0 ? 'a' : 'b';
+        g.trail = { ...g.trail, [end]: Math.max(g.trail?.[end] || 0, far) };
+      }
     }
   }
   let nodes = [];
   // Насколько ровная линия ушла от рисунка, в долях допустимого.
   const firm = (g) => (g.kind === 'line' ? clamp(0.45 + g.L.spread / (0.015 * g.L.len), 0.45, 1) : 1); // ровно проведённую линию двигаем меньше
-  const strain = (g) => Math.max(...resample(g.P, 12).map((p) => dist(p, project(g.par, p)))) / (0.05 * g.L.len + (g.kind !== 'dash' ? 0.025 : g.aimed ? 0.055 : 0.035) * S) / firm(g);
+  const strain = (g) => Math.max(...resample(g.P, 12).map((p) => dist(p, project(g.par, p)))) / (0.05 * g.L.len + (g.kind !== 'dash' ? 0.025 : g.aimed ? 0.055 : 0.035) * S + 0.7 * (g.lean || 0)) / firm(g);
   const freed = [];
   for (let round = 0; round < 6; round++) {
     nodes = buildNodes(live, S, points);
@@ -1917,7 +1974,7 @@ function neatOne(ax, strokes, fixed) {
   const [ox, oy] = [V.par.c, H.par.c];
   // Проекция всегда идёт до конца: одним концом в ось, другим — в точку.
   const dashEnd = (g, side, p, best) => {
-    const up = angleBetween(g.L.ang, Math.PI / 2) < T.flatDash;
+    const up = angleBetween(g.L.ang, Math.PI / 2) < T.flatDash || (g.par.steep && !g.par.freeM);
     if (!up && angleBetween(g.L.ang, 0) > T.flatDash) return p;
     const k = up ? 1 : 0;
     const other = side === 'a' ? g.b : g.a;
@@ -2050,6 +2107,37 @@ function neatOne(ax, strokes, fixed) {
     if (full) add.push({ kind: 'pt', x, y, label: '', lx: '', ly: '', color: s.color, fs: r1(Math.max(r, 3.5) / 0.22) });
     else add.push({ kind: 'shape', shape: 'ellipse', dash: false, fill: '#ffffff', color: s.color, size: r1(s.size), x0: r1(x - r), y0: r1(y - r), x1: r1(x + r), y1: r1(y + r) });
     consumed.add(s);
+  }
+  // Косой пунктир от пересечения к оси: рука увела его вбок, но на пути от
+  // точки до оси других штрихов нет — это проекция.
+  const seen = live.filter((g) => g.kind === 'dash').flatMap((g) => [g.a, g.b].map((p) => ({ p, up: angleBetween(g.L.ang, Math.PI / 2) < 30 * DEG })));
+  const bits = strokes.filter((s) => !consumed.has(s) && !drawn.has(s) && s.box.ext > 0.004 * S && s.box.ext < 0.12 * S && s.len < 1.5 * s.box.ext)
+    .map((s) => ({ s, L: fitLine(s.P), c: [s.box.cx, s.box.cy], len: s.box.ext }));
+  for (const nd of nodes) {
+    if ([...nd.members].filter((m) => !m.axis && m.kind !== 'dash').length < 2 || nd.axis) continue;
+    for (const up of [true, false]) {
+      if (seen.some((e) => e.up === up && dist(e.p, nd.p) < 0.08 * S)) continue;
+      const A = up ? H : V;
+      const base = up ? Math.PI / 2 : 0;
+      let best = null;
+      for (const last of bits) {
+        const len = dist(last.c, nd.p);
+        if (len < 0.12 * S || Math.abs(offLine(A.L, last.c)) > 0.13 * S || consumed.has(last.s)) continue;
+        if ((up ? last.c[1] - nd.p[1] : nd.p[0] - last.c[0]) <= 0) continue;
+        const L = fitLine([nd.p, last.c]);
+        if (angleBetween(L.ang, base) > 30 * DEG) continue;
+        const row = bits.filter((d) => !consumed.has(d.s) && d.s.color === last.s.color && Math.abs(offLine(L, d.c)) < 0.03 * S && Math.abs(along(L, d.c)) <= len / 2 + 1
+          && (d.len < 0.018 * S || angleBetween(d.L.ang, L.ang) < 32 * DEG)).sort((p, q) => dist(p.c, nd.p) - dist(q.c, nd.p));
+        const ink = row.reduce((v, d) => v + d.len, 0);
+        const holes = row.map((d, i) => dist(d.c, i ? row[i - 1].c : nd.p) - (d.len + (i ? row[i - 1].len : 0)) / 2);
+        if (row.length < 3 || ink < 0.2 * len || ink > 0.93 * len || holes[0] > 0.06 * S || Math.max(...holes) > 0.16 * S) continue;
+        if (!best || row.length > best.length) best = row;
+      }
+      if (!best) continue;
+      const g = { color: best[0].s.color, size: median(best.map((d) => d.s.size)) };
+      line(g, nd.q, up ? [nd.q[0], oy] : [ox, nd.q[1]], { dash: true });
+      for (const d of best) consumed.add(d.s);
+    }
   }
   // Стрелка сдвига: ровный стержень и ровный наконечник, на том же месте.
   const shift = shifter(moved);
