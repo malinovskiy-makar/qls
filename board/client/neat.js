@@ -887,6 +887,13 @@ function unhook(P) {
   return out.length <= n && out.length > 7 ? out : null;
 }
 
+// Настоящий излом: у самой вершины линии повёрнуты почти так же, как в целом.
+// У дуги, разбитой на звенья, угол возле вершины заметно меньше.
+function sharp(parts) {
+  const bent = (g, h) => angleBetween(fitLine(g.P.slice(g.P.length >> 1)).ang, fitLine(h.P.slice(0, (h.P.length >> 1) + 1)).ang) > 0.7 * angleBetween(g.L.ang, h.L.ang);
+  return parts && parts.slice(1).every((h, k) => bent(parts[k], h)) ? parts : null;
+}
+
 // Линию обвели туда-сюда одним росчерком. Если след узкий, берём его середину.
 function spine(P, S) {
   const L = fitLine(P);
@@ -899,15 +906,19 @@ function spine(P, S) {
   for (const [t, d] of Q) rows[Math.min(n - 1, Math.floor((t - from) / step))].push([t, d]);
   if (rows.some((r) => !r.length)) return null;
   const middle = [];
+  const width = [];
   for (const row of rows) {
     // Наклон самой линии внутри полосы шириной следа не считаем.
     const c = row.map((q) => q[1]).sort((a, b) => a - b);
-    if (c[Math.floor(0.9 * (c.length - 1))] - c[Math.floor(0.1 * (c.length - 1))] > 0.06 * S + 0.5 * step) return null;
+    width.push(c[Math.floor(0.9 * (c.length - 1))] - c[Math.floor(0.1 * (c.length - 1))]);
+    if (width[width.length - 1] > 0.06 * S + 0.5 * step) return null;
     middle.push([row.reduce((v, q) => v + q[0], 0) / row.length, median(c)]);
   }
   middle[0][0] = from;
   middle[n - 1][0] = from + n * step;
-  return resample(middle.map(([t, d]) => [L.c[0] + L.u[0] * t - L.u[1] * d, L.c[1] + L.u[1] * t + L.u[0] * d]), 64);
+  const out = resample(middle.map(([t, d]) => [L.c[0] + L.u[0] * t - L.u[1] * d, L.c[1] + L.u[1] * t + L.u[0] * d]), 64);
+  out.width = median(width); // чем шире след, тем менее заметен настоящий изгиб
+  return out;
 }
 
 // Два росчерка, встретившиеся концами, — одна цепочка точек.
@@ -973,7 +984,7 @@ function findShapes(strokes, ax, points = []) {
     return !arrowHeadAt(own, g.L.b, g.L.u, S).length && !arrowHeadAt(own, g.L.a, [-g.L.u[0], -g.L.u[1]], S).length;
   });
   segs = joinCollinear(segs, 0.07 * S, 0.02 * S, 7 * DEG)
-    .filter((g) => (g.parts.length || g.L.len >= T.minLine * S) && ax.inside(g.L.c[0], g.L.c[1], 0.02 * S));
+    .filter((g) => (g.parts.length || g.L.len >= T.minLine * S) && [g.L.c, ...g.strokes.map((s) => [s.box.cx, s.box.cy])].some((c) => ax.inside(c[0], c[1], 0.02 * S)));
   const curves = [];
   // Парабола двумя росчерками от вершины: порознь это две дуги, вместе — одна кривая.
   for (let i = 0; i < bent.length; i++) {
@@ -992,8 +1003,8 @@ function findShapes(strokes, ax, points = []) {
   for (const s of bent) {
     if (inArrow.has(s)) continue;
     const mean = spine(s.P, S);
-    const one = mean && straightPart(mean, 1.5 * T.lineBow);
-    const parts = (one && [{ kind: 'line', ...one }]) || (mean && brokenLine(mean, S))
+    const one = mean && straightPart(mean, clamp(mean.width / fitLine(mean).len, 0.7 * T.lineBow, 1.5 * T.lineBow));
+    const parts = (one && [{ kind: 'line', ...one }]) || (mean && sharp(brokenLine(mean, S)))
       || [mean || s.P, unhook(s.P)].reduce((got, P) => got || (P && (wholeCurve(P, S) || splitAtCorners({ P, len: pathLength(P) }, S) || brokenLine(P, S))), null);
     if (!parts) continue;
     // Штрих заменяем только целиком: пропал один кусок — остаётся весь рисунок.
@@ -1032,21 +1043,25 @@ function findPoints(strokes, ax) {
     const w = s.box.x1 - s.box.x0;
     const h = s.box.y1 - s.box.y0;
     const d = Math.max(w, h);
-    if (s.used || d < 0.015 * S || d > 0.1 * S || Math.min(w, h) < 0.5 * d || !ax.inside(s.box.cx, s.box.cy, 0.05 * S)) continue;
+    // Маленькая закорючка в несколько оборотов: точка, если стоит на линии.
+    const soft = s.len > 3 * d && d < 0.032 * S;
+    if (s.used || d < (s.len > 5 * d ? 0.01 : 0.015) * S || d > 0.1 * S || Math.min(w, h) < (s.len > 4 * d ? 0.35 : 0.5) * d || !ax.inside(s.box.cx, s.box.cy, 0.05 * S)) continue;
     // Росчерк у конца оси — наконечник.
     if (dist([s.box.cx, s.box.cy], ax.top) < 0.09 * S || dist([s.box.cx, s.box.cy], ax.right) < 0.09 * S) continue;
     // Каракули на одном месте — закрашенная точка, где бы росчерк ни кончился.
     const blot = s.len > 5 * d;
-    if (!blot && (s.len < 2.2 * d || dist(s.P[0], s.P[s.P.length - 1]) > 0.6 * d)) continue;
+    const ring = s.len >= 2.2 * d && dist(s.P[0], s.P[s.P.length - 1]) <= 0.6 * d && Math.min(w, h) >= 0.5 * d;
+    if (!blot && !ring && !soft) continue;
     const flat = resample(s.P, 60);
     const c = blot ? [median(flat.map((p) => p[0])), median(flat.map((p) => p[1]))] : [s.box.cx, s.box.cy];
     // Обход вокруг центра: у буквы или галочки полного круга нет.
     const Q = resample(s.P, 24);
     let round = 0;
     for (let i = 1; i < Q.length; i++) round += Math.sin(Math.atan2(Q[i][1] - c[1], Q[i][0] - c[0]) - Math.atan2(Q[i - 1][1] - c[1], Q[i - 1][0] - c[0]));
-    if (Math.abs(round) < 4.6 && !blot) continue;
+    const sure = blot || (ring && Math.abs(round) >= 4.6);
+    if (!sure && !soft) continue;
     const r = blot ? median(flat.map((p) => dist(p, c))) * 1.2 : (w + h) / 4;
-    out.push({ s, c, r, full: blot || s.len > 1.5 * Math.PI * ((w + h) / 2) });
+    out.push({ s, c, r, full: !ring || blot || d < 4 * s.size || s.len > 1.5 * Math.PI * ((w + h) / 2), soft: !sure });
   }
   return out;
 }
@@ -1152,6 +1167,12 @@ function buildNodes(geos, S) {
   for (const f of found) {
     // Кривая и прямая уже сошлись в общей точке рядом: второй раз не считаем.
     if (nodes.some((n) => n.members.has(f.g) && n.members.has(f.h) && dist(n.p, f.p) < 0.05 * S)) continue;
+    // Те же две прямые в обводке другим штрихом: точка у них та же.
+    const twin = f.g.kind !== 'curve' && f.h.kind !== 'curve' && nodes.find((n) => straightIn(n, f.g.par) && straightIn(n, f.h.par) && dist(n.p, f.p) < 0.08 * S);
+    if (twin) {
+      twin.members.add(f.g).add(f.h);
+      continue;
+    }
     // Пунктир кончается у точки приблизительно: его концу запас больше.
     const dash = [f.g, f.h].some((g) => g.kind === 'dash' && endAt(g, f.p, 0.08 * S));
     let best = null;
@@ -1826,12 +1847,15 @@ function neatOne(ax, strokes, fixed) {
     }
     for (const s of g.strokes) consumed.add(s);
   }
-  for (const { s, c, r, full } of points) {
+  const marks = [];
+  for (const { s, c, r, full, soft } of points) {
     // Точка встаёт на пересечение или на линию, у которой нарисована.
     let to = null;
-    for (const nd of nodes) if (dist(nd.p, c) < 0.9 * r + 0.015 * S && (!to || dist(nd.p, c) < to.d)) to = { q: nd.q, d: dist(nd.p, c) };
+    for (const nd of nodes) if (dist(nd.p, c) < 0.9 * r + 0.015 * S && (!to || dist(nd.p, c) < to.d)) to = { q: nd.q, d: dist(nd.p, c), firm: [...nd.members].filter((m) => !m.axis && m.kind !== 'dash').length > 1 };
     if (!to) {
       for (const g of live) {
+        // Буква или цифра у оси — подпись, а не точка.
+        if (soft && (g.axis || g.kind === 'dash')) continue;
         const Q = g.kind === 'curve' ? resample(g.P, 60) : [g.a, g.b];
         for (let i = 0; i + 1 < Q.length; i++) {
           const L = fitLine([Q[i], Q[i + 1]]);
@@ -1844,6 +1868,18 @@ function neatOne(ax, strokes, fixed) {
       }
     }
     if (!to) continue;
+    // Кружок в строке с другими знаками — ноль или буква «о».
+    const beside = (t) => t !== s && !drawn.has(t) && t.box.ext > 0.8 * r && t.box.ext < 5 * r && Math.abs(t.box.cy - c[1]) < r
+      && Math.max(t.box.x0 - s.box.x1, s.box.x0 - t.box.x1) < 1.3 * r;
+    const tip = live.some((g) => !g.axis && g.kind !== 'dash' && Math.min(dist(g.a, c), dist(g.b, c)) < r + 0.02 * S);
+    if (!full && !to.firm && !tip && strokes.some(beside)) continue;
+    // Точку обвели ещё раз — она всё равно одна.
+    const same = marks.find((m) => dist(m.q, to.q) < 0.006 * S && m.full === full);
+    if (same) {
+      consumed.add(s);
+      continue;
+    }
+    marks.push({ q: to.q, full });
     const [x, y] = to.q.map(r1);
     if (full) add.push({ kind: 'pt', x, y, label: '', lx: '', ly: '', color: s.color, fs: r1(Math.max(r, 3.5) / 0.22) });
     else add.push({ kind: 'shape', shape: 'ellipse', dash: false, fill: '#ffffff', color: s.color, size: r1(s.size), x0: r1(x - r), y0: r1(y - r), x1: r1(x + r), y1: r1(y + r) });
@@ -2023,6 +2059,20 @@ export function neatGraph(items) {
     // Длинный штрих целиком выше оси — уже оттуда: чаще всего его ось.
     const above = (s) => s.box.ext > 0.3 * ax.S && s.box.y1 < ax.top[1] - 0.01 * ax.S;
     const mine = left.filter((s) => ax.V.strokes.includes(s) || ax.H.strokes.includes(s) || (ax.inside(s.box.cx, s.box.cy, 0.2 * ax.S) && !above(s)));
+    // Линию продолжили за осями отдельным штрихом — это та же линия.
+    for (const s of left) {
+      if (mine.includes(s) || s.len < 0.15 * ax.S) continue;
+      const st = straightPart(s.P, T.lineBow);
+      if (st && mine.some((m) => {
+        if (m.color !== s.color || m.len < 0.3 * ax.S || ax.V.strokes.includes(m) || ax.H.strokes.includes(m)) return false;
+        const L = fitLine(m.P);
+        if (L.spread > T.lineBow * L.len || angleBetween(L.ang, st.L.ang) > 5 * DEG) return false;
+        const t = [st.L.a, st.L.b].map((p) => along(L, p));
+        return Math.abs(offLine(L, st.L.a)) < 0.06 * ax.S && Math.abs(offLine(L, st.L.b)) < 0.06 * ax.S
+          && Math.min(...[st.L.a, st.L.b].map((p) => Math.abs(offLine(L, p)))) < 0.02 * ax.S
+          && Math.min(...t) < L.len / 2 + 0.05 * ax.S && Math.max(...t) > -L.len / 2 - 0.05 * ax.S;
+      })) mine.push(s);
+    }
     const back = ax.fixed || fixed.length ? null : upright(ax, mine);
     const res = neatOne(ax, mine, fixed);
     if (res && back) for (const m of res.moved) m.from = m.from.map(back);

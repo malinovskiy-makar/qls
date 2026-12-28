@@ -772,3 +772,26 @@ test('дуга от оси до оси сглаживается, хотя ряд
   const r = neatGraph([...frame(), pen('arc', arc((t) => [100 + 230 * Math.sin(t), 500 - 210 * Math.cos(t)], 0, 1.53)), pen('l', [[60, 236], [420, 610]], { color: '#e02d15', wob: 0.4 })]);
   assert.ok(r.remove.includes('arc') && r.add.some((a) => a.pts));
 });
+
+test('дуга, обведённая несколько раз, остаётся дугой', () => {
+  const bow = (d) => arc((t) => [100 + (330 + d) * Math.sin(t), 500 - (300 + d) * Math.cos(t)], 0.55, 1.5, 24);
+  const r = neatGraph([...frame(), pen('a', [...bow(0), ...bow(9).reverse(), ...bow(-6)], { wob: 0.4, color: '#3767eb' })]);
+  assert.ok(r.remove.includes('a') && r.add.some((x) => x.pts), 'кривая, а не ломаная');
+  assert.equal(of(r, 'line').length, 0);
+});
+
+test('маленькая закорючка на пересечении — точка, цифра у оси — нет', () => {
+  const blob = (id, x, y) => pen(id, [[x - 4, y - 3], [x + 4, y - 2], [x - 3, y + 3], [x + 4, y + 4], [x - 2, y - 4]], { wob: 0, color: '#111111' });
+  const cross2 = [pen('d', [[100, 140], [600, 500]], { wob: 0.4 }), pen('s', [[100, 440], [580, 120]], { wob: 0.4 })];
+  const at = crossing(...cross2);
+  const zero = pen('zero', arc((t) => [92 + 6 * Math.cos(t), 300 + 9 * Math.sin(t)], 0, 6.4, 16), { wob: 0 });
+  const r = neatGraph([...frame(), ...cross2, blob('b', at[0], at[1]), pen('one', [[78, 291], [78, 309]], { wob: 0 }), zero]);
+  assert.equal(r.add.filter((a) => a.kind === 'pt').length, 1, JSON.stringify([r.remove, r.add.map((a) => a.shape || a.kind || 'ink')]));
+  assert.ok(r.remove.includes('b') && !r.remove.includes('zero') && !of(r, 'ellipse').length);
+});
+
+test('линию продолжили за осями отдельным штрихом — она одна', () => {
+  const r = neatGraph([...frame(), pen('a', [[60, 560], [560, 110]], { wob: 0.4 }), pen('b', [[190, 443], [-90, 695]], { wob: 0.4 })]);
+  assert.equal(of(r, 'line').length, 1);
+  assert.ok(r.remove.includes('b') && has(of(r, 'line')[0], -90, 695, 14));
+});
