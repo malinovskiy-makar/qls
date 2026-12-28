@@ -1445,7 +1445,8 @@ docker compose exec web python manage.py erase_user <логин> --apply   # у�
 │   └── deploy/
 │       ├── docker-compose.dev-site.yml   # ЗАПУСКАТЬ ОТСЮДА
 │       ├── dev_autodeploy.sh             # таймер зовёт его раз в 5 минут
-│       ├── dev_refresh.sh                # обновление данных, руками
+│       ├── dev_bank_sync.sh              # банк как на сайте, каждую ночь
+│       ├── dev_refresh.sh                # пересоздать базу целиком (отключено)
 │       └── dev_status.sh                 # «что сейчас на площадке»
 ├── .env                     # ПАРОЛИ ПЛОЩАДКИ. 600, makar. Образец —
 │                            #   deploy/env.dev.example
@@ -1563,17 +1564,30 @@ docker compose -f deploy/docker-compose.dev-site.yml up -d
 должен был написать «up to date». Обошлось одной лишней пересборкой — он сам
 пересобрал образ уже со своими семью знаками, и с тех пор хеши сходятся.
 
-### Обновить данные площадки
+### Банк площадки как на сайте
+
+Каждую ночь в 04:40 МСК таймер забирает банк из ночной копии сайта: задачи, темы, теги, решения, рисунки и векторы, без людей
+([ADR 0190](adr/0190-dev-bank-mirrors-prod-nightly.md)). Руками:
 
 ```bash
-tmux new -s refresh                                   # операция долгая
-/srv/weconomics/dev/app/deploy/dev_refresh.sh         # только ПЛАН
-/srv/weconomics/dev/app/deploy/dev_refresh.sh --yes   # выполнить
+/srv/weconomics/dev/app/deploy/dev_bank_sync.sh          # сверка, ничего не пишет
+/srv/weconomics/dev/app/deploy/dev_bank_sync.sh --yes    # копия базы dev, затем запись
+sudo journalctl -u weconomics-dev-bank-sync -n 60        # чем кончилась ночь
 ```
 
-Берёт самый свежий боевой дамп → пересоздаёт `weconomics_dev` → заливает →
-миграции → `dev_scrub --yes` (все люди удаляются, заводятся четыре тестовых
-аккаунта) → `fix_sequences --apply` → печатает числа.
+Включить таймер (один раз):
+
+```bash
+sudo cp /srv/weconomics/dev/app/deploy/systemd/weconomics-dev-bank-sync.* /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now weconomics-dev-bank-sync.timer
+```
+
+Последняя копия базы dev лежит в `/srv/weconomics/dev/backups/`. Меньше 6 ГБ на диске: скрипт откажется начинать.
+
+### Пересоздать базу площадки целиком (отключено)
+
+⚠️ С 28.12.2026 `dev_refresh.sh --yes` отказывается работать. Он поднимает `web-dev` до очистки людей, а `dev_scrub` не знает
+моделей, появившихся позже (попытки «Высшей пробы», журнал поиска, события). Скрипт показывает только план.
 
 ⚠️ **Боевую базу скрипт не трогает.** К боевой он подключается только как к
 «точке входа» `psql`: удалить базу, сидя в ней самой, нельзя.
@@ -1638,8 +1652,8 @@ cd /srv/weconomics/app/deploy && docker compose exec nginx nginx -s reload
   nginx — то есть править боевой compose ради площадки.
 - **HSTS у площадки нет вовсе.** Он необратим со стороны сервера, а площадку
   открывают три человека, которым известен адрес.
-- **Бэкапов у площадки нет.** Своих данных, которые нельзя потерять, на ней
-  нет по определению: она пересоздаётся одной командой.
+- **Бэкап у площадки один**, последний: его снимает `dev_bank_sync.sh` перед
+  записью банка.
 
 ### Если площадка сломалась
 

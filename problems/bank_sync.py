@@ -242,7 +242,9 @@ def package_line(entry):
 
 # ── Экспорт ──────────────────────────────────────────────────────────────
 def _sha256(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Кусками: пакет всего банка с рисунками больше гигабайта.
+    with path.open('rb') as fh:
+        return hashlib.file_digest(fh, 'sha256').hexdigest()
 
 
 def used_refs(names):
@@ -290,7 +292,7 @@ def read_manifest(package):
     return manifest
 
 
-def _package_chunks(package):
+def package_chunks(package):
     batch = []
     with (Path(package) / 'problems.jsonl').open(encoding='utf-8') as fh:
         for raw in fh:
@@ -321,8 +323,9 @@ def _part_dependents(pks):
     return found
 
 
-def plan(package, names):
-    """Что изменится в текущей базе. Только чтение."""
+def plan(package, names, batches=None):
+    """Что изменится в текущей базе. Только чтение. `batches` — готовые куски
+    строк пакета вместо всего файла."""
     refs_pkg = json.loads((Path(package) / 'refs.json').read_text(encoding='utf-8'))
     result = {'refs': {}, 'problems': [], 'missing': [], 'skipped': [],
               'children': {child.name: {'create': [], 'update': [], 'delete': [], 'kept': []}
@@ -352,7 +355,7 @@ def plan(package, names):
     pfields = [name for name in names if name in PROBLEM_FIELDS]
     children = [child for child in CHILDREN if child.name in names]
     maps = ref_maps()
-    for batch in _package_chunks(package):
+    for batch in package_chunks(package) if batches is None else batches:
         current = {entry['id']: entry for entry in collect([b['id'] for b in batch], names, maps)}
         doomed_parts = []
         for line in batch:

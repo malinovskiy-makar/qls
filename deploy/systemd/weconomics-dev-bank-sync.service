@@ -1,0 +1,12 @@
+[Unit]
+Description=Банк площадки dev как на сайте (из ночной копии, без людей)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Копии сайта закрыты от всех, кроме root (каталог 700), поэтому root.
+User=root
+WorkingDirectory=/srv/weconomics/dev/app
+ExecStart=/srv/weconomics/dev/app/deploy/dev_bank_sync.sh --yes
+TimeoutStartSec=3600

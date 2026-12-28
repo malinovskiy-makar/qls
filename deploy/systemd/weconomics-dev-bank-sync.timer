@@ -1,0 +1,11 @@
+[Unit]
+Description=Каждую ночь обновлять банк площадки dev
+
+[Timer]
+# Копия сайта снимается в 03:20 (weconomics-backup.timer) и занимает минуты.
+OnCalendar=*-*-* 04:40:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

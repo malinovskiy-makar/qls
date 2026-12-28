@@ -91,6 +91,12 @@ if [ "${1:-}" != "--yes" ]; then
     exit 0
 fi
 
+# ⚠️ ОТКЛЮЧЕНО 28.12.2026 (ADR 0190). Шаг 4 поднимает web-dev на копии с
+# настоящими людьми ДО очистки, а dev_scrub не знает моделей, появившихся позже
+# (VPAttempt, SearchLog, Event…). Включать только после починки обоих мест.
+echo "ОТКАЗ: полное пересоздание отключено. Банк обновляет deploy/dev_bank_sync.sh." >&2
+exit 1
+
 echo
 echo "── 1/6 гасим службы площадки ──"
 docker compose -f "$COMPOSE_FILE" stop web-dev ws-dev
