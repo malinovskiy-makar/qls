@@ -693,6 +693,8 @@ function findDashes(strokes, ax) {
     // Наискосок пунктир рисуют редко, а цепочка из букв и стрелок там бывает.
     const straight = Math.min(angleBetween(axis.ang, 0), angleBetween(axis.ang, Math.PI / 2)) < T.flatDash + ax.tilt;
     if (!straight && chain.length < 5) continue;
+    // Две-три косые чёрточки вдали от осей — стрелка или буква, а не проекция.
+    if (!rooted && chain.length < 4 && Math.min(angleBetween(axis.ang, 0), angleBetween(axis.ang, Math.PI / 2)) > 9 * DEG + ax.tilt) continue;
     for (const d of chain) taken.add(d);
     const P = chain.flatMap((d) => d.s.P).sort((p, q) => along(axis, p) - along(axis, q));
     out.push({
@@ -713,7 +715,9 @@ function findDashes(strokes, ax) {
     if (span < 0.08 * S || all.some((h) => h !== g && angleBetween(h.L.ang, ang) < 30 * DEG && Math.min(dist(h.L.a, e), dist(h.L.b, e), Math.abs(offLine(h.L, e)) + 0.03 * S) < 0.07 * S)) continue;
     const row = cand.filter((d) => !taken.has(d) && d.s.color === g.color && (d.dot || angleBetween(d.L.ang, ang) < 32 * DEG)
       && Math.abs(offLine({ c: e, u: [(f[0] - e[0]) / span, (f[1] - e[1]) / span] }, d.c)) < 0.035 * S
-      && (d.c[0] - e[0]) * (f[0] - e[0]) + (d.c[1] - e[1]) * (f[1] - e[1]) > 0 && dist(d.c, e) < span);
+      && between(d.c, e, f));
+    // Там уже проведена сплошная линия — пунктира рядом с ней нет.
+    if (strokes.some((s) => s.box.ext > 0.6 * span && s.P.filter((p) => between(p, e, f) && Math.abs(offLine(fitLine([e, f]), p)) < 0.04 * S).length > 0.7 * s.P.length)) continue;
     const ink = row.reduce((v, d) => v + d.len, 0);
     if (row.length < 2 || (row.length < 3 && row.every((d) => d.dot)) || ink < 0.25 * span || ink > 0.93 * span || row.some((d) => inText(d, row))) continue;
     const P = row.flatMap((d) => d.s.P);
@@ -721,6 +725,12 @@ function findDashes(strokes, ax) {
     all.push({ kind: 'dash', P, L: fitLine(P), strokes: row.map((d) => d.s), color: g.color, size: median(row.map((d) => d.s.size)), pairOnly: true });
   }
   return all;
+}
+
+// Лежит ли точка между a и b, если смотреть вдоль отрезка.
+function between(p, a, b) {
+  const t = (p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1]);
+  return t > 0 && t < dist(a, b) ** 2;
 }
 
 // Основание перпендикуляра из точки на прямую.
@@ -1273,6 +1283,18 @@ function buildNodes(geos, S, points = []) {
         const t = along(A.L, q.c);
         const p = [A.L.c[0] + A.L.u[0] * t, A.L.c[1] + A.L.u[1] * t];
         if (apart(A, g, p)) found.push({ p, g: A, h: g, rank: 2 });
+      }
+    }
+  }
+  // Линия начинается в точке, и пунктир подходит к той же точке сбоку.
+  for (const q of points.filter((c) => c.full)) {
+    for (const g of geos) {
+      if (g.kind !== 'dash' || !endAt(g, q.c, q.r + 0.04 * S) || Math.abs(offLine(g.L, q.c)) > q.r + 0.03 * S) continue;
+      // У пунктира уже есть своё пересечение у этого конца.
+      if (found.some((f) => (f.g === g || f.h === g) && [f.g, f.h].some((m) => !m.axis && m.kind !== 'dash') && dist(f.p, q.c) < 0.12 * S)) continue;
+      for (const h of geos) {
+        if (h.kind !== 'line' || h.axis || h.fixed || !endAt(h, q.c, q.r + 0.02 * S) || found.some((f) => (f.g === g || f.h === g) && (f.g === h || f.h === h))) continue;
+        if (apart(g, h, q.c)) found.push({ p: endAt(h, q.c, Infinity) === 'a' ? h.a : h.b, g, h, rank: 5 });
       }
     }
   }
@@ -1855,6 +1877,11 @@ function neatOne(ax, strokes, fixed) {
       continue;
     }
     own(g);
+    // Сильно увело вбок: верх должен стоять на линии графика, и другой
+    // проекции, проведённой ровнее, из той же точки быть не должно.
+    const topOf = (h) => (h.L.a[1] < h.L.b[1] ? h.L.a : h.L.b);
+    const leads = (d) => shapes.some((h) => h.kind !== 'dash' && !h.axis && resample(h.P, 40).some((p) => dist(p, topOf(d)) < 0.07 * S))
+      && !shapes.some((h) => h !== d && h.kind === 'dash' && dist(topOf(h), topOf(d)) < 0.1 * S && angleBetween(h.L.ang, Math.PI / 2) < Math.min(20 * DEG, angleBetween(d.L.ang, Math.PI / 2)));
     const lim = g.kind === 'dash' ? T.flatDash : T.flat;
     const tiltH = Math.min(angleBetween(g.L.ang, 0), angleBetween(g.L.ang, H.L.ang));
     const tiltV = Math.min(angleBetween(g.L.ang, Math.PI / 2), angleBetween(g.L.ang, V.L.ang));
@@ -1862,10 +1889,13 @@ function neatOne(ax, strokes, fixed) {
     const ray = g.kind === 'line' && Math.min(tiltH, tiltV) > 2.5 * DEG && Math.min(dist(g.a, [V.par.c, H.par.c]), dist(g.b, [V.par.c, H.par.c])) < 0.06 * S;
     // Пунктир, который кончается у оси Q, — проекция, даже если рука его увела.
     const foot = g.kind === 'dash' && tiltV < 20 * DEG && Math.min(Math.abs(offLine(H.L, g.L.a)), Math.abs(offLine(H.L, g.L.b))) < 0.08 * S
-      && Math.min(Math.abs(offLine(V.L, g.L.a)), Math.abs(offLine(V.L, g.L.b))) > 0.1 * S;
-    if (foot) g.lean = Math.sin(tiltV) * g.L.len; // насколько пунктир увело вбок
-    g.par = makePar(g, foot || (!ray && Math.min(tiltH, tiltV) < lim));
-    g.par.data = [{ P: resample(g.P, 24), w: g.kind !== 'dash' ? 1 : foot && tiltV > 6 * DEG ? 0.08 : 0.35 }];
+      && Math.min(Math.abs(offLine(V.L, g.L.a)), Math.abs(offLine(V.L, g.L.b))) > 0.1 * S && (tiltV < T.flatDash || leads(g));
+    if (foot && leads(g)) g.lean = Math.sin(tiltV) * g.L.len; // насколько пунктир увело вбок
+    // Короткую проекцию к оси P легко увести: пара штрихов ниже — и она косая.
+    const side = g.kind === 'dash' && g.L.len < 0.15 * S && tiltH < 30 * DEG
+      && Math.min(Math.abs(offLine(V.L, g.L.a)), Math.abs(offLine(V.L, g.L.b))) < 0.05 * S;
+    g.par = makePar(g, side || foot || (!ray && Math.min(tiltH, tiltV) < lim));
+    g.par.data = [{ P: resample(g.P, 24), w: g.kind !== 'dash' ? 1 : g.lean && tiltV > 6 * DEG ? 0.08 : 0.35 }];
     pars.push(g.par);
   }
   for (const s of absorbed) s.used = true;
@@ -2097,12 +2127,12 @@ function neatOne(ax, strokes, fixed) {
       && Math.max(t.box.x0 - s.box.x1, s.box.x0 - t.box.x1, t.box.y0 - s.box.y1, s.box.y0 - t.box.y1) < 1.6 * r;
     if (!full && !to.firm && r < 0.013 * S && strokes.some(mark)) continue;
     // Точку обвели ещё раз — она всё равно одна.
-    const same = marks.find((m) => dist(m.q, to.q) < 0.006 * S && m.full === full);
+    const same = marks.find((m) => m.full === full && (dist(m.q, to.q) < 0.006 * S || dist(m.c, c) < 1.2 * Math.max(m.r, r)));
     if (same) {
       consumed.add(s);
       continue;
     }
-    marks.push({ q: to.q, full });
+    marks.push({ q: to.q, full, c, r });
     const [x, y] = to.q.map(r1);
     if (full) add.push({ kind: 'pt', x, y, label: '', lx: '', ly: '', color: s.color, fs: r1(Math.max(r, 3.5) / 0.22) });
     else add.push({ kind: 'shape', shape: 'ellipse', dash: false, fill: '#ffffff', color: s.color, size: r1(s.size), x0: r1(x - r), y0: r1(y - r), x1: r1(x + r), y1: r1(y + r) });
@@ -2123,14 +2153,14 @@ function neatOne(ax, strokes, fixed) {
       for (const last of bits) {
         const len = dist(last.c, nd.p);
         if (len < 0.12 * S || Math.abs(offLine(A.L, last.c)) > 0.13 * S || consumed.has(last.s)) continue;
-        if ((up ? last.c[1] - nd.p[1] : nd.p[0] - last.c[0]) <= 0) continue;
+        if ((up ? last.c[1] - nd.p[1] : nd.p[0] - last.c[0]) <= 0 || (up ? last.c[1] - A.L.c[1] : A.L.c[0] - last.c[0]) > 0.06 * S) continue;
         const L = fitLine([nd.p, last.c]);
         if (angleBetween(L.ang, base) > 30 * DEG) continue;
         const row = bits.filter((d) => !consumed.has(d.s) && d.s.color === last.s.color && Math.abs(offLine(L, d.c)) < 0.03 * S && Math.abs(along(L, d.c)) <= len / 2 + 1
           && (d.len < 0.018 * S || angleBetween(d.L.ang, L.ang) < 32 * DEG)).sort((p, q) => dist(p.c, nd.p) - dist(q.c, nd.p));
         const ink = row.reduce((v, d) => v + d.len, 0);
         const holes = row.map((d, i) => dist(d.c, i ? row[i - 1].c : nd.p) - (d.len + (i ? row[i - 1].len : 0)) / 2);
-        if (row.length < 3 || ink < 0.2 * len || ink > 0.93 * len || holes[0] > 0.06 * S || Math.max(...holes) > 0.16 * S) continue;
+        if (row.length < 3 || row.some((d) => d.len > 0.4 * len) || ink < 0.2 * len || ink > 0.93 * len || holes[0] > 0.06 * S || Math.max(...holes) > 0.16 * S) continue;
         if (!best || row.length > best.length) best = row;
       }
       if (!best) continue;
