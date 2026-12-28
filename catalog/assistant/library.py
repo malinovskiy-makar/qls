@@ -52,9 +52,9 @@ def roots(text):
     return out
 
 
-#: Прибавка, когда просят определение: целиком тому куску, чей заголовок только об этом слове («Что такое монопсония»),
-#: и малая куску-определению. Иначе первой приходит глава, где слово чаще.
-HEADING, DEFINITION = 3.0, 0.5
+#: Прибавка, когда просят определение: куску, чей заголовок только об этом слове («Что такое монопсония»), и меньшая
+#: любому определению. Иначе первой приходит глава, где слово чаще.
+HEADING, DEFINITION = 3.0, 1.0
 
 
 def _index(kind):
@@ -105,7 +105,7 @@ def rank(query, kind, limit=LIMIT, floor=0.45, least=1):
             score += 1.5 if told else 0
             if defines:
                 heading = set(roots(row.get('title')))
-                score += HEADING * len(heading & set(asked)) / max(1, len(heading)) + DEFINITION * (row.get('kind') == 'definition')
+                score += (HEADING if heading and heading <= set(asked) else 0) + DEFINITION * (row.get('kind') == 'definition')
             if not told and sum(r in counts for r in asked) < min(least, len(asked)):
                 continue
             if kind == 'book' and len(asked) == 1 and counts[asked[0]] < 4:
