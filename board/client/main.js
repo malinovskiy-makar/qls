@@ -12,7 +12,7 @@ import {
   placeBelowLast,
 } from './model.js';
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
-import { inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, problemLayout, smoothInk } from './render.js';
+import { inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, loadHandFont, HAND_FAMILY, problemLayout, smoothInk } from './render.js';
 import {
   SYMBOLS, axesAt, nextLabels, paintArea, paintPoint, snapLines, snapPoint,
 } from './econ.js';
@@ -2038,6 +2038,7 @@ function placeEditor() {
   el.style.fontSize = `${fs}px`;
   el.style.lineHeight = String(TEXT_LINE);
   el.style.color = item.color;
+  if (item.font === 'hand') el.style.fontFamily = HAND_FAMILY;
   const lines = el.value.split('\n');
   el.style.width = `${Math.max(4, ...lines.map((l) => l.length + 2)) * fs * 0.58}px`;
   el.style.height = `${lines.length * fs * TEXT_LINE + 8}px`;
@@ -4316,6 +4317,7 @@ async function openPlayer(meta) {
 
 // Дождаться картинок листов, иначе в PDF и снимок уйдут серые прямоугольники.
 async function waitImages(pages, items) {
+  if (items.some((it) => it.font === 'hand')) await loadHandFont();
   const srcs = new Set();
   for (const id of pages) if (pageMeta(doc, id).img) srcs.add(pageMeta(doc, id).img.src);
   for (const it of items) if (kindOf(it) === 'image') srcs.add(it.src);

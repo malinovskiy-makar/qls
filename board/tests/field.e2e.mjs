@@ -281,6 +281,13 @@ try {
 
   // Подписи: буква у оси P и буква у линии. Сначала без входа, потом с ответом.
   const lab = await open('fieldroom10');
+  const fontsDir = path.resolve(import.meta.dirname, '../../static/fonts');
+  const gotFonts = [];
+  await lab.route('**/static/fonts/**', (route) => {
+    const name = path.basename(new URL(route.request().url()).pathname);
+    gotFonts.push(name);
+    return route.fulfill({ contentType: 'font/woff2', body: fs.readFileSync(path.join(fontsDir, name)) });
+  });
   await lab.evaluate(() => window.__board.setTool('pen'));
   const pen = async (points) => {
     await lab.mouse.move(...points[0]);
@@ -314,6 +321,11 @@ try {
   await lab.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((i) => i.kind === 'text'), null, { timeout: 4000 }).catch(() => {});
   check('подписи: рукописные буквы стали текстом', (await texts()) === 'P,S_1' && !(await items(lab)).some((i) => i.tool === 'pen'), `${await texts()}; рамок ${sent.count}`);
   check('подписи: на сервер ушли только две картинки, число и места подписей', Object.keys(sent).sort().join() === 'count,places,scene,tiles' && sent.scene.startsWith('data:image/png'));
+  await lab.waitForFunction(() => document.fonts.check('20px "Shantell Sans"', 'P'), null, { timeout: 4000 }).catch(() => {});
+  check('подписи: рукописный шрифт загружен', gotFonts.includes('shantell-lat.woff2') && (await items(lab)).filter((i) => i.kind === 'text').every((i) => i.font === 'hand'), gotFonts.join());
+  await lab.keyboard.press('Control+d');
+  check('подписи: у копии тот же шрифт', (await items(lab)).filter((i) => i.kind === 'text' && i.font === 'hand').length === 4);
+  await lab.keyboard.press('Control+z');
   fs.writeFileSync(path.join(shotsDir, 'labels-scene.png'), Buffer.from(sent.scene.split(',')[1], 'base64'));
   fs.writeFileSync(path.join(shotsDir, 'labels-tiles.png'), Buffer.from(sent.tiles.split(',')[1], 'base64'));
   await lab.keyboard.press('Escape');
