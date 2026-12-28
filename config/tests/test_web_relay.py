@@ -384,7 +384,7 @@ class ForwardedHeadersTests(SimpleTestCase):
                 найдено += 1
                 with self.subTest(заголовок=args):
                     self.assertEqual(args[1], '$remote_addr')
-        self.assertEqual(найдено, 8, 'четыре location с прокси, по два заголовка')
+        self.assertEqual(найдено, 10, 'четыре location Django по два заголовка и два location доски по одному')
 
 
 # ─── файрвол боевого ────────────────────────────────────────────────────────

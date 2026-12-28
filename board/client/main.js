@@ -1871,13 +1871,21 @@ stage.appendChild(selMenu);
 // Одно «Отменить» возвращает рисунок целиком.
 const drawnByHand = (it) => kindOf(it) === 'ink' && it.tool !== 'marker';
 
+// Ровнять есть что, когда от руки проведена хоть одна линия и вместе с осями
+// набирается три: оси могли поставить фигурой «Оси», линиями или стрелками.
+function looksLikeGraph(items) {
+  const hand = items.filter(drawnByHand).length;
+  const straight = { axes: 2, line: 1, arrow: 1 };
+  return hand > 0 && hand + items.reduce((n, it) => n + ((kindOf(it) === 'shape' && straight[it.shape]) || 0), 0) >= 3;
+}
+
 function neatSelection() {
   const items = selectedItems();
   const page = selection?.page;
   if (!page || frozenForMe(page)) return;
   const res = neatGraph(items);
   if (!res.ok) {
-    toast(res.reason === 'no-axes' ? 'Не вижу осей' : 'Не получилось выровнять', 2500);
+    toast(res.reason === 'no-axes' ? 'Не вижу осей. Обведите график вместе с обеими осями' : 'Не получилось выровнять', 4000);
     return;
   }
   const t = Date.now();
@@ -1973,7 +1981,7 @@ function placeSelectionMenu(box) {
   if (!selMenu.firstChild) buildSelectionMenu();
   const paintable = selectedItems().some(recolorable);
   for (const btn of selMenu.querySelectorAll('.colorbtn')) btn.hidden = !paintable;
-  selMenu.querySelector('.neatbtn').hidden = selectedItems().filter(drawnByHand).length < 3;
+  selMenu.querySelector('.neatbtn').hidden = !looksLikeGraph(selectedItems());
   selMenu.hidden = false;
   const w = selMenu.offsetWidth || 260;
   selMenu.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x - w / 2))}px`;

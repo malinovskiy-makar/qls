@@ -313,7 +313,7 @@ try {
   await neaten();
   await lab.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((i) => i.kind === 'text'), null, { timeout: 4000 }).catch(() => {});
   check('подписи: рукописные буквы стали текстом', (await texts()) === 'P,S_1' && !(await items(lab)).some((i) => i.tool === 'pen'), `${await texts()}; рамок ${sent.count}`);
-  check('подписи: на сервер ушли только две картинки и число', Object.keys(sent).sort().join() === 'count,scene,tiles' && sent.scene.startsWith('data:image/png'));
+  check('подписи: на сервер ушли только две картинки, число и места подписей', Object.keys(sent).sort().join() === 'count,places,scene,tiles' && sent.scene.startsWith('data:image/png'));
   fs.writeFileSync(path.join(shotsDir, 'labels-scene.png'), Buffer.from(sent.scene.split(',')[1], 'base64'));
   fs.writeFileSync(path.join(shotsDir, 'labels-tiles.png'), Buffer.from(sent.tiles.split(',')[1], 'base64'));
   await lab.keyboard.press('Escape');
