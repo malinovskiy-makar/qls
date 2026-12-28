@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { smoothInk } from '../client/render.js';
+import { dropRepeats, freshSamples } from '../client/geom.js';
 
 // Дуга окружности, снятая мышью на масштабе 0,5: координаты экрана целые,
 // значит на листе — шаг 2.
@@ -65,4 +66,39 @@ test('дрожь руки уходит, а угол остаётся остры�
   for (let i = 0; i <= 20; i++) v.push([i * 2, i * 4, 0.5]);
   for (let i = 1; i <= 20; i++) v.push([40 + i * 2, 80 - i * 4, 0.5]);
   assert.ok(Math.max(...smoothInk(v, 1).map((p) => p[1])) > 77.5);
+});
+
+// Safari на iPad: каждая пачка замеров начинается с прошлой пачки.
+const repeated = (pts, size) => {
+  const out = [];
+  for (let i = 0; i < pts.length; i += size) out.push(...pts.slice(Math.max(0, i - size), i + size));
+  return out;
+};
+
+test('повтор прошлой пачки пера не записывается дважды', () => {
+  const p = (x) => ({ clientX: x, clientY: 2 * x });
+  assert.deepEqual(freshSamples([], [p(1), p(2)]), [p(1), p(2)]);
+  assert.deepEqual(freshSamples([p(1), p(2)], [p(1), p(2), p(3)]), [p(3)]);
+  assert.deepEqual(freshSamples([p(1), p(2), p(3)], [p(2), p(3), p(4)]), [p(4)]);
+  assert.deepEqual(freshSamples([p(1), p(2)], [p(1), p(2)]), []);
+  assert.deepEqual(freshSamples([p(1), p(2)], [p(3), p(4)]), [p(3), p(4)]);
+});
+
+test('линия с повторами очищается точь-в-точь, обычная остаётся как есть', () => {
+  const line = [];
+  for (let i = 0; i < 120; i++) line.push([Math.round((40 + i * 3 + Math.sin(i / 7) * 9) * 10) / 10, Math.round((60 + 80 * Math.sin(i / 15)) * 10) / 10, 0.5]);
+  for (const size of [2, 3, 4, 5]) {
+    assert.deepEqual(dropRepeats(repeated(line, size).flat()), line.flat(), `пачка по ${size}`);
+  }
+  const plain = line.flat();
+  assert.equal(dropRepeats(plain), plain);
+});
+
+test('штриховка туда-обратно, петля и зигзаг не меняются', () => {
+  const hatch = [];
+  for (let k = 0; k < 12; k++) for (let i = 0; i <= 10; i++) hatch.push(k % 2 ? 100 - i * 10 : i * 10, k * 6 + i * 0.3, 0.5);
+  assert.equal(dropRepeats(hatch), hatch);
+  const loop = [];
+  for (let i = 0; i <= 80; i++) loop.push(Math.round(500 * Math.cos(i / 10)) / 10, Math.round(500 * Math.sin(i / 10)) / 10, 0.5);
+  assert.equal(dropRepeats(loop), loop);
 });

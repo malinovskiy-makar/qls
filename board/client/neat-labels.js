@@ -1,11 +1,12 @@
 // Подписи «ровного графика»: рукописные P, Q*, 120, MC₁ становятся текстом.
 //
-import { plainText, richRuns } from './econ.js';
-
 // Без DOM и без сети. Модуль делает две вещи: находит среди неузнанных штрихов
 // группы, похожие на подписи (findLabels), и ставит на их место прочитанный
 // текст (placeLabels). Кто читает — решает вызывающий: чтение приходит снаружи
 // как { номер группы: строка }. Что не прочитано, остаётся рукописным.
+
+import { plainText, richRuns } from './econ.js';
+import { dropRepeats } from './geom.js';
 
 const box = (it) => {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -171,7 +172,7 @@ export function findLabels(items, res) {
     const [dx, dy] = [Math.abs((b.x0 + b.x1) / 2 - x), Math.abs((b.y0 + b.y1) / 2 - y)];
     if (flat ? dx < 0.05 * S && dy < 0.035 * S : dx < 0.035 * S && dy < 0.09 * S) return true;
     if (flat ? dy < 0.03 * S && b.x0 < x && b.x1 > x : dx < 0.03 * S && b.y0 < y && b.y1 > y) return true;
-    return its.length === 1 && Math.hypot(dx, dy) < 0.12 * S && straight(its[0].pts);
+    return its.length === 1 && Math.hypot(dx, dy) < 0.12 * S && straight(dropRepeats(its[0].pts));
   });
   return parts
     .filter((g) => {

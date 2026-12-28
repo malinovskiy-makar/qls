@@ -1,6 +1,6 @@
 // «Ровный график»: рисунок от руки → ровные оси, прямые, пунктиры и кривые.
 //
-// Без DOM, сети и зависимостей. На входе элементы листа (формат — model.js и
+// Без DOM и сети. На входе элементы листа (формат — model.js и
 // geom.js), на выходе — что убрать и что положить. Документ модуль не меняет:
 // замену делает вызывающий, одной правкой (replaceItems).
 //
@@ -22,6 +22,7 @@
 //
 // Размеры в долях S — среднего размера осей, поэтому масштаб рисунка не важен.
 
+import { dropRepeats } from './geom.js';
 import { moveColour, shifter } from './neat-colour.js';
 
 const DEG = Math.PI / 180;
@@ -29,6 +30,8 @@ const DEG = Math.PI / 180;
 const T = {
   axisTilt: 16 * DEG, // насколько ось от руки может быть наклонена
   axisBow: 0.09, // и выгнута (доля длины)
+  looseTilt: 20 * DEG, // то же, когда ось вынимаем из штриха с крюком или кривой
+  looseBow: 0.13,
   lineBow: 0.07, // прямая: больший прогиб — уже кривая
   flat: 5.5 * DEG, // почти горизонтальная или вертикальная — ровно по оси
   flatDash: 12 * DEG, // пунктир чаще всего проекция, у него запас больше
@@ -38,6 +41,7 @@ const T = {
   touch: 0.045, // конец линии ближе этого к другой линии — касается
   node: 0.03, // встречи ближе этого — одна точка
   minConfidence: 0.5,
+  spare: 0.3, // если больше на листе ничего нет
 };
 
 // ---------- Мелочи ----------
@@ -201,8 +205,9 @@ function cross(a, b, c, d) {
 
 function readStroke(it, index) {
   const raw = [];
-  for (let i = 0; i + 1 < it.pts.length; i += 3) {
-    const p = [it.pts[i], it.pts[i + 1]];
+  const pts = dropRepeats(it.pts); // линии с iPad, записанные до 28.12
+  for (let i = 0; i + 1 < pts.length; i += 3) {
+    const p = [pts[i], pts[i + 1]];
     if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
     if (!raw.length || dist(raw[raw.length - 1], p) > 1e-6) raw.push(p);
   }
@@ -263,13 +268,14 @@ function joinCollinear(segs, gap, side, maxAngle) {
 
 // Прямые куски, из которых могут состоять оси. Обе оси часто рисуют одним
 // движением, буквой L, поэтому штрих режем по углам.
-function axisSegments(strokes, minLen) {
+function axisSegments(strokes, minLen, loose) {
+  const [tilt, bow] = loose ? [T.looseTilt, T.looseBow] : [T.axisTilt, T.axisBow];
   const up = [];
   const flat = [];
   for (const s of strokes) {
     if (s.used || s.len < 0.4 * minLen) continue;
     const parts = [];
-    const whole = straightPart(s.P, T.axisBow);
+    const whole = loose ? { P: s.P, L: fitLine(s.P) } : straightPart(s.P, bow);
     if (whole) parts.push(whole);
     else {
       const ks = corners(s.P, 0.045 * s.len);
@@ -278,14 +284,14 @@ function axisSegments(strokes, minLen) {
         const P = s.P.slice(ks[k], ks[k + 1] + 1);
         if (P.length < 4) continue;
         const L = fitLine(P);
-        if (L.len >= 0.2 * s.len && L.spread <= T.axisBow * L.len) parts.push({ P, L });
+        if (L.len >= 0.2 * s.len && L.spread <= bow * L.len) parts.push({ P, L });
       }
     }
     for (const { P, L } of parts) {
       if (L.len < 0.4 * minLen) continue;
       const seg = { P, L, strokes: [s], color: s.color, size: s.size, cover: [[s, L.len]] };
-      if (angleBetween(L.ang, Math.PI / 2) <= T.axisTilt) up.push(seg);
-      else if (angleBetween(L.ang, 0) <= T.axisTilt) flat.push(seg);
+      if (angleBetween(L.ang, Math.PI / 2) <= tilt) up.push(seg);
+      else if (angleBetween(L.ang, 0) <= tilt) flat.push(seg);
     }
   }
   return [up, flat];
@@ -294,8 +300,8 @@ function axisSegments(strokes, minLen) {
 const orderUp = (L) => (L.a[1] > L.b[1] ? [L.a, L.b] : [L.b, L.a]); // низ, верх
 const orderFlat = (L) => (L.a[0] < L.b[0] ? [L.a, L.b] : [L.b, L.a]); // лево, право
 
-function findAxes(strokes, minLen) {
-  let [up, flat] = axisSegments(strokes, minLen);
+function findAxes(strokes, minLen, loose = false) {
+  let [up, flat] = axisSegments(strokes, minLen, loose);
   if (!up.length || !flat.length) return null;
   const long = (g) => g.L.len >= minLen;
   // Наконечник, дорисованный тем же росчерком, лежит вдоль оси — он не в счёт.
@@ -318,7 +324,20 @@ function findAxes(strokes, minLen) {
     }
     return false;
   };
-  const joined = (list) => [...new Set([...joinCollinear(list, minLen * 1.2, minLen * 0.12, 8 * DEG), ...list])].filter(long);
+  // Провисшую ось провели в два приёма: половины смотрят чуть в разные стороны,
+  // но вторая начинается там, где кончилась первая.
+  const relay = (list) => list.flatMap((A, i) => list.slice(i + 1).map((B) => {
+    if (A.color !== B.color || A.strokes.some((s) => B.strokes.includes(s)) || angleBetween(A.L.ang, B.L.ang) > 20 * DEG) return null;
+    const P = A.P.concat(B.P);
+    const L = fitLine(P);
+    const near = Math.min(...[A.L.a, A.L.b].flatMap((p) => [dist(p, B.L.a), dist(p, B.L.b)]));
+    if (near > 0.06 * L.len || L.len < 0.9 * (A.L.len + B.L.len) || L.spread > T.axisBow * L.len) return null;
+    return { ...A, P: P.sort((p, q) => along(L, p) - along(L, q)), L, strokes: [...A.strokes, ...B.strokes], size: Math.max(A.size, B.size), cover: [...A.cover, ...B.cover] };
+  }).filter(Boolean));
+  const joined = (list) => {
+    const one = joinCollinear(list, minLen * 1.2, minLen * 0.12, 8 * DEG);
+    return [...new Set([...one, ...relay(one), ...list])].filter(long);
+  };
   const [up1, flat1] = [up, flat];
   up = joined(up).filter((g) => !apart(g, 1, flat1));
   flat = joined(flat).filter((g) => !apart(g, 0, up1));
@@ -331,7 +350,7 @@ function findAxes(strokes, minLen) {
       const [hl, hr] = orderFlat(H.L);
       const k = cross(vb, vt, hl, hr);
       // Ветвь кривой бывает прямой и отвесной, но осью становится штрих целиком.
-      if (!k || !whole(V, H)) continue;
+      if (!k || (!loose && !whole(V, H))) continue;
       const [fv, fh] = k; // доля оси ниже и левее начала координат
       if (fv < -0.16 || fh < -0.16 || fv > 0.7 || fh > 0.7) continue;
       const tilt = Math.max(angleBetween(V.L.ang, Math.PI / 2), angleBetween(H.L.ang, 0));
@@ -353,6 +372,74 @@ function findAxes(strokes, minLen) {
     }
   }
   return best;
+}
+
+// Самый длинный почти прямой и почти отвесный (или лежачий) кусок штриха:
+// номера точек от и до. Крюк стрелки длины не добавляет, а в сторону уводит,
+// поэтому сам остаётся снаружи; провисшая середина оси — внутри.
+function axisRun(P, dir) {
+  const n = P.length - 1;
+  const step = Math.max(1, Math.round(n / 50));
+  let best = null;
+  for (let i = 0; i < n; i += step) {
+    for (let j = n; j - i >= 3; j -= step) {
+      if (best && pathLength([P[i], P[j]]) < 0.5 * best.score) continue;
+      const L = fitLine(P.slice(i, j + 1));
+      const score = L.len - 3 * L.spread;
+      if ((!best || score > best.score) && L.spread <= T.looseBow * L.len && angleBetween(L.ang, dir) <= T.looseTilt) best = { i, j, score, L };
+    }
+  }
+  return best;
+}
+
+// Оси, которые не нашлись целыми штрихами. Живая рука не отрывает перо: стрелка,
+// вторая ось, обводка и даже спрос идут одним движением с осью. Поэтому вынимаем
+// из каждого штриха прямые куски и ищем оси среди них. Остаток штриха у конца или
+// вдоль оси — её наконечник, остальное — отдельная линия с того же листа.
+function looseAxes(strokes, minLen) {
+  const cut = new Map();
+  const pieces = [];
+  const piece = (s, i, j) => {
+    const P = s.P.slice(i, j + 1);
+    return { ...s, P: resample(P, Math.max(8, P.length - 1)), len: pathLength(P), box: boxOf(P), of: s, from: i, to: j };
+  };
+  for (const s of strokes) {
+    if (s.used || s.len < 0.4 * minLen) continue;
+    const runs = [axisRun(s.P, Math.PI / 2), axisRun(s.P, 0)].filter((r) => r && r.L.len >= 0.4 * minLen && r.L.len > 0.2 * s.box.ext).sort((p, q) => p.i - q.i);
+    if (runs.length > 1 && runs[0].j > runs[1].i) {
+      const k = Math.round((runs[0].j + runs[1].i) / 2);
+      runs[0].j = k;
+      runs[1].i = k;
+    }
+    const own = runs.filter((r) => r.j - r.i > 2).map((r) => piece(s, r.i, r.j));
+    if (own.length) cut.set(s, own);
+    pieces.push(...own);
+  }
+  const ax = findAxes(pieces, minLen, true);
+  if (!ax) return null;
+  const { S } = ax;
+  const taken = new Set([...ax.V.strokes, ...ax.H.strokes]);
+  const beside = (p) => [ax.V.L, ax.H.L].some((L) => Math.abs(offLine(L, p)) < 0.05 * S && Math.abs(along(L, p)) < L.len / 2 + 0.05 * S);
+  const spots = [ax.top, ax.right, ax.o];
+  const rest = [];
+  for (const [s, own] of cut) {
+    const mine = own.filter((q) => taken.has(q));
+    if (!mine.length) continue;
+    let at = 0;
+    for (const q of [...mine, { from: s.P.length - 1, to: s.P.length - 1 }]) {
+      let [i, j] = [at, q.from];
+      at = q.to;
+      while (i < j && beside(s.P[i])) i++;
+      while (j > i && beside(s.P[j])) j--;
+      if (j - i < 2) continue;
+      const r = piece(s, i, j);
+      const hook = r.box.ext < 0.3 * S && spots.some((t) => r.P.every((p) => dist(p, t) < 0.32 * S));
+      if (hook) ax.V.strokes.push(r);
+      else rest.push(r);
+    }
+  }
+  const owners = new Set([...taken].map((q) => q.of));
+  return { ax, owners, rest };
 }
 
 // Стрелка сдвига: стержень заметной длины, на конце — небольшой росчерк или два
@@ -953,7 +1040,12 @@ function buildNodes(geos, S) {
   const o = cross(V.a, V.b, H.a, H.b);
   const zero = o && [V.a[0] + (V.b[0] - V.a[0]) * o[0], V.a[1] + (V.b[1] - V.a[1]) * o[0]];
   const fromZero = (g) => zero && g.kind === 'line' && !g.axis && Math.min(dist(g.a, zero), dist(g.b, zero)) < 0.09 * S && Math.abs(offLine(g.L, zero)) < 0.02 * S;
-  const reach = (g) => (g.axis ? 0.06 : g.kind === 'dash' ? 0.11 : fromZero(g) ? 0.1 : T.touch) * S;
+  // У провисшей оси ровное начало координат ниже нарисованного угла: линия,
+  // начатая из самого угла, всё равно идёт из начала координат.
+  const [low, left] = [V.P.reduce((m, p) => (p[1] > m[1] ? p : m)), H.P.reduce((m, p) => (p[0] < m[0] ? p : m))];
+  const corner = zero && dist(low, left) < 0.1 * S && dist(mid(low, left), zero) < 0.12 * S ? mid(low, left) : null;
+  const fromCorner = (g) => corner && g.kind === 'line' && !g.axis && !g.fixed && Math.min(dist(g.a, corner), dist(g.b, corner)) < T.touch * S;
+  const reach = (g) => (g.axis ? 0.06 : g.kind === 'dash' ? 0.11 : fromZero(g) || fromCorner(g) ? 0.1 : T.touch) * S;
   for (const g of geos) {
     const P = g.kind === 'curve' ? resample(g.P, 40) : g.kind === 'dash' || g.axis || g.fixed ? [g.a, g.b] : resample(g.P, 9);
     g.ext = extended(P, reach(g));
@@ -977,6 +1069,14 @@ function buildNodes(geos, S) {
         found.push({ p, g, h, rank });
       }
     }
+  }
+  for (const g of geos.filter(fromCorner)) {
+    if (!apart(g, V, zero) || !apart(g, H, zero)) continue;
+    for (let i = found.length - 1; i >= 0; i--) {
+      const f = found[i];
+      if ((f.g === g || f.h === g) && (f.g.axis || f.h.axis) && dist(f.p, zero) < 0.15 * S) found.splice(i, 1);
+    }
+    found.push({ p: zero, g: V, h: H, rank: 0 }, { p: zero, g: V, h: g, rank: 2 }, { p: zero, g: H, h: g, rank: 2 });
   }
   found.sort((x, y) => x.rank - y.rank);
   const nodes = [];
@@ -1687,6 +1787,22 @@ function drawnAxes(lines) {
   return { used: [v, h], ax: frame({ fixed: true, V: seg(b, t, v), H: seg(l, r, h), fv, fh, tilt: 0, o, bottom: b, top: t, left: l, right: r, S }) };
 }
 
+// Кусок штриха как отдельный рукописный штрих, с тем же нажимом.
+function pieceInk(s, items) {
+  const { id, page, t, name, ...ink } = items[s.index];
+  const n = s.of.P.length - 1;
+  const raw = [];
+  for (let i = 0; i + 2 < ink.pts.length; i += 3) raw.push(ink.pts.slice(i, i + 3));
+  const total = pathLength(raw);
+  const pts = [];
+  let at = 0;
+  raw.forEach((p, i) => {
+    if (i) at += dist(raw[i - 1], p);
+    if (at >= (s.from / n) * total - 0.5 && at <= (s.to / n) * total + 0.5) pts.push(...p);
+  });
+  return { ...ink, pts };
+}
+
 export function neatGraph(items) {
   const no = (reason, confidence = 0) => ({ ok: false, remove: [], add: [], confidence, reason });
   const strokes = [];
@@ -1719,6 +1835,9 @@ export function neatGraph(items) {
     const b = P.length && P.flat().every(Number.isFinite) ? boxOf(P) : null;
     return !!b && ax.inside(b.cx, b.cy, 0.1 * ax.S);
   };
+  const cut = []; // куски штрихов, из которых вынули оси (looseAxes)
+  const done = new Set();
+  let spare = null;
   const run = (ax) => {
     // Нарисованное рядом с этими осями: соседний график разберём отдельно.
     // Длинный штрих целиком выше оси — уже оттуда: чаще всего его ось.
@@ -1727,12 +1846,16 @@ export function neatGraph(items) {
     const res = neatOne(ax, mine, fixed);
     left = left.filter((s) => !mine.includes(s));
     if (!res || !res.changed) return;
-    if (res.confidence < T.minConfidence) {
-      unsure = Math.max(unsure, res.confidence);
-      return;
+    if (res.confidence >= T.minConfidence) take(res, ax);
+    else if (res.confidence > unsure) {
+      unsure = res.confidence;
+      spare = [res, ax];
     }
+  };
+  const take = (res, ax) => {
     confidence = Math.min(confidence, res.confidence);
     for (const s of res.consumed) remove.push(s.id);
+    for (const s of res.consumed) done.add(s);
     const tinted = colour.filter((it) => coloured(it, ax));
     colour = colour.filter((it) => !tinted.includes(it));
     const tint = moveColour(tinted, res.moved, res.S);
@@ -1745,11 +1868,23 @@ export function neatGraph(items) {
     if (ax) run(ax);
   }
   let first = 0;
+  // Оси уже стоят линиями или стрелками: кривую от руки на оси не режем.
+  const placed = drawnAxes(straight);
   for (let k = 0; k < 6; k++) {
     const longest = Math.max(0, ...left.map((s) => s.box.ext));
     // Буквы «L» и «+» — тоже два отрезка: от мелкого рядом с графиком их
     // отличает размер.
-    const ax = findAxes(left, Math.max(0.22 * longest, 0.35 * first, 24));
+    const minLen = Math.max(0.22 * longest, 0.35 * first, 24);
+    let ax = findAxes(left, minLen);
+    if (!add.length && !given.length && !placed) {
+      const loose = looseAxes(left, minLen);
+      // Целым штрихом нашлась только часть оси, а из кусков она вышла длиннее.
+      if (loose && (!ax || loose.ax.score > 1.25 * ax.score)) {
+        ax = loose.ax;
+        left = left.filter((s) => !loose.owners.has(s)).concat(ax.V.strokes, ax.H.strokes, loose.rest);
+        cut.push(...ax.V.strokes, ...ax.H.strokes, ...loose.rest);
+      }
+    }
     if (!ax) break;
     first = Math.max(first, ax.S);
     run(frame(ax));
@@ -1757,13 +1892,17 @@ export function neatGraph(items) {
   // Рукой осей нет — может быть, их поставили линиями или стрелками. Кривые,
   // которые findAxes принял бы за оси, сюда не доходят: он идёт первым.
   if (!add.length && !given.length && left.length) {
-    const found = drawnAxes(straight);
+    const found = placed;
     if (found) {
       given.push(found);
       for (const it of found.used) if (fixed.includes(it)) fixed.splice(fixed.indexOf(it), 1);
       run(found.ax);
     }
   }
+  // Ничего увереннее на листе нет: лучше ровный график, чем отказ.
+  if (!add.length && unsure >= T.spare) take(...spare);
+  // Неузнанный остаток штриха, из которого взяли ось, остаётся от руки.
+  for (const s of new Set(cut)) if (s.of && !done.has(s) && remove.includes(s.id)) add.push(pieceInk(s, items));
   if (!add.length) return unsure || given.length ? no('unsure', unsure) : no('no-axes');
   return { ok: true, remove: [...new Set(remove)], add, confidence: Math.round(confidence * 100) / 100, reason: null };
 }

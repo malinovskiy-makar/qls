@@ -11,7 +11,7 @@ import {
   replaceItems, makeUndoManager, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
   placeBelowLast,
 } from './model.js';
-import { kindOf, itemHit, itemBBox, inLasso, cutInk, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
+import { kindOf, itemHit, itemBBox, inLasso, cutInk, dropRepeats, freshSamples, transformItem, unionBox, textBox, TEXT_LINE } from './geom.js';
 import { inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, loadHandFont, HAND_FAMILY, problemLayout, smoothInk } from './render.js';
 import {
   SYMBOLS, axesAt, nextLabels, paintArea, paintPoint, snapLines, snapPoint,
@@ -1082,6 +1082,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 liveCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 liveCanvas.addEventListener('pointerdown', (e) => {
+  lastBatch = { id: null, list: [] };
   e.preventDefault();
   closePopover();
   clearTimeout(tapPick);
@@ -1258,8 +1259,7 @@ liveCanvas.addEventListener('pointermove', (e) => {
     return;
   }
 
-  const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
-  const list = events.length ? events : [e];
+  const list = newSamples(e);
 
   if (current.kind === 'erase') {
     for (const ev of list) {
@@ -1382,6 +1382,17 @@ liveCanvas.addEventListener('pointercancel', (e) => finish(e, true));
 liveCanvas.addEventListener('pointerleave', (e) => {
   if (e.pointerType !== 'touch') sendCursor(null);
 });
+
+let lastBatch = { id: null, list: [] };
+// Замеры пера между двумя кадрами. Safari на iPad кладёт в пачку и прошлую — её
+// начало отбрасываем, иначе каждый кусок линии записывается дважды.
+function newSamples(e) {
+  const got = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+  const list = got.length ? got : [e];
+  const fresh = lastBatch.id === e.pointerId ? freshSamples(lastBatch.list, list) : list;
+  lastBatch = { id: e.pointerId, list };
+  return fresh;
+}
 
 // Стилус (Apple Pencil — 240 раз в секунду) шлёт точки почти вплотную, а нажим
 // у соседних точек скачет. С тонким пером perfect-freehand превращал это в
@@ -2240,8 +2251,7 @@ function drawLasers() {
 function moveEcon(e) {
   const c = current;
   if (c.kind === 'laser') {
-    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
-    for (const ev of events.length ? events : [e]) {
+    for (const ev of newSamples(e)) {
       const p = onPage(c.page, ev);
       const now = performance.now();
       laserPoint(c, p.x, p.y, ev.timeStamp > now - 200 && ev.timeStamp <= now ? ev.timeStamp : now);

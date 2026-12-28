@@ -2,6 +2,7 @@
 // Плюс standalone.html — всё в одном файле, без сервера: для проверки пера.
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 
 fs.mkdirSync('public', { recursive: true });
 await esbuild.build({
@@ -35,8 +36,13 @@ await esbuild.build({
   legalComments: 'none',
 });
 fs.copyFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs', 'public/pdf.worker.min.mjs');
-fs.copyFileSync('client/index.html', 'public/index.html');
 fs.copyFileSync('client/app.css', 'public/app.css');
+// Сама страница не кэшируется, а код и стили — да. Метка содержимого в адресе
+// нужна, чтобы после выкатки браузер сразу взял новую версию, а не старую из кэша.
+const stamped = (name) => `${name}?v=${createHash('sha256').update(fs.readFileSync(`public/${name}`)).digest('hex').slice(0, 10)}`;
+fs.writeFileSync('public/index.html', fs.readFileSync('client/index.html', 'utf8')
+  .replace('href="app.css"', () => `href="${stamped('app.css')}"`)
+  .replace('src="app.js"', () => `src="${stamped('app.js')}"`));
 
 const js = fs.readFileSync('public/app.js', 'utf8').replace(/<\/script/gi, '<\\/script');
 // Код внутри <script type="text/plain"> читается обратно через textContent как есть.
