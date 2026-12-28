@@ -415,6 +415,8 @@ class Turn:
         if self.problem is not None and not self.box.own:
             return analogues._whole(self.problem)
         for text in [self.text] + [t for role, t in reversed(past) if role == 'user']:
+            if board.condition(text):
+                return board.condition(text)
             if len(library.roots(text)) >= 12 and re.search(r'\d', text):
                 return text
         return ''
