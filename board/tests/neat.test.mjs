@@ -852,3 +852,36 @@ test('близкая параллельная копия линии — втор
   const over = neatGraph([...frame(), L('a', 0, 0), L('b', 3, -3)]);
   assert.equal(of(over, 'line').length, 1);
 });
+
+test('маленький график сбоку получает свои оси', () => {
+  const small = [pen('sv', [[470, 80], [470, 220]], { wob: 0.5 }), pen('sh', [[466, 220], [620, 220]], { wob: 0.5 }),
+    pen('ha', [[459, 98], [470, 74], [482, 97]], { wob: 0.2 }), pen('hb', [[606, 209], [624, 220], [606, 231]], { wob: 0.2 }),
+    pen('sd', [[474, 100], [590, 216]], { wob: 0.4 }), pen('ss', [[474, 214], [585, 95]], { wob: 0.4 })];
+  const r = neatGraph([...frame(), pen('d', [[102, 180], [400, 498]], { wob: 0.4 }), pen('s', [[102, 470], [350, 230]], { wob: 0.4 }), ...small]);
+  assert.equal(of(r, 'axes').length, 2);
+  assert.ok(['sv', 'sh', 'sd', 'ss'].every((id) => r.remove.includes(id)));
+});
+
+test('точка-клякса на одной линии: пунктиры приходят точно в неё', () => {
+  const blob = pen('dot', [[287, 288], [305, 292], [290, 301], [306, 284], [286, 296], [304, 300], [292, 284], [300, 303], [288, 290]], { wob: 0 });
+  const r = neatGraph([...frame(), pen('d', [[102, 98], [500, 498]], { wob: 0.4 }), blob, ...dashes('h', [102, 301], [286, 303]), ...dashes('v', [306, 300], [308, 498])]);
+  const [p] = r.add.filter((a) => a.kind === 'pt');
+  assert.ok(p && r.remove.includes('dot'));
+  const D = of(r, 'line', true);
+  assert.equal(D.length, 2);
+  for (const l of D) assert.ok(has(l, p.x, p.y, 1), JSON.stringify([l, p]));
+});
+
+test('цифры над пунктиром не мешают ему', () => {
+  const d = pen('d', [[102, 98], [500, 498]], { wob: 0.4 });
+  const five = (id, x) => pen(id, [[x + 12, 276], [x, 276], [x, 286], [x + 11, 289], [x + 9, 299], [x, 298]], { wob: 0.2 });
+  const r = neatGraph([...frame(), d, five('n1', 160), five('n2', 215), pen('n3', [[262, 276], [262, 300]], { wob: 0.2 }), ...dashes('h', [104, 308], [308, 308])]);
+  assert.equal(of(r, 'line', true).length, 1);
+});
+
+test('кривая, начатая у самого угла, выходит из начала координат', () => {
+  const r = neatGraph([...frame(), pen('c', arc((t) => [112 + 400 * t, 500 - 300 * Math.sin(1.7 * t)], 0, 1))]);
+  const c = r.add.find((a) => a.pts);
+  const [o] = of(r, 'axes');
+  assert.ok(c && Math.min(Math.hypot(c.pts[0] - o.x0, c.pts[1] - o.y0), Math.hypot(c.pts.at(-3) - o.x0, c.pts.at(-2) - o.y0)) < 1);
+});
