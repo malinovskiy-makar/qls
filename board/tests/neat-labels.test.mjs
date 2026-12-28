@@ -84,3 +84,29 @@ test('близкие числа под осью раздвигаются, а н�
 test('чёрточка наконечника рядом с остриём оси — не буква', () => {
   assert.equal(findLabels([ink('barb', [[72, 128], [80, 114], [88, 100]])], base()).length, 0);
 });
+
+test('буква вплотную под осью и у её конца — подпись, а не засечка и не наконечник', () => {
+  const Q = ink('Qside', [[296, 503], [301, 515], [302, 533]]);
+  const L = findLabels([Q, glyph('Qtail', 284, 505, 12, 30), glyph('Qaxis', 490, 508, 26, 34)], base());
+  assert.deepEqual(at(L, 'Qtail').ids.sort(), ['Qside', 'Qtail']);
+  assert.equal(at(L, 'Qtail').role, 'below');
+  assert.equal(at(L, 'Qaxis').role, 'right');
+  const r = placeLabels([Q], base(), [], {});
+  assert.ok(!r.remove.includes('Qside'));
+});
+
+test('«P = 40» — одна надпись, а место у каждой подписи своё', () => {
+  const items = [glyph('P', 380, 180, 18, 30), ink('e1', [[410, 192], [430, 191]]), ink('e2', [[410, 201], [430, 200]]), glyph('n4', 442, 182), glyph('n0', 460, 182), glyph('y', 60, 95), glyph('t', 60, 290)];
+  const L = findLabels(items, base());
+  assert.deepEqual(at(L, 'P').ids.sort(), ['P', 'e1', 'e2', 'n0', 'n4']);
+  assert.deepEqual([at(L, 'P').role, at(L, 'y').role, at(L, 't').role], ['inside', 'up', 'left']);
+});
+
+test('текст не крупнее рукописного', () => {
+  const items = [glyph('a', 60, 292, 12, 18), glyph('b', 292, 516, 12, 18)];
+  const res = base();
+  const L = findLabels(items, res);
+  const T = placeLabels(items, res, L, { 1: '3', 2: '4' }).add.filter((a) => a.kind === 'text');
+  assert.equal(T.length, 2);
+  for (const t of T) assert.ok(0.72 * t.fs <= 18, `${t.fs}`);
+});
