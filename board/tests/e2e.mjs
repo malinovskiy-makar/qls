@@ -7,6 +7,10 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { WebSocket } from 'ws';
+import * as Y from 'yjs';
+import { BoardProvider } from '../client/provider.js';
+import { ensureFirstPage } from '../client/model.js';
 import { createBoardServer } from '../server/server.mjs';
 
 const require = createRequire(import.meta.url);
@@ -24,6 +28,18 @@ const board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir });
 const port = await board.listen();
 const url = `http://127.0.0.1:${port}/board/?b=e2eroom01`;
 
+// Доска из листов, как до шага 2: страница без признака поля. Такие доски
+// должны работать по-прежнему, поэтому старые проверки идут на них.
+async function seedSheets(room) {
+  const d = new Y.Doc();
+  const p = new BoardProvider(`ws://127.0.0.1:${port}/board/ws/${room}`, d, { WebSocketImpl: WebSocket });
+  await new Promise((ok) => p.on('synced', ok));
+  ensureFirstPage(d, 'seed');
+  await new Promise((ok) => setTimeout(ok, 150));
+  p.destroy();
+  d.destroy();
+}
+
 const results = [];
 const check = (name, ok, extra = '') => {
   results.push({ name, ok });
@@ -32,6 +48,7 @@ const check = (name, ok, extra = '') => {
 
 const browser = await playwright.chromium.launch();
 try {
+  await seedSheets('e2eroom01');
   const ctxA = await browser.newContext({ viewport: { width: 1100, height: 800 } });
   const ctxB = await browser.newContext({ viewport: { width: 1100, height: 800 } });
   const a = await ctxA.newPage();
@@ -191,10 +208,9 @@ try {
   check('карандаш и маркер сохраняются своими инструментами', true);
 
   // Ластик «часть линии»: из одной линии получаются два куска.
-  // Панель помнит карандаш; ручка — рядом, в строке настроек.
   await a.click('#bar button[aria-label="Карандаш"]');
-  await a.click('#options button[aria-label="Ручка"]');
-  [x, y] = at(0.5, 0.05);
+  await a.click('#bar button[aria-label="Ручка"]');
+  [x, y] = at(0.5, 0.12);
   await stroke(a, x, y, x + 300, y, 20);
   await a.waitForTimeout(100);
   const before = await count(a);
@@ -218,7 +234,6 @@ try {
 
   // Оси — своя кнопка; стрелка — в фигурах.
   await a.click('button[aria-label="Оси координат: тяните от начала координат"]');
-  await a.click('.coach button[aria-label="Понятно, больше не показывать"]');
   [x, y] = at(0.1, 0.25);
   await stroke(a, x, y, x + 200, y + 150);
   await a.click('button[aria-label="Фигуры"]');
@@ -566,11 +581,9 @@ try {
   const itemsOf = (p, kind) => p.evaluate((k) => Array.from(window.__board.doc.getMap('strokes').values()).filter((it) => it.kind === k), kind);
   const order = await e1.evaluate(() => Array.from(document.querySelectorAll('#bar .group.tools button')).map((b) => b.getAttribute('aria-label')));
   const axesIdx = order.findIndex((t) => t.startsWith('Оси координат'));
-  check('панель короткая: восемь инструментов, оси среди них', order.length === 8 && axesIdx >= 0, order.join(' | '));
+  check('панель: десять инструментов, оси среди них', order.length === 10 && axesIdx >= 0, order.join(' | '));
   await e1.click('button[aria-label="Оси координат: тяните от начала координат"]');
   check('точка и площадь — рядом с осями, в строке настроек', JSON.stringify(await e1.locator('#options .group:first-child button').allTextContents()) === '["Оси","Точка","Площадь"]');
-  check('при первом выборе осей всплыло объяснение', await e1.locator('.coach:not([hidden])').isVisible());
-  await e1.click('.coach button[aria-label="Понятно, больше не показывать"]');
   await dragOn([200, 600], [700, 200]);
   await e1.evaluate(() => { window.__board.setTool('shape'); window.__board.settings.shape.shape = 'line'; });
   await dragOn([230, 260], [640, 560]);
@@ -596,11 +609,6 @@ try {
   check('точку можно перетащить, она осталась на осях', ptB && ptB.x > 500 && ptB.ox === 200, JSON.stringify(ptB));
   // Заливка: при первом выборе — объяснение справа сверху; три угла с привязкой, Enter.
   await e1.click('button[aria-label="Заливка площади: излишки, потери"]');
-  const coachBox = await e1.locator('.coach').boundingBox();
-  check('заливка: объяснение всплыло справа сверху', coachBox && coachBox.x > 700 && coachBox.y < 200, JSON.stringify(coachBox));
-  await e1.click('.coach button[aria-label="Понятно, больше не показывать"]');
-  await e1.evaluate(() => { window.__board.setTool('pen'); window.__board.setTool('area'); });
-  check('объяснение второй раз не всплывает', await e1.locator('.coach').isHidden());
   await tapAt([203, 260]);
   await tapAt([201, 350]);
   await tapAt([ptB.x + 3, ptB.y - 2]);
@@ -627,7 +635,6 @@ try {
   });
   const [imgE] = await itemsOf(e1, 'image');
   await e1.evaluate(() => window.__board.setTool('lasso'));
-  await e1.click('.coach button[aria-label="Понятно, больше не показывать"]').catch(() => {});
   await tapAt([imgE.x + imgE.w / 2, imgE.y + imgE.h / 2]);
   check('тап выделил картинку', (await e1.evaluate(() => window.__board.selectionSize())) === 1);
   check('над картинкой нет кнопок цвета', (await e1.locator('.selmenu button[aria-label^="Перекрасить"]:visible').count()) === 0);
@@ -663,7 +670,8 @@ try {
   await e1.evaluate(() => window.__board.setTool('text'));
   await tapAt([760, 120]);
   await e1.keyboard.type('Q_d ');
-  await e1.click('#options button[aria-label="Вставить Δ"]');
+  await e1.click('#options button[aria-label="Символы"]');
+  await e1.click('.popover button[aria-label="Вставить Δ"]');
   await e1.keyboard.type('P');
   await e1.keyboard.press('Escape');
   const textItems = await itemsOf(e1, 'text');
@@ -792,8 +800,8 @@ try {
   check('две задачи легли одна под другой и не накрыли запись между ними',
     k1.page === ink.page && k2.page === ink.page && k1.y + k1.h < ink.top && k2.y > ink.bottom,
     `1: ${Math.round(k1.y)}–${Math.round(k1.y + k1.h)}, линия ${Math.round(ink.top)}–${Math.round(ink.bottom)}, 2: ${Math.round(k2.y)}`);
-  const camTop = await s.evaluate(() => window.__board.camY());
-  check('экран приехал к новой задаче', Math.abs(camTop - (k2.y - 24)) < 40, `${Math.round(camTop)} против ${Math.round(k2.y)}`);
+  const sCam = await s.evaluate(() => window.__board.cam());
+  check('новая задача на экране', k2.y >= sCam.y && k2.y + k2.h <= sCam.y + sBox.height / sCam.z, `${Math.round(sCam.y)} против ${Math.round(k2.y)}`);
   await s.keyboard.press('Escape');
 
   // Полка: папка, переименовать, переложить, новая доска.
@@ -959,8 +967,68 @@ try {
   await vf.locator('.shelf-card.board:not(.current)').click();
   check('файл в просмотрщике: прежняя доска на месте со своей линией', (await vFrame.evaluate(() => window.__board.strokeCount())) === 1);
   await vf.locator('#bar .askbtn').click();
-  check('файл: «Спросить ИИ» видна и объясняет себя', /обведённое/.test(await vf.locator('.coach').textContent()));
+  check('файл: «Спросить ИИ» говорит, что помощник работает на сайте', /на сайте/.test(await vf.locator('.toast').textContent()));
   await v.close();
+
+  // Правки 28.12: масштаб, полоска настроек, ладонь.
+  const z = await browser.newPage({ viewport: { width: 744, height: 1100 }, hasTouch: true });
+  z.on('pageerror', (err) => errors.push(err.message));
+  await z.goto(`http://127.0.0.1:${port}/board/?b=e2ezoom01`);
+  await online(z);
+  const zoomText = () => z.locator('.zoomctl button').nth(1).textContent();
+  await z.click('.zoomctl button[aria-label="Приблизить"]');
+  await z.waitForTimeout(80);
+  const up = await zoomText();
+  await z.click('.zoomctl button[aria-label="Приблизить"]');
+  await z.click('.zoomctl button[aria-label="Масштаб 100 %"]');
+  await z.waitForTimeout(80);
+  check('масштаб: плюс меняет, касание процентов возвращает 100 %', up === '75%' && (await zoomText()) === '100%' && (await z.evaluate(() => window.__board.cam().z)) === 1, `${up} → ${await zoomText()}`);
+  const rows = await z.evaluate(async () => {
+    const out = {};
+    for (const k of ['pen', 'pencil', 'marker', 'eraser', 'shape', 'axes', 'point', 'area', 'text', 'lasso', 'hand', 'laser']) {
+      window.__board.setTool(k);
+      await new Promise((ok) => setTimeout(ok));
+      const o = document.getElementById('options');
+      out[k] = o.hidden ? 0 : o.offsetHeight;
+    }
+    const b = document.getElementById('bar');
+    return { out, bar: b.scrollWidth <= b.clientWidth, stage: document.getElementById('stage').offsetTop };
+  });
+  check('iPad стоя: панель целиком, настройки в одну строку, у руки, указки и выделения их нет',
+    rows.bar && Object.values(rows.out).every((h) => h < 60) && !rows.out.hand && !rows.out.laser && !rows.out.lasso, JSON.stringify(rows));
+  // Ладонь легла до пера, поползла, пока пишут, и задела кнопку панели.
+  const palm = await z.evaluate(async () => {
+    const live = document.getElementById('live');
+    const pen = [...document.querySelectorAll('#bar button')].find((q) => q.getAttribute('aria-label') === 'Ластик');
+    window.__board.setTool('pen');
+    const ev = (el, type, pointerType, pointerId, x, y, extra = {}) => el.dispatchEvent(new PointerEvent(type, { pointerType, pointerId, clientX: x, clientY: y, pressure: 0.5, bubbles: true, cancelable: true, width: 30, height: 30, ...extra }));
+    const cam = () => JSON.stringify(window.__board.cam());
+    // Первое касание пером включает режим стилуса.
+    ev(live, 'pointerdown', 'pen', 5, 300, 400);
+    ev(live, 'pointermove', 'pen', 5, 340, 420);
+    ev(live, 'pointerup', 'pen', 5, 340, 420);
+    await new Promise((ok) => setTimeout(ok, 500));
+    const start = cam();
+    ev(live, 'pointerdown', 'touch', 7, 500, 700);
+    ev(live, 'pointermove', 'touch', 7, 520, 760);
+    ev(live, 'pointerdown', 'pen', 6, 300, 500);
+    ev(live, 'pointermove', 'touch', 7, 560, 860);
+    ev(live, 'pointermove', 'pen', 6, 380, 520);
+    const during = cam();
+    ev(document.querySelector('#bar .morebtn'), 'pointerdown', 'touch', 8, 600, 30);
+    document.querySelector('#bar .morebtn').click();
+    ev(live, 'pointerup', 'pen', 6, 380, 520);
+    ev(live, 'pointermove', 'touch', 7, 600, 900);
+    ev(live, 'pointerup', 'touch', 7, 600, 900);
+    const canceled = !live.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }));
+    return { still: start === during && start === cam(), menu: !!document.querySelector('.popover'), lines: window.__board.strokeCount(), canceled, eraser: !!pen };
+  });
+  check('ладонь на экране не двигает лист, не открывает меню и не мешает линии', palm.still && !palm.menu && palm.lines === 2 && palm.canceled, JSON.stringify(palm));
+  check('подписи на доске нельзя выделить', await z.evaluate(() => {
+    document.getSelection().selectAllChildren(document.body);
+    return getComputedStyle(document.querySelector('.zoomctl button')).userSelect === 'none';
+  }) && await z.evaluate(async () => { await new Promise((ok) => setTimeout(ok, 50)); return document.getSelection().isCollapsed; }));
+  await z.close();
 
   await a.screenshot({ path: path.join(shotsDir, 'board-a.png') });
   check('ошибок JavaScript на страницах нет', errors.length === 0, errors.join('; '));

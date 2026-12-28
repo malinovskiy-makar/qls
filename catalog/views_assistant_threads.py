@@ -12,7 +12,7 @@ from django.http import Http404, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
 
-from .assistant import context, files, quota, service
+from .assistant import context, files, memory, quota, service
 from .views_assistant import _body, _gate
 
 LIST_MAX = 100
@@ -82,7 +82,7 @@ def _turn(row):
     return {'id': row.pk, 'turn_uuid': str(row.client_uuid) if row.client_uuid else None,
             'text': row.user_text, 'quote': row.quote, 'reply': row.reply,
             'envelope': service._envelope(row), 'mode': row.effective_mode or row.mode,
-            'files': _alive_files(row), 'rating': row.rating,
+            'files': _alive_files(row), 'rating': row.rating, 'rating_text': row.rating_text,
             'created_at': row.created_at.isoformat(), 'failed': bool(row.error)}
 
 
@@ -148,3 +148,25 @@ def api_quota(request):
     if stop:
         return stop
     return JsonResponse({'quota': quota.state(request.user)})
+
+
+@require_http_methods(['GET', 'POST'])
+def api_memory(request):
+    """Что помощник помнит об ученике. GET: свои заметки; POST: стереть одну {id} или все {all: true}.
+
+    Только свои: и список, и стирание идут по `request.user`, чужой номер просто ничего не стирает.
+    """
+    stop = _gate(request)
+    if stop:
+        return stop
+    if not memory.enabled():
+        raise Http404
+    if request.method == 'POST':
+        data = _body(request)
+        if data.get('all') is True:
+            memory.forget(request.user)
+        elif data.get('id'):
+            memory.forget(request.user, [data['id']])
+        else:
+            return JsonResponse({'error': 'Не указано, что стереть.'}, status=400)
+    return JsonResponse({'notes': memory.notes(request.user, memory.KEEP)})

@@ -1347,9 +1347,9 @@ function ffCondCompact(cond) {
    ═══════════════════════════════════════════════════════════════════════ */
 function ffMathHtml(tex, cs, name) {
   const a = ' data-ff-tex="' + ffEsc(tex) + '"';
-  if (!cs) return '<div class="ff-math"' + a + '>$' + tex + '$</div>';
+  if (!cs) return '<div class="ff-math"' + a + '>$' + ffEsc(tex) + '$</div>';
   let h = '<div class="ff-math ff-cases"' + a + ' data-ff-name="' + ffEsc(name) + '">';
-  if (cs.head) h += '<span class="ff-lhs">$' + cs.head + '$</span>';
+  if (cs.head) h += '<span class="ff-lhs">$' + ffEsc(cs.head) + '$</span>';
   /* Скобка — та же настоящая фигурная скобка системы, что у конструктора
      кусочной функции: SVG с `preserveAspectRatio="none"`, растянутый по высоте
      строк. Мерить её нечем и не надо — тянет CSS. */
@@ -1360,8 +1360,8 @@ function ffMathHtml(tex, cs, name) {
   h += '<span class="ff-rows">';
   cs.rows.forEach(r => {
     const c = ffCondCompact(r.cond);
-    h += '<span class="ff-f">$' + r.body + '$</span>';
-    h += '<span class="ff-c">' + (c ? '$' + c + '$' : '') + '</span>';
+    h += '<span class="ff-f">$' + ffEsc(r.body) + '$</span>';
+    h += '<span class="ff-c">' + (c ? '$' + ffEsc(c) + '$' : '') + '</span>';
   });
   h += '</span></div>';
   return h;

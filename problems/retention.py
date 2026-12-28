@@ -56,7 +56,7 @@ def _querysets(edge):
     """{метка: queryset} строк, которые удаляются целиком."""
     from problems.models import FileAsset
     from problems.models_platform import (
-        AssistantThread, ChatAttachment, ChatTurn, Event, Feedback, ProblemReport, SearchLog,
+        AssistantNote, AssistantThread, ChatAttachment, ChatTurn, Event, Feedback, ProblemReport, SearchLog,
     )
     return {
         'problems.ChatTurn': ChatTurn.objects.filter(created_at__lt=edge),
@@ -64,6 +64,7 @@ def _querysets(edge):
         # заголовок сделан из реплики ученика.
         'problems.AssistantThread': AssistantThread.objects.filter(updated_at__lt=edge),
         'problems.ChatAttachment': ChatAttachment.objects.filter(created_at__lt=edge),
+        'problems.AssistantNote': AssistantNote.objects.filter(created_at__lt=edge),
         # Файлы задач банка – не файлы людей (см. докстринг модуля).
         'problems.FileAsset': FileAsset.objects.filter(
             created_at__lt=edge, problems__isnull=True),

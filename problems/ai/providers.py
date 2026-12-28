@@ -63,7 +63,7 @@ def reasoning(effort):
 
 @contextlib.contextmanager
 def plain_text():
-    """Внутри блока GLM отвечает обычным текстом: без `response_format` и без схемы."""
+    """Внутри блока поставщик отвечает обычным текстом: без схемы и без `response_format`."""
     token = _PLAIN.set(True)
     try:
         yield
@@ -208,6 +208,32 @@ class BaseProvider(object):
         """Разговор потоком с инструментами. Куски описаны в `problems/ai/talk.py`."""
         raise ProviderError('Этот поставщик не умеет отвечать потоком.')
 
+    #: Форматы, которые поставщики принимают картинкой.
+    IMAGE_TYPES = ('image/png', 'image/jpeg', 'image/gif', 'image/webp')
+
+    def _user_content(self, user_text, images):
+        """Вход для `chat.completions`: строка без картинок, массив
+        content-блоков — с ними. Формат `image_url` с `data:`-URL — тот
+        же, что у OpenAI vision, Z.AI заявляет OpenAI-совместимость.
+        Диагностический вызов Фазы 0 проверяет, читает ли модель это
+        вообще (по `usage` — есть ли токены изображения)."""
+        if not images:
+            return user_text
+        import base64
+
+        content = [{'type': 'text', 'text': user_text}]
+        for content_type, data in image_pairs(images):
+            if content_type not in self.IMAGE_TYPES or not data:
+                continue
+            content.append({
+                'type': 'image_url',
+                'image_url': {'url': 'data:%s;base64,%s' % (
+                    content_type, base64.b64encode(bytes(data)).decode('ascii'))},
+            })
+        if len(content) == 1:  # ни одна картинка не подошла
+            return user_text
+        return content
+
     #: Причины конца, означающие обрыв: Z.AI, OpenRouter, DeepSeek.
     BROKEN = ('network_error', 'error', 'insufficient_system_resource')
 
@@ -284,6 +310,7 @@ class BaseProvider(object):
 class AnthropicProvider(BaseProvider):
     name = 'anthropic'
     key_env = 'ANTHROPIC_API_KEY'
+    EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 
     def is_available(self):
         if not self.api_key():
@@ -338,6 +365,10 @@ class AnthropicProvider(BaseProvider):
                     'data': base64.b64encode(bytes(data)).decode('ascii')}})
             content.append({'type': 'text', 'text': user_text})
 
+        output = {} if _PLAIN.get() else {'format': {'type': 'json_schema', 'schema': schema}}
+        # Уровень рассуждения шлём только по явной просьбе (`reasoning()`): Haiku 4.5 на это поле отвечает 400.
+        if _EFFORT.get() in self.EFFORTS and not model.startswith('claude-haiku-4'):
+            output['effort'] = _EFFORT.get()
         client = anthropic.Anthropic(api_key=self.api_key(), **client_kwargs())
         try:
             response = client.messages.create(
@@ -345,9 +376,8 @@ class AnthropicProvider(BaseProvider):
                 max_tokens=max_tokens,
                 system=system,
                 messages=[{'role': 'user', 'content': content}],
-                output_config={'format': {'type': 'json_schema',
-                                          'schema': schema}},
                 timeout=timeout,
+                **({'output_config': output} if output else {}),
             )
         except anthropic.APITimeoutError as error:
             # Потолок времени (ADR 0079): ученику — что делать, а не «сеть».
@@ -382,6 +412,8 @@ class AnthropicProvider(BaseProvider):
                 'Сервис разбора запроса недоступен. Соберите домашку '
                 'вручную.')
 
+        if getattr(response, 'stop_reason', None) == 'refusal':
+            raise ProviderError('Сервис ИИ отказался отвечать на этот запрос.', kind='refused')
         usage = response.usage
         return Reply(
             text=''.join(block.text for block in response.content
@@ -490,11 +522,9 @@ class OpenAIProvider(BaseProvider):
                 instructions='\n\n'.join(system_blocks),
                 input=self._input_payload(user_text, images),
                 reasoning={'effort': effort},
-                text={'format': {'type': 'json_schema',
-                                 'name': 'reply',
-                                 'strict': True,
-                                 'schema': schema}},
                 timeout=timeout,
+                **({} if _PLAIN.get() else {'text': {'format': {
+                    'type': 'json_schema', 'name': 'reply', 'strict': True, 'schema': schema}}}),
             )
         except openai.APIConnectionError as error:
             raise self._fail(
@@ -675,33 +705,6 @@ class GLMProvider(BaseProvider):
                 'СООТВЕТСТВУЮЩИМ ЭТОЙ JSON-СХЕМЕ (никакого текста ни до, '
                 'ни после, никакого markdown-обрамления ```):\n%s'
                 % json.dumps(schema, ensure_ascii=False))
-
-    #: Форматы, которые Z.AI chat.completions принимает как `image_url`
-    #: (тот же список, что у OpenAIProvider — см. её докстринг).
-    IMAGE_TYPES = ('image/png', 'image/jpeg', 'image/gif', 'image/webp')
-
-    def _user_content(self, user_text, images):
-        """Вход для `chat.completions`: строка без картинок, массив
-        content-блоков — с ними. Формат `image_url` с `data:`-URL — тот
-        же, что у OpenAI vision, Z.AI заявляет OpenAI-совместимость.
-        Диагностический вызов Фазы 0 проверяет, читает ли модель это
-        вообще (по `usage` — есть ли токены изображения)."""
-        if not images:
-            return user_text
-        import base64
-
-        content = [{'type': 'text', 'text': user_text}]
-        for content_type, data in image_pairs(images):
-            if content_type not in self.IMAGE_TYPES or not data:
-                continue
-            content.append({
-                'type': 'image_url',
-                'image_url': {'url': 'data:%s;base64,%s' % (
-                    content_type, base64.b64encode(bytes(data)).decode('ascii'))},
-            })
-        if len(content) == 1:  # ни одна картинка не подошла
-            return user_text
-        return content
 
     def complete(self, system_blocks, user_text, schema, model, max_tokens,
                  timeout=None, images=None):
@@ -893,7 +896,8 @@ class DeepSeekProvider(BaseProvider):
         from django.conf import settings
 
         effort = reasoning_effort(settings)
-        instructions = '\n\n'.join(system_blocks) + self._schema_instruction(schema)
+        plain = _PLAIN.get()
+        instructions = '\n\n'.join(system_blocks) + ('' if plain else self._schema_instruction(schema))
         client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL,
                                **client_kwargs())
         try:
@@ -902,11 +906,11 @@ class DeepSeekProvider(BaseProvider):
                 max_tokens=max_tokens,
                 messages=[
                     {'role': 'system', 'content': instructions},
-                    {'role': 'user', 'content': user_text},
+                    {'role': 'user', 'content': self._user_content(user_text, images)},
                 ],
-                response_format={'type': 'json_object'},
                 extra_body={'reasoning_effort': effort},
                 timeout=timeout,
+                **({} if plain else {'response_format': {'type': 'json_object'}}),
             )
         except openai.APIConnectionError as error:
             raise self._fail(error, 'DeepSeek не ответил.')
@@ -1041,7 +1045,11 @@ class OpenRouterProvider(BaseProvider):
                  timeout=None, images=None):
         import openai
 
-        instructions = '\n\n'.join(system_blocks) + self._schema_instruction(schema)
+        plain = _PLAIN.get()
+        instructions = '\n\n'.join(system_blocks) + ('' if plain else self._schema_instruction(schema))
+        extra = {'usage': {'include': True}}
+        if _EFFORT.get():       # только по явной просьбе: прежние замеры шли с умолчанием модели
+            extra['reasoning'] = {'effort': _EFFORT.get()}
         client = openai.OpenAI(api_key=self.api_key(), base_url=self.BASE_URL,
                                **client_kwargs())
         try:
@@ -1050,11 +1058,11 @@ class OpenRouterProvider(BaseProvider):
                 max_tokens=max_tokens,
                 messages=[
                     {'role': 'system', 'content': instructions},
-                    {'role': 'user', 'content': user_text},
+                    {'role': 'user', 'content': self._user_content(user_text, images)},
                 ],
-                response_format={'type': 'json_object'},
-                extra_body={'usage': {'include': True}},
+                extra_body=extra,
                 timeout=timeout,
+                **({} if plain else {'response_format': {'type': 'json_object'}}),
             )
         except openai.APIConnectionError as error:
             raise self._fail(error, 'Посредник OpenRouter не ответил.')

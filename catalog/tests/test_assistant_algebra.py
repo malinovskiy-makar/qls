@@ -613,6 +613,19 @@ class DefinitionTests(_Agent):
                 with override_settings(ASSISTANT_RETRIEVAL=False):
                     self.assertEqual([w.id for w in checks.assistant_knowledge(None)], ['catalog.W001'])
 
+    def test_search_by_model_on_olympiad_question_brings_no_methods(self):
+        """Вопрос только об олимпиаде, а модель ищет «по предмету»: приёмы по случайному слову не приходят."""
+        card = {'id': 'M1', 'title': 'Региональный бюджет и этапы расчёта', 'method': 'Сложи доходы региона по этапам.'}
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'methods.jsonl').write_text(json.dumps(card, ensure_ascii=False) + '\n', encoding='utf-8')
+            with override_settings(ASSISTANT_RETRIEVAL=True, ASSISTANT_KNOWLEDGE_DIR=folder):
+                def found(text):
+                    box = tools.Toolbox(user=self.user, turn=None, text=text)
+                    return box._search_knowledge({'query': 'региональный этап бюджет'})['found']
+                self.assertEqual(found('как готовиться к региональному этапу?'), [])
+                self.assertEqual([f['title'] for f in found('доходы регионального бюджета по этапам, налог')],
+                                 ['Региональный бюджет и этапы расчёта'])
+
     def test_economics_is_not_taken_for_olympiad(self):
         def kinds(text):
             box = tools.Toolbox(user=self.user, turn=None, text=text)

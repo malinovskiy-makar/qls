@@ -80,3 +80,44 @@ class LibraryTests(SimpleTestCase):
     def test_without_folder_nothing(self):
         with override_settings(ASSISTANT_RETRIEVAL=False):
             self.assertEqual(library.search('склейка'), [])
+
+
+class BookTests(SimpleTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        rows = [{'id': 'S1', 'book': 'safronov', 'section': 'Монополия', 'title': 'Ценовая дискриминация третьей степени',
+                 'pages': [131, 132], 'text': 'Монополист делит покупателей на группы и назначает каждой свою цену. ' * 60},
+                {'id': 'S2', 'book': 'safronov', 'section': 'Инфляция', 'title': 'Дефлятор', 'pages': [300], 'math_broken': True,
+                 'text': 'Дефлятор сравнивает номинальный выпуск с реальным.'},
+                {'id': 'S3', 'book': 'safronov', 'section': 'КПВ', 'title': 'Сложение КПВ', 'kind': 'method', 'pages': [60],
+                 'text': 'КПВ двух стран складывают. КПВ страны. КПВ мира.'},
+                {'id': 'S4', 'book': 'safronov', 'section': 'КПВ', 'title': 'Кривая производственных возможностей, КПВ', 'pages': [40],
+                 'kind': 'definition', 'text': 'Множество наборов благ.', 'source_error': 'в книге Q→0, верно ΔQ→0'}]
+        Path(folder.name, 'books.jsonl').write_text('\n'.join(json.dumps(r, ensure_ascii=False) for r in rows), encoding='utf-8')
+        over = override_settings(ASSISTANT_KNOWLEDGE_DIR=folder.name, ASSISTANT_RETRIEVAL=True)
+        over.enable()
+        self.addCleanup(over.disable)
+
+    def test_piece_comes_with_its_place_and_is_cut(self):
+        got, = library.book('объясни ценовую дискриминацию')
+        self.assertEqual(got['where'], 'учебник Сафронова, Монополия, с. 131')
+        self.assertEqual(len(got['text']), library.BOOK_MAX)
+        self.assertIn('своими словами', got['trust'])
+
+    def test_one_common_word_is_not_enough(self):
+        self.assertEqual(library.book('цена билета на концерт летом'), [])
+
+    def test_definition_comes_first_when_asked_for_one(self):
+        self.assertEqual(library.book('что такое КПВ')[0]['where'], 'учебник Сафронова, КПВ, с. 40')
+
+    def test_single_word_must_be_in_the_heading(self):
+        self.assertEqual(library.book('что такое страна'), [])
+
+    def test_misprint_is_shown_to_the_model_with_the_piece(self):
+        got = library.book('что такое КПВ')[0]
+        self.assertIn('ΔQ→0', got['misprint'])
+        self.assertIn('опечатка', got['trust'])
+
+    def test_broken_formulas_are_named(self):
+        self.assertIn('формулы', library.book('что такое дефлятор и номинальный выпуск')[0]['trust'])

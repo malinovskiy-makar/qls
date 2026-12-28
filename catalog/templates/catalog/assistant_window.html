@@ -33,6 +33,7 @@
       <ul class="aw-list" id="aw-list"></ul>
       <p class="aw-list-empty" id="aw-list-empty" hidden>Разговоров пока нет.</p>
     </div>
+    {% if cfg.api.memory %}<button type="button" class="aw-mem-b" id="aw-mem-b" aria-haspopup="dialog">Что я&nbsp;о&nbsp;тебе помню</button>{% endif %}
     <div class="aw-meter" id="aw-meter" hidden>
       <div class="aw-meter-r"><span>Осталось запросов</span><b id="aw-meter-n"></b></div>
       <div class="aw-meter-l" aria-hidden="true"><i id="aw-meter-i"></i></div>
@@ -129,6 +130,15 @@
     <ul class="aw-found" id="aw-found"></ul>
     <p class="aw-dlg-n" id="aw-dlg-n" role="status"></p>
   </dialog>
+  {% if cfg.api.memory %}
+  <dialog class="aw-dlg" id="aw-mem" aria-labelledby="aw-mem-h">
+    <div class="aw-dlg-top"><h2 id="aw-mem-h">Что я&nbsp;о&nbsp;тебе помню</h2><button type="button" class="aw-x" id="aw-mem-x" aria-label="Закрыть">×</button></div>
+    <p class="aw-mem-s">Записываю из&nbsp;наших разговоров только про учёбу, чтобы не&nbsp;переспрашивать. Лишнее можно стереть.</p>
+    <ul class="aw-mem-l" id="aw-mem-l"></ul>
+    <p class="aw-dlg-n" id="aw-mem-n" role="status"></p>
+    <button type="button" class="aw-link aw-mem-all" id="aw-mem-all" hidden>Стереть всё</button>
+  </dialog>
+  {% endif %}
 </div>
 {% endblock %}
 

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { createBoardServer } from '../server/server.mjs';
@@ -331,4 +332,67 @@ test('страницу доски нельзя встроить в чужой с
   } finally {
     await board.close();
   }
+});
+
+test('с BOARD_PASS в комнату пускает только кука, выданная страницей', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-pass-'));
+  let board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir: dir, pass: true });
+  let port = await board.listen();
+  const attempt = (headers) => new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/board/ws/passroom1`, { headers });
+    ws.on('open', () => { ws.close(); resolve('open'); });
+    ws.on('unexpected-response', (req, res) => { req.destroy(); resolve(res.statusCode); });
+    ws.on('error', () => {});
+  });
+  assert.equal(await attempt({}), 403);
+  assert.equal(await attempt({ cookie: `weco_board=${'0'.repeat(64)}` }), 403);
+  assert.equal(board.rooms.size, 0, 'отказ не должен заводить комнату');
+
+  const page = await fetch(`http://127.0.0.1:${port}/board/`);
+  const setCookie = page.headers.get('set-cookie');
+  assert.match(setCookie, /HttpOnly; Secure; SameSite=Lax/);
+  const cookie = `a=1; ${setCookie.split(';')[0]}; b=2`;
+  assert.equal(await attempt({ cookie }), 'open');
+  // Секрета и куки нет среди того, что сервер раздаёт без страницы.
+  const health = await fetch(`http://127.0.0.1:${port}/board/healthz`);
+  assert.equal(health.headers.get('set-cookie'), null);
+  await board.close();
+
+  // Перезапуск сервера не отключает уже открытые доски.
+  board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir: dir, pass: true });
+  port = await board.listen();
+  assert.equal(await attempt({ cookie }), 'open');
+  await board.close();
+});
+
+// Канал /ws/ открыт в nginx без пароля. Всё, что начинается с него, обязано
+// остаться каналом: new URL() превращает «ws/..\\» в «/board/», и страница
+// вместе с кукой уходила бы любому.
+test('через адрес канала не достать страницу, записи и куку', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-esc-'));
+  const board = createBoardServer({ port: 0, host: '127.0.0.1', dataDir: dir, pass: true });
+  t.after(() => board.close());
+  const port = await board.listen();
+  const raw = (p, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, headers, agent: false }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, cookie: res.headers['set-cookie'] }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  const bad = [
+    '/board/ws/..\\', '/board/ws/..\\index.html', '/board/ws/..\\api/rec/passroom1', '/board/ws/../',
+    '/board/ws/%2e%2e/', '/board/ws/.%2e/', '/board/ws/.%2E/index.html', '/board/ws/passroom1', '/board/ws/',
+    '/board/x/..\\', '/board/ws/x\\..\\..\\', 'http://h/board/ws/..\\', '/board/x/../ws/../', '//',
+  ];
+  for (const p of bad) {
+    const r = await raw(p);
+    assert.equal(r.status, 404, p);
+    assert.equal(r.cookie, undefined, p);
+  }
+  const up = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' };
+  for (const p of ['/board/ws/..\\ws/passroom1', '/board/ws/../ws/passroom1']) assert.equal((await raw(p, up)).status, 400, p);
+  assert.equal(board.rooms.size, 0);
+  assert.equal((await raw('/board/')).status, 200);
 });

@@ -174,6 +174,22 @@ function send(ws, data) {
   }
 }
 
+// new URL() молча меняет адрес: «\» становится «/», «..» и «%2e%2e» поднимают
+// на папку выше. nginx считает иначе и решил бы про пароль по одному адресу, а
+// мы отдали бы другой. Наш клиент таких адресов не шлёт, поэтому отказ.
+function isPlainTarget(target) {
+  const p = String(target).split(/[?#]/, 1)[0];
+  return /^\/(?!\/)/.test(p) && !p.includes('\\') && !/(^|\/)(\.|%2e){1,2}(\/|$)/i.test(p);
+}
+
+// Секрет пропуска лежит рядом с досками, чтобы перезапуск не отключал открытые страницы.
+function passSecret(dataDir) {
+  if (!dataDir) return crypto.randomBytes(32);
+  const file = path.join(dataDir, 'pass.key');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, crypto.randomBytes(32), { mode: 0o600 });
+  return fs.readFileSync(file);
+}
+
 export function createBoardServer({
   port = 8090,
   host = '0.0.0.0',
@@ -182,9 +198,20 @@ export function createBoardServer({
   log = () => {},
   assetsLimitMb = Number(process.env.BOARD_ASSETS_LIMIT_MB || 2048),
   heartbeatMs = 30000,
+  pass = false,
 } = {}) {
   base = base.replace(/\/+$/, '');
   if (dataDir) fs.mkdirSync(dataDir, { recursive: true });
+  // Пропуск в обмен линиями (BOARD_PASS=1, площадка dev). Пароль площадки
+  // проверяет nginx, но Safari не передаёт его в WebSocket (WebKit 80362),
+  // поэтому /ws/ у nginx открыт. Страница доски, открытая под паролем, даёт
+  // куку, и без неё сервер в комнату не пускает: иначе любой прохожий мог бы
+  // заводить доски и забивать диск, общий с боевым сайтом.
+  const passValue = pass ? crypto.createHmac('sha256', passSecret(dataDir)).update('board-ws').digest('hex') : null;
+  const hasPass = (req) => {
+    const m = /(?:^|;\s*)weco_board=([a-f0-9]{64})(?:;|$)/.exec(String(req.headers.cookie || ''));
+    return Boolean(m) && crypto.timingSafeEqual(Buffer.from(m[1]), Buffer.from(passValue));
+  };
   const rooms = new Map();
   const assetsDir = dataDir ? path.join(dataDir, 'assets') : null;
   if (assetsDir) fs.mkdirSync(assetsDir, { recursive: true });
@@ -210,6 +237,12 @@ export function createBoardServer({
   };
 
   const server = http.createServer((req, res) => {
+    // Адрес канала открыт без пароля, обычных ответов на нём не бывает.
+    if (!isPlainTarget(req.url) || req.url.startsWith(`${base}/ws`)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
     const url = new URL(req.url, 'http://x');
     let p = url.pathname;
     if (p === `${base}/healthz`) {
@@ -261,6 +294,9 @@ export function createBoardServer({
       'content-security-policy': "frame-ancestors 'self'",
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'same-origin',
+      ...(pass && p === 'index.html'
+        ? { 'set-cookie': `weco_board=${passValue}; Path=${base}/; Max-Age=15552000; HttpOnly; Secure; SameSite=Lax` }
+        : {}),
     });
     fs.createReadStream(file).pipe(res);
   });
@@ -450,11 +486,16 @@ export function createBoardServer({
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
 
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url, 'http://x');
+    const target = isPlainTarget(req.url) ? new URL(req.url, 'http://x').pathname : '';
     const prefix = `${base}/ws/`;
-    const name = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : '';
+    const name = target.startsWith(prefix) ? target.slice(prefix.length) : '';
     if (!ROOM_RE.test(name)) {
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    if (pass && !hasPass(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
     }
@@ -584,6 +625,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     port: Number(process.env.BOARD_PORT || 8090),
     base: process.env.BOARD_BASE || '/board',
     dataDir: process.env.BOARD_DATA_DIR || path.resolve(HERE, '..', 'data'),
+    pass: process.env.BOARD_PASS === '1',
     log: (m) => console.log(new Date().toISOString(), m),
   });
   const actualPort = await board.listen();
