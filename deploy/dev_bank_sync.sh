@@ -66,8 +66,13 @@ trap 'sql "DROP DATABASE IF EXISTS ${BANK_DB};" || true; rm -f "$DEV_BACKUP_DIR"
 sql "DROP DATABASE IF EXISTS ${BANK_DB};"
 sql "CREATE DATABASE ${BANK_DB} OWNER ${PGUSER};"
 echo "── достаю таблицы банка ──"
-sudo gunzip -c "$LAST" | pg pg_restore -U "$PGUSER" -d "$BANK_DB" \
-    --no-owner --no-privileges --exit-on-error "${ARGS[@]}"
+# ⚠️ `cat` дочитывает хвост: pg_restore забирает нужные таблицы и закрывает вход
+# раньше конца файла, gunzip получает SIGPIPE, и pipefail роняет скрипт (код 141).
+sudo gunzip -c "$LAST" | {
+    pg pg_restore -U "$PGUSER" -d "$BANK_DB" \
+        --no-owner --no-privileges --exit-on-error "${ARGS[@]}"
+    cat > /dev/null
+}
 # `pg_restore -t` индексов не везёт, а связи читаются по номеру задачи.
 for TABLE in $TABLES; do
     pg psql -v ON_ERROR_STOP=1 -q -U "$PGUSER" -d "$BANK_DB" -c "
