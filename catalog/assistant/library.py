@@ -18,13 +18,16 @@ K1, B = 1.4, 0.7
 LIMIT = 4
 HEARD = 0.45
 EXAMPLE_MAX = 900  # знаков разобранного примера в карточке приёма
+BOOK_MAX = 1800  # знаков из учебника за один кусок
 #: Поля карточек и их вес в тексте для поиска. `asks`: бытовые фразы ученика списком, модели их не отдаём.
 _FIELDS = {'method': (('title', 3), ('signals', 2), ('probe', 1), ('method', 1), ('proof', 1), ('error', 1),
                       ('asks', 2)),
            'lore': (('title', 3), ('tags', 3), ('claim', 1)),
            'rule': (('trigger', 3), ('instruction', 1), ('example', 1)),
-           'formula': (('title', 3), ('signals', 2), ('formula', 1), ('when', 1), ('mistake', 1), ('asks', 2))}
-_FILES = {'formula': 'formulas.jsonl', 'method': 'methods.jsonl', 'lore': 'lore.jsonl', 'rule': 'rules.jsonl'}
+           'formula': (('title', 3), ('signals', 2), ('formula', 1), ('when', 1), ('mistake', 1), ('asks', 2)),
+           'book': (('title', 4), ('subsection', 3), ('section', 2), ('text', 1))}
+_FILES = {'formula': 'formulas.jsonl', 'method': 'methods.jsonl', 'lore': 'lore.jsonl', 'rule': 'rules.jsonl',
+          'book': 'books.jsonl'}
 _STOP = {'как', 'что', 'это', 'для', 'или', 'при', 'если', 'она', 'они', 'его', 'мне', 'меня', 'надо', 'нужно',
          'почему', 'зачем', 'где', 'когда', 'какой', 'какая', 'какие', 'задача', 'задачи', 'задачу', 'ученик',
          'спрашивает', 'объясни', 'объяснить', 'можно', 'быть', 'есть', 'нет', 'чтобы'}
@@ -90,7 +93,7 @@ def rank(query, kind, limit=LIMIT, floor=0.45, least=1):
             if tf:
                 idf = math.log(1 + (len(docs) - freq[r] + 0.5) / (freq[r] + 0.5))
                 score += idf * tf * (K1 + 1) / (tf + K1 * (1 - B + B * size / average))
-        if kind in ('method', 'formula') and score:
+        if kind in ('method', 'formula', 'book') and score:
             told = _signal(row, query)
             score += 1.5 if told else 0
             if not told and sum(r in counts for r in asked) < min(least, len(asked)):
@@ -141,6 +144,24 @@ def formulas(text, limit=3):
     """Формулы справочника, чьи признаки прозвучали в тексте. Без совпавшего признака не берём: подсказка
     не по теме хуже, чем никакой. Порядок по близости."""
     return [_formula(c) for _, c in rank(text, 'formula', None, floor=0) if _signal(c, text, start=True)][:limit]
+
+
+_BOOKS = {'safronov': 'учебник Сафронова', 'baharev': 'учебник Бахарева'}
+
+
+def book(query, limit=1):
+    """Куски учебников по словам вопроса. Нужно хотя бы два общих слова: по одному приходит чужая глава."""
+    out = []
+    for _, c in rank(query, 'book', limit, least=2):
+        pages = c.get('pages') or []
+        row = {'kind': 'учебник', 'where': ', '.join(str(x) for x in (
+            _BOOKS.get(c.get('book'), 'учебник'), c.get('section') or c.get('chapter'), pages and 'с. %s' % pages[0]) if x),
+               'title': c.get('title', ''), 'text': str(c.get('text') or '')[:BOOK_MAX],
+               'trust': 'учебник: определения и условия бери отсюда, но объясняй своими словами, дословно не больше одной фразы'}
+        if c.get('math_broken'):
+            row['trust'] += '; формулы в этом куске могли испортиться, выведи их сам'
+        out.append(row)
+    return out
 
 
 def _method(c):
@@ -241,5 +262,5 @@ def search(query, about='subject'):
         out += advice(query)
     else:
         out += [dict(_formula(c), kind='формула', trust='справочник по учебникам') for _, c in rank(query, 'formula', 2, least=2)]
-        out += [_method(c) for _, c in rank(query, 'method', 3, least=2)]
+        out += [_method(c) for _, c in rank(query, 'method', 3, least=2)] + book(query, 2)
     return out

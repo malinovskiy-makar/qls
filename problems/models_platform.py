@@ -2142,6 +2142,8 @@ class ChatTurn(models.Model):
     # «Полезно» или «Не то» под ответом.
     rating = models.CharField('Оценка ученика', max_length=4, blank=True, default='', db_default='',
                               choices=[('up', 'Полезно'), ('down', 'Не то')])
+    # Что именно хорошо или плохо, словами: пишут вместе с оценкой, в модель не уходит.
+    rating_text = models.CharField('Комментарий к оценке', max_length=500, blank=True, default='', db_default='')
 
     class Meta:
         verbose_name = 'Реплика чата'

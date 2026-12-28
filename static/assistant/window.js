@@ -4,7 +4,7 @@
  * {text, turn_uuid, thread_id, context_token, attachment_refs, reading, replaces, web}; история
  * GET threads/?q=&sort=, разговор GET threads/<id>/, правка POST threads/<id>/ {action};
  * привязка задачи POST context/ {problem_id}; страницы files/, files/<id>/delete/, files/link/;
- * оценка rate/ {turn_uuid, rating}.
+ * оценка rate/ {turn_uuid, rating, comment}.
  *
  * Безопасность: всё от сервера и модели выводится узлами и textContent; ссылки действий только свои
  * (с одного «/»), источники только http(s).
@@ -149,7 +149,7 @@
     }
     if (d.clarify) b.body.appendChild(el('p', 'aw-clar', typeof d.clarify === 'string' ? d.clarify : (d.clarify.text || '')));
     if (d.diagnostic) b.body.appendChild(el('div', 'aw-diag', 'Для сотрудника: ' + d.diagnostic));
-    if (d.reply && !kind && d.turn_uuid) b.m.appendChild(tools(d, live));
+    if (d.reply && !kind && d.turn_uuid) { b.m.appendChild(tools(d, live)); if (d.rating_text) b.m.appendChild(el('p', 'aw-said', 'Твой комментарий: ' + d.rating_text)); }
     down();
     return b;
   }
@@ -174,6 +174,28 @@
         now = now === value ? '' : value;
         up.setAttribute('aria-pressed', String(now === 'up')); dn.setAttribute('aria-pressed', String(now === 'down'));
         req(API.rate, {method: 'POST', json: {turn_uuid: d.turn_uuid, rating: now}}).catch(function () { /* оценка не важнее разговора */ });
+        comment();
+      };
+      // Слова к оценке: форма под ответом, снял оценку — исчезает вместе с комментарием.
+      var comment = function () {
+        var box = row.parentNode, old = box.querySelector('.aw-say'), was = box.querySelector('.aw-said');
+        if (old) old.remove();
+        if (!now) { if (was) was.remove(); return; }
+        var f = el('form', 'aw-say'), t = el('input'), ok = el('button', 'aw-chip', 'Отправить');
+        t.type = 'text'; t.maxLength = 500; t.placeholder = now === 'up' ? 'Что понравилось?' : 'Что не так?'; t.setAttribute('aria-label', t.placeholder);
+        ok.type = 'submit'; f.appendChild(t); f.appendChild(ok);
+        f.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var text = t.value.trim();
+          if (!text) { f.remove(); return; }
+          ok.disabled = true;
+          req(API.rate, {method: 'POST', json: {turn_uuid: d.turn_uuid, rating: now, comment: text}}).then(function (x) {
+            if (!x.ok) throw 0;
+            if (was) was.remove();
+            f.replaceWith(el('p', 'aw-said', 'Твой комментарий: ' + text));
+          }).catch(function () { ok.disabled = false; ok.textContent = 'Не ушло, ещё раз'; });
+        });
+        row.after(f); t.focus({preventScroll: true});
       };
       up = tool('Полезно', ICON.up, function () { rate('up'); }); dn = tool('Не помогло', ICON.down, function () { rate('down'); });
       up.setAttribute('aria-pressed', String(now === 'up')); dn.setAttribute('aria-pressed', String(now === 'down'));
@@ -361,7 +383,7 @@
       else botMsg({reply: 'Ответ на этот вопрос не пришёл.', error_kind: 'failed'});
       return;
     }
-    botMsg({reply: t.reply, mode: t.mode, error_kind: t.failed ? 'failed' : '', turn_uuid: t.turn_uuid, rating: t.rating,
+    botMsg({reply: t.reply, mode: t.mode, error_kind: t.failed ? 'failed' : '', turn_uuid: t.turn_uuid, rating: t.rating, rating_text: t.rating_text,
             actions: env.actions, sources: env.sources, clarify: env.clarify, diagnostic: env.diagnostic, tasks: env.tasks,
             choices: env.choices, reading: env.reading, notes: env.engine ? env.notes : []});
   }
@@ -526,6 +548,33 @@
   dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
   Array.prototype.forEach.call(document.querySelectorAll('[data-pick]'), function (b) { b.addEventListener('click', pickTask); });
   Array.prototype.forEach.call(document.querySelectorAll('[data-unbind]'), function (b) { b.addEventListener('click', unbind); });
+
+  // Память помощника: список заметок об ученике, стереть одну или все (ADR 0185).
+  var mem = $('aw-mem');
+  if (mem) {
+    var memL = $('aw-mem-l'), memN = $('aw-mem-n'), memAll = $('aw-mem-all');
+    var drawMem = function (rows) {
+      memL.textContent = ''; memAll.hidden = rows.length < 2;
+      memN.textContent = rows.length ? '' : 'Пока ничего. Расскажи в разговоре, в каком ты классе и к чему готовишься.';
+      rows.forEach(function (r) {
+        var li = el('li'), t = el('span', 't', r.note), x = button('aw-link', 'Стереть', function () { wipe({id: r.id}); });
+        x.setAttribute('aria-label', 'Стереть: ' + r.note);
+        t.appendChild(el('span', 's', r.since)); li.appendChild(t); li.appendChild(x); memL.appendChild(li);
+      });
+    };
+    var memCall = function (opts) {
+      return req(API.memory, opts).then(function (x) {
+        if (x.ok) drawMem(x.d.notes || []); else memN.textContent = 'Не получилось. Попробуй ещё раз.';
+      }).catch(function () { memN.textContent = 'Нет связи. Попробуй ещё раз.'; });
+    };
+    var wipe = function (what) { memCall({method: 'POST', json: what}).then(function () { $('aw-mem-x').focus(); }); };
+    $('aw-mem-b').addEventListener('click', function () {
+      closeSide(); memL.textContent = ''; memAll.hidden = true; memN.textContent = 'Загружаю'; mem.showModal(); memCall();
+    });
+    $('aw-mem-x').addEventListener('click', function () { mem.close(); });
+    memAll.addEventListener('click', function () { wipe({all: true}); });
+    mem.addEventListener('click', function (e) { if (e.target === mem) mem.close(); });
+  }
 
   // ── Реплика ─────────────────────────────────────────────────────────────
   function viewOpts() {

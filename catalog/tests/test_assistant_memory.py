@@ -1,9 +1,13 @@
 """Память помощника об ученике: что сохраняем, что видит модель, как стирается (ADR 0185). Сети нет."""
+import json
+
 from django.test import override_settings
+from django.urls import reverse
 
 from catalog.assistant import memory, tools
 from problems import erasure
 from problems.models_platform import AssistantNote
+from problems.tests.factories import make_user
 
 from .test_assistant_agent import _Agent, call
 
@@ -72,3 +76,37 @@ class MemoryTurnTests(_Agent):
         memory.add(self.user, '10 класс, готовится к региону ВсОШ')
         erasure.erase_chat(self.user)
         self.assertFalse(AssistantNote.objects.filter(user=self.user).exists())
+
+
+@ON
+class MemoryScreenTests(_Agent):
+    def post(self, **data):
+        return self.client.post(reverse('catalog:assistant_memory'), json.dumps(data), content_type='application/json')
+
+    def test_own_notes_are_listed_and_wiped(self):
+        for text in ('10 класс, готовится к региону', 'Трудно даётся монополия', 'Удобнее с числами'):
+            memory.add(self.user, text)
+        rows = self.client.get(reverse('catalog:assistant_memory')).json()['notes']
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(self.post(id=rows[0]['id']).json()['notes']), 2)
+        self.assertEqual(self.post().status_code, 400)
+        self.assertEqual(self.post(id='x').json()['notes'], rows[1:])
+        self.assertEqual(self.post(all=True).json()['notes'], [])
+
+    def test_foreign_note_is_neither_seen_nor_wiped(self):
+        other = make_user('other_student')
+        memory.add(other, 'Готовится к Высшей пробе')
+        pk = AssistantNote.objects.get(user=other).pk
+        self.assertEqual(self.post(id=pk).json()['notes'], [])
+        self.post(all=True)
+        self.assertTrue(AssistantNote.objects.filter(pk=pk).exists())
+
+    def test_guest_and_disabled_flag_are_stopped(self):
+        page = self.client.get(reverse('assistant_window'))
+        self.assertContains(page, 'id="aw-mem"')
+        with override_settings(ASSISTANT_MEMORY=False):
+            self.assertEqual(self.client.get(reverse('catalog:assistant_memory')).status_code, 404)
+            self.assertNotContains(self.client.get(reverse('assistant_window')), 'id="aw-mem"')
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('catalog:assistant_memory')).status_code, 403)
+        self.assertEqual(self.post(all=True).status_code, 403)

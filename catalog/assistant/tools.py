@@ -13,7 +13,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, calc, context, entry, files, finder, guard, knowledge, library, limits, memory, policy, quota, site, web
+from . import algebra, analogues, calc, context, entry, files, finder, graph, guard, knowledge, library, limits, memory, policy, quota, site, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -29,7 +29,7 @@ QUESTION_MAX = 160
 #: Столько пустых подборок подряд хватает: каждый новый поиск это ещё круг ожидания.
 MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
-CLOSING = {'show_tasks', 'site_links', 'remember', 'forget'}
+CLOSING = {'show_tasks', 'site_links', 'remember', 'forget', 'draw_graph'}
 ASKING = {'ask_choice', 'confirm_reading'}
 #: После этих вызовов слова модели на что-то опираются: счёт, страница, база, каталог.
 VERIFYING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_tasks', 'score_by_criteria'}
@@ -148,6 +148,17 @@ SPECS = {s['function']['name']: s for s in (
                     'verdict': _s('Выполнен ли критерий', enum=['ok', 'part', 'miss']),
                     'why': _s('Одно предложение: что в решении ученика дало или сняло балл')},
                 'required': ['code', 'score', 'verdict', 'why']}}}),
+    _fn('draw_graph', 'Кнопка на готовый график в разделе «Графики» с твоими формулами. Когда рисунок помогает понять модель или '
+        'ученик просит график. Только числа, без букв-параметров. Вызывай в том же сообщении после готового ответа: ответ на этом '
+        'заканчивается.', {
+            'model': _s('sd спрос и предложение; tax они же с потоварным налогом; mono монополия; costs издержки; ppf КПВ',
+                        enum=list(graph.MODELS)),
+            'demand': _s('Спрос: 100 - 2Q или 120 - P'), 'supply': _s('Предложение: 10 + Q'),
+            'tax': {'type': 'number', 'description': 'Ставка налога на единицу'},
+            'side': _s('Кто платит налог', enum=['seller', 'buyer']),
+            'mc': _s('Предельные издержки: 20 + Q'), 'tc': _s('Общие издержки: Q^2 + 10Q + 100'),
+            'ppf': _s('Уравнение КПВ: y = 80 - 2x'),
+            'q_max': _i('Верх горизонтальной оси, если важно'), 'p_max': _i('Верх вертикальной оси, если важно')}, ['model']),
     _fn('remember', 'Запомнить об ученике то, что пригодится в следующих разговорах: класс, к какой олимпиаде и этапу '
         'готовится, какая тема даётся трудно, как ему удобнее объяснять. Только то, что он сам сказал или показал '
         'в этом разговоре. Вызывай в том же сообщении после готового ответа: ответ на этом заканчивается.', {
@@ -165,10 +176,15 @@ STATUS = {'search_tasks': 'Ищу задачи', 'get_task': 'Читаю усл�
           'task_solution': 'Открываю авторское решение', 'ask_choice': 'Уточняю',
           'think_harder': 'Разбираю внимательно', 'confirm_reading': 'Читаю страницу',
           'open_files': 'Открываю твои страницы', 'own_condition': 'Сверяю условие',
-          'score_by_criteria': 'Сверяю с критериями жюри', 'remember': 'Запоминаю', 'forget': 'Стираю заметку'}
+          'score_by_criteria': 'Сверяю с критериями жюри', 'remember': 'Запоминаю', 'draw_graph': 'Строю график', 'forget': 'Стираю заметку'}
 
 _CLOSED = ('Закрыто от ученика: сверяйся с этими числами сам, но не называй их и не намекай, что они у тебя есть. '
            'Не согласен с ними: скажи, в каком шаге расхождение, эталон не переписывай.')
+#: Решения похожих задач: образец хода и записи, а не ответ на вопрос ученика.
+EXAMPLES_USE = ('Авторские решения из банка, подобраны сервером. Возьми из них ход рассуждения, случаи, которые там разбирают, '
+                'и то, как записывают обоснование. Чужих чисел, имён и ответов не переноси, допущения сверяй с условием '
+                'ученика. Не похожа по сути: забудь о ней. Об этих решениях ученику не говори. same_task: это та же задача, '
+                'её решение это эталон, сверяйся с ним и, пока не просили полный разбор, итог не называй.')
 _OWN = ('Ученик решает по своему условию: авторский ответ и решение карточки к нему не относятся, бери числа и формулы '
         'только из слов ученика и решай сам. Его условия в сообщениях выше уже нет: попроси прислать ещё раз, из карточки не бери.')
 _REFUSED = {'host': 'Этот адрес открывать нельзя: только страницы из выдачи, официальные сайты и ссылка ученика.',
@@ -381,6 +397,11 @@ class Toolbox:
             off.add('open_files')
         if not (self.score_asked and self.criteria()):
             off.add('score_by_criteria')
+        if self._only_olympiad() and not self.solve_asked and not re.search(r'\d', self.text):
+            # «Во сколько начинается рег» ушло в пересчёт и счёт: семь кругов и 42 секунды (dev, 26.12.2026).
+            off |= {'think_harder', 'calculate'}
+        if not graph.enabled() or self.secret:
+            off.add('draw_graph')     # готовый график показал бы точку, которую ученик ищет сам
         if not self.memory_on:
             off |= {'remember', 'forget'}
         elif not self.notes:
@@ -663,6 +684,15 @@ class Toolbox:
                 self.actions.append({'id': 'site_' + key, 'label': title, 'href': href})
                 out.append({'title': title, 'about': note})
         return {'buttons_on_screen': out}
+
+    def _draw_graph(self, a):
+        try:
+            label, href = graph.link(a)
+        except graph.BadGraph as exc:
+            raise Denied(str(exc))
+        if href not in {x.get('href') for x in self.actions}:
+            self.actions.append({'id': 'graph_%d' % (len(self.actions) + 1), 'label': label, 'href': href})
+        return {'button_on_screen': label}
 
     def _calculate(self, a):
         a, back = entry.tidy(a)
@@ -1207,7 +1237,44 @@ class Toolbox:
         # Приём по своему признаку заменяет круг с search_knowledge и в объяснении; формулы только там, где считают.
         # Бытовая фраза точнее одиночного слова-признака, поэтому она первая.
         return (library.formulas(text) if close or '=' in text else []) + (
-            library.heard(self.text) or library.cues(text, 2 if close else 1)) or None
+            library.heard(self.text) or library.cues(text, 2 if close else 1)) + (
+            library.book(self.text) if not close and policy._RX['explain'].search(self.text) else []) or None
+
+    def analogues_ahead(self, deep=False):
+        """Одно-два авторских решения близких задач (analogues.py). Разговору, лору и подбору они не нужны."""
+        close = deep or self.hint or self.method
+        if not analogues.enabled() or policy._RX['find'].search(self.text) or self._only_olympiad():
+            return None
+        about = self.problem if self.problem is not None and not self.own else None
+        if about is not None and not close:
+            return None                    # вопрос может быть не о задаче карточки
+        text = self.text
+        if about is None and len(library.roots(text)) < 12:
+            if not close:
+                return None                # условия в реплике нет
+            text = self.said               # «проверь»: условие было раньше в разговоре
+        elif about is None and not close and not _COUNTS.search(text):
+            return None
+        out = []
+        for problem, same in analogues.find(text[:6000], about, skip=self.homework):
+            row = dict(analogues.payload(problem), title=finder.title(problem))
+            source = context.source_of(problem) or analogues.origin(problem)
+            if source:
+                row['source'] = source
+            if same:
+                row['same_task'], row['answer'] = True, (problem.answer or '')[:600]
+                self._keys[problem.pk] = guard.keys_of(problem)
+            out.append(row)
+        return out or None
+
+    def closed_solution(self, problem):
+        """Проверка и спор по задаче каталога: авторское решение для сверки, ученику его не показываем."""
+        if (not analogues.enabled() or self.homework(problem) or self._is_own(problem) or problem.solution_needs_review
+                or not problem.solution):
+            return {}
+        ours = analogues.payload(problem)
+        ours.pop('statement')
+        return {'closed_solution': dict(ours, rule=_CLOSED + ' По критериям жюри смотри, какие шаги и обоснования обязательны.')}
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

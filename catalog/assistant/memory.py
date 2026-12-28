@@ -46,12 +46,12 @@ def clean(text):
     return text
 
 
-def notes(user):
+def notes(user, limit=SHOWN):
     """Последние заметки об ученике, старые первыми: [{'id', 'note', 'since'}]."""
     if not enabled() or not getattr(user, 'is_authenticated', False):
         return []
     from problems.models_platform import AssistantNote
-    rows = list(AssistantNote.objects.filter(user=user).order_by('-pk')[:SHOWN])
+    rows = list(AssistantNote.objects.filter(user=user).order_by('-pk')[:limit])
     return [{'id': r.pk, 'note': r.text, 'since': r.created_at.strftime('%d.%m.%Y')} for r in reversed(rows)]
 
 
@@ -75,5 +75,5 @@ def forget(user, ids=None):
     from problems.models_platform import AssistantNote
     rows = AssistantNote.objects.filter(user=user)
     if ids is not None:
-        rows = rows.filter(pk__in=[int(i) for i in ids if str(i).isdigit()])
+        rows = rows.filter(pk__in=[int(i) for i in ids if re.fullmatch(r'[0-9]{1,18}', str(i))])
     return rows.delete()[0]

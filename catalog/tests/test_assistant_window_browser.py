@@ -16,7 +16,7 @@ from django.test import override_settings, tag
 from django.urls import reverse
 from PIL import Image
 
-from problems.models_platform import AssistantThread, ChatAttachment, ChatTurn
+from problems.models_platform import AssistantNote, AssistantThread, ChatAttachment, ChatTurn
 from problems.tests.factories import make_problem, make_user
 
 from .test_assistant_agent import AGENT, call
@@ -46,6 +46,8 @@ class AssistantWindowBrowserTest(StaticLiveServerTestCase):
         cache.clear()
         user = make_user('window_user')
         problem = make_problem('Монополист выбирает выпуск при $P = 100 - 2Q$.', answer='40', difficulty=2, title='Выпуск монополиста')
+        for text in ('10 класс, готовится к региону ВсОШ', 'Трудно даются задачи на монополию с налогом', 'Удобнее объяснять на числах'):
+            AssistantNote.objects.create(user=user, text=text)
         self.client.force_login(user)
         with tempfile.TemporaryDirectory() as media, tempfile.TemporaryDirectory() as work:
             for n, colour in ((1, 'white'), (2, 'black')):
@@ -55,7 +57,7 @@ class AssistantWindowBrowserTest(StaticLiveServerTestCase):
                     f.write(buf.getvalue())
             env = dict(os.environ, W_BASE=self.live_server_url, W_SESSION=self.client.cookies['sessionid'].value,
                        W_PROBLEM=str(problem.pk), W_FILES=work)
-            with override_settings(**AGENT, ASSISTANT_PILOT_USER_IDS=[user.pk], AI_FAKE_SCRIPT=self.script,
+            with override_settings(**AGENT, ASSISTANT_MEMORY=True, ASSISTANT_PILOT_USER_IDS=[user.pk], AI_FAKE_SCRIPT=self.script,
                                    MEDIA_ROOT=media, ASSISTANT_VISION_DAY_LIMIT=20):
                 res = subprocess.run([node, RUNNER], env=env, cwd=str(settings.BASE_DIR), capture_output=True,
                                      text=True, encoding='utf-8', errors='replace', timeout=240)
