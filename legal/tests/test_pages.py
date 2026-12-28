@@ -165,8 +165,9 @@ class RootTemplateFooterTests(SimpleTestCase):
     OWN_FOOTER = {'legal/templates/legal/accept.html',
                   'templates/registration/login.html',
                   'templates/registration/register.html'}
-    #: 12 корневых шаблонов из отчёта инвентаризации + экран согласия + онбординг + съёмка с телефона.
-    INVENTORY_ROOTS = 15
+    #: 12 корневых шаблонов из отчёта инвентаризации + экран согласия + онбординг + съёмка с телефона
+    #: + страница для сборных IEO (`templates/teams/landing.html`, 28.12.2026).
+    INVENTORY_ROOTS = 16
 
     def _roots(self):
         base = Path(settings.BASE_DIR)

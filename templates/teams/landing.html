@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weconomics for national teams: IEO 2027 training season</title>
 <meta name="description" content="An online training season for national IEO teams, April to August 2027, coached by an IEO 2025 gold medalist. Six live sessions a week, four full mock rounds, a report on every student.">
+{% include '_metrika.html' %}
 {% include "_tokens.html" %}
 {% include "_favicon.html" %}
 <style>
@@ -301,10 +302,11 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
 .foot{display:flex;flex-wrap:wrap;gap:12px 36px;justify-content:space-between}
 .foot p{max-width:46em}
 
-/* ── пометки черновика: видны только пока DRAFT включён ── */
+.foot-cookie{font:inherit;color:inherit;background:none;border:0;padding:0;margin-left:18px;cursor:pointer}
 </style>
 </head>
 <body>
+{% include '_metrika_noscript.html' %}
 
 <header class="nav">
   <div class="wrap nav-in">
@@ -586,9 +588,11 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
 <footer>
   <div class="wrap foot">
     <p>© 2026 Weconomics. Weconomics is an independent training provider and is not affiliated with or endorsed by the International Economics Olympiad. IEO results are quoted from ieo-official.org.</p>
-    <p><a class="link" href="https://weconomics.ai" rel="noopener">weconomics.ai</a></p>
+    <p><a class="link" href="https://weconomics.ai" rel="noopener">weconomics.ai</a> <button type="button" class="link foot-cookie" data-cookie-settings>Cookie settings</button></p>
   </div>
 </footer>
+{% block site_footer %}{% endblock %}
+{% include '_cookie_bar.html' with bar_lang='en' %}
 
 
 <script>

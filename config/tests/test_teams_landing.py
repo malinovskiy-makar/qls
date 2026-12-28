@@ -7,7 +7,7 @@
 """
 import re
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 
@@ -39,11 +39,20 @@ class TeamsLandingTests(TestCase):
 
     def test_цвета_идут_из_токенов_сайта(self):
         self.assertIn('--brand-mark', self.текст)   # пришло из _tokens.html
-        стиль = self.текст.split('</style>')[-2]     # собственный стиль страницы
-        стиль = стиль[стиль.rindex('<style>'):]
-        self.assertIn('.hero-w', стиль)              # смотрим тот стиль
+        стили = re.findall(r'<style>(.*?)</style>', self.текст, re.S)
+        # Собственный стиль страницы: рядом лежат стили токенов и окна cookie.
+        [стиль] = [с for с in стили if '.hero-w' in с]
         self.assertEqual(re.findall(r'#[0-9a-fA-F]{6}\b', стиль), [])
 
-    def test_счётчика_на_странице_нет(self):
-        # Окна cookie здесь нет, значит и Метрике появляться нельзя.
-        self.assertNotIn('mc.yandex', self.текст)
+    @override_settings(YANDEX_METRIKA_ID='12345')
+    def test_счётчик_только_после_согласия(self):
+        адрес = reverse('teams_landing')
+        self.assertNotIn('mc.yandex', self.client.get(адрес).content.decode('utf-8'))
+        self.client.cookies['weco_consent'] = 'all'
+        self.assertIn('mc.yandex', self.client.get(адрес).content.decode('utf-8'))
+
+    def test_окно_cookie_на_английском(self):
+        окно = self.текст.split('id="cookie-bar"', 1)[1].split('<script', 1)[0]
+        self.assertIn('Necessary only', окно)
+        self.assertEqual(re.findall(r'[а-яё]+', окно, re.I), [])
+        self.assertIn('data-cookie-settings>Cookie settings</button>', self.текст)

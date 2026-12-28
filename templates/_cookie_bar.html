@@ -14,6 +14,9 @@
 получает такой же нижний отступ, кружок Telegram встаёт НАД полосой, а полноэкранные
 экраны (игра, калькулятор) подстраиваются своими правилами в своих шаблонах.
 
+`bar_lang='en'` — английский текст для страницы на английском (`teams/landing.html`):
+её читают тренеры зарубежных сборных. Кнопки, кука и скрипт те же самые.
+
 Две кнопки одного веса: совет «Разрешить» нажать громче, чем отказ, — манипуляция.
 Цвета только токены, эмодзи нет, длинного тире нет (правило сайта).
 {% endcomment %}
@@ -51,12 +54,17 @@ html:has(.ck-bar:not([hidden])) .tg-fab { bottom: calc(16px + var(--ck-h, 64px))
 }
 </style>
 <style media="print">.ck-bar { display: none !important; }</style>
-<div class="ck-bar" id="cookie-bar" role="region" aria-label="Файлы cookie"
+<div class="ck-bar" id="cookie-bar" role="region" aria-label="{% if bar_lang == 'en' %}Cookies{% else %}Файлы cookie{% endif %}"
      data-metrika-id="{{ metrika_id }}" data-private="{% if metrika_private %}1{% endif %}"{% if cookie_choice %} hidden{% endif %}>
-  <p class="ck-text">Мы используем файлы cookie. Необходимые нужны для работы сайта. Аналитические помогают понять, как им пользуются – их можно не разрешать. {% url 'legal:document' 'cookies' as legal_cookies_url %}<a href="{{ legal_cookies_url|default:'/legal/cookies/' }}">Подробнее</a></p>
+{% if bar_lang == 'en' %}<p class="ck-text">We use cookies. Necessary ones keep the site working. Analytics cookies help us understand how it is used, and you can decline them. {% url 'legal:document' 'cookies' as legal_cookies_url %}<a href="{{ legal_cookies_url|default:'/legal/cookies/' }}">Cookie policy (in Russian)</a></p>
+  <div class="ck-actions">
+    <button type="button" class="ck-btn" data-cookie-choice="all">Allow</button>
+    <button type="button" class="ck-btn" data-cookie-choice="necessary">Necessary only</button>
+  </div>
+{% else %}<p class="ck-text">Мы используем файлы cookie. Необходимые нужны для работы сайта. Аналитические помогают понять, как им пользуются – их можно не разрешать. {% url 'legal:document' 'cookies' as legal_cookies_url %}<a href="{{ legal_cookies_url|default:'/legal/cookies/' }}">Подробнее</a></p>
   <div class="ck-actions">
     <button type="button" class="ck-btn" data-cookie-choice="all">Разрешить</button>
     <button type="button" class="ck-btn" data-cookie-choice="necessary">Только необходимые</button>
   </div>
-</div>
+{% endif %}</div>
 <script src="{% static 'cookie_bar.js' %}" defer></script>
