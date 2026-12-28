@@ -262,6 +262,7 @@ search_export --since D [--until D] --out F   # журнал поиска Search
 scripts/glm_vision_probe.py                   # руками: читает ли модель GLM картинку
 bank_sync_export [--scope catalog|--ids-file F] [--fields a,b]  # пакет синхронизации банка (дома)
 bank_sync_apply --package DIR [--apply|--revert S] [--fields]   # на бою: только отличающееся, снимок (ADR 0107)
+bank_mirror --package DIR [--apply]           # банк сайта → dev, ночью сам (deploy/dev_bank_sync.sh, ADR 0190)
 sources_tidy | titles_from_candidates | tags_merge_legacy | parts_relabel_letters
                                               # правки банка 17.09 на том же движке: сухой прогон,
                                               # --apply со снимком, --revert
