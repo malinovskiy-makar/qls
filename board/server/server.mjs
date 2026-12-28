@@ -375,12 +375,7 @@ export function createBoardServer({
       }
       const name = `${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 40)}.${sig.ext}`;
       const file = path.join(assetsDir, name);
-      if (!fs.existsSync(file)) {
-        const tmp = `${file}.tmp-${process.pid}-${now}`;
-        fs.writeFileSync(tmp, buf);
-        fs.renameSync(tmp, file);
-        assetsBytes += buf.length;
-      }
+      if (!fs.existsSync(file) && !keepFile(assetsDir, file, buf)) return reply(res, 507, { error: 'сервер не смог сохранить файл' });
       reply(res, 200, { src: `assets/${name}` });
     });
     req.on('error', () => {
@@ -402,6 +397,22 @@ export function createBoardServer({
       'x-content-type-options': 'nosniff',
     });
     sendFile(res, file);
+  }
+
+  // Файл на диск целиком или никак. Диск полон — отвечаем ошибкой, а не падаем.
+  function keepFile(dir, file, buf) {
+    const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(tmp, buf);
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      console.error(`доска: файл не записан: ${err.message}`);
+      fs.rmSync(tmp, { force: true });
+      return false;
+    }
+    assetsBytes += buf.length;
+    return true;
   }
 
   // ---------- Записи уроков ----------
@@ -452,13 +463,11 @@ export function createBoardServer({
       if (aborted) return;
       const buf = Buffer.concat(chunks);
       if (!recHeader(buf)) return reply(res, 415, { error: 'это не запись доски' });
-      const id = crypto.randomBytes(8).toString('hex');
+      // Номер — хеш файла: повторная отправка (ответ потерялся в сети) не плодит копий.
+      const id = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 32);
       const dir = path.join(recDir, roomName);
-      fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `${id}.wrec`);
-      fs.writeFileSync(`${file}.tmp`, buf);
-      fs.renameSync(`${file}.tmp`, file);
-      assetsBytes += buf.length;
+      if (!fs.existsSync(file) && !keepFile(dir, file, buf)) return reply(res, 507, { error: 'сервер не смог сохранить файл' });
       reply(res, 200, { id });
     });
     req.on('error', () => {

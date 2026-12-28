@@ -334,10 +334,10 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
 .shelf-more { position: absolute; top: 8px; right: 6px; border: 0; background: transparent; width: 32px; height: 32px; min-height: 32px; min-width: 32px; padding: 0; justify-content: center;
   font-size: 18px !important; color: var(--wb-text2) !important; }
 .shelf-more:hover { background: var(--wb-surface-2); }
-.shelf-menu { position: absolute; top: 40px; right: 6px; z-index: 2; min-width: 210px; background: var(--wb-surface);
+.shelf-menu { position: absolute; top: 40px; right: 6px; z-index: 2; width: max-content; min-width: 210px; max-width: min(280px, calc(100vw - 48px)); background: var(--wb-surface);
   border: 1px solid var(--wb-border); border-radius: 12px; box-shadow: var(--wb-shadow-pop); padding: 6px;
   display: flex; flex-direction: column; cursor: default; }
-.shelf-menu button { border: 0; background: transparent; text-align: left; padding: 9px 10px; }
+.shelf-menu button { border: 0; background: transparent; text-align: left; padding: 9px 10px; white-space: normal; overflow-wrap: anywhere; justify-content: flex-start; }
 .shelf-menu button:hover { background: var(--wb-surface-2); }
 .shelf-menu button.sub { padding-left: 20px; }
 .shelf-menu button.warn { color: var(--wb-error-ink) !important; }

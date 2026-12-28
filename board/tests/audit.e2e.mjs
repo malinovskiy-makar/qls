@@ -11,6 +11,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = process.env.BOARD_ROOT || path.join(import.meta.dirname, '..');
+const { decodeRec, encodeRec, encodeLog } = await import(pathToFileURL(path.join(root, 'client/recording.js')));
 const { createBoardServer } = await import(pathToFileURL(path.join(root, 'server/server.mjs')));
 const require = createRequire(import.meta.url);
 let playwright;
@@ -38,13 +39,13 @@ const part = async (name, fn) => {
   }
 };
 
-const browser = await playwright.chromium.launch();
+const browser = await playwright.chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const errors = [];
 const seen = { uploads: 0, ask: null, problemDelay: 0 };
 let rooms = 0;
 const newRoom = () => `audit${String(++rooms).padStart(4, '0')}`;
 const open = async (room, opts = {}) => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'], ...opts });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write', 'microphone'], ...opts });
   ctx.setDefaultTimeout(6000);
   await ctx.route('**/api/upload/**', (route) => {
     seen.uploads++;
@@ -336,6 +337,164 @@ try {
       return { shown: !t.hidden && t.textContent.length > 10, tools: hit('#tools button'), options: hit('#options button') };
     });
     check('телефон: подсказка не закрывает инструменты', over.shown && !over.tools && !over.options, JSON.stringify(over));
+    await p.context().close();
+  });
+
+  // ---------- Запись урока ----------
+  const recMenu = async (p, label) => {
+    await p.click('#bar .morebtn');
+    await p.click('.popover button[aria-label="Запись урока: старт или прошлые записи"]');
+    if (label) await p.click(`.popover button[aria-label="${label}"]`);
+  };
+  const VOICE = 'Начать запись с голосом';
+  const stopRec = (p) => p.click('button[aria-label="Остановить запись урока"]');
+  const saved = (room) => {
+    const dir = path.join(dataDir, 'rec', room);
+    return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.wrec')).map((f) => decodeRec(new Uint8Array(fs.readFileSync(path.join(dir, f))))) : [];
+  };
+  const waitSaved = async (p, room, n) => {
+    for (let i = 0; i < 100 && saved(room).length < n; i++) await p.waitForTimeout(100);
+    return saved(room);
+  };
+
+  await part('запись: сменили доску, пока спрашивали микрофон', async () => {
+    const p = await open(newRoom());
+    await p.evaluate(() => {
+      const md = navigator.mediaDevices;
+      const real = md.getUserMedia.bind(md);
+      window.tracks = [];
+      md.getUserMedia = async (o) => {
+        await new Promise((ok) => { window.allowMic = ok; });
+        const s = await real(o);
+        window.tracks.push(...s.getTracks());
+        return s;
+      };
+    });
+    await recMenu(p, VOICE);
+    await p.waitForFunction(() => window.allowMic);
+    await p.click('#bar .shelfbtn');
+    await p.locator('button', { hasText: 'Новая доска' }).first().click();
+    const was = await p.evaluate(() => window.__board.room());
+    await p.click('button:has-text("Создать и открыть")');
+    await p.waitForFunction((r) => window.__board.room() !== r && window.__board.provider?.synced, was);
+    await p.evaluate(() => window.allowMic());
+    await p.waitForFunction(() => window.tracks.length > 0);
+    await p.waitForTimeout(300);
+    const st = await p.evaluate(() => ({ rec: window.__board.recording(), live: window.tracks.filter((t) => t.readyState === 'live').length }));
+    check('сменили доску на вопросе о микрофоне — чужая доска не пишется, микрофон отпущен', !st.rec && st.live === 0, JSON.stringify(st));
+    await p.context().close();
+  });
+
+  await part('запись: конец звука', async () => {
+    const room = newRoom();
+    const p = await open(room);
+    await recMenu(p, VOICE);
+    await p.waitForFunction(() => window.__board.recording());
+    await p.waitForTimeout(700); // меньше секунды: весь звук приходит последним куском
+    await stopRec(p);
+    const [rec] = await waitSaved(p, room, 1);
+    check('последний кусок звука не теряется', rec?.audio.length > 500, `звук ${rec?.audio.length} байт`);
+
+    // Звук кончился раньше доски: просмотр идёт дальше по своим часам.
+    const other = newRoom();
+    const long = encodeRec({ title: 'Урок', startedAt: 1, dur: 60000, audioMime: rec.header.audioMime }, encodeLog(rec.log), rec.audio.length ? rec.audio : new Uint8Array([1]));
+    await fetch(`http://127.0.0.1:${port}/board/api/rec/${other}`, { method: 'POST', body: long });
+    const q = await open(other);
+    await recMenu(q);
+    await q.locator('.reclist button').first().click();
+    await q.click('.player-play');
+    await q.waitForTimeout(2600);
+    const at = await q.evaluate(() => Number(document.querySelector('.player input[type=range]').value));
+    check('звук кончился раньше — просмотр идёт дальше', at > 1800, `через 2,6 с просмотр на ${Math.round(at)} мс`);
+    await q.context().close();
+    await p.context().close();
+  });
+
+  await part('запись: нет сети', async () => {
+    const room = newRoom();
+    const p = await open(room);
+    await use(p, 'pen');
+    await recMenu(p, 'Начать запись без звука');
+    await line(p, 300, 300, 500, 320);
+    await p.context().route('**/api/rec/**', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
+    await stopRec(p);
+    await p.waitForTimeout(700);
+    await p.reload();
+    await p.waitForFunction(() => window.__board?.provider?.synced);
+    await recMenu(p);
+    await p.waitForSelector('.reclist button, .reclist .muted:not(:text("Загружаю"))');
+    check('запись без сети видна в списке', /ждёт отправки/.test(await p.textContent('.reclist')), await p.textContent('.reclist'));
+    await p.context().unroute('**/api/rec/**');
+    await p.evaluate(() => window.dispatchEvent(new Event('online')));
+    const list = await waitSaved(p, room, 1);
+    check('сеть вернулась — запись ушла на сервер целиком', list.length === 1 && list[0].log.length > 1, `записей ${list.length}`);
+    await p.context().close();
+  });
+
+  await part('запись: закрыли вкладку', async () => {
+    const room = newRoom();
+    const p = await open(room);
+    await use(p, 'pen');
+    await recMenu(p, 'Начать запись без звука');
+    await line(p, 300, 300, 500, 320);
+    await p.waitForTimeout(3400);
+    const ctx = p.context();
+    await p.close();
+    const q = await ctx.newPage();
+    await q.goto(`http://127.0.0.1:${port}/board/?b=${room}`);
+    await q.waitForFunction(() => window.__board?.provider?.synced);
+    // «Прошло три минуты»: запись больше никто не ведёт.
+    await q.evaluate(() => new Promise((ok) => {
+      const o = indexedDB.open('weco-board-rec');
+      o.onsuccess = () => {
+        if (!o.result.objectStoreNames.contains('recs')) return ok();
+        const st = o.result.transaction('recs', 'readwrite').objectStore('recs');
+        st.getAll().onsuccess = (ev) => { for (const r of ev.target.result) st.put({ ...r, beat: 0 }); ok(); };
+      };
+    }));
+    await q.evaluate(() => window.dispatchEvent(new Event('online')));
+    const list = await waitSaved(q, room, 1);
+    check('вкладку закрыли посреди урока — записанное дошло', list.length === 1 && list[0].log.length > 1, `записей ${list.length}`);
+    await ctx.close();
+  });
+
+  // ---------- Список досок ----------
+  await part('полка: две вкладки', async () => {
+    const p = await open(newRoom());
+    const q = await p.context().newPage();
+    await q.goto(`http://127.0.0.1:${port}/board/?b=${newRoom()}`);
+    await q.waitForFunction(() => window.__board?.provider?.synced);
+    const create = async (w, name) => {
+      const was = await w.evaluate(() => window.__board.room());
+      await w.locator('button', { hasText: 'Новая доска' }).first().click();
+      await w.fill('.shelf-new .shelf-input', name);
+      await w.click('button:has-text("Создать и открыть")');
+      await w.waitForFunction((r) => window.__board.room() !== r && window.__board.provider?.synced, was);
+    };
+    await p.click('#bar .shelfbtn'); // список открыт в первой вкладке…
+    await q.click('#bar .shelfbtn');
+    await create(q, 'Из второй'); // …а доску создали во второй
+    await create(p, 'Из первой');
+    const names = await p.evaluate(() => JSON.parse(localStorage.getItem('weco-board-shelf')).boards.map((b) => b.name));
+    check('доска, созданная в другой вкладке, не пропадает из списка', names.includes('Из второй') && names.includes('Из первой'), names.join(' | '));
+    await p.context().close();
+  });
+
+  await part('полка: телефон', async () => {
+    const p = await open(newRoom(), { viewport: { width: 390, height: 844 } });
+    await p.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('weco-board-shelf'));
+      s.folders = [{ id: 'f1', name: 'Очень длинное название папки для группы девятого класса по микроэкономике' }, { id: 'f2', name: 'Вторая' }];
+      localStorage.setItem('weco-board-shelf', JSON.stringify(s));
+    });
+    await p.click('#bar .shelfbtn');
+    await p.locator('.shelf-card.board .shelf-more').first().click();
+    const box = await p.evaluate(() => {
+      const m = document.querySelector('.shelf-menu');
+      const r = m.getBoundingClientRect();
+      return { l: Math.round(r.left), r: Math.round(r.right), cut: [...m.querySelectorAll('button')].some((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > r.right + 1) };
+    });
+    check('меню доски на телефоне помещается на экран, длинное название целиком', box.l >= 0 && box.r <= 390 && !box.cut, JSON.stringify(box));
     await p.context().close();
   });
 

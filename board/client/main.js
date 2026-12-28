@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { Awareness } from 'y-protocols/awareness';
 import { BoardProvider } from './provider.js';
+import { RecStore } from './rec-store.js';
 import {
   PAGE_W, PAGE_H, PAGE_GAP, FIRST_PAGE, pageList, ensureFirstPage, addPage, newStrokeId, addItem, eraseStrokes,
   replaceItems, makeUndoManager, sameStep, sortedStrokes, strokesOf, pagesOf, pageMetaOf, pageMeta, setPageMeta, clearPage,
@@ -37,15 +38,17 @@ import {
 const memory = new Map();
 const store = {
   get(k) {
+    if (memory.has(k)) return memory.get(k); // не влезло в localStorage — там старое
     try {
       return localStorage.getItem(k);
     } catch {
-      return memory.get(k) ?? null;
+      return null;
     }
   },
   set(k, v) {
     try {
       localStorage.setItem(k, v);
+      memory.delete(k);
     } catch {
       memory.set(k, String(v));
     }
@@ -76,10 +79,15 @@ if (params.get('b') !== room) {
 }
 // Без сервера (например, проверка пера в отдельной странице) — только своё устройство.
 const LOCAL_ONLY = params.get('local') === '1' || location.protocol === 'file:' || !!window.BOARD_LOCAL_ONLY;
-if (shelf) {
-  Shelf.touchBoard(shelf, room);
+// Список общий у всех вкладок: перечитать, поменять, сохранить. Иначе вкладка,
+// открытая с утра, записала бы поверх свой старый список.
+function changeShelf(fn) {
+  Object.assign(shelf, Shelf.loadShelf(shelfStore));
+  const out = fn();
   Shelf.saveShelf(shelfStore, shelf);
+  return out;
 }
+if (shelf) changeShelf(() => Shelf.touchBoard(shelf, room));
 const EMBED_PID = Number(params.get('problem')) || 0;
 const EMBED_ASK = params.get('ask') === '1';
 if (EMBED) document.body.classList.add('embed');
@@ -4121,7 +4129,7 @@ function scheduleGrid() {
 // стёртое — исчезает в свой момент. Файл .wrec хранит сервер доски
 // (BOARD/api/rec/<доска>), формат — client/recording.js.
 
-let recorder = null; // { startedAt, log, media, chunks, mime, timer }
+let recorder = null; // см. startRecording
 const REC_MAX_MS = 2 * 60 * 60 * 1000;
 
 function fmtTime(ms) {
@@ -4203,91 +4211,161 @@ function recMenu(box) {
   const list = el('div', 'pop-col reclist');
   list.appendChild(el('div', 'muted pop-note', 'Загружаю…'));
   box.appendChild(list);
-  fetch(`api/rec/${room}`)
-    .then((r) => r.json())
-    .then((data) => {
-      list.textContent = '';
-      if (!data.recs?.length) list.appendChild(el('div', 'muted pop-note', 'Записей пока нет'));
-      for (const r of data.recs || []) {
-        const b = button(list, '', `Смотреть запись ${r.title}`, false, () => {
-          closePopover();
-          openPlayer(r).catch((err) => toast(`Запись не открылась: ${err.message}`, 5000));
-        });
-        const t = el('span', 'txt2');
-        t.textContent = `${r.title}, ${fmtTime(r.dur)}${r.audio ? '' : ', без звука'}`;
-        b.appendChild(t);
-      }
-    })
-    .catch(() => {
-      list.textContent = '';
-      list.appendChild(el('div', 'muted pop-note', 'Список записей не загрузился'));
+  const note = (text) => list.appendChild(el('div', 'muted pop-note', text));
+  const row = (r, tail) => {
+    const b = button(list, '', `Смотреть запись ${r.title}`, false, () => {
+      closePopover();
+      openPlayer(r).catch((err) => toast(`Запись не открылась: ${err.message}`, 5000));
     });
+    const t = el('span', 'txt2');
+    t.textContent = `${r.title}${tail}`;
+    b.appendChild(t);
+  };
+  const here = room;
+  Promise.all([
+    recStore.waiting().catch(() => []),
+    fetch(`api/rec/${here}`).then((r) => r.json()).catch(() => null),
+  ]).then(([local, data]) => {
+    list.textContent = '';
+    const mine = local.filter((r) => r.room === here);
+    for (const r of mine) row(r, r.refused ? ', только на этом устройстве' : ', ждёт отправки');
+    for (const r of data?.recs || []) row(r, `, ${fmtTime(r.dur)}${r.audio ? '' : ', без звука'}`);
+    if (!data) note('Список записей не загрузился');
+    else if (!mine.length && !data.recs?.length) note('Записей пока нет');
+  });
 }
 
-const onRecUpdate = (update) => {
-  if (recorder) recorder.log.push([Date.now() - recorder.startedAt, update]);
-};
+const recStore = new RecStore();
+const REC_SAVE_MS = 3000; // кусок записи ложится на диск раз в столько
 
 async function startRecording(withVoice) {
   if (recorder) return;
-  let media = null;
-  let mime = '';
+  // Всё, что нужно записи, лежит в ней самой: пока спрашивают микрофон, доску
+  // могли сменить, запись — отменить и начать другую.
+  const r = { board, id: randomId(16).toLowerCase(), startedAt: 0, log: [], chunks: [], media: null, mime: '' };
+  recorder = r;
+  renderToolbar();
+  let stream = null;
   if (withVoice && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
-      media = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 48000 });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (recorder === r) {
+        const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+        r.media = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 48000 });
+        r.media.ondataavailable = (ev) => ev.data.size && r.chunks.push(ev.data);
+        r.media.start(1000);
+        r.mime = r.media.mimeType || mime;
+      }
     } catch {
-      toast('Микрофон не дали — пишу доску без звука', 3500);
+      r.media = null;
     }
+    if (recorder !== r || !r.media) stream?.getTracks().forEach((t) => t.stop());
+    if (recorder !== r) return;
+    if (!r.media) toast('Микрофон не дали — пишу доску без звука', 3500);
   }
-  recorder = { board, startedAt: Date.now(), log: [[0, Y.encodeStateAsUpdate(doc)]], media, chunks: [], mime: media?.mimeType || mime };
-  doc.on('update', onRecUpdate);
-  if (media) {
-    media.ondataavailable = (ev) => ev.data.size && recorder?.chunks.push(ev.data);
-    media.start(1000);
-  }
-  recorder.timer = setInterval(() => {
-    if (Date.now() - recorder.startedAt > REC_MAX_MS) stopRecording();
+  r.startedAt = Date.now();
+  const d = new Date(r.startedAt);
+  r.title = `Урок ${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}, ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+  r.log.push([0, Y.encodeStateAsUpdate(r.board.doc)]);
+  r.onUpdate = (update) => r.log.push([Date.now() - r.startedAt, update]);
+  r.board.doc.on('update', r.onUpdate);
+  // Звонок или блокировка экрана забирают микрофон: доска пишется дальше.
+  stream?.getTracks()[0]?.addEventListener('ended', () => {
+    if (recorder === r) toast('Микрофон отключился. Доска пишется дальше, без звука', 6000);
+  });
+  r.timer = setInterval(() => {
+    if (Date.now() - r.startedAt > REC_MAX_MS) stopRecording();
     else renderToolbar();
   }, 1000);
-  toast(media ? 'Идёт запись доски и голоса' : 'Идёт запись доски', 2500);
+  r.saver = setInterval(() => saveRecPart(r), REC_SAVE_MS);
+  saveRecPart(r);
+  if (r.media || !withVoice) toast(r.media ? 'Идёт запись доски и голоса' : 'Идёт запись доски', 2500);
   renderToolbar();
+}
+
+// Накопленное — на диск. По очереди: порядок кусков звука важен.
+function saveRecPart(r, more = {}) {
+  const log = r.log.splice(0);
+  const chunks = r.chunks.splice(0);
+  r.saving = (r.saving || Promise.resolve()).then(async () => {
+    const audio = await Promise.all(chunks.map(async (b) => new Uint8Array(await b.arrayBuffer())));
+    if (log.length || audio.length) await recStore.add(r.id, { log, audio });
+    await recStore.save({ id: r.id, room: r.board.room, title: r.title, startedAt: r.startedAt, mime: r.mime, dur: 0, ended: false, ...more });
+  });
+  return r.saving;
 }
 
 async function stopRecording() {
   const r = recorder;
   if (!r) return;
   recorder = null;
-  clearInterval(r.timer);
-  r.board.doc.off('update', onRecUpdate);
   renderToolbar();
+  if (!r.startedAt) return; // ещё спрашивали микрофон: записывать было нечего
+  clearInterval(r.timer);
+  clearInterval(r.saver);
+  r.board.doc.off('update', r.onUpdate);
+  const dur = Date.now() - r.startedAt;
+  toast('Сохраняю запись…');
   if (r.media && r.media.state !== 'inactive') {
+    // Последний кусок звука приходит уже после stop().
     await new Promise((resolve) => {
       r.media.onstop = resolve;
       r.media.stop();
     });
-    r.media.stream.getTracks().forEach((t) => t.stop());
   }
-  const audio = r.chunks.length ? new Uint8Array(await new Blob(r.chunks).arrayBuffer()) : new Uint8Array();
-  const d = new Date(r.startedAt);
-  const title = `Урок ${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}, ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
-  const file = encodeRec({ title, startedAt: r.startedAt, dur: Date.now() - r.startedAt, audioMime: audio.length ? r.mime : '' }, encodeLog(r.log), audio);
-  toast('Сохраняю запись…');
-  try {
-    const res = await fetch(`api/rec/${r.board.room}`, { method: 'POST', body: file });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `ответ ${res.status}`);
-    toast(`Запись «${title}» сохранена`, 2500);
-  } catch (err) {
-    toast(`Запись не сохранилась: ${err.message}`, 6000);
-  }
+  r.media?.stream.getTracks().forEach((t) => t.stop());
+  await saveRecPart(r, { dur, ended: true });
+  await sendRecs(r.id);
 }
+
+async function recFile(meta) {
+  const { log, audio } = await recStore.read(meta.id);
+  const sound = new Uint8Array(await new Blob(audio).arrayBuffer());
+  const dur = meta.dur || log.at(-1)?.[0] || 0;
+  return encodeRec({ title: meta.title, startedAt: meta.startedAt, dur, audioMime: sound.length ? meta.mime : '' }, encodeLog(log), sound);
+}
+
+// Отправить всё, что ждёт на устройстве. mine — запись, которую только что
+// остановили: про неё говорим вслух, остальные уходят тихо.
+let sendingRecs = Promise.resolve();
+function sendRecs(mine = null) {
+  if (LOCAL_ONLY) return sendingRecs;
+  sendingRecs = sendingRecs.then(async () => {
+    for (const meta of await recStore.waiting()) {
+      if (meta.refused && meta.id !== mine) continue;
+      try {
+        const body = await recFile(meta);
+        const res = await fetch(`api/rec/${meta.room}`, { method: 'POST', body });
+        if (res.ok) {
+          await recStore.remove(meta.id);
+          toast(meta.id === mine ? `Запись «${meta.title}» сохранена` : `Запись «${meta.title}» отправлена`, 2500);
+          continue;
+        }
+        const why = (await res.json().catch(() => ({}))).error || `ответ ${res.status}`;
+        // Слишком большую сервер не примет и потом: оставляем на устройстве.
+        if ([400, 413, 415].includes(res.status)) await recStore.save({ ...meta, ended: true, refused: why });
+        if (meta.id === mine) toast(`Сервер не принял запись: ${why}. Она осталась на этом устройстве, в списке записей`, 9000);
+      } catch {
+        if (meta.id === mine) toast('Нет связи. Запись лежит на этом устройстве и отправится сама', 7000);
+      }
+    }
+  }).catch(() => {});
+  return sendingRecs;
+}
+window.addEventListener('online', () => sendRecs());
+setInterval(() => sendRecs(), 60000);
+sendRecs();
 
 async function openPlayer(meta) {
   toast('Открываю запись…');
-  const res = await fetch(`rec/${room}/${meta.id}.wrec`);
-  if (!res.ok) throw new Error(`ответ ${res.status}`);
-  const rec = decodeRec(new Uint8Array(await res.arrayBuffer()));
+  let bytes;
+  if (meta.room) bytes = await recFile(meta); // ещё не ушла: берём с этого устройства
+  else {
+    const res = await fetch(`rec/${room}/${meta.id}.wrec`);
+    if (!res.ok) throw new Error(`ответ ${res.status}`);
+    bytes = new Uint8Array(await res.arrayBuffer());
+  }
+  const rec = decodeRec(bytes);
   const replay = new Replay(rec.log);
   const dur = rec.header.dur || rec.log.at(-1)?.[0] || 0;
   const shade = el('div', 'player');
@@ -4328,7 +4406,23 @@ async function openPlayer(meta) {
     audioUrl = URL.createObjectURL(new Blob([rec.audio], { type: rec.header.audioMime || 'audio/webm' }));
     audio = new Audio(audioUrl);
   }
-  // Часы просмотра: со звуком — время звука, без него — свои.
+  // Часы просмотра: пока звук идёт — его время, а кончился раньше доски
+  // (микрофон отключился) или не играет — свои.
+  let sound = !!audio;
+  let soundEnd = Infinity;
+  const mute = () => { sound = false; };
+  audio?.addEventListener('ended', () => {
+    soundEnd = audio.currentTime * 1000;
+    mute();
+  });
+  audio?.addEventListener('error', mute);
+  const seekSound = () => {
+    if (!audio) return;
+    sound = pos < soundEnd && !audio.error;
+    if (sound) audio.currentTime = pos / 1000;
+    if (sound && playing) audio.play().catch(mute);
+    else audio.pause();
+  };
   let pos = 0;
   let playing = false;
   let rate = 1;
@@ -4382,7 +4476,7 @@ async function openPlayer(meta) {
   };
   const tick = (now) => {
     if (!playing) return;
-    if (audio) pos = audio.currentTime * 1000;
+    if (sound) pos = audio.currentTime * 1000;
     else pos += (now - lastTick) * rate;
     lastTick = now;
     if (pos >= dur) {
@@ -4396,13 +4490,9 @@ async function openPlayer(meta) {
     playing = on;
     play.innerHTML = on ? ICON.pause : ICON.play;
     play.setAttribute('aria-label', on ? 'Пауза' : 'Смотреть');
-    if (audio) {
-      if (on) audio.play().catch(() => {});
-      else audio.pause();
-    }
+    if (on && pos >= dur) pos = 0;
+    seekSound();
     if (on) {
-      if (pos >= dur) pos = 0;
-      if (audio) audio.currentTime = pos / 1000;
       lastTick = performance.now();
       raf = requestAnimationFrame(tick);
     } else cancelAnimationFrame(raf);
@@ -4410,7 +4500,7 @@ async function openPlayer(meta) {
   play.addEventListener('click', () => setPlaying(!playing));
   range.addEventListener('input', () => {
     pos = Number(range.value);
-    if (audio) audio.currentTime = pos / 1000;
+    seekSound();
     draw();
   });
   speed.addEventListener('click', () => {
@@ -4434,7 +4524,7 @@ async function openPlayer(meta) {
   });
   draw();
   toast('', 1);
-  window.__board.player = { seek: (ms) => { pos = Math.min(dur, Math.max(0, ms)); draw(); }, count: () => replay.doc.getMap('strokes').size };
+  window.__board.player = { seek: (ms) => { pos = Math.min(dur, Math.max(0, ms)); seekSound(); draw(); }, pos: () => pos, count: () => replay.doc.getMap('strokes').size };
 }
 
 // ---------- Выгрузка в PDF ----------
@@ -5136,7 +5226,7 @@ async function shareBoard() {
 function renderFlags() {
   flags.innerHTML = '';
   if (recorder) {
-    button(flags, `${ICON.rec}<span class="rectime">${fmtTime(Date.now() - recorder.startedAt)}</span>`, 'Остановить запись урока', true, () => stopRecording()).classList.add('recbtn');
+    button(flags, `${ICON.rec}<span class="rectime">${fmtTime(recorder.startedAt ? Date.now() - recorder.startedAt : 0)}</span>`, 'Остановить запись урока', true, () => stopRecording()).classList.add('recbtn');
   }
   if (privateMode || !showPrivate) {
     const priv = button(flags, `${ICON.eyeoff}<span>${privateMode ? 'Пишу для себя' : 'Пометки скрыты'}</span>`,
@@ -5376,15 +5466,16 @@ let shelfFolder = null; // открытая папка; null — «Все дос
 let shelfMenu = ''; // какая карточка показывает меню: 'b:<комната>' или 'f:<папка>'
 let shelfEdit = ''; // какое название сейчас правится
 
-function persistShelf() {
-  Shelf.saveShelf(shelfStore, shelf);
-}
+// Другая вкладка поменяла список.
+window.addEventListener('storage', (e) => {
+  if (!shelf || e.key !== Shelf.SHELF_KEY) return;
+  Object.assign(shelf, Shelf.loadShelf(shelfStore));
+  if (shelfEl && !shelfEl.hidden && !shelfEdit) renderShelf();
+  renderToolbar();
+});
 
 function openShelf() {
-  // Другая вкладка могла поменять список — перечитываем.
-  Object.assign(shelf, Shelf.loadShelf(shelfStore));
-  Shelf.touchBoard(shelf, room);
-  persistShelf();
+  changeShelf(() => Shelf.touchBoard(shelf, room));
   shelfFolder = Shelf.findBoard(shelf, room)?.folder || null;
   shelfMenu = shelfEdit = '';
   if (!shelfEl) {
@@ -5426,11 +5517,20 @@ function openShelf() {
     document.body.appendChild(shelfEl);
   }
   shelfEl.hidden = false;
+  behindShelf(true);
   renderShelf();
 }
 
+// Пока полка открыта, доска под ней недоступна и с клавиатуры.
+function behindShelf(on) {
+  for (const node of document.body.children) if (node !== shelfEl && node !== toastEl) node.inert = on;
+}
+
 function closeShelf() {
-  if (shelfEl) shelfEl.hidden = true;
+  if (shelfEl && !shelfEl.hidden) {
+    shelfEl.hidden = true;
+    behindShelf(false);
+  }
   renderToolbar();
 }
 
@@ -5485,8 +5585,7 @@ function switchBoard(r, { push = true, fresh = false } = {}) {
   provider?.destroy();
   useBoard(loadBoard(r), fresh);
 
-  Shelf.touchBoard(shelf, r);
-  persistShelf();
+  changeShelf(() => Shelf.touchBoard(shelf, r));
   // Остальное в адресе (задача, встраивание) к другой доске не относится.
   const next = new URLSearchParams();
   if (params.get('local') === '1') next.set('local', '1');
@@ -5513,9 +5612,12 @@ if (shelf) {
 
 function createBoard(name) {
   const r = randomId(10);
-  const b = Shelf.touchBoard(shelf, r);
-  Shelf.renameBoard(shelf, r, name);
-  b.folder = shelfFolder;
+  const b = changeShelf(() => {
+    Shelf.touchBoard(shelf, r);
+    Shelf.renameBoard(shelf, r, name);
+    Shelf.moveBoard(shelf, r, shelfFolder);
+    return Shelf.findBoard(shelf, r);
+  });
   switchBoard(r, { fresh: true });
   toast(`Доска «${b.name}» создана`, 2000);
 }
@@ -5547,9 +5649,10 @@ function newBoardForm(parent, folder) {
 }
 
 function newFolder() {
-  const n = shelf.folders.length + 1;
-  const f = Shelf.addFolder(shelf, n === 1 ? 'Новая папка' : `Новая папка ${n}`, `f${randomId(8)}`);
-  persistShelf();
+  const f = changeShelf(() => {
+    const n = shelf.folders.length + 1;
+    return Shelf.addFolder(shelf, n === 1 ? 'Новая папка' : `Новая папка ${n}`, `f${randomId(8)}`);
+  });
   shelfEdit = `f:${f.id}`;
   renderShelf();
 }
@@ -5582,8 +5685,7 @@ function shelfName(card, key, current, save) {
   const commit = () => {
     if (done) return;
     done = true;
-    save(inp.value);
-    persistShelf();
+    changeShelf(() => save(inp.value));
     if (shelfEdit === key) shelfEdit = '';
     // Поле меняем на текст на месте: перерисовка всей полки посреди нажатия
     // съела бы нажатие на соседнюю кнопку.
@@ -5659,7 +5761,7 @@ function renderShelf() {
       card.addEventListener('click', enter);
       card.addEventListener('keydown', (ev) => ev.target === card && ev.key === 'Enter' && enter());
       card.appendChild(el('div', 'shelf-ic', ICON.shelf));
-      shelfName(card, `f:${f.id}`, () => f.name, (v) => Shelf.renameFolder(shelf, f.id, v));
+      shelfName(card, `f:${f.id}`, () => shelf.folders.find((x) => x.id === f.id)?.name || f.name, (v) => Shelf.renameFolder(shelf, f.id, v));
       const n = Shelf.boardsIn(shelf, f.id).length;
       card.appendChild(Object.assign(el('div', 'shelf-meta'), { textContent: n ? `досок: ${n}` : 'пусто' }));
       shelfMenuBox(card, `f:${f.id}`, (m) => {
@@ -5669,8 +5771,7 @@ function renderShelf() {
           renderShelf();
         });
         shelfButton(m, 'warn', 'Убрать папку', 'Доски из неё останутся в «Все доски»', () => {
-          Shelf.removeFolder(shelf, f.id);
-          persistShelf();
+          changeShelf(() => Shelf.removeFolder(shelf, f.id));
           shelfMenu = '';
           renderShelf();
         });
@@ -5687,7 +5788,7 @@ function renderShelf() {
     const go = () => !shelfEdit && openBoard(b.room);
     card.addEventListener('click', go);
     card.addEventListener('keydown', (ev) => ev.target === card && ev.key === 'Enter' && go());
-    shelfName(card, `b:${b.room}`, () => b.name, (v) => Shelf.renameBoard(shelf, b.room, v));
+    shelfName(card, `b:${b.room}`, () => Shelf.findBoard(shelf, b.room)?.name || b.name, (v) => Shelf.renameBoard(shelf, b.room, v));
     card.appendChild(Object.assign(el('div', 'shelf-meta'), {
       textContent: b.room === room ? 'открыта сейчас' : `открывал ${Shelf.openedLabel(b.opened)}`,
     }));
@@ -5703,16 +5804,14 @@ function renderShelf() {
         for (const [id, name] of targets) {
           if ((b.folder || null) === id) continue;
           shelfButton(m, 'sub', name, '', () => {
-            Shelf.moveBoard(shelf, b.room, id);
-            persistShelf();
+            changeShelf(() => Shelf.moveBoard(shelf, b.room, id));
             shelfMenu = '';
             renderShelf();
           });
         }
       }
       shelfButton(m, 'warn', 'Убрать из списка', '', () => {
-        Shelf.forgetBoard(shelf, b.room);
-        persistShelf();
+        changeShelf(() => Shelf.forgetBoard(shelf, b.room));
         shelfMenu = '';
         renderShelf();
       });
@@ -5722,6 +5821,13 @@ function renderShelf() {
   }
   if (!grid.children.length) {
     grid.appendChild(Object.assign(el('p', 'shelf-empty'), { textContent: folder ? 'В папке пока нет досок.' : 'Досок пока нет.' }));
+  }
+  // Меню шире карточки: на телефоне у левого столбца оно уходило за край.
+  const m = grid.querySelector('.shelf-menu');
+  if (m) {
+    const over = 8 - m.getBoundingClientRect().left;
+    if (over > 0) m.style.right = `${6 - over}px`;
+    m.scrollIntoView({ block: 'nearest' });
   }
 }
 
