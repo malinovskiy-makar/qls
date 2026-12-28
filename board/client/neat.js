@@ -455,10 +455,12 @@ function findDashes(strokes, ax) {
   const { S } = ax;
   const cand = [];
   for (const s of strokes) {
-    if (s.used || s.len > 0.2 * S || !ax.inside(s.box.cx, s.box.cy, 0.015 * S)) continue;
+    if (s.used || s.len > 0.24 * S || !ax.inside(s.box.cx, s.box.cy, 0.015 * S)) continue;
     const L = fitLine(s.P);
     const dot = s.box.ext < 0.018 * S;
     if (!dot && (L.spread > Math.max(0.22 * L.len, 0.012 * S) || s.len > 1.4 * L.len)) continue;
+    // Крупный штрих — пунктир, только если проведён ровно по оси: иначе это линия.
+    if (s.len > 0.2 * S && (L.spread > 0.06 * L.len || Math.min(angleBetween(L.ang, 0), angleBetween(L.ang, Math.PI / 2)) > 6 * DEG)) continue;
     cand.push({ s, L, dot, c: [s.box.cx, s.box.cy], len: s.box.ext });
   }
   const out = [];
@@ -483,13 +485,21 @@ function findDashes(strokes, ax) {
       const space = (p, q) => Math.abs(along(axis, q.c) - along(axis, p.c)) - (p.len + q.len) / 2;
       let i = at;
       let j = at;
-      while (i > 0 && space(row[i - 1], row[i]) <= gap) i--;
-      while (j + 1 < row.length && space(row[j], row[j + 1]) <= gap) j++;
+      // Длинные штрихи и ставят реже: разрыв сравниваем с соседями.
+      const near = (p, q) => space(p, q) <= Math.max(gap, Math.min(0.2 * S, 1.2 * (p.len + q.len)));
+      while (i > 0 && near(row[i - 1], row[i])) i--;
+      while (j + 1 < row.length && near(row[j], row[j + 1])) j++;
       chain = row.slice(i, j + 1);
       // Длинный штрих с краю — не пунктир, а выноска или чужая прямая.
       const usual = median(chain.map((d) => d.len));
-      while (chain.length > 3 && chain[0].len > 2.8 * usual) chain.shift();
-      while (chain.length > 3 && chain[chain.length - 1].len > 2.8 * usual) chain.pop();
+      // Буквы рядом с концом пунктира стоят сбоку от него или внахлёст.
+      const letter = (d, next, rest) => !d.dot && (space(d, next) < -0.4 * Math.min(d.len, next.len)
+        || Math.abs(offLine(fitLine(rest.flatMap((e) => [e.s.P[0], e.c, e.s.P[e.s.P.length - 1]])), d.c)) > (d.len < 0.6 * next.len ? 0.02 : 0.03) * S + 0.1 * space(d, next));
+      while (chain.length > 3 && letter(chain[0], chain[1], chain.slice(1))) chain.shift();
+      while (chain.length > 3 && letter(chain[chain.length - 1], chain[chain.length - 2], chain.slice(0, -1))) chain.pop();
+      const alien = (d, next) => d.len > 2.8 * usual && d.len > 1.8 * next.len;
+      while (chain.length > 3 && alien(chain[0], chain[1])) chain.shift();
+      while (chain.length > 3 && alien(chain[chain.length - 1], chain[chain.length - 2])) chain.pop();
       if (!chain.includes(seed.s ? seed : seed.pair[0])) chain = [];
       if (chain.length < 2) break;
       axis = fitLine(chain.flatMap((d) => [d.s.P[0], d.c, d.s.P[d.s.P.length - 1]]));
@@ -594,12 +604,66 @@ function splitAtCorners(s, S) {
 function wholeCurve(P, S) {
   const curve = [{ kind: 'curve', P, L: fitLine(P) }];
   if (parabola(resample(P, 64), [], -1, 1, S)) return curve;
+  const two = humps(P, S);
+  if (two) return two;
   const parts = pieces(P, S);
   const many = parts && parts.length > 1 ? parts : null;
   // Ветви туда и обратно, заметно выгнутые — неровная парабола, а не излом.
   const back = many && many.some((g) => g.L.spread > 0.015 * g.L.len) && many.slice(1).some((g, k) => g.L.u[0] * many[k].L.u[0] + g.L.u[1] * many[k].L.u[1] < -0.2);
   if (many && !back) return many;
   return looksLikeCurve(P, S, (back ? 150 : 120) * DEG) && polynomial(resample(P, 64), [], -1, 1, S, back ? 0.035 : 0.02) ? curve : many;
+}
+
+// Две дуги в одну сторону с впадиной между ними (сложенная КПВ) — две кривые:
+// одна плавная сгладила бы излом. Дрожь руки впадиной не считаем.
+function humps(P, S) {
+  const n = 40;
+  const Q = resample(P, n);
+  const turn = Q.map((q, i) => {
+    if (i < 2 || i > n - 2) return 0;
+    const d = Math.atan2(Q[i + 2]?.[1] - q[1], Q[i + 2]?.[0] - q[0]) - Math.atan2(q[1] - Q[i - 2][1], q[0] - Q[i - 2][0]);
+    return Number.isFinite(d) ? Math.atan2(Math.sin(d), Math.cos(d)) / 2 : 0;
+  });
+  const all = turn.reduce((a, b) => a + b, 0);
+  const sign = Math.sign(all);
+  let at = -1;
+  for (let i = 6; i <= n - 6; i++) if (turn[i] * sign < 0 && (at < 0 || turn[i] * sign < turn[at] * sign)) at = i;
+  if (at < 0) return null;
+  let [i, j] = [at, at];
+  while (i > 0 && turn[i - 1] * sign < 0) i--;
+  while (j < n && turn[j + 1] * sign < 0) j++;
+  const sum = (a, b) => turn.slice(a, b).reduce((v, d) => v + d * sign, 0);
+  if (j - i > 8 || sum(i, j + 1) > -22 * DEG || sum(0, i) < 25 * DEG || sum(j + 1, n + 1) < 25 * DEG) return null;
+  const c = P.reduce((m, p, k) => (dist(p, Q[at]) < dist(P[m], Q[at]) ? k : m), 0);
+  const parts = [P.slice(0, c + 1), P.slice(c)];
+  if (!parts.every((A) => A.length > 5 && looksLikeCurve(A, S) && polynomial(resample(A, 64), [], -1, 1, S, 0.02))) return null;
+  return parts.map((A) => ({ kind: 'curve', P: A, L: fitLine(A) }));
+}
+
+// Дрожащая ломаная: углы тупые, звенья чуть волнистые, а плавной кривой
+// через них нет. Берём самое простое число звеньев, при котором рисунок
+// остаётся рядом с ними.
+function brokenLine(P, S) {
+  if (boxOf(P).ext < 0.35 * S) return null; // мельче бывают буквы
+  for (const tol of [0.035, 0.028, 0.022]) {
+    const ks = corners(P, tol * S);
+    // Лишний угол от дрожи: без него два звена всё ещё одна прямая.
+    for (let k = 1; k + 1 < ks.length; k++) {
+      const both = fitLine(P.slice(ks[k - 1], ks[k + 1] + 1));
+      if (both.spread < Math.min(0.06 * both.len, 0.024 * S)) ks.splice(k--, 1);
+    }
+    if (ks.length < 3 || ks.length > 6) continue;
+    const segs = ks.slice(1).map((k, i) => ({ kind: 'line', P: P.slice(ks[i], k + 1) }));
+    if (segs.some((g) => g.P.length < 4)) continue;
+    for (const g of segs) g.L = fitLine(g.P);
+    const flat = (g) => g.L.len > 0.12 * S && g.L.spread < Math.min(0.07 * g.L.len, 0.022 * S) && pathLength(g.P) < 1.12 * g.L.len;
+    const bend = (k) => {
+      const [u, v] = [segs[k - 1].L.u, segs[k].L.u];
+      return Math.acos(clamp(u[0] * v[0] + u[1] * v[1], -1, 1));
+    };
+    if (segs.every(flat) && segs.slice(1).every((_, k) => bend(k + 1) > 8 * DEG && bend(k + 1) < 120 * DEG)) return segs;
+  }
+  return null;
 }
 
 // Кусок без острых углов: прямая, тупая ломаная из прямых звеньев или кривая.
@@ -668,9 +732,12 @@ function findShapes(strokes, ax) {
   markHatching(segs, S);
   segs = segs.filter((g) => !g.hatch);
   // Стрелки сдвига — не линии графика: они ни с чем не сходятся.
+  // Длинная линия от самой оси — тоже: это линия графика, на конце которой точка.
+  const rooted = (L) => L.len > 0.2 * S && ax.inside(L.c[0], L.c[1], 0) && [ax.V.L, ax.H.L].some((A) => angleBetween(A.ang, L.ang) > 20 * DEG && [L.a, L.b].some((e) => Math.abs(offLine(A, e)) < 0.02 * S && Math.abs(along(A, e)) < A.len / 2));
   const arrows = [];
   for (const s of strokes) {
     const L = fitLine(s.P);
+    if (rooted(L)) continue;
     if (s.used || L.len > 0.6 * S || L.spread > 0.13 * L.len || s.len > 1.15 * L.len || !ax.inside(s.box.cx, s.box.cy, 0)) continue;
     const [a, b] = [s.P[0], s.P[s.P.length - 1]];
     // Продолжает другую линию — это её кусок, а не стрелка.
@@ -686,7 +753,7 @@ function findShapes(strokes, ax) {
   segs = segs.filter((g) => !inArrow.has(g.strokes[0]));
   // Кусок, который продолжает другую прямую, — линия графика, а не стрелка.
   segs = segs.filter((g, _, all) => {
-    if (g.L.len > 0.6 * S) return true;
+    if (g.L.len > 0.6 * S || rooted(g.L)) return true;
     if (g.L.len > 0.15 * S && all.some((h) => h !== g && h.color === g.color && h.L.len > 0.15 * S && angleBetween(h.L.ang, g.L.ang) < 7 * DEG && continues(h, g, 0.07 * S))) return true;
     const own = strokes.filter((s) => s !== g.strokes[0] && s.color === g.color);
     return !arrowHeadAt(own, g.L.b, g.L.u, S).length && !arrowHeadAt(own, g.L.a, [-g.L.u[0], -g.L.u[1]], S).length;
@@ -710,7 +777,7 @@ function findShapes(strokes, ax) {
   }
   for (const s of bent) {
     if (inArrow.has(s)) continue;
-    const parts = wholeCurve(s.P, S) || splitAtCorners(s, S);
+    const parts = wholeCurve(s.P, S) || splitAtCorners(s, S) || brokenLine(s.P, S);
     if (!parts) continue;
     // Штрих заменяем только целиком: пропал один кусок — остаётся весь рисунок.
     s.parts = parts.length;
@@ -1358,6 +1425,12 @@ function neatOne(ax, strokes, fixed) {
         if (joint && c[0] < (best ? 0.15 : 0.45) && (!point || ahead(q) < ahead(point))) point = q;
         if (c[0] < 0.15 && (!to || ahead(q) < ahead(to))) to = q;
       }
+    }
+    // Вершина излома лежит на концах обеих линий: луч проходит мимо неё.
+    for (const nd of nodes) {
+      const q = up ? [p[0], nd.q[1]] : [nd.q[0], p[1]];
+      if (dist(q, nd.q) > 0.025 * S || ahead(q) < 0.02 * S || ahead(q) > (best ? 0.15 : 0.3) * S || (point && ahead(q) >= ahead(point))) continue;
+      if ([...nd.members].filter((m) => m !== g && !m.axis && m.kind !== 'dash').length > 1) point = q;
     }
     return point || (best ? p : to) || p;
   };
