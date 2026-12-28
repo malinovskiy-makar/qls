@@ -615,8 +615,10 @@ function findShapes(strokes, ax) {
   markHatching(segs, S);
   segs = segs.filter((g) => !g.hatch);
   // Стрелки сдвига и выноски остаются как есть.
-  segs = segs.filter((g) => {
+  // Кусок, который продолжает другую прямую, — линия графика, а не стрелка.
+  segs = segs.filter((g, _, all) => {
     if (g.L.len > 0.6 * S) return true;
+    if (g.L.len > 0.15 * S && all.some((h) => h !== g && h.color === g.color && h.L.len > 0.15 * S && angleBetween(h.L.ang, g.L.ang) < 7 * DEG && continues(h, g, 0.07 * S))) return true;
     const own = strokes.filter((s) => s !== g.strokes[0] && s.color === g.color);
     return !arrowHeadAt(own, g.L.b, g.L.u, S).length && !arrowHeadAt(own, g.L.a, [-g.L.u[0], -g.L.u[1]], S).length;
   });
@@ -1215,8 +1217,9 @@ function neatOne(ax, strokes, fixed) {
     const ahead = (q) => (q[k] - p[k]) * sign;
     const axis = up ? [p[0], oy] : [ox, p[1]];
     if (sign === (up ? 1 : -1)) return ahead(axis) > 0 && ahead(axis) < 0.35 * S ? axis : p;
-    if (best) return p;
-    let to = null;
+    if (best && [...best.nd.members].filter((m) => m !== g && m.kind !== 'dash').length > 1) return p;
+    let to = null; // ближайшая линия
+    let point = null; // пересечение линий: проекция почти всегда идёт к нему
     for (const h of live) {
       if (h === g || h.axis || h.kind === 'dash') continue;
       const Q = h.kind === 'curve' ? h.smooth : [project(h.par, h.a), project(h.par, h.b)];
@@ -1227,10 +1230,11 @@ function neatOne(ax, strokes, fixed) {
         // До самой точки пересечения линий тянем издалека, до одной линии — вблизи.
         const q = [p[0] + (far[0] - p[0]) * c[0], p[1] + (far[1] - p[1]) * c[0]];
         const joint = nodes.some((nd) => dist(nd.q, q) < 0.03 * S && nd.members.has(h) && [...nd.members].some((m) => m !== g && m !== h));
-        if (c[0] < (joint ? 0.45 : 0.15) && (!to || ahead(q) < ahead(to))) to = q;
+        if (joint && c[0] < (best ? 0.15 : 0.45) && (!point || ahead(q) < ahead(point))) point = q;
+        if (c[0] < 0.15 && (!to || ahead(q) < ahead(to))) to = q;
       }
     }
-    return to || p;
+    return point || (best ? p : to) || p;
   };
   // Рука проскочила за ось — хвостик убираем. Подписанный хвост (MR ниже оси,
   // отрицательный отрезок) нарисован нарочно.
