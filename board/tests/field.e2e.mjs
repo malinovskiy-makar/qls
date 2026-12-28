@@ -222,6 +222,35 @@ try {
     () => check('линию заготовки можно стереть отдельно', false),
   );
 
+  // ---------- Ровный график ----------
+  const g = await open('fieldroom7');
+  await g.evaluate(() => window.__board.setTool('pen'));
+  const hand = async (points) => {
+    await g.mouse.move(...points[0]);
+    await g.mouse.down();
+    for (let k = 1; k < points.length; k++) {
+      const [x0, y0] = points[k - 1];
+      const [x1, y1] = points[k];
+      for (let i = 1; i <= 20; i++) await g.mouse.move(x0 + ((x1 - x0) * i) / 20 + 1.5 * Math.sin(i), y0 + ((y1 - y0) * i) / 20 + 1.5 * Math.cos(i * 1.3));
+    }
+    await g.mouse.up();
+  };
+  await hand([[400, 200], [404, 600]]);
+  await hand([[400, 600], [850, 596]]);
+  await hand([[430, 250], [780, 570]]);
+  await hand([[430, 560], [790, 260]]);
+  await count(g, 4);
+  await g.screenshot({ path: path.join(shotsDir, 'field-hand.png') });
+  await g.evaluate(() => window.__board.setTool('lasso'));
+  await drag(g, 350, 150, 900, 660);
+  await g.click('.selmenu button[aria-label="Ровный график"]');
+  const neat = await items(g);
+  check('ровный график: рисунок стал осями и прямыми', neat.length > 0 && neat.every((i) => i.kind === 'shape') && neat.some((i) => i.shape === 'axes'), neat.map((i) => i.shape || i.tool).join());
+  await g.screenshot({ path: path.join(shotsDir, 'field-neat.png') });
+  await g.keyboard.press('Control+z');
+  const back = await items(g);
+  check('ровный график: одно «Отменить» вернуло рисунок', back.length === 4 && back.every((i) => i.tool === 'pen'));
+
   // ---------- PDF ----------
   const d = await open('fieldroom4');
   await d.evaluate(() => window.__board.setTool('pen'));

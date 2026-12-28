@@ -22,6 +22,7 @@ import { problemFromApi, figureUrls, optionLabels, texToText } from './problem.j
 import { decodeFile, encodeImage, storeImage, renderPdf, MAX_PDF_PAGES } from './assets.js';
 import { buildPdf } from './pdf-export.js';
 import * as Shelf from './shelf.js';
+import { neatGraph } from './neat.js';
 import {
   isField, findSpot, alignLeft, fieldTiles, axesTemplate, AXES_TEMPLATES, TEMPLATE_W, TEMPLATE_H, SOLVE_GAP,
 } from './field.js';
@@ -1767,6 +1768,29 @@ selMenu.className = 'selmenu';
 selMenu.hidden = true;
 stage.appendChild(selMenu);
 
+// «Ровный график»: рисунок от руки становится ровными осями, прямыми и кривыми.
+// Одно «Отменить» возвращает рисунок целиком.
+const drawnByHand = (it) => kindOf(it) === 'ink' && it.tool !== 'marker';
+
+function neatSelection() {
+  const items = selectedItems();
+  const page = selection?.page;
+  if (!page || frozenForMe(page)) return;
+  const res = neatGraph(items);
+  if (!res.ok) {
+    toast(res.reason === 'no-axes' ? 'Не вижу осей' : 'Не получилось выровнять', 2500);
+    return;
+  }
+  const t = Date.now();
+  const add = res.add.map((it, i) => ({ ...it, id: newStrokeId(doc), page, t: t + i }));
+  undo.stopCapturing();
+  replaceItems(layer(), res.remove, add, LOCAL);
+  undo.stopCapturing();
+  const gone = new Set(res.remove);
+  selection = { page, ids: new Set([...items.map((it) => it.id).filter((id) => !gone.has(id)), ...add.map((it) => it.id)]) };
+  redraw();
+}
+
 function buildSelectionMenu() {
   selMenu.innerHTML = '';
   const b = (html, title, fn) => {
@@ -1779,6 +1803,8 @@ function buildSelectionMenu() {
     el.addEventListener('click', fn);
     selMenu.appendChild(el);
   };
+  b(`${ICON.axes}<span class="txt2">Ровный график</span>`, 'Ровный график', neatSelection);
+  selMenu.lastChild.classList.add('neatbtn');
   b(ICON.copy, 'Копировать выделенное', duplicateSelection);
   // Перекрасить можно только линии, фигуры, текст, точки и заливки — у фото и
   // карточек задач цвета нет, поэтому кнопки цвета над ними прячем.
@@ -1800,6 +1826,7 @@ function placeSelectionMenu(box) {
   if (!selMenu.firstChild) buildSelectionMenu();
   const paintable = selectedItems().some(recolorable);
   for (const btn of selMenu.querySelectorAll('.colorbtn')) btn.hidden = !paintable;
+  selMenu.querySelector('.neatbtn').hidden = selectedItems().filter(drawnByHand).length < 3;
   selMenu.hidden = false;
   const w = selMenu.offsetWidth || 260;
   selMenu.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x - w / 2))}px`;
