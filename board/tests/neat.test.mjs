@@ -203,23 +203,36 @@ test('издержки: MC по-прежнему проходит через м�
   }
 });
 
-test('штриховка, маркер и стрелка сдвига остаются как нарисованы', () => {
+test('штриховка остаётся, маркер ложится на свою линию, стрелка сдвига становится ровной', () => {
   const hatch = Array.from({ length: 7 }, (_, i) => pen(`z${i}`, [[130 + i * 14, 300 + i * 13], [160 + i * 14, 240 + i * 13]], { seed: i + 1, wob: 0.5, color: '#2563eb' }));
   const marker = { ...pen('m', [[112, 180], [420, 470]]), tool: 'marker' };
   const shift = [pen('s1', [[300, 230], [370, 225]], { wob: 0.4 }), pen('s2', [[356, 215], [371, 225], [357, 236]], { wob: 0.2 })];
   const r = neatGraph([...axesHand(), D, ...hatch, marker, ...shift]);
   assert.equal(r.ok, true);
-  for (const id of [...hatch.map((h) => h.id), 'm', 's1', 's2']) assert.ok(!r.remove.includes(id), id);
+  for (const id of hatch.map((h) => h.id)) assert.ok(!r.remove.includes(id), id);
+  for (const id of ['m', 's1', 's2']) assert.ok(r.remove.includes(id), id);
+  const m = r.add.find((a) => a.tool === 'marker');
+  assert.equal(m.color, marker.color);
+  assert.ok(!('id' in m) && !('page' in m) && !('t' in m));
+  const line = of(r, 'line')[0];
+  for (let i = 0; i < m.pts.length; i += 3) {
+    const f = (m.pts[i] - line.x0) / (line.x1 - line.x0);
+    near(m.pts[i + 1], line.y0 + f * (line.y1 - line.y0), 1, 'маркер на прямой');
+  }
+  const [a] = of(r, 'arrow');
+  near(a.y0, a.y1, 0.1, 'стрелка ровная');
+  assert.ok(a.x1 > a.x0 && Math.abs(a.x1 - 371) < 8, 'остриё на месте');
 });
 
-test('буква у самого конца оси, скобка, знак «=» и выноска остаются', () => {
+test('буква у самого конца оси, скобка и знак «=» остаются, выноска становится ровной стрелкой', () => {
   const brace = pen('br', [[150, 440], [153, 452], [200, 455], [207, 466], [214, 455], [262, 452], [265, 440]], { wob: 0.3 });
   const same = [pen('e1', [[430, 210], [450, 209]], { wob: 0.2 }), pen('e2', [[430, 220], [450, 219]], { wob: 0.2 })];
   const note = [pen('n1', [[E[0] + 6, E[1] - 75], [E[0] + 2, E[1] - 14]], { wob: 0.3 }), pen('n2', [[E[0] - 6, E[1] - 26], [E[0] + 2, E[1] - 13], [E[0] + 11, E[1] - 25]], { wob: 0.2 })];
   const items = [...market().filter((it) => !/^Q/.test(it.id)), ...letterQ('Q', 514, 488), brace, ...same, ...note];
   const r = neatGraph(items);
   assert.equal(r.ok, true);
-  for (const id of ['Q1', 'Q2', 'br', 'e1', 'e2', 'n1', 'n2']) assert.ok(!r.remove.includes(id), id);
+  for (const id of ['Q1', 'Q2', 'br', 'e1', 'e2']) assert.ok(!r.remove.includes(id), id);
+  assert.equal(of(r, 'arrow').length, 1);
   assert.equal(of(r, 'line', true).length, 2);
 });
 
@@ -418,4 +431,48 @@ test('вторая половина линии с галочкой на конц
   assert.equal(black.length, 2, 'спрос одной линией');
   const [x, y] = meet(...black);
   assert.ok(of(r, 'line', true).some((l) => has(l, x, y, 1)), 'пунктир до чёрного пересечения');
+});
+
+const poly = (r) => {
+  const { pts } = r.add.find((a) => a.kind === 'area');
+  return Array.from({ length: pts.length / 2 }, (_, i) => [pts[2 * i], pts[2 * i + 1]]);
+};
+
+test('закрашенная площадь остаётся закрашенной и встаёт углами в пересечения', () => {
+  const area = { kind: 'area', id: 'cs', page: 'p', t: 1, color: '#facc15', pts: [106, 192, 258, 318, 104, 322] };
+  const r = neatGraph([...axesHand([100, 500], 400, 380, 0), pen('d', [[100, 180], [420, 460]]), pen('p', [[100, 320], [420, 316]]), area]);
+  assert.ok(r.remove.includes('cs'));
+  const P = poly(r);
+  const ax = of(r, 'axes')[0];
+  const lines = of(r, 'line');
+  const flat = lines.find((l) => l.y0 === l.y1);
+  const d = lines.find((l) => l !== flat);
+  assert.equal(P.length, 3);
+  const o = Math.min(ax.x0, ax.x1);
+  for (const [x, y] of [meet(d, flat), [o, flat.y0], [o, d.x0 < d.x1 ? d.y0 : d.y1]]) assert.ok(P.some((q) => Math.hypot(q[0] - x, q[1] - y) < 2.5), `угол ${x} ${y}`);
+  assert.equal(r.add.find((a) => a.kind === 'area').color, '#facc15');
+});
+
+test('жирная точка-каракуля становится точкой, соседние линии целы', () => {
+  const [x, y] = [270, 320];
+  const blob = pen('b', arc((t) => [x + (12 - (t % 5)) * Math.cos(t), y + (12 - (t % 5)) * Math.sin(t)], 0, 31, 150).concat([[250, 335]]), { wob: 0.3 });
+  const r = neatGraph([...axesHand([100, 500], 400, 380, 0), pen('s', [[120, 470], [420, 170]]), pen('d', [[120, 170], [420, 470]]), blob]);
+  const lines = of(r, 'line');
+  assert.equal(lines.length, 2);
+  const dot = r.add.find((a) => a.kind === 'pt');
+  const c = meet(...lines);
+  near(dot.x, c[0], 1);
+  near(dot.y, c[1], 1);
+});
+
+test('крутая парабола от руки: дрогнувшие места у осей её не ломают, вершина на месте', () => {
+  // Левая ветвь круче правой, у оси рука споткнулась — так параболу и рисуют.
+  const c = pen('c', [[100, 60], [112, 250], [136, 410], [148, 545], [156, 560], [176, 620], [200, 658], [222, 620], [230, 600], [254, 556], [290, 474], [302, 446], [336, 320], [400, 60]], { wob: 0.4 });
+  const r = neatGraph([pen('ay', [[302, 50], [300, 660]]), pen('ax', [[-100, 552], [710, 548]]), c]);
+  assert.equal(r.ok, true);
+  const { pts: q } = r.add.find((a) => a.pts);
+  let low = [0, 0];
+  for (let i = 0; i < q.length; i += 3) if (q[i + 1] > low[1]) low = [q[i], q[i + 1]];
+  near(low[0], 200, 6, 'вершина');
+  near(low[1], 658, 8, 'вершина');
 });
