@@ -13,7 +13,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from . import algebra, analogues, calc, context, entry, files, finder, guard, knowledge, library, limits, memory, policy, quota, site, web
+from . import algebra, analogues, calc, context, entry, files, finder, graph, guard, knowledge, library, limits, memory, policy, quota, site, web
 
 MAX_WEB_SEARCH = 3
 MAX_WEB_READ = 6
@@ -29,7 +29,7 @@ QUESTION_MAX = 160
 #: Столько пустых подборок подряд хватает: каждый новый поиск это ещё круг ожидания.
 MAX_EMPTY = 3
 #: После этих вызовов говорить больше нечего: текст того же круга и есть ответ.
-CLOSING = {'show_tasks', 'site_links', 'remember', 'forget'}
+CLOSING = {'show_tasks', 'site_links', 'remember', 'forget', 'draw_graph'}
 ASKING = {'ask_choice', 'confirm_reading'}
 #: После этих вызовов слова модели на что-то опираются: счёт, страница, база, каталог.
 VERIFYING = {'calculate', 'web_search', 'web_read', 'olympiad_facts', 'search_tasks', 'score_by_criteria'}
@@ -148,6 +148,17 @@ SPECS = {s['function']['name']: s for s in (
                     'verdict': _s('Выполнен ли критерий', enum=['ok', 'part', 'miss']),
                     'why': _s('Одно предложение: что в решении ученика дало или сняло балл')},
                 'required': ['code', 'score', 'verdict', 'why']}}}),
+    _fn('draw_graph', 'Кнопка на готовый график в разделе «Графики» с твоими формулами. Когда рисунок помогает понять модель или '
+        'ученик просит график. Только числа, без букв-параметров. Вызывай в том же сообщении после готового ответа: ответ на этом '
+        'заканчивается.', {
+            'model': _s('sd спрос и предложение; tax они же с потоварным налогом; mono монополия; costs издержки; ppf КПВ',
+                        enum=list(graph.MODELS)),
+            'demand': _s('Спрос: 100 - 2Q или 120 - P'), 'supply': _s('Предложение: 10 + Q'),
+            'tax': {'type': 'number', 'description': 'Ставка налога на единицу'},
+            'side': _s('Кто платит налог', enum=['seller', 'buyer']),
+            'mc': _s('Предельные издержки: 20 + Q'), 'tc': _s('Общие издержки: Q^2 + 10Q + 100'),
+            'ppf': _s('Уравнение КПВ: y = 80 - 2x'),
+            'q_max': _i('Верх горизонтальной оси, если важно'), 'p_max': _i('Верх вертикальной оси, если важно')}, ['model']),
     _fn('remember', 'Запомнить об ученике то, что пригодится в следующих разговорах: класс, к какой олимпиаде и этапу '
         'готовится, какая тема даётся трудно, как ему удобнее объяснять. Только то, что он сам сказал или показал '
         'в этом разговоре. Вызывай в том же сообщении после готового ответа: ответ на этом заканчивается.', {
@@ -165,7 +176,7 @@ STATUS = {'search_tasks': 'Ищу задачи', 'get_task': 'Читаю усл�
           'task_solution': 'Открываю авторское решение', 'ask_choice': 'Уточняю',
           'think_harder': 'Разбираю внимательно', 'confirm_reading': 'Читаю страницу',
           'open_files': 'Открываю твои страницы', 'own_condition': 'Сверяю условие',
-          'score_by_criteria': 'Сверяю с критериями жюри', 'remember': 'Запоминаю', 'forget': 'Стираю заметку'}
+          'score_by_criteria': 'Сверяю с критериями жюри', 'remember': 'Запоминаю', 'draw_graph': 'Строю график', 'forget': 'Стираю заметку'}
 
 _CLOSED = ('Закрыто от ученика: сверяйся с этими числами сам, но не называй их и не намекай, что они у тебя есть. '
            'Не согласен с ними: скажи, в каком шаге расхождение, эталон не переписывай.')
@@ -389,6 +400,8 @@ class Toolbox:
         if self._only_olympiad() and not self.solve_asked and not re.search(r'\d', self.text):
             # «Во сколько начинается рег» ушло в пересчёт и счёт: семь кругов и 42 секунды (dev, 26.12.2026).
             off |= {'think_harder', 'calculate'}
+        if not graph.enabled() or self.secret:
+            off.add('draw_graph')     # готовый график показал бы точку, которую ученик ищет сам
         if not self.memory_on:
             off |= {'remember', 'forget'}
         elif not self.notes:
@@ -671,6 +684,15 @@ class Toolbox:
                 self.actions.append({'id': 'site_' + key, 'label': title, 'href': href})
                 out.append({'title': title, 'about': note})
         return {'buttons_on_screen': out}
+
+    def _draw_graph(self, a):
+        try:
+            label, href = graph.link(a)
+        except graph.BadGraph as exc:
+            raise Denied(str(exc))
+        if href not in {x.get('href') for x in self.actions}:
+            self.actions.append({'id': 'graph_%d' % (len(self.actions) + 1), 'label': label, 'href': href})
+        return {'button_on_screen': label}
 
     def _calculate(self, a):
         a, back = entry.tidy(a)

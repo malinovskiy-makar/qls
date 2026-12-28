@@ -1156,6 +1156,8 @@ ASSISTANT_MEDIA = os.environ.get('ASSISTANT_MEDIA', '1').strip() == '1'
 ASSISTANT_MEMORY = os.environ.get('ASSISTANT_MEMORY', '0').strip() == '1'
 # Решения похожих задач банка образцом для модели (catalog/assistant/analogues.py, ADR 0186). По умолчанию выключено.
 ASSISTANT_ANALOGUES = os.environ.get('ASSISTANT_ANALOGUES', '0').strip() == '1'
+# Кнопка «на графике» из помощника (catalog/assistant/graph.py). Нужен вход calc2 #f=1j.
+ASSISTANT_GRAPHS = os.environ.get('ASSISTANT_GRAPHS', '0').strip() == '1'
 # Сколько прошлых сообщений разговора видит модель. Больше 6 нельзя, пока в согласии (legal/texts/consent_ai.md)
 # написано «до шести предыдущих сообщений»: выше ставим только на dev, для своих.
 ASSISTANT_HISTORY = int(os.environ.get('ASSISTANT_HISTORY', '6') or 6)
