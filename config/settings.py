@@ -1164,6 +1164,12 @@ ASSISTANT_VISION_FALLBACK_MODEL = os.environ.get(
 # Простые ходы помощника (hint, explain) на GLM-5.3-Flash вместо GLM-5.3. По умолчанию
 # выключено: решение после замера качества (20.12.2026).
 ASSISTANT_FLASH_SIMPLE = os.environ.get('ASSISTANT_FLASH_SIMPLE', '0').strip() == '1'
+# Новый движок: простые ходы (без задачи, страниц и формул) можно отдать другой модели. JSON «намерение →
+# поставщик:модель», например {"lore": "deepseek:deepseek-flash"}. Пусто: одна модель на всё (catalog/assistant/route.py).
+try:
+    ASSISTANT_ROUTES = json.loads(os.environ.get('ASSISTANT_ROUTES', '') or '{}')
+except ValueError:
+    ASSISTANT_ROUTES = {}
 ASSISTANT_SIMPLE_MODEL = os.environ.get('ASSISTANT_SIMPLE_MODEL', 'glm-5.3-flash').strip()
 # Задачи, у которых шаг фрагмента проверяет код (JSON {"id задачи": "схема"}), схемы —
 # fragment.STEPS. Пусто — шаг проверяет обычный помощник.

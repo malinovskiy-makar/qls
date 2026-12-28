@@ -17,6 +17,7 @@ from . import evidence
 K1, B = 1.4, 0.7
 LIMIT = 4
 HEARD = 0.45
+EXAMPLE_MAX = 900  # знаков разобранного примера в карточке приёма
 #: Поля карточек и их вес в тексте для поиска. `asks`: бытовые фразы ученика списком, модели их не отдаём.
 _FIELDS = {'method': (('title', 3), ('signals', 2), ('probe', 1), ('method', 1), ('proof', 1), ('error', 1),
                       ('asks', 2)),
@@ -144,9 +145,12 @@ def formulas(text, limit=3):
 
 def _method(c):
     teacher = c.get('role') == 'teacher'
-    return {'kind': 'приём', 'title': c.get('title', ''), 'question': c.get('probe', ''),
-            'method': c.get('method', ''), 'check': c.get('proof', ''), 'common_error': c.get('error', ''),
-            'trust': ('методичка преподавателя' if teacher else 'черновик методички') + ', не критерий жюри'}
+    out = {'kind': 'приём', 'title': c.get('title', ''), 'question': c.get('probe', ''),
+           'method': c.get('method', ''), 'check': c.get('proof', ''), 'common_error': c.get('error', ''),
+           'trust': ('методичка преподавателя' if teacher else 'черновик методички') + ', не критерий жюри'}
+    if c.get('example'):  # разобранный пример: короткое условие, шаги, ответ; в поиске не участвует
+        out['example'] = str(c['example'])[:EXAMPLE_MAX]
+    return out
 
 
 def cues(text, limit=1):

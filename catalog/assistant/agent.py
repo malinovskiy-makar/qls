@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from problems.ai import core, providers, talk
 
-from . import calc, context, files, finder, guard, knowledge, meter, policy, prompts, quota, service, stream, tools
+from . import calc, context, files, finder, guard, knowledge, meter, policy, prompts, quota, route, service, stream, tools
 from . import tour as tour_words
 
 logger = logging.getLogger(__name__)
@@ -139,9 +139,12 @@ def open_turn(user, data, surface, problem=None, attempt=''):
             old = (ChatTurn.objects.filter(user=user, thread=thread, replaced=False).order_by('-pk').first())
             if old is None or str(old.client_uuid) != str(data['replaces']):
                 raise service.BadRequest('Изменить можно только последнюю реплику.')
+        # Простую реплику без задачи и страниц может вести другая модель (route.py); по умолчанию модель одна.
+        name, model = route.choose(text, explicit, problem, pages)
+        if name != provider.name:
+            provider = providers.get_provider(name)
         row = ChatTurn(user=user, problem=problem, thread=thread, mode='free', user_text=text, client_uuid=key,
-                       surface=surface, provider=provider.name, revision=bound, quote=quote,
-                       model=getattr(settings, 'ASSISTANT_AGENT_MODEL', '') or '',
+                       surface=surface, provider=provider.name, revision=bound, quote=quote, model=model,
                        quote_source=(data.get('quote_source') if data.get('quote_source') in _QUOTE
                                      else 'statement') if quote else '')
         try:

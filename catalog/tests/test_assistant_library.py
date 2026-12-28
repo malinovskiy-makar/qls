@@ -44,7 +44,8 @@ class LibraryTests(SimpleTestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        rows = [{'id': 'A', 'title': 'Склейка спроса', 'method': 'Складывай количества по участкам цены', 'status': 'draft'},
+        rows = [{'id': 'A', 'title': 'Склейка спроса', 'method': 'Складывай количества по участкам цены', 'status': 'draft',
+                 'example': 'Q1 = 10 - P, Q2 = 6 - P. При P от 6 до 10 покупает один первый, ниже 6 оба: Q = 16 - 2P.'},
                 {'id': 'B', 'title': 'Налог на продавца', 'method': 'Сдвинь предложение вверх на ставку', 'status': 'draft'}]
         lore = [{'id': 'L', 'title': 'Регламент', 'claim': 'Старые правила', 'tags': 'апелляция', 'url': 'https://a.example/',
                  'mode': 'historical', 'checked': '2026-12-20'},
@@ -59,6 +60,11 @@ class LibraryTests(SimpleTestCase):
         got = library.search('ученик сложил цены вместо количеств на участке')
         self.assertEqual(got[0]['title'], 'Склейка спроса')
         self.assertIn('не критерий жюри', got[0]['trust'])
+
+    def test_worked_example_goes_with_the_method_and_stays_out_of_search(self):
+        self.assertIn('Q = 16 - 2P', library.search('склейка спроса двух групп')[0]['example'])
+        self.assertNotIn('example', library.search('налог на продавца')[0])
+        self.assertEqual(library.search('покупает один первый'), [])
 
     def test_olympiad_card_carries_season_and_disabled_is_hidden(self):
         got = library.search('апелляция', 'olympiad')

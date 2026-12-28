@@ -98,7 +98,8 @@ class ScoreTurnTests(_Agent):
 
 class ScoreByTextTests(_Agent):
     """Критерии текстом, без кодов K1…: один общий балл в пределах максимума суммы названных баллов нет, значит и балла нет."""
-    LOOSE = ('Решение.\n\n' + CRITERIA_HEADING + '\nРавновесная цена найдена — **1 балл**.\n**2 балла** — за верный выпуск.\n')
+    LOOSE = ('Решение.\n\n' + CRITERIA_HEADING + '\nПо **1 баллу** за верную цену и за каждый верный выпуск. Максимум 3 балла.\n')
+    PLAIN = ('Решение.\n\n' + CRITERIA_HEADING + '\nРавновесная цена найдена — **1 балл**.\n**2 балла** — за верный выпуск.\n')
 
     def box(self, solution, maximum=None):
         problem = make_problem('Найди равновесие.', solution=solution)
@@ -118,3 +119,11 @@ class ScoreByTextTests(_Agent):
             box._score_by_criteria({'total': 4})
         self.assertEqual(box._score_by_criteria({'total': 2.5})['total'], '2,5 из 3')
         self.assertEqual(box.grades, {'2,5', '3'})
+
+    def test_plain_lines_that_sum_to_the_maximum_are_scored_one_by_one(self):
+        # Кодов K1 нет, но суммы сошлись: балл по каждому критерию (`olympiads/criteria_plain.py`).
+        box = self.box(self.PLAIN, maximum=3)
+        self.assertEqual(box._score_by_criteria({})['criteria'],
+                         ['K1 (до 1): Равновесная цена найдена', 'K2 (до 2): за верный выпуск.'])
+        rows = [{'code': 'K1', 'score': 1, 'verdict': 'ok', 'why': ''}, {'code': 'K2', 'score': 0.5, 'verdict': 'part', 'why': 'нет вывода'}]
+        self.assertEqual(box._score_by_criteria({'rows': rows})['total'], '1,5 из 3')
