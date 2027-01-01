@@ -83,3 +83,28 @@ class TeamsLandingTests(TestCase):
         for след in ('April to August', 'Eighteen weeks',
                      'starts on 1 April', 'session in January'):
             self.assertNotIn(след, self.текст)
+
+    def test_история_мест_есть_у_каждой_сборной(self):
+        """Имя без истории уронило бы блок «since 2023» на этой сборной."""
+        имена = re.findall(r'\["([^"]+)",[\d.]+,[\d.]+\]', re.search(
+            r'var TEAMS = \[(.*?)\]\.map\(', self.текст, re.S).group(1))
+        история = dict(re.findall(r'"([^"]+)":\[(\d+,\d+,\d+)\]', re.search(
+            r'var HIST=\{(.*?)\};', self.текст, re.S).group(1)))
+        self.assertEqual(set(имена), set(история))
+        for номер, сборных in enumerate((47, 51, 53)):
+            for имя, места in история.items():
+                self.assertLessEqual(int(места.split(',')[номер]), сборных, имя)
+
+    def test_карта_тем_сходится_с_отчётом_ieo(self):
+        """40 вопросов; средние 62,3 и 74,6 % — из отчёта IEO
+        2026 (две смешанные темы в среднее по финансам не входят)."""
+        блок = re.search(r'var TM=\[(.*?)\];', self.текст, re.S).group(1)
+        темы = [(имя, float(доля), bool(финансы)) for имя, доля, финансы in
+                re.findall(r"\['([^']+)',([\d.]+)(,1)?\]", блок)]
+        self.assertEqual(len(темы), 40)
+        финансы = [д for имя, д, ф in темы
+                   if ф and имя not in ('Money and banking', 'Interest parity')]
+        экономика = [д for _, д, ф in темы if not ф]
+        self.assertEqual((len(финансы), len(экономика)), (13, 25))
+        self.assertAlmostEqual(sum(финансы) / 13, 62.3, delta=0.06)
+        self.assertAlmostEqual(sum(экономика) / 25, 74.6, delta=0.06)

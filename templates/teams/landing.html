@@ -145,6 +145,25 @@ ul,ol{padding:0;list-style:none}
 .tip span{color:var(--tip-text2)}
 .chart-cap{margin-top:14px;font-size:13.5px;color:var(--band-text2);max-width:46em}
 .chart-cap a{color:var(--band-text)}
+.move{margin-top:clamp(36px,4vw,56px);padding-top:clamp(32px,4vw,52px);border-top:1px solid var(--band-line);display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:start}
+.move[hidden]{display:none}
+@media (max-width:900px){.move{grid-template-columns:minmax(0,1fr)}}
+.move h3{font:600 clamp(18px,1.7vw,22px)/1.2 var(--font-display);letter-spacing:-.02em}
+#mv-box{margin-top:20px}#mv-box svg{overflow:visible}
+#mv-box text{font-family:var(--font-text);font-weight:500;fill:var(--band-text2);font-size:13px}
+#mv-box .grid{stroke:var(--band-line)}
+#mv-box .pl{fill:none;stroke:var(--band-accent);stroke-width:3}
+#mv-box .pp{fill:var(--band-accent);stroke:var(--band-bg);stroke-width:2}
+#mv-box .pw{stroke:var(--orange);stroke-width:3;stroke-dasharray:3 6;stroke-linecap:round}
+#mv-box .pn{fill:var(--band-bg);stroke:var(--orange);stroke-width:3}
+#mv-box .v{fill:var(--band-text);font:600 16px var(--font-display)}
+#mv-box .w{fill:var(--orange);font:600 18px var(--font-display)}
+.rng{margin-top:24px}
+.rng label{display:flex;justify-content:space-between;gap:12px;font-weight:600}.rng label span{color:var(--orange)}
+.rng input{display:block;width:100%;height:36px;margin:4px 0 0;accent-color:var(--orange);cursor:pointer}
+.rng small{color:var(--band-text2);font-size:14px}
+.mv-say{margin-top:24px;padding-top:22px;border-top:1px solid var(--band-line);font-size:clamp(19px,1.7vw,23px);line-height:1.35;min-height:5.2em}
+.mv-say b{color:var(--orange);font-weight:600}
 .tbl-wrap{margin-top:28px}
 .tbl-wrap summary{cursor:pointer;width:max-content;font-weight:600;color:var(--band-text);text-decoration:underline;text-decoration-color:var(--orange);text-decoration-thickness:2px;text-underline-offset:5px;list-style:none}
 .tbl-wrap summary::-webkit-details-marker{display:none}
@@ -156,17 +175,51 @@ ul,ol{padding:0;list-style:none}
 .tbl-scroll tr.on td{color:var(--orange);font-weight:600}
 
 /* ── самое трудное в 2026 ── */
-.hard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(32px,6vw,96px);align-items:start;margin-top:clamp(32px,4vw,56px)}
-@media (max-width:900px){.hard{grid-template-columns:1fr}}
-.bars{display:grid;gap:22px}
-.bar-top{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
-.bar-top b{font:600 clamp(22px,2.2vw,30px)/1 var(--font-display);letter-spacing:-.03em}
-.bar-track{height:10px;margin-top:10px;border-radius:5px;background:var(--surface-2)}
-[data-theme="dark"] .bar-track{background:color-mix(in srgb,var(--band-text) 10%,transparent)}
-.bar-fill{height:100%;border-radius:5px;background:var(--accent)}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pills button,.tm-all{min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid var(--border);background:transparent;color:var(--text);font:500 15px var(--font-text);cursor:pointer}
+.pills button[aria-pressed="true"]{background:var(--text);color:var(--bg);border-color:var(--text)}
+.tm-top{margin-top:clamp(28px,4vw,48px);display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center;justify-content:space-between}
+.tm-key{display:flex;gap:8px 22px;font-size:15px;color:var(--text2);flex-wrap:wrap}
+.tm-key i{display:inline-block;width:18px;height:6px;border-radius:3px;margin-right:8px;vertical-align:3px}
+.k-fin{background:var(--orange)}.k-eco{background:var(--accent)}
+.tm{margin-top:24px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.tm li{position:relative;min-height:112px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg);font-size:13px;line-height:1.3;overflow:hidden}
+.tm li>b{display:block;font:600 20px/1 var(--font-display);letter-spacing:-.03em;margin-bottom:8px}
+.tm li::after{content:"";position:absolute;left:0;bottom:0;height:5px;width:var(--p);background:var(--c)}
+.tm .fin{--c:var(--orange)}.tm .eco{--c:var(--accent)}
+.tm .low{background:color-mix(in srgb,var(--c) 14%,var(--bg));border-color:var(--c)}
+.tm a{display:block;margin-top:8px;font-weight:600}
+.tm a::before{content:"";position:absolute;inset:0}
+.tm-all{display:none;margin-top:14px}
+@media (max-width:1100px){.tm{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (max-width:760px){.tm{grid-template-columns:repeat(3,minmax(0,1fr))}.tm li{padding:10px;min-height:118px}.tm.short li:nth-child(n+10){display:none}.tm.short+.tm-all{display:block}}
+.tm li.out{display:none}
 .bars-cap{margin-top:22px;font-size:13.5px;color:var(--text3)}
-.train-list{display:grid;gap:26px}
+.train-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px clamp(24px,4vw,56px);margin-top:clamp(40px,5vw,72px)}
+@media (max-width:820px){.train-list{grid-template-columns:1fr}}
 .train-list p{margin-top:6px;color:var(--text2)}
+
+/* ── вопрос посетителю ── */
+.try{margin-top:clamp(28px,4vw,48px);display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:start}
+@media (max-width:900px){.try{grid-template-columns:minmax(0,1fr)}}
+.try-q{margin-top:22px;font-size:clamp(18px,1.6vw,21px);line-height:1.5;font-weight:600;max-width:34em}
+.try-o{margin-top:22px;display:grid;gap:10px}
+.try-o button{display:flex;align-items:center;gap:14px;width:100%;min-height:56px;padding:12px 18px;text-align:left;border-radius:14px;border:1px solid transparent;background:var(--surface-2);color:var(--text);font:500 17px var(--font-text);cursor:pointer}
+.try-o button:not(:disabled):hover{border-color:var(--accent)}
+.try-o button:disabled{cursor:default;color:var(--text2)}
+.try-o i{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--bg);font:600 14px var(--font-text);color:var(--text2)}
+.try-o em{margin-left:auto;font-style:normal;font-size:14px;color:var(--text2);white-space:nowrap}
+.try-o button.ok{border-color:var(--accent);color:var(--text);font-weight:600}.try-o .ok i{background:var(--accent);color:var(--bg)}
+.try-o button.no{border-color:var(--orange);color:var(--text)}.try-o .no i{background:var(--orange);color:var(--orange-ink)}
+.try-r{border-radius:26px;background:var(--band-bg);color:var(--band-text);padding:clamp(24px,2.8vw,38px);min-height:470px;display:flex;flex-direction:column}
+@media (max-width:900px){.try-r{min-height:0}}
+.try-r p{color:var(--band-text2);margin-top:12px}.try-r b{color:var(--band-text);font-weight:600}
+.try-r .wait{margin-block:auto}
+.try-r .big{margin-top:26px;font:600 clamp(52px,6vw,84px)/1 var(--font-display);letter-spacing:-.04em;color:var(--orange)}
+.try-r .src{font-size:14px}
+.ppl{display:grid;grid-template-columns:repeat(20,1fr);gap:4px;margin-top:20px}
+.ppl i{aspect-ratio:1;border-radius:50%;background:color-mix(in srgb,var(--band-text) 16%,transparent)}.ppl .y{background:var(--orange)}
+.try-r button{align-self:flex-start;margin-top:20px;min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid var(--band-line);background:transparent;color:var(--band-text);font:500 15px var(--font-text);cursor:pointer}
 
 /* ── сезон ── */
 .season-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(28px,3.4vw,48px);margin-top:clamp(36px,4vw,60px)}
@@ -406,6 +459,20 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
       </figure>
     </div>
 
+    <div class="move" id="move" hidden>
+      <div>
+        <h3 id="mv-h">Four years of results</h3>
+        <div id="mv-box"><svg id="mv-svg" role="img" aria-labelledby="mv-h"></svg></div>
+        <p class="chart-cap">Place at IEO. 47 teams took part in 2023, 51 in 2024, 53 in 2025 and 56 in 2026. A year without a dot means that the team did not take part or competed under another name.</p>
+      </div>
+      <div>
+        <h3>What would move your team up?</h3>
+        <div class="rng"><label for="mv-t">Economics &amp; finance <span class="num" id="mv-tv"></span></label><input type="range" id="mv-t" min="0" value="0"><small id="mv-tn"></small></div>
+        <div class="rng"><label for="mv-c">Business case <span class="num" id="mv-cv"></span></label><input type="range" id="mv-c" min="0" value="0"><small id="mv-cn"></small></div>
+        <p class="mv-say" id="mv-say" aria-live="polite"></p>
+      </div>
+    </div>
+
     <details class="tbl-wrap">
       <summary>All 56 teams as a table</summary>
       <div class="tbl-scroll"><table id="tbl"><thead><tr><th scope="col">Rank</th><th scope="col">Team</th><th scope="col">Economics &amp; finance</th><th scope="col">Business case</th><th scope="col">Total</th></tr></thead><tbody></tbody></table></div>
@@ -416,21 +483,37 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
 <section class="sec" id="why">
   <div class="wrap">
     <h2>The hardest questions of 2026 were about quantitative finance<span class="dot">.</span></h2>
-    <div class="hard">
-      <div>
-        <div class="bars" role="img" aria-label="Share of IEO 2026 contestants who answered correctly: expected NPV under risk 11.8 percent, portfolio return and diversification 15.2 percent, stock valuation 25.9 percent, bond valuation 41.8 percent">
-          <div><div class="bar-top"><span>Expected NPV under risk</span><b class="num">11.8%</b></div><div class="bar-track"><div class="bar-fill" style="width:11.8%"></div></div></div>
-          <div><div class="bar-top"><span>Portfolio return and diversification</span><b class="num">15.2%</b></div><div class="bar-track"><div class="bar-fill" style="width:15.2%"></div></div></div>
-          <div><div class="bar-top"><span>Stock valuation</span><b class="num">25.9%</b></div><div class="bar-track"><div class="bar-fill" style="width:25.9%"></div></div></div>
-          <div><div class="bar-top"><span>Bond valuation</span><b class="num">41.8%</b></div><div class="bar-track"><div class="bar-fill" style="width:41.8%"></div></div></div>
-        </div>
-        <p class="bars-cap">Share of the 263 contestants who answered the multiple-choice question correctly. Source: IEO Final Report 2026.</p>
+    <p class="sec-lead">All 40 multiple-choice questions of IEO 2026, from the hardest to the easiest. The number is the share of contestants who answered correctly.</p>
+    <div class="tm-top">
+      <div class="pills" id="tm-f" role="group" aria-label="Section">
+        <button type="button" aria-pressed="true" data-f="all">All 40</button>
+        <button type="button" aria-pressed="false" data-f="fin">Finance</button>
+        <button type="button" aria-pressed="false" data-f="eco">Economics</button>
       </div>
+      <div class="tm-key"><span><i class="k-fin"></i>Finance, 62.3% on average</span><span><i class="k-eco"></i>Economics, 74.6% on average</span></div>
+    </div>
+    <ol class="tm" id="tm"></ol>
+    <button type="button" class="tm-all" id="tm-all">Show all topics</button>
+    <p class="bars-cap">263 contestants. Two questions that combine both sections are shown with finance. Source: <a class="link" href="https://files.ieo-official.org/2026/IEO2026_Final_Report.pdf" rel="noopener">IEO 2026 Final Report</a>.</p>
       <div class="train-list">
         <div><h3>Quantitative economics</h3><p>Open problems at IEO are solved with a pencil, not with an essay. We teach students to set up the model, do the algebra and check the answer under time pressure.</p></div>
         <div><h3>Finance</h3><p>Time value of money, valuation of bonds and stocks, risk and portfolios. This is the part most national curricula skip, and the part where the 2026 scores were lowest.</p></div>
         <div><h3>Business case</h3><p>Structure, numbers and a clear recommendation. Your team rehearses full cases under IEO timing and gets feedback on every presentation.</p></div>
       </div>
+  </div>
+</section>
+
+<section class="sec" id="try" style="padding-top:0">
+  <div class="wrap">
+    <h2>Try a question your students will face<span class="dot">.</span></h2>
+    <p class="sec-lead">We wrote these in the IEO format, on three of the four topics that contestants found hardest in 2026. Answer one and see how the world did on the same topic.</p>
+    <div class="try">
+      <div>
+        <div class="pills" id="try-t" role="group" aria-label="Topic"></div>
+        <p class="try-q" id="try-q"></p>
+        <div class="try-o" id="try-o"></div>
+      </div>
+      <div class="try-r" id="try-r" aria-live="polite"></div>
     </div>
   </div>
 </section>
@@ -562,7 +645,7 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
   <tr><td>World Economics Cup</td><td class="win" data-who="Andrei">Gold, European Continental Cup 2024</td><td></td></tr>
   <tr><td>All-Russian Olympiad</td><td class="win" data-who="Andrei">Prizewinner in economics in grade 9 and twice in social studies</td><td class="win" data-who="Makar">National finalist 2023 and 2025</td></tr>
   <tr><td>Vysshaya Proba, HSE University</td><td class="win" data-who="Andrei">Overall winner 2023 and 2025, 100 of 100</td><td data-who="Makar">Prizewinner</td></tr>
-  <tr><td>Moscow School Olympiad</td><td></td><td data-who="Makar">Prizewinner</td></tr>
+  <tr><td>Moscow School Olympiad</td><td class="win" data-who="Andrei">Winner</td><td data-who="Makar">Prizewinner</td></tr>
   </tbody></table>
   <div class="train"><b>What your team trains</b><p>Constrained optimisation and market models. Time value of money, bonds and stocks. Expected NPV, risk and portfolios.</p></div>
  </div>
@@ -758,8 +841,8 @@ function draw(){
     svg.appendChild(el('text',{class:'q',x:m.l+pw-8,y:m.t+ph-10,'text-anchor':'end'},'Strong theory, weak case'));
     svg.appendChild(el('text',{class:'q',x:m.l+10,y:m.t+34},'Strong case, weak theory'));
   }
-  var gWhat=el('g',{id:'g-what'});svg.appendChild(gWhat);
   var gPts=el('g',{});svg.appendChild(gPts);
+  var gWhat=el('g',{id:'g-what'});svg.appendChild(gWhat);
   var gSel=el('g',{id:'g-sel'});svg.appendChild(gSel);
   var gHit=el('g',{});svg.appendChild(gHit);
   TEAMS.forEach(function(d){
@@ -821,7 +904,7 @@ function pick(slug,fromChart){
     $('d-t-fill').style.width=(d.t/150*100)+'%';$('d-c-fill').style.width=(d.c/50*100)+'%';
     $('d-insight').innerHTML=insight(d);
   }
-  paint();heroTeam();
+  paint();heroTeam();moveTeam();
 }
 /* Первый экран подстраивается под сборную из ссылки вида …#team-uzbekistan */
 var heroDefault=$('hero-team').innerHTML;
@@ -832,13 +915,130 @@ function heroTeam(){
     a.textContent='See where '+current.name+' lost its points';
   }else{p.innerHTML=heroDefault;a.textContent="See your team's 2026 results";}
 }
+
+/* ── места сборной по годам и ползунки «что поднимет» ──
+   Места 2023, 2024, 2025 с ieo-official.org/results (снято 27.11.2026); 0 — не участвовала
+   или выступала под другим названием. Место 2026 берётся из TEAMS. */
+var HIST={"China-2":[0,0,0],"China-1":[0,0,0],"Canada":[3,5,2],"Singapore":[4,1,1],"Switzerland":[16,20,25],
+"Brazil":[1,4,28],"Republic of Korea":[11,8,11],"Japan":[31,39,14],"Hong Kong, China":[9,0,17],"Kazakhstan":[21,9,12],
+"Chinese Taipei":[5,2,6],"Indonesia":[2,13,5],"Bulgaria":[0,0,16],"United States of America":[0,16,0],"Ecuador":[25,38,19],
+"United Arab Emirates":[38,18,0],"Türkiye":[7,24,0],"Russia":[10,3,4],"New Zealand":[0,0,0],"Iran":[35,27,18],
+"Mexico":[18,25,8],"Greece":[12,15,22],"Poland":[0,0,0],"Thailand":[8,17,10],"Slovenia":[6,11,32],
+"Azerbaijan":[0,44,0],"Malaysia":[13,21,9],"Cambodia":[36,42,0],"Mongolia":[40,33,23],"Romania":[15,37,30],
+"Cyprus":[0,23,40],"Pakistan":[0,31,21],"United Kingdom":[19,12,0],"Sri Lanka":[28,34,34],"Nepal":[27,19,20],
+"Nigeria":[37,46,43],"Australia":[0,0,0],"Bangladesh":[26,30,26],"Spain":[23,14,35],"Uzbekistan":[44,28,24],
+"India":[33,22,52],"Georgia":[42,0,41],"Luxembourg":[0,0,0],"Macau, China":[30,32,33],"Vietnam":[14,26,27],
+"France":[0,0,0],"North Macedonia":[22,40,31],"Colombia":[34,45,39],"Tajikistan":[0,0,0],"Papua New Guinea":[0,0,49],
+"Kenya":[0,51,50],"Morocco":[0,0,0],"Angola":[0,0,0],"Rwanda":[0,50,51],"Bahrain":[0,0,0],
+"Ghana":[41,48,46]};
+function moveDraw(r){
+  var d=current, W=Math.max(280,Math.round($('mv-box').clientWidth)), ph=250, Hh=ph+54, l=28, rr=58;
+  var x=function(i){return l+22+i*(W-l-rr-22)/3;}, y=function(v){return 24+(v-1)/55*ph;};
+  var v=$('mv-svg'), pts=[];
+  v.setAttribute('viewBox','0 0 '+W+' '+Hh);v.setAttribute('width',W);v.setAttribute('height',Hh);
+  while(v.firstChild)v.removeChild(v.firstChild);
+  [1,10,20,30,40,50].forEach(function(n){
+    v.appendChild(el('line',{class:'grid',x1:l,x2:W-rr+14,y1:y(n),y2:y(n)}));
+    v.appendChild(el('text',{x:l-8,y:y(n)+4,'text-anchor':'end',class:'num'},n));
+  });
+  HIST[d.name].concat(d.rank).forEach(function(n,i){
+    v.appendChild(el('text',{x:x(i),y:Hh-4,'text-anchor':'middle',class:'num'},2023+i));
+    if(n)pts.push([x(i),y(n),n,i]);
+  });
+  v.appendChild(el('polyline',{class:'pl',points:pts.map(function(p){return p[0]+','+p[1];}).join(' ')}));
+  if(r<d.rank)v.appendChild(el('line',{class:'pw',x1:x(3),x2:x(3),y1:y(d.rank),y2:y(r)}));
+  pts.forEach(function(p){
+    v.appendChild(el('circle',{class:'pp',cx:p[0],cy:p[1],r:7}));
+    v.appendChild(el('text',{class:'v num',x:p[0],y:p[1]+(r<d.rank&&p[3]===3?26:-14),'text-anchor':'middle'},p[2]));
+  });
+  if(r<d.rank){
+    v.appendChild(el('circle',{class:'pn',cx:x(3),cy:y(r),r:9}));
+    v.appendChild(el('text',{class:'w num',x:x(3)+16,y:y(r)+6},ord(r)));
+  }
+}
+function move(){
+  if(!current)return;
+  var d=current, t=+$('mv-t').value, c=+$('mv-c').value;
+  var r=t||c?rankIf(d,(d.t+t)/1.5+d.c+c):d.rank, n=d.rank-r;
+  $('mv-tv').textContent='+'+t;$('mv-cv').textContent='+'+c;
+  $('mv-say').innerHTML=n>0
+    ? esc(d.name)+' would have finished <b>'+ord(r)+'</b> instead of '+ord(d.rank)+', ahead of '+n+' more team'+(n>1?'s':'')+'.'
+    : (d.rank===1?esc(d.name)+' finished first in 2026.':t||c?'Not enough to pass the next team yet. Move a slider further.':'Add points in either part and see the place '+esc(d.name)+' would have taken in 2026.');
+  moveDraw(r);
+}
+function moveTeam(){
+  $('move').hidden=!current;
+  if(!current)return;
+  $('mv-h').textContent=current.name+' at IEO since 2023';
+  $('mv-t').max=Math.min(40,Math.floor(150-current.t));$('mv-c').max=Math.min(30,Math.floor(50-current.c));
+  $('mv-t').value=$('mv-c').value=0;
+  $('mv-tn').textContent='Now '+f1(current.t)+' of 150, the average of the team';$('mv-cn').textContent='Now '+f1(current.c)+' of 50';
+  move();
+}
+$('mv-t').addEventListener('input',move);$('mv-c').addEventListener('input',move);
 var fromHash=false;
 function readHash(){var m=/^#team-([a-z0-9-]+)$/.exec(location.hash||'');if(m){fromHash=true;pick(m[1]);}}
 sel.addEventListener('change',function(){pick(sel.value);});
 box.addEventListener('mouseleave',hideTip);
 draw();readHash();
-if(window.ResizeObserver){var lastW=box.clientWidth;new ResizeObserver(function(){if(Math.abs(box.clientWidth-lastW)>2){lastW=box.clientWidth;draw();}}).observe(box);}
+if(window.ResizeObserver){var lastW=box.clientWidth;new ResizeObserver(function(){if(Math.abs(box.clientWidth-lastW)>2){lastW=box.clientWidth;draw();move();}}).observe(box);}
 window.addEventListener('hashchange',readHash);
+
+/* ── 40 тем теста IEO 2026: [тема, % верных ответов, 1 — финансы]. Final Report 2026, с. 44–45 ── */
+var TM=[['Elasticity',47.53],['Combined market shock',76.05],['Government intervention',69.96],['Protectionism',94.68],['Consumer choice',49.05],['Monopoly',80.23],['Oligopoly',60.84],['Externalities',66.16],['Public goods',53.23],['Asymmetric information',59.32],['Platforms and network effects',82.51],['Digital pricing',67.68],['Minimum wage and monopsony',66.16],['Dominant strategy',85.55],['Backward induction',82.51],['Capital budgeting',71.1,1],['National accounts',74.9],['Unemployment',85.17],['GDP and GNI',82.51],['Money and banking',46.77,1],['Inequality',92.02],['Comparative advantage',88.21],['Environment',54.75],['Interest parity',52.85,1],['Growth and innovation',96.2],['AI and content',92.02],['Causal inference',65.02],['Real return on saving',92.4,1],['CAPM',60.08,1],['Portfolio risk',15.21,1],['Bond valuation',41.83,1],['Monetary policy',92.4],['Human capital and portfolio',87.07,1],['Credit score',93.92,1],['Insurance',76.43,1],['Equity crowdfunding',90.87,1],['Property crowdfunding',87.07,1],['Time value of money',56.27,1],['Equity valuation',25.86,1],['Expected NPV',11.79,1]].sort(function(a,b){return a[1]-b[1]});
+var TOPIC_Q={'Expected NPV':0,'Portfolio risk':1,'Bond valuation':2};
+TM.forEach(function(t){
+  var li=document.createElement('li');
+  li.className=(t[2]?'fin':'eco')+(t[1]<45?' low':'');li.style.setProperty('--p',t[1]+'%');
+  li.innerHTML='<b class="num">'+Math.round(t[1])+'%</b>'+esc(t[0]);
+  if(t[0] in TOPIC_Q){
+    var a=document.createElement('a');a.className='link';a.href='#try';a.textContent='Try one';
+    a.addEventListener('click',function(){ask(TOPIC_Q[t[0]]);});li.appendChild(a);
+  }
+  $('tm').appendChild(li);
+});
+$('tm').classList.add('short');
+$('tm-all').addEventListener('click',function(){$('tm').classList.remove('short');});
+var tmBtns=document.querySelectorAll('#tm-f button');
+Array.prototype.forEach.call(tmBtns,function(b){b.addEventListener('click',function(){
+  var f=b.getAttribute('data-f');
+  Array.prototype.forEach.call(tmBtns,function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
+  Array.prototype.forEach.call($('tm').children,function(li){li.classList.toggle('out',f!=='all'&&!li.classList.contains(f));});
+  if(f!=='all')$('tm').classList.remove('short');
+});});
+
+/* ── вопрос посетителю: задачи наши, процент — по вопросу IEO на ту же тему ── */
+var TRY=[
+{n:'Project risk',p:11.79,t:'expected NPV under project risk',q:'A project costs 90 today. In one year it pays 180 or 40 with equal probability. The discount rate is 10%. What is the expected NPV?',
+ o:[['−8.2','This leaves out the 40 paid in the bad year. A low payoff is still a payoff.'],['10',''],['20','This forgets to discount. The money arrives in a year, so 110 is worth 100 today.'],['73.6','This counts only the good year. Half of the time the project pays 40.']],a:1,
+ s:'The average payoff is (180 + 40) / 2 = 110. Today it is worth 110 / 1.1 = 100, so the expected NPV is 100 − 90 = 10.'},
+{n:'Portfolio risk',p:15.21,t:'portfolio return and diversification',q:'Two funds have the same expected return, and each has a standard deviation of 30%. Their returns are uncorrelated. An investor puts half of the money in each. The standard deviation of the portfolio is closest to:',
+ o:[['0%','Uncorrelated does not mean opposite. Risk disappears only with a correlation of −1.'],['15%','This halves the risk of one fund. Variances add up, standard deviations do not.'],['21%',''],['30%','This takes the average and misses the gain from diversification.']],a:2,
+ s:'The variance is 0.5² × 0.09 + 0.5² × 0.09 = 0.045, and its square root is about 21%.'},
+{n:'Bond price',p:41.83,t:'bond valuation',q:'A bond has a face value of $1,000 and pays a coupon of 4% once a year. Two payments remain: one in a year, and one in two years together with the face value. Similar bonds now yield 6%. The fair price is closest to:',
+ o:[['$960','This subtracts the missing coupons without discounting them.'],['$963',''],['$1,000','A bond is worth its face value only when the coupon equals the market yield.'],['$1,038','This swaps the coupon rate and the yield.']],a:1,
+ s:'The price is 40 / 1.06 + 1,040 / 1.06² = 37.74 + 925.60, about $963. It is below $1,000 because the market pays more than the coupon.'}];
+var tryCur=0;
+TRY.forEach(function(q,i){var b=document.createElement('button');b.type='button';b.textContent=q.n;b.addEventListener('click',function(){ask(i);});$('try-t').appendChild(b);});
+function ask(i){
+  tryCur=i;var q=TRY[i];
+  Array.prototype.forEach.call($('try-t').children,function(b,k){b.setAttribute('aria-pressed',k===i?'true':'false');});
+  $('try-q').textContent=q.q;$('try-o').innerHTML='';
+  q.o.forEach(function(o,k){var b=document.createElement('button');b.type='button';b.innerHTML='<i>'+'ABCD'.charAt(k)+'</i>'+o[0];b.addEventListener('click',function(){answer(k);});$('try-o').appendChild(b);});
+  $('try-r').innerHTML='<div class="wait"><h3>Your turn</h3><p>Choose an answer. You will see what each mistake means and how contestants at IEO 2026 did on <b>'+q.t+'</b>.</p></div>';
+}
+function answer(k){
+  var q=TRY[tryCur], ok=k===q.a, dots='';
+  Array.prototype.forEach.call($('try-o').children,function(b,i){
+    b.disabled=true;
+    if(i===q.a){b.className='ok';b.insertAdjacentHTML('beforeend','<em>correct</em>');}
+    else if(i===k){b.className='no';b.insertAdjacentHTML('beforeend','<em>your answer</em>');}
+  });
+  for(var i=0;i<100;i++)dots+='<i'+(i<Math.round(q.p)?' class="y"':'')+'></i>';
+  $('try-r').innerHTML='<h3>'+(ok?'Correct.':'Not quite.')+'</h3><p>'+(ok?'':'<b>'+q.o[k][1]+'</b> ')+q.s+'</p><div class="big num">'+f1(q.p)+'%</div><p>of contestants at IEO 2026 answered the question on '+q.t+' correctly.</p><div class="ppl" aria-hidden="true">'+dots+'</div><p class="src">The question here is ours. The percentage is for the IEO question on the same topic.</p><button type="button">Next question</button>';
+  $('try-r').querySelector('button').addEventListener('click',function(){ask((tryCur+1)%TRY.length);$('try-t').children[tryCur].focus();});
+}
+ask(0);
 
 /* ── экраны платформы: у каждого светлый и тёмный снимок, нужный показывает CSS по теме ── */
 var SHOTS={
