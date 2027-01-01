@@ -56,3 +56,14 @@ class TeamsLandingTests(TestCase):
         self.assertIn('Necessary only', окно)
         self.assertEqual(re.findall(r'[а-яё]+', окно, re.I), [])
         self.assertIn('data-cookie-settings>Cookie settings</button>', self.текст)
+
+    def test_не_обещаем_общую_группу(self):
+        """С 01.01.2027 каждую сборную готовим отдельно: следов прежней
+        «одной международной группы» на странице быть не должно."""
+        for след in ('Several', 'international group', 'same group',
+                     'Individual seat', 'each country', 'another team'):
+            self.assertNotIn(след, self.текст)
+
+    def test_фото_на_месте(self):
+        for файл in ('andrei', 'makar', 'together'):
+            self.assertIn(f'teams/{файл}', self.текст)

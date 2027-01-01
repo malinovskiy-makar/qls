@@ -213,7 +213,7 @@ ul,ol{padding:0;list-style:none}
   .cal-list span{color:var(--text2)}
 }
 
-.formats{margin-top:clamp(48px,6vw,84px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:2px solid var(--text)}
+.formats{margin-top:clamp(48px,6vw,84px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-top:2px solid var(--text)}
 .formats li{padding:26px clamp(16px,2.4vw,32px) 8px 0}
 .formats li+li{padding-left:clamp(16px,2.4vw,32px);border-left:1px solid var(--border-soft)}
 .formats p{margin-top:10px;color:var(--text2)}
@@ -224,11 +224,9 @@ ul,ol{padding:0;list-style:none}
 /* ── тренеры ── */
 .coaches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px);margin-top:clamp(36px,4vw,60px);align-items:start}
 @media (max-width:860px){.coaches{grid-template-columns:1fr}}
-.coach{display:grid;grid-template-columns:clamp(104px,13vw,172px) minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:clamp(16px,2.2vw,28px);align-items:start}
+.coach{display:grid;grid-template-columns:clamp(124px,16vw,212px) minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:clamp(16px,2.2vw,28px);align-items:start}
 .coach-photo{grid-row:1/span 3;position:relative;aspect-ratio:4/5;border-radius:18px;overflow:hidden;background:var(--surface-2);display:grid;place-items:center}
 .coach-photo img{width:100%;height:100%;object-fit:cover}
-.coach-photo .ph{font:600 clamp(30px,4.4vw,56px)/1 var(--font-display);letter-spacing:-.05em;color:var(--mark);opacity:.9}
-.coach-photo .ph-note{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:12px;color:var(--text3)}
 .coach h3{grid-column:2;margin-top:6px;font-size:clamp(22px,2.6vw,34px)}
 .coach .role{grid-column:2;margin-top:8px;color:var(--text2)}
 .coach .facts{grid-column:1/-1}
@@ -238,7 +236,11 @@ ul,ol{padding:0;list-style:none}
 .facts{margin-top:18px;display:grid;gap:0}
 .facts li{padding:11px 0;border-bottom:1px solid var(--border-soft);color:var(--text2)}
 .facts li b{color:var(--text);font-weight:600}
-.both{margin-top:clamp(28px,4vw,48px);max-width:44em;color:var(--text2)}
+.duo{margin-top:clamp(44px,6vw,88px);display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:center}
+.duo img{width:100%;height:auto;border-radius:22px}
+.duo h3{font-size:clamp(24px,2.9vw,38px);line-height:1.08}
+.duo p{margin-top:16px;color:var(--text2);max-width:30em}
+@media (max-width:860px){.duo{grid-template-columns:1fr}}
 .proof{margin-top:clamp(40px,5vw,72px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
 @media (max-width:820px){.proof{grid-template-columns:1fr;gap:28px}}
 .proof li{padding-top:18px;border-top:2px solid var(--text)}
@@ -258,12 +260,6 @@ ul,ol{padding:0;list-style:none}
 .plat-list p{margin-top:6px;color:var(--text2)}
 .plat-nums{margin-top:30px;padding-top:22px;border-top:1px solid var(--border);color:var(--text2);font-size:15.5px}
 .plat-nums b{color:var(--text);font-weight:600}
-
-/* ── правила работы с несколькими сборными ── */
-.fair{background:var(--surface-2)}
-.fair-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,56px);margin-top:clamp(32px,4vw,52px)}
-@media (max-width:820px){.fair-grid{grid-template-columns:1fr}}
-.fair-grid p{margin-top:8px;color:var(--text2)}
 
 /* ── шаги и контакт ── */
 .steps{margin-top:clamp(32px,4vw,56px);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(18px,2.6vw,36px);counter-reset:s}
@@ -397,7 +393,7 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
       <div class="train-list">
         <div><h3>Quantitative economics</h3><p>Open problems at IEO are solved with a pencil, not with an essay. We teach students to set up the model, do the algebra and check the answer under time pressure.</p></div>
         <div><h3>Finance</h3><p>Time value of money, valuation of bonds and stocks, risk and portfolios. This is the part most national curricula skip, and the part where the 2026 scores were lowest.</p></div>
-        <div><h3>Business case</h3><p>Structure, numbers and a clear recommendation. Teams rehearse a full case under IEO timing and get feedback on every presentation.</p></div>
+        <div><h3>Business case</h3><p>Structure, numbers and a clear recommendation. Your team rehearses full cases under IEO timing and gets feedback on every presentation.</p></div>
       </div>
     </div>
   </div>
@@ -405,8 +401,8 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
 
 <section class="sec" id="season" style="padding-top:0">
   <div class="wrap">
-    <h2>One group, eighteen weeks, six live sessions a week<span class="dot">.</span></h2>
-    <p class="sec-lead">Several national teams train together in one international group, from 1 April to 5 August 2027. Everything is online and in English.</p>
+    <h2>Eighteen weeks, six live sessions a week<span class="dot">.</span></h2>
+    <p class="sec-lead">The season runs from 1 April to 5 August 2027 and is planned around your team: its 2026 results, its selection calendar and its time zone. Everything is online and in English.</p>
 
     <div class="season-grid">
       <div>
@@ -419,13 +415,13 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
           <div class="slot sem" role="listitem"><b>Seminar</b><span>Makar, 90 min</span></div>
           <div class="slot sem" role="listitem"><b>Seminar</b><span>Makar, 90 min</span></div>
         </div>
-        <p class="week-note">Lectures introduce the method. Seminars are problem solving in a small group, with a new problem set every week. Session times are set once the teams are known, so that no team studies at night.</p>
+        <p class="week-note">Lectures introduce the method. Seminars are problem solving in a small group, with a new problem set every week. Session times are agreed with you, so that nobody studies at night.</p>
       </div>
       <ul class="gets">
         <li><b>Four full mock rounds</b><span>Run on our test platform in IEO format, with a timer and the same scoring rules.</span></li>
         <li><b>A report on every student after each mock</b><span>What was solved, what was not, and what to work on before the next one.</span></li>
         <li><b>A monthly call with the team leader</b><span>Progress of each student and the plan for the next four weeks.</span></li>
-        <li><b>Up to ten students per country</b><span>Your long list trains from April. After your national selection the final team continues.</span></li>
+        <li><b>Up to ten students</b><span>Your long list trains from April. After your national selection the final team continues.</span></li>
       </ul>
     </div>
 
@@ -446,9 +442,9 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
         <span class="cal-month" style="left:72.2%">Jul</span>
         <span class="cal-month" style="left:96.8%">Aug</span>
       </div>
-      <p class="cal-key"><span><i class="k-mock"></i>Mock round, dates agreed with the teams</span></p>
+      <p class="cal-key"><span><i class="k-mock"></i>Mock round, dates agreed with you</span></p>
       <ol class="cal-list">
-        <li><b>1 April</b><span>Season starts with the long list of each country</span></li>
+        <li><b>1 April</b><span>Season starts with your long list</span></li>
         <li><b>31 May</b><span>Team names due to IEO</span></li>
         <li><b>May to July</b><span>Four full mock rounds</span></li>
         <li><b>5 August</b><span>Last session</span></li>
@@ -457,9 +453,8 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
     </div>
 
     <ul class="formats">
-      <li><h3>Team season</h3><p>The full season for up to ten students of one country, with team reports and monthly calls.</p><p class="who">For national organisers, ministries and sponsors.</p></li>
+      <li><h3>Team season</h3><p>The full season for up to ten students, with a report after every mock round and monthly calls.</p><p class="who">For national organisers, ministries and sponsors.</p></li>
       <li><h3>Pre-IEO intensive</h3><p>Two weeks in July, ten sessions and a mock round. Online, or on site in your country.</p><p class="who">For teams that prepare on their own until summer.</p></li>
-      <li><h3>Individual seat</h3><p>One student joins the same group for the whole season.</p><p class="who">For schools and families, before or after national selection.</p></li>
     </ul>
     <p class="price-note">The price depends on the format and the number of students. After the call you get a written proposal within 24 hours.</p>
   </div>
@@ -470,7 +465,7 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
     <h2>Coached by an IEO gold medalist and a national finalist<span class="dot">.</span></h2>
     <div class="coaches">
       <article class="coach">
-        <div class="coach-photo"><span class="ph" aria-hidden="true">AL</span></div>
+        <div class="coach-photo"><img src="{% static 'teams/andrei.webp' %}" width="640" height="800" loading="lazy" alt="Andrei Lengler holding the gold medal of the International Economics Olympiad, Baku 2025"></div>
         <h3>Andrei Lengler</h3>
         <p class="role">Head coach. Gives the lectures.</p>
         <p class="lead-fact">IEO 2025 gold medal and IEO 2024 silver medal, Team Russia. <a class="link" href="https://ieo-official.org/results" rel="noopener">See the official results</a></p>
@@ -484,7 +479,7 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
         </ul>
       </article>
       <article class="coach">
-        <div class="coach-photo"><span class="ph" aria-hidden="true">MM</span></div>
+        <div class="coach-photo"><img src="{% static 'teams/makar.webp' %}" width="640" height="800" loading="lazy" alt="Makar Malinovskii"></div>
         <h3>Makar Malinovskii</h3>
         <p class="role">Head of problem-solving seminars. Builds the platform.</p>
         <p class="lead-fact">Two-time national finalist of the All-Russian Olympiad in Economics, 2023 and 2025.</p>
@@ -498,7 +493,14 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
         </ul>
       </article>
     </div>
-    <p class="both">Both of us graduated from School 57 in Moscow, spent a school year in the United States and teach in English. Andrei competed at IEO in 2024 and 2025, so we know the current format from the contestant's side of the desk.</p>
+    <figure class="duo">
+      <img src="{% static 'teams/together.webp' %}" width="1400" height="1050" loading="lazy" alt="Makar and Andrei talking on a riverside promenade in the mountains">
+      <figcaption>
+        <h3>Friends from the same school</h3>
+        <p>Both of us graduated from School 57 in Moscow, spent a school year in the United States and teach in English.</p>
+        <p>Andrei competed at IEO in 2024 and 2025, so we know the current format from the contestant's side of the desk.</p>
+      </figcaption>
+    </figure>
 
     <ul class="proof">
       <li><b class="num">80+</b><span>AP exam scores of 5 earned by students of AP Makon, where Andrei teaches economics</span></li>
@@ -511,7 +513,7 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
 <section class="sec" id="platform" style="padding-top:0">
   <div class="wrap">
     <h2>Your students train on a platform we built<span class="dot">.</span></h2>
-    <p class="sec-lead">Weconomics is our own preparation platform for economics olympiads. It has been live since September 2026, and the team season runs on the same tools.</p>
+    <p class="sec-lead">Weconomics is our own preparation platform for economics olympiads. It has been live since September 2026, and your season runs on the same tools.</p>
     <div class="plat">
       <div>
         <div class="shot-tabs" role="tablist" aria-label="Platform screens">
@@ -519,7 +521,7 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
           <button type="button" role="tab" aria-selected="false" data-shot="catalog">Problem bank</button>
         </div>
         <div class="shot"><img id="shot-img" src="{% static 'teams/graph.webp' %}" width="1360" height="706" alt="Interactive monopoly model on Weconomics: demand, marginal revenue and marginal cost curves with consumer surplus, producer surplus and deadweight loss shaded"></div>
-        <p class="shot-cap" id="shot-cap">A live screen of the platform: an interactive monopoly model. The interface shown is the Russian one. Teams work in English.</p>
+        <p class="shot-cap" id="shot-cap">A live screen of the platform: an interactive monopoly model. The interface shown is the Russian one. Your team works in English.</p>
       </div>
       <div>
         <div class="plat-list">
@@ -533,19 +535,7 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
   </div>
 </section>
 
-<section class="sec fair" id="rules">
-  <div class="wrap">
-    <h2>Several teams, one set of rules<span class="dot">.</span></h2>
-    <p class="sec-lead">Your team will study next to teams it meets in Tokyo. We say so before you sign, and we keep to three rules.</p>
-    <div class="fair-grid">
-      <div><h3>The same programme for everyone</h3><p>Every team gets the same lectures, seminars, problem sets and mock rounds.</p></div>
-      <div><h3>Your results stay yours</h3><p>We never share one team's scores, reports or diagnostics with another team.</p></div>
-      <div><h3>No seat at the jury table</h3><p>We do not act as an official team leader for any client at IEO, and we take no part in writing or marking IEO tasks.</p></div>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="contact">
+<section class="sec" id="contact" style="padding-top:0">
   <div class="wrap">
     <h2>From first call to first session<span class="dot">.</span></h2>
     <ol class="steps">
@@ -576,9 +566,8 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
       <details><summary>Our team is not selected until May. Can we start in April?</summary><p>Yes. Up to ten candidates from your long list join in April. When your national selection is over, the final team continues to the end of the season.</p></details>
       <details><summary>What language do you teach in?</summary><p>English. With teams from countries where Russian is spoken we can also hold calls and write reports in Russian.</p></details>
       <details><summary>How much does it cost?</summary><p>It depends on the format and on how many students take part. We do not publish a price list. After the call you get one written proposal with a fixed price for the season.</p></details>
-      <details><summary>Are you connected to the IEO?</summary><p>No. Weconomics is an independent training provider. It is not affiliated with the International Economics Olympiad and is not endorsed by it. Andrei took part in IEO 2024 and 2025 as a contestant.</p></details>
+      <details><summary>Are you connected to the IEO?</summary><p>No. Weconomics is an independent training provider. It is not affiliated with the International Economics Olympiad and is not endorsed by it. Andrei took part in IEO 2024 and 2025 as a contestant. We take no part in writing or marking IEO tasks.</p></details>
       <details><summary>Can you come to our country?</summary><p>Yes, for a two-week intensive in July. Travel and accommodation are covered by the host.</p></details>
-      <details><summary>Can a single student join without a team?</summary><p>Yes. Individual seats are open to students from any country, in the same group and with the same mock rounds.</p></details>
     </div>
   </div>
 </section>
@@ -587,7 +576,7 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
 
 <footer>
   <div class="wrap foot">
-    <p>© 2026 Weconomics. Weconomics is an independent training provider and is not affiliated with or endorsed by the International Economics Olympiad. IEO results are quoted from ieo-official.org.</p>
+    <p>© 2027 Weconomics. Weconomics is an independent training provider and is not affiliated with or endorsed by the International Economics Olympiad. IEO results are quoted from ieo-official.org.</p>
     <p><a class="link" href="https://weconomics.ai" rel="noopener">weconomics.ai</a> <button type="button" class="link foot-cookie" data-cookie-settings>Cookie settings</button></p>
   </div>
 </footer>
@@ -773,8 +762,8 @@ if(window.ResizeObserver){var lastW=box.clientWidth;new ResizeObserver(function(
 window.addEventListener('hashchange',readHash);
 
 /* ── экраны платформы ── */
-var SHOTS={graph:{src:$('shot-img').getAttribute('src'),alt:$('shot-img').getAttribute('alt'),cap:'A live screen of the platform: an interactive monopoly model. The interface shown is the Russian one. Teams work in English.'},
-  catalog:{src:"{% static 'teams/catalog.webp' %}",alt:'Problem bank of Weconomics: a search box that understands meaning and cards of olympiad problems with topic and difficulty',cap:'A live screen of the platform: the problem bank with search by meaning. The interface shown is the Russian one. Teams work in English.'}};
+var SHOTS={graph:{src:$('shot-img').getAttribute('src'),alt:$('shot-img').getAttribute('alt'),cap:'A live screen of the platform: an interactive monopoly model. The interface shown is the Russian one. Your team works in English.'},
+  catalog:{src:"{% static 'teams/catalog.webp' %}",alt:'Problem bank of Weconomics: a search box that understands meaning and cards of olympiad problems with topic and difficulty',cap:'A live screen of the platform: the problem bank with search by meaning. The interface shown is the Russian one. Your team works in English.'}};
 Array.prototype.forEach.call(document.querySelectorAll('.shot-tabs button'),function(b){b.addEventListener('click',function(){
   Array.prototype.forEach.call(document.querySelectorAll('.shot-tabs button'),function(o){o.setAttribute('aria-selected',o===b?'true':'false');});
   var s=SHOTS[b.getAttribute('data-shot')];$('shot-img').src=s.src;$('shot-img').alt=s.alt;$('shot-cap').textContent=s.cap;
