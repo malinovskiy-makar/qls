@@ -34,6 +34,12 @@ class ScoreWordsTests(SimpleTestCase):
             self.assertEqual(shown(text), text, text)
 
 
+class ForeignWordTests(SimpleTestCase):
+    def test_english_word_before_a_number(self):
+        self.assertTrue(guard.Gate._foreign('бюджет равен 182 и approaches 192, не достигая его'))
+        self.assertFalse(guard.Gate._foreign('расписание на сайте vsosh 2026 года'))
+
+
 class NoAnswerWordsTests(SimpleTestCase):
     def test_requests_without_answer(self):
         for text in ('Только подсказку', 'дай небольшую подсказку', 'Можно намёк?', 'намекни, где я ошибся', 'не называй число',
