@@ -248,6 +248,8 @@ export function fillHatch(walls, strokes, rest, S) {
       done.push(...full);
       for (const of of new Set(mine.map((s) => s.of))) {
         const own = all.filter((s) => s.of === of);
+        // Палочка буквы стоит рядом с областью, но не в ней.
+        if (own.length === 1 && own[0].len < 0.08 * S && !own[0].P.some((p) => done.some((f) => within(f, p)))) continue;
         if (own.reduce((m, s) => m + home(s.P) * s.len, 0) >= 0.6 * own.reduce((m, s) => m + s.len, 0)) out.used.add(of);
       }
       // Штрих того же ряда, который не узнали раньше: в области ему не место.

@@ -1263,3 +1263,39 @@ test('цветная штриховка вдоль линии из начала 
   assert.equal(filled(r).length, 1);
   assert.deepEqual(kept(r, marks), marks.map((x) => x.id));
 });
+
+test('углы проекций без точек стоят на линии, даже если рука вела её дугой', () => {
+  const ink = (t) => [104 + 396 * t, 112 + 384 * t + 76 * t * (1 - t)];
+  const corner = (k, t) => [...dashes(`h${k}`, [104, ink(t)[1]], ink(t)), ...dashes(`v${k}`, ink(t), [ink(t)[0], 498])];
+  const r = neatGraph([...frame(), pen('d', arc(ink, 0, 1), { wob: 0.4 }), ...corner('a', 0.38), ...corner('b', 0.66)]);
+  const [d] = of(r, 'line');
+  const up = of(r, 'line', true).filter((l) => Math.abs(l.x1 - l.x0) < 1);
+  assert.equal(up.length, 2);
+  for (const v of up) near(d.y0 + slope(d) * (v.x0 - d.x0), Math.min(v.y0, v.y1), 1, 'верх проекции на линии');
+});
+
+test('низкая прямая через отмеченную точку с осью не сливается', () => {
+  const d = (x) => 127 + (x - 100) * 0.786;
+  const both = (k, x) => [dot(`p${k}`, x, d(x)), ...dashes(`h${k}`, [x - 4, d(x)], [104, d(x)]), ...dashes(`v${k}`, [x, d(x) + 6], [x - 1, 502])];
+  const r = neatGraph([...frame(), pen('d', [[102, 130], [580, 502]], { wob: 0.4 }), pen('mr', [[102, 130], [380, 540]], { wob: 0.4 }),
+    pen('mc', [[98, 458], [610, 459]], { wob: 0.4 }), pen('m2', [[102, 380], [610, 381]], { wob: 0.4, color: '#dc2626' }),
+    ...both('a', 325), ...both('b', 272), dot('e1', 325, 458), dot('e2', 272, 380)]);
+  const flat = of(r, 'line').filter((l) => Math.abs(l.y1 - l.y0) < 1 && l.color === '#111111');
+  const { y0 } = r.add.find((a) => a.shape === 'axes');
+  assert.ok(flat.some((l) => y0 - l.y0 > 30), JSON.stringify([y0, flat]));
+});
+
+test('толстый клин с густой штриховкой: клин ровный, область закрашена, буква рядом цела', () => {
+  const R = { color: '#dc2626' };
+  const marks = Array.from({ length: 9 }, (_, i) => {
+    const x = 238 + 15 * i;
+    return pen(`z${i}`, [[x, 262 + 12.3 * i], [x + 4, 398 - 5.5 * i]], { ...R, seed: 50 + i, wob: 0.4 });
+  });
+  const stem = pen('t1', [[212, 318], [213, 336]], { ...R, wob: 0.1 });
+  const r = neatGraph([...frame(), pen('d', [[102, 150], [540, 498]], { wob: 0.4 }), pen('s', [[102, 458], [540, 290]], { wob: 0.4 }),
+    pen('w', [[228, 252], [228, 408]], { ...R, size: 5, wob: 0.6 }), ...marks, stem, pen('t2', [[206, 323], [219, 322]], { ...R, wob: 0.1 })]);
+  assert.equal(filled(r).length, 1);
+  assert.equal(of(r, 'line').filter((l) => l.color === '#dc2626').length, 1);
+  assert.deepEqual(kept(r, marks), marks.map((m) => m.id));
+  assert.deepEqual(kept(r, [stem]), []);
+});
