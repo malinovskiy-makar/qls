@@ -273,6 +273,17 @@ export function fillHatch(walls, strokes, rest, S) {
       mine = mine.filter((s) => home(s.P) < 0.6);
     };
     settle(choose(F, mine, reach, S));
+    // Линия прошла сквозь закрашенное, и последнему штриху ряда достался угол за
+    // ней: штрих там стоит, значит, красили и угол.
+    const size = (fs) => fs.reduce((m, f) => m + areaOf(f), 0);
+    const alike = (s, t) => Math.abs(lineOf(t.P).u[0] * lineOf(s.P).u[0] + lineOf(t.P).u[1] * lineOf(s.P).u[1]) > 0.88;
+    const late = mine.concat(rest.filter((s) => s.color === color && lineOf(s.P).off < 0.012 * S && all.some((t) => alike(s, t) && closest(t.P, s.P[s.P.length >> 1]).d < 3 * reach)
+      && !rest.some((r) => r !== s && r.color === color && Math.min(...s.P.map((p) => closest(r.P, p).d)) < 0.03 * S)));
+    const corner = done.length ? F.filter((f) => !done.includes(f) && areaOf(f) < 0.7 * size(done)
+      && f.some((p, i) => done.some((g) => closest([...g, g[0]], [0, 1].map((k) => (p[k] + f[(i + 1) % f.length][k]) / 2)).d < 0.005 * S))
+      && late.some((s) => s.P.filter((p) => within(f, p)).length > 0.4 * s.P.length && all.some((t) => t !== s && t.len > 0.5 * s.len && alike(s, t)))
+      && cover(f, late.map((s) => s.P.filter((p) => within(f, p))).filter((P) => P.length), 1.3 * reach) > 0.3) : [];
+    if (corner.length) settle(corner);
     // Область открыта: с этой стороны линии нет. Границей служит сам край
     // штриховки — ровная прямая по концам штрихов или крайний штрих.
     while (mine.length > 2) {

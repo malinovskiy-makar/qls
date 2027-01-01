@@ -1343,3 +1343,17 @@ test('буква в подписи у конца линии точкой не с
   assert.deepEqual(kept(r, [m, i, c]), []);
   assert.equal(r.add.filter((a) => a.kind === 'pt').length, 0);
 });
+
+test('линия прошла сквозь закрашенное: угол за ней красится тоже, даже если там один штрих', () => {
+  const G = { color: '#16a34a', wob: 0.3 };
+  // Полоса между ценами 200 и 360 до спроса; пунктир объёма отрезает от неё угол.
+  const row = [125, 149, 173, 197, 221, 240].map((x, i) => pen(`h${i}`, [[x - 18, 204], [x + 30, 356]], { ...G, seed: 30 + i }));
+  const last = pen('h9', [[296, 232], [336, 352]], { ...G, seed: 40 });
+  const r = neatGraph([...frame(), pen('d', [[102, 38], [520, 428]], { wob: 0.4 }), ...dashes('p', [104, 200], [275, 200]), ...dashes('q', [104, 360], [445, 360]), ...dashes('v', [275, 204], [275, 498]), ...row, last]);
+  const size = filled(r).reduce((m, a) => {
+    const P = a.pts.flatMap((v, i) => (i % 2 ? [] : [[v, a.pts[i + 1]]]));
+    return m + Math.abs(P.reduce((t, p, i) => t + p[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * p[1], 0)) / 2;
+  }, 0);
+  assert.ok(size > 40000, `закрашено ${Math.round(size)}`);
+  assert.deepEqual(kept(r, [...row, last]), ['h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h9']);
+});
