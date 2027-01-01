@@ -129,6 +129,8 @@ SUM_NOTE = 'Сервер пересчитал твою строку: %s это %
 SUM_HINT = 'Сервер пересчитал твою строку: %s не равно %s. Проверь это место ещё раз.'
 #: Ответ уже говорит, что счёт неверен: повторять это пометкой не нужно.
 _WRONG = re.compile(r'ошиб|неверн|неправильн|пересчит|не\s+(?:равн|сход|верн|правильн)|должно|вместо|\bа\s+не\b', re.I)
+#: Фразу не пропустили дважды: показанное начало не должно выглядеть полным ответом.
+STOP_NOTE = 'Продолжение не прошло проверку сервера, поэтому ответ здесь обрывается. Спроси об этом месте ещё раз.'
 LONG_NOTE = 'Ответ вышел длинным и оборвался. Напиши «дальше», и я продолжу.'
 
 
@@ -417,7 +419,8 @@ class Turn:
             if asked_solution:
                 self.own_solution = asked_solution[0]
                 box.close_numbers(asked_solution[1])
-            yield self._sent('status', {'text': 'Сверяю по строкам'})
+            if self.work_read:
+                yield self._sent('status', {'text': 'Сверяю по строкам'})
         finally:
             for job in jobs.values():
                 if job:
@@ -569,10 +572,12 @@ class Turn:
             past_sources=self._past_sources(), mode=mode, pages=self.pages or self._pages_in_work(),
             old_pages=self._old_pages(), reading=self.reading, own=self._own(),
             said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked(),
-            web_asked=self.web_asked)
+            tried='. '.join(self._rows().filter(problem_id=row.problem_id).values_list('user_text', flat=True)[:20]),
+            web_asked=self.web_asked, closed=self._closed())
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links, figures=box.figures)
-        self.gate.brief = box.one_step()
+        self.gate.brief, self.gate.sealed = box.one_step(), box.sealed
+        self.gate.said = '\n'.join([self.text, self.attempt or '', self.reading or ''] + [t for who, t in past if who == 'user'])
         rounds, retried, mark = 0, False, 0
         if len({x.lower() for x in _PARTS.findall(self._with_parts())}) >= 3:
             self.seconds, self.write_seconds = LONG_SECONDS, LONG_WRITE_SECONDS
@@ -603,13 +608,17 @@ class Turn:
                     break
                 if self.gate.bad:
                     logger.info('assistant: предложение не показано, причина=%s', self.gate.bad)
-                    if retried:
+                    if retried or self.gate.bad == 'slip':
+                        if self.reply.strip():
+                            self.env['notes'].append(STOP_NOTE)
                         break  # второй раз: остаётся то, что уже показано
                     retried = self.gate.bad not in ('language', 'math', 'aloud')   # их ворота и сами останавливают один раз
                     note = prompts.AGENT_RETRY[self.gate.bad]
                     if self.gate.bad == 'math':
                         self.env['slip'] = self.gate.detail[:300]      # для разбора: что поймали до показа
                         note = note % self.gate.detail
+                        if box.sealed:
+                            box._counted |= self.gate.rights       # посчитает верно, а назвать нельзя
                     messages += [{'role': 'assistant', 'content': self.reply[-2000:] or '…'},
                                  {'role': 'user', 'content': note}]
                     self.gate.retry()
@@ -671,21 +680,20 @@ class Turn:
         if box.total and self.reply.strip():
             self.env['notes'].append(SCORE_NOTE % (*box.total, ' (%s)' % box.split if box.split else ''))
         secret = {guard._norm(x) for x in box.secret}
-        for left, said, real in calc.slips(self.text) + calc.plain_slips(self.text):
+        for left, said, real in (calc.slips(self.text) + calc.plain_slips(self.text))[:3]:
             if not self.reply.strip():
                 break
             right, wrong = guard.numbers(str(real)), guard.numbers(str(said))
-            if box.hint or box.keep_answer or right & secret:
+            if box.sealed or right & secret:
                 # Просили намёк: где неверно, скажем, а верного числа не назовём.
                 if not (right & reply or _WRONG.search(self.reply)):
                     self.env['notes'].append(SUM_HINT % (left, said))
-                break
+                continue
             # Верное число могло прозвучать о другом: «Ставка 30 процентов. Цена 31.»
             if right & reply and (re.search(r'=\s*\$?\s*%s(?![\d,.]*\d)' % re.escape(str(real)), self.reply)
                                   or not wrong & reply and _WRONG.search(self.reply)):
                 continue
             self.env['notes'].append(SUM_NOTE % (left, real, said))
-            break
 
     def _round(self, messages, specs):
         """Один круг модели: резерв денег, поток, проверка текста по предложениям."""
@@ -956,11 +964,17 @@ class Turn:
             size += len(old.reply) + len(old.user_text)
             if n >= 3 and size > HISTORY_CHARS:
                 break
-            out += [('assistant', old.reply), ('user', old.user_text)]
+            cut = {CUT_NOTE, LONG_NOTE, BROKEN_NOTE, STOP_NOTE} & set((old.envelope or {}).get('notes') or ())
+            out += [('assistant', old.reply + (' […ответ оборвался, дальше ученик ничего не видел]' if cut else '')), ('user', old.user_text)]
         out.reverse()
         if lost:
             out += [('user', last.user_text), ('assistant', 'Ответ не получился, ученик его не видел.')]
         return out
+
+    def _closed(self):
+        """Ученик раньше просил не называть ответ и с тех пор не передумал."""
+        past = self._rows().filter(problem_id=self.row.problem_id).values_list('user_text', flat=True)[:20]
+        return not self.explicit and tools.still_closed(self.text, list(past))
 
     def _asked(self):
         """Прошлый ответ уже был вопросом с вариантами: второй подряд ученик читает как «не хочу помогать»."""
@@ -1054,7 +1068,7 @@ class Turn:
                 if judging and not self.box.solve_asked:
                     state['open_task'].update(box.closed_solution(self.problem))
                 if self.attempt:
-                    state['student_last_solution'] = self.attempt[:2400]
+                    state['student_last_solution'] = tools._short(self.attempt, 6000)
             else:
                 box._found[self.problem.pk] = self.problem
                 state['open_task'] = {'id': self.problem.pk, 'note': 'Эта задача открыта у ученика. Условие: get_task.'}
@@ -1078,7 +1092,7 @@ class Turn:
                            'знаешь точно, не расшифровывай по догадке: скажи, что не уверен, и спроси.', 'found': lore}
         # Равенства из записи ученика сервер считает сам: вердикт о них точный и круга не стоит.
         own = '\n'.join(x for x in (self.reading or self.text, review.plain(self.work_read), self.attempt) if x)
-        checked = calc.facts(own) + box.formulas_ahead(own)
+        checked = box.own_facts(own)
         if checked:
             state['server_checked'] = checked
         if self.row.quote:

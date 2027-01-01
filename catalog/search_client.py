@@ -223,7 +223,10 @@ def encode_one(text):
     """
     key = _cache_key(text)
     cache = _cache()
-    cached = cache.get(key)
+    try:
+        cached = cache.get(key)
+    except Exception:
+        cached = None           # кэш лежит: спросим сервис
     if cached is not None:
         return np.frombuffer(cached, dtype=np.float32)
 

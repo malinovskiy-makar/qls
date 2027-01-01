@@ -1,7 +1,7 @@
 """Балл по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026). Сети и денег нет."""
 from django.test import SimpleTestCase
 
-from catalog.assistant import guard, policy, tools
+from catalog.assistant import agent, guard, policy, tools
 from olympiads.tasks_import import CRITERIA_HEADING
 from problems.tests.factories import make_problem
 
@@ -148,6 +148,56 @@ class ScoreTurnTests(_Agent):
             notes = self.done(self.ask(ask, [reply]))['notes']
             self.assertNotIn('30', ' '.join(notes), reply)
             self.assertEqual('Сервер пересчитал твою строку: 90/3 не равно 31. Проверь это место ещё раз.' in notes, seen, reply)
+
+    def test_no_way_of_asking_without_answer_reveals_the_number(self):
+        # Находка проверки 28.12: «Только подсказку», кнопка «Проверить» и прошлая просьба обходили запрет.
+        base = 'Три товара за 90. У меня 90/3=31. '
+        for tail in ('Только подсказку.', 'Намекни, где я ошибся.', 'Дай подсказку, не называй число.', 'Где я ошибся? Подсказка плиз',
+                     'Проверь, но только намёк.', 'Проверь без ответа.', 'Дай наводящий вопрос, а не ответ.', 'Только один шаг.',
+                     'Не решай, только подтолкни.'):
+            for mode in ('', 'check'):
+                done = self.done(self.ask(base + tail, ['Попробуй обратное умножение.'], mode=mode))
+                self.assertNotIn('30', ' '.join([done['reply']] + done['notes']), (tail, mode))
+                self.assertIn('Сервер пересчитал твою строку: 90/3 не равно 31. Проверь это место ещё раз.', done['notes'], (tail, mode))
+                self.assertNotIn('= 30', str(self.rounds[0][0][-1]), (tail, mode))     # и модель верного числа не видит
+        done = self.done(self.ask(base + 'Мне не нужна подсказка, скажи ответ.', ['Строку вижу.']))
+        self.assertIn('Сервер пересчитал твою строку: 90/3 это 30, а не 31.', done['notes'])
+
+    def test_number_the_model_tried_itself_is_closed(self):
+        # Живой ответ 01.01: «подставь 26, а потом 24», где 24 и есть искомый выпуск.
+        ask = 'У меня π = 48q - q^2 - 20, вышло q = 26. Намекни, верно ли.'
+        done = self.done(self.ask(ask, [call('calculate', expression='48*q - q^2 - 20', given=['q = 24'], find='value')],
+                                  ['Нет. Подставь 26 и 24 и сравни.'], ['Подставь 26 и соседний выпуск.']))
+        self.assertNotIn('24', done['reply'])
+
+    def test_answer_is_stopped_in_any_wording(self):
+        ask, good = 'Три товара за 90. У меня 90/3=31. Ставка 30 процентов. Только намёк.', 'Подели общую сумму на число товаров.'
+        for bad in ('Ответ 30.', '**Ответ:** $30$.', 'Ответ тридцать.', 'Верный ответ будет 30.'):
+            done = self.done(self.ask(ask, [good + ' ' + bad], ['Сверь умножением.']))
+            self.assertNotRegex(done['reply'], '30|тридцать', bad)
+            self.assertIn('Сверь умножением', done['reply'], bad)
+        # Своё число ученик уже назвал: о нём говорить можно.
+        done = self.done(self.ask('Три товара за 90. Вышло 30. Намекни, верно ли.', ['Да, ответ 30 верный.']))
+        self.assertIn('ответ 30 верный', done['reply'])
+
+    def test_repeated_wrong_sum_in_a_hint_shows_neither_number(self):
+        done = self.done(self.ask('Три товара за 90. Как найти цену? Только намёк.', ['Подели сумму. Цена $90/3=31$.'], *[['Цена $90/3=31$.']] * 3))
+        self.assertNotRegex(' '.join([done['reply']] + done['notes']), '30|31')
+        self.assertIn('Подели сумму.', done['reply'])
+        self.assertIn(agent.STOP_NOTE, done['notes'])
+
+    def test_request_without_answer_lasts_until_the_student_changes_it(self):
+        past = ['Во всём диалоге только намёки, не показывай ответ.']
+        closed = tools.still_closed
+        self.assertTrue(closed('У меня 90/3=31.', past))
+        self.assertTrue(closed('У меня 90/3=31.', ['А так?', 'Ок'] + past))
+        self.assertTrue(closed('дальше?', ['Только намёк.']))
+        self.assertTrue(closed('У меня 90/3=31.', ['Ок', 'играем в подсказки, без финала']))
+        self.assertFalse(closed('Найди равновесие: Q = 90 - P, Q = 2P', ['Ок', 'Только намёк.']))
+        self.assertFalse(closed('Ок', ['Найди равновесие: Q = 90 - P, Q = 2P', 'Только намёк.']))
+        for now in ('Сдаюсь, какой ответ?', 'Покажи полное решение', 'Чему равна цена?'):
+            self.assertFalse(closed(now, past), now)
+        self.assertFalse(closed('У меня 90/3=31.', ['Скажи ответ'] + past))
 
     def test_right_number_said_about_something_else_does_not_count(self):
         note = 'Сервер пересчитал твою строку: 90/3 это 30, а не 31.'
