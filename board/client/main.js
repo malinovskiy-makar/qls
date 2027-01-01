@@ -106,6 +106,21 @@ let me = loadMe();
 // остаются в памяти — там, где IndexedDB запрещён, это единственная копия.
 const openBoards = new Map(); // комната -> доска
 
+// Пускает ли браузер в IndexedDB. Где запрещён, доска живёт в памяти: сама
+// y-indexeddb в таком случае бросает ошибки, которые некому поймать.
+const canStore = new Promise((ok) => {
+  try {
+    const q = indexedDB.open('weco-board-check');
+    q.onsuccess = () => {
+      q.result.close();
+      ok(true);
+    };
+    q.onerror = () => ok(false);
+  } catch {
+    ok(false);
+  }
+});
+
 function loadBoard(r) {
   const known = openBoards.get(r);
   if (known) return known;
@@ -120,20 +135,18 @@ function loadBoard(r) {
   };
   // Своё присутствие появляется, только когда доска открыта (useBoard).
   b.awareness.setLocalState(null);
-  try {
-    const idb = new IndexeddbPersistence(`weco-board-${r}`, d);
-    // Прочитали ли мы, что сохранено: true — да (или хранилища нет вовсе),
-    // false — хранилище молчит. Во втором случае пустую доску полем не делаем:
-    // вдруг это старая доска из листов, которая ещё не прочиталась.
-    b.stored = Promise.race([
-      idb.whenSynced.then(() => true),
-      idb._db.then(() => new Promise(() => {}), () => true),
-      new Promise((ok) => setTimeout(() => ok(false), 4000)),
-    ]);
-    new IndexeddbPersistence(`weco-board-private-${r}`, priv);
-  } catch {
-    /* в некоторых встроенных окнах IndexedDB запрещён — доска живёт в памяти */
-  }
+  // Прочитали ли мы, что сохранено: true — да (или хранилища нет вовсе),
+  // false — хранилище молчит. Во втором случае пустую доску полем не делаем:
+  // вдруг это старая доска из листов, которая ещё не прочиталась.
+  b.stored = Promise.race([
+    canStore.then((can) => {
+      if (!can) return true;
+      const idb = new IndexeddbPersistence(`weco-board-${r}`, d);
+      new IndexeddbPersistence(`weco-board-private-${r}`, priv);
+      return idb.whenSynced.then(() => true);
+    }),
+    new Promise((ok) => setTimeout(() => ok(false), 4000)),
+  ]);
   watchBoard(b);
   openBoards.set(r, b);
   return b;
@@ -178,10 +191,10 @@ let showPrivate = true;
 const layer = () => (privateMode ? privDoc : doc);
 const undoOf = (d) => (d === privDoc ? privUndo : sharedUndo);
 
-// Куда ляжет то, что человек вставляет: доску и слой запоминаем в начале
-// действия. Пока файл или задача грузятся, он может вернуться на общий лист, и
-// своё «для себя» увидели бы все.
-const target = () => ({ board, at: layer(), priv: privateMode, undo });
+// Куда ляжет то, что человек вставляет: доску, лист и слой запоминаем в начале
+// действия. Пока файл или задача грузятся, он может вернуться на общий лист (и
+// своё «для себя» увидели бы все), а учитель — увести его на лист одноклассника.
+const target = () => ({ board, at: layer(), priv: privateMode, undo, page: currentPage(), view: viewRect() });
 
 function useBoard(b, fresh) {
   board = b;
@@ -960,6 +973,7 @@ let beforeEraser = null;
 
 function tapDown(e) {
   if (!taps) taps = { t0: performance.now(), max: 0, moved: false, big: false, start: new Map() };
+  taps.wide ||= isBig(e);
   taps.big ||= isBig(e) || justLifted();
   taps.start.set(e.pointerId, { x: e.clientX, y: e.clientY });
   taps.max = Math.max(taps.max, taps.start.size);
@@ -967,7 +981,9 @@ function tapDown(e) {
 
 function tapMove(e) {
   const s0 = taps?.start.get(e.pointerId);
-  if (s0 && Math.hypot(e.clientX - s0.x, e.clientY - s0.y) > TAP_SLOP) taps.moved = true;
+  if (!s0) return;
+  if (isBig(e)) taps.wide = true;
+  if (Math.hypot(e.clientX - s0.x, e.clientY - s0.y) > TAP_SLOP) taps.moved = true;
 }
 
 function tapUp(e) {
@@ -975,6 +991,8 @@ function tapUp(e) {
   const t = taps;
   taps = null;
   if (t.moved || performance.now() - t.t0 > TAP_MS) return;
+  // Ладонь — не палец: она ничего не нажимает, сколько бы после пера ни прошло.
+  if (t.wide) return;
   // Рука, которую переставили сразу после письма, ложится и двумя пятнами.
   if (t.big && t.t0 - penAt < PALM_MS) return;
   if (t.max > 1 && (t.big || (stylusSeen && t.t0 - penAt < PALM_MS))) return;
@@ -1024,8 +1042,9 @@ const TINY_PX = 12;
 function drawsWith(e) {
   if (settings.kind === 'hand') return false;
   if (e.pointerType === 'pen' || e.pointerType === 'mouse') return e.pointerType !== 'mouse' || e.button === 0;
-  // Палец рисует, только если стилус не включён и стилуса ещё не было.
-  return !(stylusOnly || stylusSeen);
+  // Палец рисует, только если стилус не включён и стилуса ещё не было. Ладонь
+  // не рисует никогда: её кладут и перед самым первым касанием пера.
+  return !(stylusOnly || stylusSeen) && !isBig(e);
 }
 
 // ---------- Ладонь на экране ----------
@@ -1293,6 +1312,16 @@ liveCanvas.addEventListener('pointermove', (e) => {
     const was = touches.get(e.pointerId);
     touches.set(e.pointerId, { ...was, x: e.clientX, y: e.clientY, big: was.big || (e.pointerType === 'touch' && isBig(e)) });
     moveGesture();
+    return;
+  }
+  // Ладонь ложится краем и расплывается уже на экране: начатое ею бросаем.
+  if (current?.touch && current.pointerId === e.pointerId && !current.cut && e.pointerType === 'touch' && isBig(e)) {
+    const at = current.touch;
+    dropCurrent();
+    hover = null;
+    touches.set(e.pointerId, { ...at, x: e.clientX, y: e.clientY, big: true });
+    startGesture();
+    redraw();
     return;
   }
   const w = toWorld(...local(e));
@@ -1996,7 +2025,10 @@ const probPanel = document.createElement('div');
 probPanel.className = 'probpanel';
 probPanel.hidden = true;
 probPanel.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-probPanel.addEventListener('keydown', (ev) => ev.stopPropagation());
+probPanel.addEventListener('keydown', (ev) => {
+  ev.stopPropagation();
+  if (ev.key === 'Escape') clearSelection();
+});
 stage.appendChild(probPanel);
 
 const selMenu = document.createElement('div');
@@ -2050,12 +2082,11 @@ async function neatLabels(items, res, lines, page) {
   try {
     texts = await readLabels(items, labels, (c, it) => paintItem(c, it, pathFor, () => {}), async (body) => {
       const { status, data } = await catalogJson('board-labels/', body);
-      if (status === 403) throw new Error(data.error === 'login' ? 'войдите на сайте' : 'примите согласие на помощника на странице любой задачи');
-      if (status !== 200) throw new Error(data.message || `ответ ${status}`);
+      if (status !== 200) throw new Error(refusal(status, data));
       return data;
     });
   } catch (err) {
-    if (here === board) toast(`Подписи остались от руки: ${err.message}`, 5000);
+    if (here === board) toast(`Подписи остались от руки: ${why(err)}`, 5000);
     return;
   }
   if (here !== board) return;
@@ -2127,10 +2158,14 @@ function placeSelectionMenu(box) {
   const w = selMenu.offsetWidth || 260;
   const h = selMenu.offsetHeight || 46;
   // Над выделенным нет места — ставим под ним; нет и там — у верхнего края.
+  // Полоска настроек лежит поверх листа: сверху, а на телефоне снизу.
+  const strip = optionsBar.hidden ? null : { top: optionsBar.offsetTop, bottom: optionsBar.offsetTop + optionsBar.offsetHeight };
+  const ceil = strip && strip.top < viewH / 2 ? strip.bottom + 4 : 4;
+  const floor = (strip && strip.top >= viewH / 2 ? strip.top : viewH) - 4;
   const low = toScreen(selection.page, box.x, box.y + box.h).y + HANDLE_PX + 4;
-  const top = s.y - h - 6 >= 4 || low + h > viewH - 4 ? s.y - h - 6 : low;
+  const top = s.y - h - 6 >= ceil || low + h > floor ? s.y - h - 6 : low;
   selMenu.style.left = `${Math.max(4, Math.min(viewW - w - 4, s.x - w / 2))}px`;
-  selMenu.style.top = `${Math.max(4, Math.min(viewH - h - 4, top))}px`;
+  selMenu.style.top = `${Math.max(ceil, Math.min(floor - h, top))}px`;
 }
 
 function hideSelectionMenu() {
@@ -2646,6 +2681,7 @@ async function insertFiles(files, from = null) {
   const to = target(); // один на всю пачку: слой могли переключить на втором файле
   const gaps = []; // что перенеслось не целиком: показываем в конце, пока не закроют
   for (const f of files) {
+    if (to.board !== board) break; // открыли другую доску: остальные файлы туда не везём
     try {
       if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
         const gap = importGaps(await insertPdf(f, from, to));
@@ -2654,8 +2690,8 @@ async function insertFiles(files, from = null) {
       else if (f.type.startsWith('image/')) await insertImage(f, from, to);
       else toast(`«${f.name}»: можно вставить картинку или PDF`, 4000);
     } catch (err) {
-      toast(`Не получилось вставить «${f.name}»: ${err.message}`, 6000);
-      if (err.partial) gaps.push(`«${f.name}» перенёсся не до конца: ${err.message}. Часть уже лежит на доске: уберите её и вставьте файл ещё раз.`);
+      toast(`Не получилось вставить «${f.name}»: ${why(err)}`, 6000);
+      if (err.partial) gaps.push(`«${f.name}» перенёсся не до конца: ${why(err)}. Часть уже лежит на доске: уберите её и вставьте файл ещё раз.`);
     }
   }
   if (gaps.length) notice(gaps.join('\n'));
@@ -2668,14 +2704,24 @@ function movedAway(to) {
   return true;
 }
 
+// Лист, на котором начали вставку, — если туда ещё можно положить.
+function landing(to) {
+  if (movedAway(to)) return null;
+  if (!pageList(doc).includes(to.page)) {
+    toast('Вставка отменена: этот лист удалили', 3500);
+    return null;
+  }
+  return writable(to.page) ? to.page : null;
+}
+
 const TOP_PX = 72; // сверху поверх поля лежит полоска настроек инструмента
 
 // Поле: видимое свободное место для блока, а если занято — ниже, до первого
 // свободного. tail — оставлять под чужими задачами и скриншотами место на решение.
-function freePlace(w, h, { from = null, tail = false } = {}) {
-  const v = viewRect();
+function freePlace(w, h, { from = null, tail = false, to = null } = {}) {
+  const page = to?.page || shownPage();
+  const v = page === shownPage() ? viewRect() : to.view; // с листа увели — кладём туда, где он был открыт
   const edge = 24 / cam.z;
-  const page = shownPage();
   const own = paintOrder().filter((it) => it.page === page);
   const block = (it) => ['problem', 'image', 'ai'].includes(kindOf(it)) && !it.pdf;
   const x = from ? from.x : alignLeft(own.filter((it) => block(it) && crosses(boxOf(it), v)).map(boxOf), v.x + edge, v.w * 0.35);
@@ -2688,7 +2734,11 @@ function freePlace(w, h, { from = null, tail = false } = {}) {
 }
 
 // Показать новый блок, если он лёг за экраном или торчит из него.
-function reveal(b) {
+function reveal(b, page = shownPage()) {
+  if (page !== shownPage()) {
+    toast('Готово: лежит на листе, где вы начали вставку', 4000);
+    return;
+  }
   const v = viewRect();
   const edge = 24 / cam.z;
   if (b.y < v.y || b.y + Math.min(b.h, v.h * 0.6) > v.y + v.h) cam.y = b.y - TOP_PX / cam.z;
@@ -2704,8 +2754,7 @@ async function insertImage(file, from, to) {
   const img = await decodeFile(file);
   const enc = await encodeImage(img, img.naturalWidth, img.naturalHeight, { local, png: file.type === 'image/png' });
   const src = await storeImage(enc.blob, { local, room: to.board.room });
-  if (movedAway(to)) return;
-  const page = pageToWrite();
+  const page = landing(to);
   if (!page) return;
   if (onField()) {
     // Читаемый размер на экране: снимок с экрана Retina вдвое плотнее, чем выглядел.
@@ -2713,13 +2762,11 @@ async function insertImage(file, from, to) {
     const size = Math.min(img.naturalWidth / (window.devicePixelRatio >= 2 ? 2 : 1), 960, viewW * 0.92) / zoom;
     const iw = Math.max(Math.min(240 / zoom, img.naturalWidth), size);
     const ih = (iw * enc.h) / enc.w;
-    const spot = freePlace(iw, ih, { from, tail: true });
+    const spot = freePlace(iw, ih, { from, tail: true, to });
     to.undo.stopCapturing();
     addItem(to.at, { kind: 'image', id: newStrokeId(doc), page, x: spot.x, y: spot.y, w: iw, h: ih, src }, LOCAL);
-    reveal({ ...spot, w: iw, h: ih });
-    // Инструмент не трогаем: вставил и сразу пишешь.
-    if (settings.kind === 'hand') setTool('pen');
     toast('', 1);
+    reveal({ ...spot, w: iw, h: ih }, page); // инструмент не трогаем
     return;
   }
   // Вписываем в видимую часть страницы, не больше 80 % ширины листа.
@@ -2731,7 +2778,7 @@ async function insertImage(file, from, to) {
   const item = { kind: 'image', id: newStrokeId(doc), page, x: (PAGE_W - w) / 2, y: vy, w, h, src };
   to.undo.stopCapturing();
   addItem(to.at, item, LOCAL);
-  if (to.at === layer()) {
+  if (to.at === layer() && page === currentPage()) {
     setTool('lasso');
     selection = { page, ids: new Set([item.id]) };
   }
@@ -2741,15 +2788,15 @@ async function insertImage(file, from, to) {
 
 async function insertPdf(file, from, to) {
   const local = LOCAL_ONLY || to.priv;
-  if (!pageToWrite()) return;
+  if (!landing(to)) return;
   if (to.priv && !onField()) {
     toast('PDF ложится страницами на общую доску: сначала вернитесь на общий лист', 5000);
     return;
   }
   toast('Открываю PDF…');
-  const after = pageIndex(currentPage()) + 1;
+  const after = pageIndex(to.page) + 1;
   const field = onField();
-  const fieldPage = shownPage();
+  const fieldPage = to.page;
   let next = from; // на поле страницы идут одна под другой
   let first = null;
   const put = (fn) => sameStep(to.undo, file, fn); // весь файл — один шаг отмены
@@ -2761,7 +2808,7 @@ async function insertPdf(file, from, to) {
       doc: to.at,
       origin: LOCAL,
       page: fieldPage,
-      spot: (w, h) => freePlace(w, h, { from }),
+      spot: (w, h) => freePlace(w, h, { from, to }),
       store: (blob) => storeImage(blob, { local, room: to.board.room }),
       step: (text) => toast(text, 60000),
       alive: () => to.board === board,
@@ -2769,7 +2816,7 @@ async function insertPdf(file, from, to) {
       local,
     });
     if (got) {
-      reveal(got.box);
+      reveal(got.box, fieldPage);
       toast(`Перенёс линий: ${got.inks}${got.ads ? '. Лист с рекламой iDroo пропустил' : ''}`, got.ads ? 8000 : 4000);
       return got;
     }
@@ -2783,7 +2830,7 @@ async function insertPdf(file, from, to) {
       if (to.board !== board) throw new Error('вы открыли другую доску');
       if (field) {
         const box = { w: PAGE_W, h: Math.round((PAGE_W * img.h) / img.w) };
-        const spot = freePlace(box.w, box.h, { from: next });
+        const spot = freePlace(box.w, box.h, { from: next, to });
         next = { x: spot.x, y: spot.y + box.h + PAGE_GAP };
         put(() => addItem(to.at, { kind: 'image', pdf: true, id: newStrokeId(doc), page: fieldPage, ...spot, ...box, src }, LOCAL));
         if (!first) first = { ...spot, ...box };
@@ -2799,9 +2846,9 @@ async function insertPdf(file, from, to) {
     err.partial = !!first;
     throw err;
   });
-  if (field && first) reveal(first);
-  else if (first) scrollToPage(first);
   toast('', 1);
+  if (field && first) reveal(first, fieldPage);
+  else if (first) scrollToPage(first);
   return got;
 }
 
@@ -2814,7 +2861,7 @@ stage.addEventListener('drop', (e) => {
 });
 document.addEventListener('paste', (e) => {
   if (editing || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf');
   if (files.length) {
     e.preventDefault();
     insertFiles(files);
@@ -2850,6 +2897,24 @@ function csrfToken() {
   return m ? decodeURIComponent(m[1]) : '';
 }
 
+// Почему сайт отказал — словами и с тем, что сделать.
+function refusal(status, data = {}) {
+  if (data.error === 'ai_consent_required') return 'нужно согласие на помощника. Откройте любую задачу на сайте и примите его, потом обновите доску';
+  if (data.error === 'consent_required') return 'сначала нужно принять документы сайта, потом обновите доску';
+  if (status === 403) return 'войдите на сайте и обновите доску';
+  if (status === 429) return data.message || 'слишком много запросов подряд, подождите минуту';
+  if (status >= 500) return 'сайт сейчас не отвечает, попробуйте через минуту';
+  return data.message || `сайт ответил ${status}`;
+}
+
+// Ошибка библиотеки или браузера — тоже по-русски.
+function why(err) {
+  if (err?.name === 'PasswordException') return 'файл закрыт паролем. Снимите пароль и вставьте его ещё раз';
+  if (err?.name === 'InvalidPDFException') return 'файл повреждён, или это не PDF';
+  if (err?.name === 'TypeError' && /fetch|load failed|network/i.test(err.message)) return 'нет связи с сайтом. Проверьте интернет и попробуйте ещё раз';
+  return err?.message || 'неизвестная ошибка';
+}
+
 async function catalogJson(path, body) {
   const opts = { credentials: 'same-origin', headers: { Accept: 'application/json' } };
   if (body !== undefined) {
@@ -2868,6 +2933,7 @@ async function catalogJson(path, body) {
   return { status: r.status, data: data || {} };
 }
 
+let searchNo = 0; // номер последнего запроса: опоздавший ответ прошлого окна не нужен
 let lastSearch = { q: '', rows: null }; // окно открыли снова — выдача на месте
 
 function problemSearch(box) {
@@ -2899,10 +2965,9 @@ function problemSearch(box) {
   };
   if (lastSearch.rows) show(lastSearch.rows);
   let timer = 0;
-  let seq = 0;
   const run = async () => {
     const q = input.value.trim();
-    const my = ++seq;
+    const my = ++searchNo;
     if (!q) {
       list.textContent = '';
       lastSearch = { q: '', rows: null };
@@ -2911,15 +2976,19 @@ function problemSearch(box) {
     list.innerHTML = '<div class="muted">Ищу…</div>';
     try {
       const { status, data } = await catalogJson(`board-search/?q=${encodeURIComponent(q)}`);
-      if (my !== seq) return;
-      if (status !== 200) throw new Error(`ответ ${status}`);
+      if (my !== searchNo) return;
+      if (status !== 200) throw Object.assign(new Error(refusal(status, data)), { said: true, link: data.accept_url });
       lastSearch = { q, rows: data.results };
       show(data.results);
       list.scrollTop = 0;
     } catch (err) {
-      if (my !== seq) return;
+      if (my !== searchNo) return;
       list.textContent = '';
-      list.appendChild(Object.assign(el('div', 'muted'), { textContent: `Каталог не ответил (${err.message}). Доска должна быть открыта на сайте.` }));
+      const line = Object.assign(el('div', 'muted'), { textContent: `Поиск не сработал: ${why(err)}.${err.said ? '' : ' Доска должна быть открыта на сайте.'}` });
+      if (typeof err.link === 'string' && /^\/[^/]/.test(err.link)) {
+        line.append(' ', Object.assign(el('a', 'linkbtn', 'Принять документы ↗'), { href: err.link, target: '_blank', rel: 'noopener noreferrer' }));
+      }
+      list.appendChild(line);
     }
   };
   input.addEventListener('input', () => {
@@ -2928,7 +2997,7 @@ function problemSearch(box) {
   });
   input.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
-    if (ev.key === 'Escape') closePopover();
+    if (ev.key === 'Escape') closePopover(true);
     if (ev.key === 'Enter') {
       clearTimeout(timer);
       run();
@@ -2969,7 +3038,7 @@ function problemRow(row, onLook) {
 
 function putProblem(pid) {
   closePopover();
-  insertProblem(pid).catch((err) => toast(`Задача не встала: ${err.message}`, 5000));
+  insertProblem(pid).catch((err) => toast(`Задача не встала: ${why(err)}`, 5000));
 }
 
 // Задача каталога, которую уже открывали: предпросмотр и вставка не просят её дважды.
@@ -2978,7 +3047,7 @@ async function fetchProblem(pid) {
   if (fetched.has(pid)) return fetched.get(pid);
   const { status, data } = await catalogJson(`problem/${Number(pid)}/`);
   if (status === 429) throw new Error('слишком много разных задач подряд, подождите немного');
-  if (status !== 200) throw new Error(status === 404 ? 'её нет в открытом каталоге' : `ответ ${status}`);
+  if (status !== 200) throw new Error(status === 404 ? 'её нет в открытом каталоге' : refusal(status, data));
   fetched.set(pid, data);
   return data;
 }
@@ -2996,7 +3065,7 @@ async function previewProblem(view, pid, back) {
   try {
     data = await fetchProblem(pid);
   } catch (err) {
-    body.textContent = `Задача не открылась: ${err.message}`;
+    body.textContent = `Задача не открылась: ${why(err)}`;
     return;
   }
   if (!body.isConnected) return;
@@ -3058,20 +3127,18 @@ async function insertProblem(pid) {
   await loadMath(); // высота карточки зависит от набранных формул
   const base = problemFromApi(data);
   base.figs = (await Promise.all(figureUrls(data.statement_html).map(figureSize))).filter(Boolean);
-  if (movedAway(to)) return;
-  const page = pageToWrite();
+  const page = landing(to);
   if (!page) return;
   const item = { ...base, id: newStrokeId(doc), page, x: 32, y: 0, h: 0 };
   item.h = measureLayout(item);
   to.undo.stopCapturing();
   if (onField()) {
-    Object.assign(item, freePlace(item.w, item.h, { tail: true }));
+    Object.assign(item, freePlace(item.w, item.h, { tail: true, to }));
     addItem(to.at, item, LOCAL);
-    reveal(boxOf(item));
     // Инструмент прежний: сразу решают. Всё остальное — под кнопкой «⋯» карточки.
-    if (settings.kind === 'hand') setTool('pen');
     clearSelection();
-    placedProblem(item);
+    if (page === shownPage()) placedProblem(item);
+    reveal(boxOf(item), page);
     redraw();
     return;
   }
@@ -3089,7 +3156,6 @@ async function insertProblem(pid) {
     cameraMoved();
   }
   addItem(to.at, item, LOCAL);
-  if (settings.kind === 'hand') setTool('pen');
   clearSelection();
   placedProblem(item);
   redraw();
@@ -3452,7 +3518,10 @@ function buildGraphPanel(it) {
 let askBox = null; // { page, poly, box, image, pid, thread, turns, busy }
 const quiet = (box) => {
   box.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-  box.addEventListener('keydown', (ev) => ev.stopPropagation());
+  box.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Escape') leaveAsk();
+  });
   stage.appendChild(box);
   return box;
 };
@@ -3565,6 +3634,14 @@ function closeAsk() {
   askBox = null;
   askPanel.hidden = true;
   liveDirty = true;
+}
+
+// Esc: пустое окно закрываем. Разговор или начатый вопрос не теряем, только
+// возвращаем клавиатуру доске.
+function leaveAsk() {
+  if (askBox?.turns.length || sideWin.querySelector('textarea')?.value.trim()) document.activeElement?.blur();
+  else if (askBox) closeAsk();
+  else closeSide();
 }
 
 function stopAsk() {
@@ -3739,9 +3816,7 @@ async function runAsk(mode, question = '') {
       if (!t.done && !t.error) t.error = t.text ? 'Ответ оборвался. Спросите ещё раз.' : 'Помощник не ответил. Попробуйте ещё раз.';
     } else {
       const data = (await r.json().catch(() => null)) || {};
-      if (r.status === 403 && data.error === 'login') t.error = 'Спросить помощника может только вошедший на сайте: войдите на weconomics и обновите доску.';
-      else if (r.status === 403) t.error = 'Нужно согласие на помощника: откройте любую задачу на сайте и примите его, потом обновите доску.';
-      else if (r.status !== 200) t.error = data.message || `Сайт ответил ${r.status}`;
+      if (r.status !== 200) t.error = `Помощник не ответил: ${refusal(r.status, data)}.`;
       else if (data.error) t.error = data.message || 'Помощник сейчас недоступен.';
       else {
         // Прежний помощник отвечает одним куском и разговора не помнит:
@@ -3750,7 +3825,7 @@ async function runAsk(mode, question = '') {
       }
     }
   } catch (err) {
-    if (!t.stopped) t.error = `Сайт не ответил: ${err.message}`;
+    if (!t.stopped) t.error = `Помощник не ответил: ${why(err)}.`;
   }
   clearTimeout(timer);
   t.done = true;
@@ -3808,11 +3883,19 @@ function drawTurn(a, t) {
     const put = el('button', 'askput', `${ICON.put}<span>${t.mode === 'notes' ? 'Конспект на доску' : 'На доску'}</span>`);
     put.type = 'button';
     put.title = 'Положить ответ карточкой рядом с решением: её увидят все';
-    put.addEventListener('click', () => placeAskReply(a, t).then((done) => {
-      if (!done) return;
-      put.disabled = true;
-      put.querySelector('span').textContent = 'Уже на доске';
-    }));
+    // Второе нажатие, пока грузятся формулы, положило бы ответ дважды.
+    const placed = () => {
+      put.disabled = !!t.put;
+      if (t.put === 'done') put.querySelector('span').textContent = 'Уже на доске';
+    };
+    put.addEventListener('click', async () => {
+      if (t.put) return;
+      t.put = 'wait';
+      placed();
+      t.put = (await placeAskReply(a, t).catch((err) => toast(`Ответ не лёг на доску: ${why(err)}`, 5000))) ? 'done' : '';
+      placed();
+    });
+    placed();
     t.el.appendChild(put);
   }
   followTurn(a, t);
@@ -4144,11 +4227,14 @@ function checkClassRound() {
 
 const inkSeen = new Map(); // лист → когда на нём при нас появилась чужая линия
 
+// Работа ученика — не только линии: решают и текстом, и фигурами.
+const wrote = (it) => kindOf(it) !== 'problem' && !it.given;
+
 function pageStatus(page) {
   const items = sortedStrokes(doc).filter((it) => it.page === page);
   const card = items.find((it) => kindOf(it) === 'problem' && it.res);
   if (card) return card.res.ok ? { text: '✓ тест верно', css: 'ok' } : { text: '✗ пока не то', css: 'bad' };
-  const mine = items.filter((it) => kindOf(it) === 'ink' && !it.given && it.author !== doc.clientID);
+  const mine = items.filter((it) => wrote(it) && it.author !== doc.clientID);
   if (!mine.length) return { text: 'не начал', css: 'idle' };
   // «Сейчас» — по своим часам, когда линия пришла: часы ученика могут врать.
   const last = inkSeen.get(page) || Math.min(Date.now() - 20000, Math.max(...mine.map((it) => it.t || 0)));
@@ -4574,6 +4660,13 @@ async function openPlayer(meta) {
       const last = items.length ? boxOf(items[items.length - 1]) : { x: 0, y: 0, w: 0, h: 0 };
       if (!look || look.page !== page || !crosses(last, { ...look, ...size })) {
         look = { page, x: last.x + last.w / 2 - size.w / 2, y: last.y + last.h / 2 - size.h / 2 };
+      } else if (items.length) {
+        // Запись видна не целиком — сдвигаем кадр ровно настолько, чтобы влезла.
+        const slide = (at, from, len, room) => {
+          const pad = Math.min(24, Math.max(0, (room - len) / 2));
+          return len > room ? at : Math.min(from - pad, Math.max(at, from + len + pad - room));
+        };
+        look = { page, x: slide(look.x, last.x, last.w, size.w), y: slide(look.y, last.y, last.h, size.h) };
       }
       canvas.width = Math.round(w * ratio);
       canvas.height = Math.round(h * ratio);
@@ -5164,7 +5257,7 @@ function watchBoard(b) {
       else remoteLive.delete(id);
       if (d === b.doc && !tr.local && change.action === 'add' && provider?.synced) {
         const it = strokesOf(d).get(id);
-        if (kindOf(it) === 'ink' && !it.given) inkSeen.set(it.page, Date.now());
+        if (wrote(it)) inkSeen.set(it.page, Date.now());
       }
     }
     if (d === b.doc) {
@@ -5640,8 +5733,9 @@ window.addEventListener('storage', (e) => {
   renderToolbar();
 });
 
+let forgotten = null; // текущую доску убрали из списка: до нового захода не возвращаем
 function openShelf() {
-  changeShelf(() => Shelf.touchBoard(shelf, room));
+  changeShelf(() => room === forgotten || Shelf.touchBoard(shelf, room));
   shelfFolder = Shelf.findBoard(shelf, room)?.folder || null;
   shelfMenu = shelfEdit = '';
   if (!shelfEl) {
@@ -5656,9 +5750,10 @@ function openShelf() {
         if (shelfEdit || shelfMenu) {
           shelfEdit = shelfMenu = '';
           renderShelf();
-        } else closeShelf();
+        } else closeShelf(true);
       }
     });
+    shelfEl.tabIndex = -1;
     // Меню «⋯» закрывается (а правка названия сохраняется) нажатием мимо. Это же
     // нажатие больше ничего не делает на карточках и на фоне: иначе, закрывая
     // меню, человек открыл бы чужую доску.
@@ -5685,6 +5780,7 @@ function openShelf() {
   shelfEl.hidden = false;
   behindShelf(true);
   renderShelf();
+  shelfEl.focus(); // Tab идёт по кнопкам полки, а не по доске под ней
 }
 
 // Пока полка открыта, доска под ней недоступна и с клавиатуры.
@@ -5692,12 +5788,13 @@ function behindShelf(on) {
   for (const node of document.body.children) if (node !== shelfEl && node !== toastEl) node.inert = on;
 }
 
-function closeShelf() {
+function closeShelf(back = false) {
   if (shelfEl && !shelfEl.hidden) {
     shelfEl.hidden = true;
     behindShelf(false);
   }
   renderToolbar();
+  if (back === true) bar.querySelector('.shelfbtn')?.focus();
 }
 
 function openBoard(r) {
@@ -5978,6 +6075,7 @@ function renderShelf() {
       }
       shelfButton(m, 'warn', 'Убрать из списка', '', () => {
         changeShelf(() => Shelf.forgetBoard(shelf, b.room));
+        if (b.room === room) forgotten = room;
         shelfMenu = '';
         renderShelf();
       });
@@ -6019,10 +6117,13 @@ function ownsPopover(target) {
   return !!popover && target.closest?.('button, [role="button"]')?.getAttribute('aria-label') === popover.label;
 }
 
-function closePopover() {
+// back — закрыли клавишей Esc: клавиатура возвращается на кнопку, что открыла меню.
+function closePopover(back = false) {
   if (!popover) return;
-  popover.box.remove();
+  const { box, label } = popover;
+  box.remove();
   popover = null;
+  if (back === true) [...document.querySelectorAll('#bar button, #options button, #tools button')].find((b) => b.getAttribute('aria-label') === label)?.focus();
 }
 document.addEventListener('pointerdown', (e) => {
   if (popover && !popover.box.contains(e.target) && !ownsPopover(e.target)) closePopover();
@@ -6184,7 +6285,7 @@ const KEYS = {
 document.addEventListener('keydown', (e) => {
   if (editing || e.target instanceof HTMLInputElement) return;
   if (shelfEl && !shelfEl.hidden) {
-    if (e.key === 'Escape') closeShelf();
+    if (e.key === 'Escape') closeShelf(true);
     return; // полка открыта — клавиши доски молчат
   }
   // В русской раскладке клавиша та же, а буква другая: берём место на клавиатуре.
@@ -6236,7 +6337,7 @@ document.addEventListener('keydown', (e) => {
       liveDirty = true;
     }
     clearSelection();
-    closePopover();
+    closePopover(true);
   } else if (!e.ctrlKey && !e.metaKey && !e.altKey && KEYS[key]) {
     setTool(KEYS[key], true);
   }

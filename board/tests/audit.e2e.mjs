@@ -36,25 +36,31 @@ const part = async (name, fn) => {
   try {
     await fn();
   } catch (err) {
-    check(name, false, String(err.message).split('\n')[0]);
+    check(name, false, String(err.message).split('\n').slice(0, 4).join(' '));
   }
 };
 
 const browser = await playwright.chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const errors = [];
-const seen = { uploads: 0, ask: null, problemDelay: 0 };
+const seen = { uploads: 0, ask: null, problemDelay: 0, uploadDelay: 0, search: null, askStatus: 200 };
 let rooms = 0;
 const newRoom = () => `audit${String(++rooms).padStart(4, '0')}`;
 const open = async (room, opts = {}) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write', 'microphone'], ...opts });
   ctx.setDefaultTimeout(6000);
-  await ctx.route('**/api/upload/**', (route) => {
+  await ctx.route('**/api/upload/**', async (route) => {
     seen.uploads++;
+    await new Promise((r) => setTimeout(r, seen.uploadDelay));
     return route.continue();
   });
   await ctx.route('**/catalog/**', async (route) => {
     const u = new URL(route.request().url());
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (u.pathname === '/catalog/api/board-search/' && seen.search) {
+      const { status = 200, body, delay = 0 } = seen.search(u.searchParams.get('q'));
+      await new Promise((r) => setTimeout(r, delay));
+      return json(body, status);
+    }
     if (u.pathname === '/catalog/api/board-search/') return json({ results: [{ id: 7, title: 'Налог', snippet: 'Спрос', difficulty: 4, topics: [], is_test: false }] });
     if (u.pathname === '/catalog/api/problem/7/') {
       await new Promise((r) => setTimeout(r, seen.problemDelay));
@@ -62,6 +68,7 @@ const open = async (room, opts = {}) => {
     }
     if (u.pathname === '/catalog/api/board-ask/') {
       seen.ask = JSON.parse(route.request().postData());
+      if (seen.askStatus !== 200) return json(seen.askData || {}, seen.askStatus);
       return route.fulfill({ status: 200, contentType: 'text/event-stream', body: seen.askBody || `event: done\ndata: ${JSON.stringify({ reply: 'Верно.', sources: [], notes: [] })}\n\n` });
     }
     return json({ error: 'nf' }, 404);
@@ -927,6 +934,387 @@ try {
     await p.keyboard.press('Control+z');
     await same('условие отменой не убирается', p, 1, 0);
     await p.context().close();
+  });
+
+  // ---------- Второй заход, 01.01.2027: что оставалось от двух таблиц аудита ----------
+  const items = (p) => p.evaluate(() => [...window.__board.doc.getMap('strokes').values()]);
+  const pasteFile = (p, kind, n = 1) => p.evaluate(async ([k, n]) => {
+    let file;
+    if (k === 'png') {
+      const c = document.createElement('canvas');
+      c.width = c.height = 300;
+      c.getContext('2d').fillRect(20, 20, 200, 200);
+      file = new File([await new Promise((ok) => c.toBlob(ok))], 'x.png', { type: 'image/png' });
+    } else if (k === 'pdf') file = new File(['не документ'], 'домашка.pdf', { type: 'application/pdf' });
+    const dt = new DataTransfer();
+    for (let i = 0; i < n; i++) dt.items.add(new File([file], `${i}${file.name}`, { type: file.type }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+  }, [kind, n]);
+  const freshBoard = async (p) => {
+    const was = await p.evaluate(() => window.__board.room());
+    await p.click('#bar .shelfbtn');
+    await p.locator('button', { hasText: 'Новая доска' }).first().click();
+    await p.click('button:has-text("Создать и открыть")');
+    await p.waitForFunction((r) => window.__board.room() !== r && window.__board.provider?.synced, was);
+  };
+  const secondPage = (p) => p.evaluate(() => {
+    const d = window.__board.doc;
+    const first = window.__board.shownPage();
+    d.transact(() => {
+      d.getMap('pageMeta').set('second', { ...d.getMap('pageMeta').get(first) });
+      d.getArray('pages').push(['second']);
+    });
+    return first;
+  });
+  const touch = (p, type, id, x, y, size = 20, kind = 'touch') => p.evaluate(([t, i, cx, cy, s, k]) => {
+    document.querySelector('#live').dispatchEvent(new PointerEvent(t, { pointerId: i, pointerType: k, isPrimary: true, clientX: cx, clientY: cy, width: s, height: s, pressure: 0.5, buttons: t === 'pointerup' ? 0 : 1, bubbles: true, cancelable: true }));
+  }, [type, id, x, y, size, kind]);
+
+  await part('вставка: ушёл на другой лист', async () => {
+    const p = await open(newRoom());
+    const first = await secondPage(p);
+    seen.uploadDelay = 700;
+    await pasteFile(p, 'png');
+    await p.waitForTimeout(200);
+    await p.evaluate(() => window.__board.goPage(1));
+    await p.waitForFunction(() => window.__board.strokeCount() === 1);
+    seen.uploadDelay = 0;
+    check('картинка легла на лист, где её вставили', (await items(p))[0].page === first && (await p.evaluate(() => window.__board.shownPage())) === 'second');
+    await p.evaluate(() => window.__board.goPage(0));
+    await findProblem(p);
+    seen.problemDelay = 700;
+    await p.locator('.probrow').first().click();
+    await p.evaluate(() => window.__board.goPage(1));
+    await p.waitForFunction(() => window.__board.strokeCount() === 2);
+    seen.problemDelay = 0;
+    check('задача легла на лист, где её вставили', (await items(p)).every((it) => it.page === first));
+    await p.context().close();
+  });
+
+  await part('вставка: открыл другую доску', async () => {
+    const p = await open(newRoom());
+    seen.uploadDelay = 2500;
+    seen.uploads = 0;
+    await pasteFile(p, 'png', 2);
+    await p.waitForTimeout(200);
+    await freshBoard(p);
+    await p.locator('.toast', { hasText: 'Вставка отменена' }).waitFor();
+    seen.uploadDelay = 0;
+    await p.waitForTimeout(800);
+    check('две картинки: ни одна не попала на другую доску', (await counts(p)).shared === 0 && seen.uploads === 1, `загрузок ${seen.uploads}`);
+    await p.context().close();
+  });
+
+  await part('вставка: рука и PDF из буфера', async () => {
+    const p = await open(newRoom());
+    await use(p, 'hand');
+    await pasteFile(p, 'png');
+    await p.waitForFunction(() => window.__board.strokeCount() === 1);
+    await p.waitForTimeout(100);
+    check('после вставки «Рука» остаётся в руке', await p.evaluate(() => window.__board.settings.kind) === 'hand');
+    await pasteFile(p, 'pdf');
+    const said = await p.locator('.toast', { hasText: 'домашка.pdf' }).textContent().catch(() => '');
+    check('испорченный PDF из буфера: причина по-русски', /повреждён/.test(said) && !/Invalid/.test(said), said);
+    await p.context().close();
+  });
+
+  await part('ответ помощника: два нажатия', async () => {
+    const p = await open(newRoom());
+    await use(p, 'pen');
+    await line(p, 300, 300, 700, 330);
+    const ask = async (w = p) => {
+      await use(w, 'ask');
+      await w.mouse.move(250, 250);
+      await w.mouse.down();
+      for (const [x, y] of [[750, 250], [750, 380], [250, 380], [250, 255]]) await w.mouse.move(x, y, { steps: 4 });
+      await w.mouse.up();
+      await w.click('.probopts .probgo:has-text("Проверь решение")');
+    };
+    seen.askBody = `event: done\ndata: ${JSON.stringify({ reply: 'Цена $P=\\frac{100-Q}{2}$.', sources: [], notes: [] })}\n\n`;
+    await ask();
+    await p.waitForSelector('.askput');
+    await p.evaluate(() => { const b = document.querySelector('.askput'); b.click(); b.click(); });
+    await p.waitForFunction(() => window.__board.strokeCount() >= 2);
+    await p.waitForTimeout(700);
+    const n = (await items(p)).filter((x) => x.kind === 'ai').length;
+    check('два быстрых нажатия кладут ответ один раз', n === 1, `карточек ${n}`);
+    // Формулы ещё грузятся, а открыта уже другая доска.
+    const q = await open(newRoom());
+    let allow;
+    const held = new Promise((ok) => { allow = ok; });
+    await q.context().route('**/math.js*', async (route) => { await held; await route.continue(); });
+    await use(q, 'pen');
+    await line(q, 300, 300, 700, 330);
+    await ask(q);
+    await q.click('.askput');
+    await freshBoard(q);
+    allow();
+    await q.waitForTimeout(800);
+    check('ответ не попал на другую доску', (await counts(q)).shared === 0);
+    await q.context().close();
+    await p.click('.side-head button');
+    seen.askStatus = 403;
+    seen.askData = { error: 'consent_required', accept_url: '/legal/accept/' };
+    await ask();
+    const docs = await p.locator('.askerr').textContent();
+    check('документы не приняты — так и сказано', /документы/.test(docs) && !/помощника\. Откройте/.test(docs), docs);
+    await p.click('.side-head button');
+    Object.assign(seen, { askStatus: 502, askData: {} });
+    await ask();
+    const down = await p.locator('.askerr').textContent();
+    check('сайт упал — без голых чисел', /не отвечает/.test(down) && !/502/.test(down), down);
+    Object.assign(seen, { askStatus: 200, askData: null, askBody: null });
+    await p.context().close();
+  });
+
+  await part('поиск: отказ и поздний ответ', async () => {
+    const p = await open(newRoom());
+    seen.search = () => ({ status: 403, body: { error: 'consent_required', accept_url: '/legal/accept/' } });
+    await p.click('#bar .findbtn');
+    await p.fill('.probsearch input', 'налог');
+    const link = p.locator('.probsearch a', { hasText: 'Принять документы' });
+    check('поиск: есть ссылка принять документы', await link.getAttribute('href').catch(() => '') === '/legal/accept/');
+    const row = (id, title) => ({ body: { results: [{ id, title, snippet: '', difficulty: 1, topics: [], is_test: false }] } });
+    seen.search = (q) => (q === 'медленный' ? { ...row(1, 'Старая'), delay: 1500 } : row(2, 'Новая'));
+    await p.fill('.probsearch input', 'медленный');
+    await p.waitForTimeout(600); // запрос ушёл
+    await p.keyboard.press('Escape');
+    await p.click('#bar .findbtn');
+    await p.fill('.probsearch input', 'быстрый');
+    await p.locator('.probrow', { hasText: 'Новая' }).waitFor();
+    await p.waitForTimeout(1500);
+    await p.keyboard.press('Escape');
+    await p.click('#bar .findbtn');
+    await p.waitForSelector('.probrow');
+    const again = await p.evaluate(() => `${document.querySelector('.probsearch input').value}: ${document.querySelector('.probrow').textContent}`);
+    check('поздний ответ закрытого поиска не подменяет новый', /быстрый.*Новая/.test(again), again);
+    seen.search = null;
+    await p.context().close();
+  });
+
+  await part('ладонь', async () => {
+    const p = await open(newRoom(), { hasTouch: true });
+    await use(p, 'pen');
+    await touch(p, 'pointerdown', 21, 500, 500, 140);
+    for (let i = 1; i < 8; i++) await touch(p, 'pointermove', 21, 500 + i * 8, 500, 140);
+    await touch(p, 'pointerup', 21, 560, 500, 140);
+    await same('ладонь до первого касания пера не рисует', p, 0, 0);
+    await touch(p, 'pointerdown', 22, 500, 500, 30);
+    for (let i = 1; i < 8; i++) await touch(p, 'pointermove', 22, 500 + i * 8, 500, 30 + i * 20);
+    await touch(p, 'pointerup', 22, 560, 500, 170);
+    await same('касание расплылось в ладонь — линии нет', p, 0, 0);
+    await touch(p, 'pointerdown', 23, 300, 300, 20);
+    for (let i = 1; i < 8; i++) await touch(p, 'pointermove', 23, 300 + i * 20, 300, 20);
+    await touch(p, 'pointerup', 23, 440, 300, 20);
+    await same('палец по-прежнему рисует', p, 1, 0);
+    await touch(p, 'pointerdown', 24, 300, 400, 1, 'pen');
+    for (let i = 1; i < 8; i++) await touch(p, 'pointermove', 24, 300 + i * 20, 400, 1, 'pen');
+    await touch(p, 'pointerup', 24, 440, 400, 1, 'pen');
+    await p.waitForTimeout(3200); // перо давно отложили
+    for (const id of [25, 26]) {
+      await touch(p, 'pointerdown', id, 700, 600, 140);
+      await touch(p, 'pointerup', id, 700, 600, 140);
+      await p.waitForTimeout(80);
+    }
+    check('ладонь дважды легла — ластик не включился', await p.evaluate(() => window.__board.settings.kind) === 'pen');
+    for (const id of [27, 28]) {
+      await touch(p, 'pointerdown', id, 700, 600, 20);
+      await touch(p, 'pointerup', id, 700, 600, 20);
+      await p.waitForTimeout(80);
+    }
+    check('двойное касание пальцем по-прежнему включает ластик', await p.evaluate(() => window.__board.settings.kind) === 'eraser');
+    await p.context().close();
+  });
+
+  await part('запись: последняя линия видна целиком', async () => {
+    const room = newRoom();
+    const p = await open(room);
+    await recMenu(p, 'Начать запись без звука');
+    await p.waitForFunction(() => window.__board.recording());
+    await use(p, 'pen');
+    await line(p, 200, 400, 300, 405);
+    await p.click('#options button[aria-label="Цвет #dc2626"]');
+    await line(p, 560, 400, 1000, 405);
+    await p.waitForTimeout(500);
+    const want = (await items(p)).length;
+    await stopRec(p);
+    await waitSaved(p, room, 1);
+    await recMenu(p);
+    await p.locator('.reclist button').first().click();
+    await p.waitForFunction(() => window.__board.player);
+    const edge = await p.evaluate((n) => {
+      // Сначала кадр с одной первой линией, потом конец: вторая видна с краю.
+      const { player } = window.__board;
+      for (let t = 0; t < 20000 && player.count() < 1; t += 20) player.seek(t);
+      player.seek(1e9);
+      const c = document.querySelector('.player canvas');
+      const { data, width, height } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      let right = -1;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (data[i] > 200 && data[i + 1] < 90 && data[i + 2] < 90) right = Math.max(right, x);
+      }
+      return { right, width, n: window.__board.player.count() === n };
+    }, want);
+    check('просмотр показывает последнюю линию целиком', edge.n && edge.right > 0 && edge.right < edge.width - 4, JSON.stringify(edge));
+    await p.context().close();
+  });
+
+  await part('выделение: меню и полоска настроек', async () => {
+    const p = await open(newRoom(), { viewport: { width: 820, height: 1180 } });
+    await use(p, 'pen');
+    await findProblem(p);
+    await p.locator('.probrow').first().click();
+    await p.locator('.cardbtn').first().click();
+    await p.waitForSelector('.selmenu:not([hidden])');
+    await p.waitForTimeout(200);
+    const hit = await p.evaluate(() => {
+      const o = document.querySelector('#options').getBoundingClientRect();
+      const m = document.querySelector('.selmenu').getBoundingClientRect();
+      return { shown: o.height > 0, over: m.left < o.right && m.right > o.left && m.top < o.bottom && m.bottom > o.top, o: [o.top, o.bottom], m: [m.top, m.bottom] };
+    });
+    check('меню выделения не прячется под полоской настроек', hit.shown && !hit.over, JSON.stringify(hit));
+    await p.context().close();
+  });
+
+  await part('класс: решение текстом', async () => {
+    const room = newRoom();
+    const t = await open(room);
+    await setMe(t, 'Учитель');
+    const s = await open(room);
+    await setMe(s, 'Ученик');
+    await t.waitForFunction(() => document.querySelectorAll('#people .person.other').length === 1);
+    const classMenu = async (label) => {
+      await t.click('#bar .morebtn');
+      await t.click('.popover button[aria-label="Режим класса: лист каждому ученику"]');
+      await t.click(`.popover button[aria-label="${label}"]`);
+    };
+    await use(t, 'pen');
+    await line(t, 400, 300, 700, 330);
+    await s.waitForFunction(() => window.__board.strokeCount() === 1);
+    await classMenu('Раздать каждому копию этого листа');
+    await s.waitForFunction(() => window.__board.currentMeta().owner === window.__board.me().id);
+    await use(s, 'text');
+    await s.mouse.click(500, 400);
+    await s.keyboard.type('Ответ 42');
+    await s.keyboard.press('Escape');
+    await t.waitForFunction(() => [...window.__board.doc.getMap('strokes').values()].some((x) => x.text === 'Ответ 42'));
+    if (!(await t.locator('.classcard').count())) await classMenu('Сетка класса'); // раздача открывает её сама
+    await t.waitForTimeout(1200);
+    const st = await t.textContent('.classcard');
+    check('ученик решает текстом — это не «не начал»', !/не начал/.test(st), st);
+    await t.context().close();
+    await s.context().close();
+  });
+
+  await part('хранилище запрещено', async () => {
+    const ctx = await browser.newContext();
+    ctx.setDefaultTimeout(6000);
+    await ctx.addInitScript(() => {
+      window.lost = 0;
+      addEventListener('unhandledrejection', () => { window.lost++; });
+      IDBFactory.prototype.open = () => {
+        const q = { error: new DOMException('нельзя', 'SecurityError') };
+        setTimeout(() => q.onerror?.({ target: q }));
+        return q;
+      };
+    });
+    const p = await ctx.newPage();
+    await p.goto(`http://127.0.0.1:${port}/board/?b=${newRoom()}`);
+    await p.waitForFunction(() => window.__board?.provider?.synced && window.__board.pageCount() >= 1);
+    await use(p, 'pen');
+    await line(p, 300, 300, 600, 330);
+    await p.waitForTimeout(300);
+    const r = await p.evaluate(() => ({ lost: window.lost, n: window.__board.strokeCount() }));
+    check('IndexedDB запрещён — доска работает и не сыплет ошибками', r.lost === 0 && r.n === 1, JSON.stringify(r));
+    await ctx.close();
+  });
+
+  await part('полка: убранная доска и клавиатура', async () => {
+    const p = await open(newRoom());
+    const room = await p.evaluate(() => window.__board.room());
+    const listed = () => p.evaluate((r) => JSON.parse(localStorage.getItem('weco-board-shelf')).boards.some((b) => b.room === r), room);
+    await p.click('#bar .shelfbtn');
+    check('полка забирает фокус себе', await p.evaluate(() => !!document.activeElement.closest('.shelf')));
+    await p.keyboard.press('Escape');
+    check('полка закрыта — фокус на её кнопке', await p.evaluate(() => document.activeElement.classList.contains('shelfbtn')));
+    await p.click('#bar .shelfbtn');
+    await p.locator('.shelf-card.board .shelf-more').first().click();
+    await p.locator('.shelf-menu button', { hasText: /Убрать/ }).first().click();
+    const sure = p.locator('.shelf-menu button', { hasText: /Убрать|Точно/ }).first();
+    if (await listed()) await sure.click();
+    const gone = !(await listed());
+    await p.keyboard.press('Escape');
+    await p.keyboard.press('Escape');
+    await p.click('#bar .shelfbtn');
+    check('убранная из списка доска не возвращается сама', gone && !(await listed()));
+    await p.context().close();
+  });
+
+  await part('клавиша Esc', async () => {
+    const p = await open(newRoom());
+    await p.focus('#bar .morebtn');
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('.popover');
+    await p.locator('.popover button').first().focus();
+    await p.keyboard.press('Escape');
+    check('Esc закрыл меню — фокус на кнопке, что его открыла', await p.evaluate(() => !document.querySelector('.popover') && document.activeElement.classList.contains('morebtn')));
+    await findProblem(p);
+    await p.locator('.probrow').first().click();
+    await p.locator('.cardbtn').first().click();
+    await p.waitForSelector('.probpanel:not([hidden])');
+    await p.locator('.probpanel button').first().focus();
+    await p.keyboard.press('Escape');
+    check('Esc закрывает карточку задачи', await p.locator('.probpanel').isHidden());
+    await use(p, 'ask');
+    await p.mouse.move(250, 250);
+    await p.mouse.down();
+    for (const [x, y] of [[750, 250], [750, 500], [250, 500], [250, 255]]) await p.mouse.move(x, y, { steps: 4 });
+    await p.mouse.up();
+    await p.click('.askpanel button:has-text("Свой вопрос")');
+    const field = p.locator('.sidewin textarea, .sidewin input').first();
+    await field.fill('Почему так?');
+    await field.press('Escape');
+    check('Esc не теряет начатый вопрос', await field.inputValue().catch(() => '') === 'Почему так?');
+    await field.fill('');
+    await field.press('Escape');
+    check('Esc закрывает пустой «Свой вопрос»', await p.locator('.sidewin').isHidden());
+    await p.context().close();
+  });
+
+  await part('пальцем по полоске настроек', async () => {
+    for (const [w, h, bw, bh] of [[744, 1133, 34, 44], [1133, 744, 40, 40], [390, 844, 40, 40]]) {
+      const p = await open(newRoom(), { viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+      const bad = [];
+      for (const kind of ['pen', 'marker', 'eraser', 'text', 'shape']) {
+        await use(p, kind);
+        bad.push(...await p.evaluate(([k, vw, mw, mh]) => [...document.querySelectorAll('#options button')].map((b) => [b, b.getBoundingClientRect()]).filter(([, r]) => r.width && (r.height < mh || r.width < mw || r.left < 0 || r.right > vw)).map(([b, r]) => `${k}: ${b.getAttribute('aria-label') || b.textContent} ${Math.round(r.width)}×${Math.round(r.height)}`), [kind, w, bw, bh]));
+      }
+      check(`кнопки настроек под палец, ${w}×${h}: от ${bw}×${bh}`, !bad.length, bad.slice(0, 4).join('; '));
+      await p.context().close();
+    }
+  });
+
+  await part('контраст кнопок', async () => {
+    const p = await open(newRoom());
+    await p.hover('#bar .findbtn');
+    await p.waitForTimeout(200);
+    const ratio = await p.evaluate(() => {
+      const s = getComputedStyle(document.querySelector('#bar .findbtn'));
+      const num = (c) => c.match(/[\d.]+/g).map(Number);
+      const [r, g, b, a = 1] = num(s.backgroundColor);
+      const bg = [r, g, b].map((v) => v * a + 255 * (1 - a));
+      const lum = (c) => c.slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const [x, y] = [lum(bg), lum(num(s.color))].sort((m, n) => n - m);
+      return (x + 0.05) / (y + 0.05);
+    });
+    check('«Найти задачу» под курсором читается', ratio >= 4.5, ratio.toFixed(2));
+    await p.context().close();
+  });
+
+  await part('одиночный файл', async () => {
+    const html = fs.readFileSync(path.join(root, 'public/standalone.html'), 'utf8');
+    check('одиночный файл не просит шрифты сайта', !html.includes('/static/fonts/'));
   });
 
   check('ошибок JavaScript нет', errors.length === 0, errors.join('; '));
