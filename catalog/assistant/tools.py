@@ -12,6 +12,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError as FutureTimeout, as_completed, wait
 from datetime import datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
 
 from . import (
     algebra,
@@ -59,7 +60,7 @@ START_CHARS = 420
 INTRO_MAX = 400
 
 #: Что умеет calculate.
-FIND = ('value', 'solve', 'max', 'min', 'integral', 'same', 'steps')
+FIND = ('value', 'solve', 'max', 'min', 'integral', 'same', 'gini', 'steps')
 
 _TOPICS = '; '.join('%d %s' % (n, name) for n, name in finder.V2_TOPIC_NAMES.items())
 
@@ -125,15 +126,16 @@ SPECS = {s['function']['name']: s for s in (
         'можно оставить буквами. Модель целиком считай одним вызовом: все условия в given.', {
         'find': _s('Что сделать: value посчитать, solve решить уравнения из given и expression, max или min по variable, '
                    'integral площадь под графиком от from до to (TC из MC), same равны ли две записи, '
+                   'gini коэффициент Джини по группам из expression, '
                    'steps проверить выкладки ученика из lines до первой ошибки', enum=list(FIND)),
         'lines': _l('Для steps: только написанные учеником строки по порядку, каждая с «=», своих не добавляй. Один пункт и один случай за вызов; данные задачи клади в given'),
-        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для same: (a-c)^2/4 = (c-a)^2/4. '
+        'expression': _s('Что посчитать, например (120-20)/2 ; P*Q-TC ; 100-2Q=20 ; несколько величин сразу: Q; P; P*Q-TC ; для gini группы «люди : доход группы» в любых единицах: 40 : 10; 40 : 40 ; для same: (a-c)^2/4 = (c-a)^2/4. '
                          'Умеет + - * / ^ √ ln exp min(x; y) max(x; y)'),
         'given': _l('Условия равенствами и неравенствами: «P = 100 - Q», «TC = min(Q^2/2; 25+(Q-5)^2/2)», «MR = MC», «Q <= 12»'),
         'variable': _s('По какой букве ищем max, min или площадь: Q. Перебор целых наборов: a, b, c и whole=true, сам не перебирай. Число заводов и выпуск: n, Q'),
         'unknowns': _l('Для solve с буквами: что выразить, например Q и P'),
         'from': _s('Нижний край, по умолчанию 0'), 'to': _s('Верхний край: число'),
-        'whole': {'type': 'boolean', 'description': 'Только целые значения'}}),
+        'whole': {'type': 'boolean', 'description': 'Только целые значения. Ставь, если целыми их делает условие, а не ради того, чтобы счёт прошёл'}}),
     _fn('site_links', 'Показать кнопки перехода в разделы сайта. В том же сообщении перед вызовом напиши ответ: он на этом заканчивается.', {
         'keys': {'type': 'array', 'description': 'Разделы: ' + '; '.join(
             '%s — %s' % (key, note) for key, _, _, _, note in site.SECTIONS),
@@ -277,8 +279,44 @@ def hint_asked(text, explicit=''):
     if explicit:
         return explicit in ('hint', 'more')
     text = text or ''
-    asked = _HINT.search(text) or policy.NEGATION.search(text)
+    asked = _HINT.search(text) or no_answer(text)
     return bool(asked) and not full_asked(text) and not policy._RX['check'].search(text)
+
+
+#: Помочь просят без ответа, в каких бы словах это ни было: «только подсказку», «намекни, где я ошибся», «не называй число».
+_NO_ANSWER = re.compile(
+    r'(?<!не )\b(?:только|лишь|просто|хотя бы|дай\w*|нужн\w+|можно|хо(?:чу|тел\w* бы)|давай\w*|ещ[её])\s+(?:(?:мне|одну|один|ещ[её]|небольш\w+|маленьк\w+|л[её]гк\w+)\s+)*'
+    r'(?:подсказ|нам[её]к|направлени|наводк|подтолкн)|намекн|наводящ|подсказк\w*\W+(?:пож|плиз|плз|pls|please)|'
+    r'\bтолько\s+(?:один|одну|1|перв\w+|следующ\w+|ближайш\w+)\s+(?:шаг|строк|иде)|\b(?:только\s+)?по\s+одному\s+шагу|\bтолько\s+по\s+шагу|'
+    r'\bне\s+(?:называй|говори|пиши|показывай|выдавай|раскрывай|сообщай|давай)(?:те)?\s+(?:мне\s+)?(?:\w+\s+){0,2}?(?:числ|итог|результат|цифр)|'
+    r'\bигра\w+\s+в\s+(?:подсказ|нам[её]к)|\bбез\s+(?:\w+\s+)?(?:финал|итог|правильн\w+ числ|верн\w+ числ)', re.I)
+#: Прямо просят назвать ответ: прежняя просьба «без ответа» больше не действует.
+_TELL = re.compile(r'(?<!не )\b(?:скажи|назови|покажи|дай|напиши|какой|каков)\s+(?:мне\s+|уже\s+|же\s+|тогда\s+|(?:правильн|верн|готов|итогов)\w+\s+)*ответ|'
+                   r'чему\s+(?:же\s+)?равн|сколько\s+(?:же\s+|там\s+|в итоге\s+)*(?:получ|выйд|выход|будет)|\bсдаюсь\b', re.I)
+#: Новый вопрос, а не продолжение прежнего: «найди равновесие», «сколько фирм».
+_NEW = re.compile(r'\b(?:найди|найти|посчита\w*|реши\w*|вычисли\w*|определи|сколько|какая|какой|какое|каков\w*)\b', re.I)
+#: Просьба на весь разговор: «во всём диалоге только намёки».
+_ALWAYS = re.compile(r'во вс[её]м\s+(?:диалог|разговор|чат)|весь\s+(?:диалог|разговор|чат)|до конца\s+(?:диалог|разговор|чат|задач)|\bвсегда\b|'
+                     r'\b(?:дальше|теперь|впредь)\s+(?:тоже\s+)?только', re.I)
+
+
+def no_answer(text):
+    """В этих словах ученик просит помочь, но ответа не называть. Действие «проверь» просьбу не отменяет."""
+    text = re.sub(r'\bне\s+(?:нужн\w+|надо|хочу)\s+(?:\w+\s+)?(?:подсказ|нам[её]к)\w*', ' ', text or '', flags=re.I)
+    return bool(_NO_ANSWER.search(text) or policy.NEGATION.search(text)) and not full_asked(text)
+
+
+def still_closed(text, past):
+    """Просьба «без ответа» из прошлых реплик о той же задаче ещё действует. `past`: слова ученика, новые первыми."""
+    same = True                          # разговор всё ещё о том же: новых условий и просьб посчитать не было
+    for old in [text or '', *past]:
+        if no_answer(old):
+            if same or _ALWAYS.search(old):
+                return True
+        elif full_asked(old) or _TELL.search(old):
+            return False
+        same = same and len(old) <= 200 and not _NEW.search(old)
+    return False
 
 
 _METHOD = re.compile(r'\bкак\s+(?:\w+\s+){0,2}?(?:решать|решить|решается|решаются|подойти|подступиться)\b|подскаж', re.I)
@@ -293,8 +331,14 @@ def method_asked(text, task=False):
                 and not full_asked(text) and not policy._RX['check'].search(text))
 
 
+#: Сам вопрос о балле: «сколько баллов из 20 мне поставят за моё решение?».
+_SCORE_QUESTION = re.compile(r'(?:%s)[^:.!?\n]*' % policy.SCORE_ASK.pattern, re.I)
+#: Ученик показал ход или итог: без этого балл ставить не за что.
+_SOLVED = re.compile(r'\b(?:приравн|подстав|получ|вышл|выш[её]л|наш[её]л|нашла|посчитал|решил|решал|потому|поэтому|значит|следовательно|так\s+как|ответ)', re.I)
+#: «Пока ничего не решил», «ответ не получился»: хода нет.
+_UNSOLVED = re.compile(r'\bответ\w*\s+(?:пока\s+|ещё\s+)?не\s+\w+|(?:ничего|пока|ещё|совсем|\bне\b)[^.!?\n]{0,20}\bне\s+(?:\w+\s+)?(?:реш|наш|получ|посчит)\w*|\bне\s+(?:реш|наш|получ|посчит)\w*', re.I)
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
-                    r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
+                    r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)|\bкпв\b|\bу\s+(?-i:[АБВABC])\b', re.I)
 
 
 def _label(value):
@@ -303,6 +347,22 @@ def _label(value):
 
 class Denied(Exception):
     """Вызов не выполнен: текст для модели."""
+
+
+def _shorter(value, extra):
+    """Тот же ответ инструмента с укороченной самой длинной строкой → (ответ, вышло ли). Остальные поля целы, JSON читается."""
+    def strings(x):
+        return [x] if isinstance(x, str) else [s for y in (x.values() if isinstance(x, dict) else x) for s in strings(y)] if isinstance(x, (dict, list, tuple)) else []
+    longest = max(strings(value), key=len, default='')
+    if len(longest) < 200:
+        return value, False
+    cut = longest[:max(len(longest) - extra - 40, len(longest) // 2)].rsplit(' ', 1)[0] + ' … [обрезано]'
+
+    def walk(x):
+        if isinstance(x, dict):
+            return {k: walk(v) for k, v in x.items()}
+        return [walk(v) for v in x] if isinstance(x, (list, tuple)) else cut if x is longest or x == longest else x
+    return walk(value), len(cut) < len(longest)
 
 
 def _short(text, limit):
@@ -353,15 +413,19 @@ class Toolbox:
 
     def __init__(self, *, user, turn, text, explicit='', problem=None, homework=lambda p: False,
                  attempt='', shown=(), past_sources=(), mode='talk', pages=(), old_pages=(), reading='', own=False, said='',
-                 asked=False, web_asked=False):
+                 asked=False, web_asked=False, closed=False, tried='', spoken=()):
         self.user, self.turn, self.text = user, turn, text
         self.problem, self.homework, self.attempt = problem, homework, attempt
         # Все слова ученика в разговоре: только для сверки, не ушло ли его имя в поисковый запрос.
         self.said = '%s. %s' % (text, said)
+        self.spoken = list(spoken)               # прошлые реплики ученика по одной, новые первыми
+        self.tried = '%s. %s' % (text, tried)          # слова ученика у этой же задачи: по ним видно, решал ли он её
+        self._near = {}                          # близкие задачи этого хода: второй раз банк не перебираем
         self.solve_asked = full_asked(text, explicit)
         # Балл ставим только по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026).
         self.score_asked = bool(policy.SCORE_ASK.search(text or ''))
         self._criteria, self.grades = False, set()      # план проверки (считаем один раз) и числа выставленного балла
+        self.total, self.split = None, ''        # балл за всю работу: (балл, максимум) и его разбивка по критериям
         # Память об ученике: заметки прошлых разговоров и было ли в этом ходе «запомнил» или «стёр».
         self.memory_on = memory.enabled() and getattr(user, 'is_authenticated', False)
         self.notes, self.noted = (memory.notes(user) if self.memory_on else []), False
@@ -369,7 +433,8 @@ class Toolbox:
         self.hint, self._counted = hint_asked(text, explicit), set()
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
         self.method = not explicit and not self.hint and method_asked(text, problem is not None and not own)
-        self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
+        # `closed`: об этом просили раньше в разговоре и с тех пор не передумали.
+        self.keep_answer = bool(not self.solve_asked and (no_answer(text) or closed))
         self.verified = False                    # в этом ходе уже был счёт или поиск
         self.carded = False                      # перед моделью лежит недавно сверенная карточка с источником
         self.web_asked = web_asked               # нажата кнопка «Искать в источниках»
@@ -475,7 +540,7 @@ class Toolbox:
         self._memo[key] = True
         try:
             result = getattr(self, '_' + name)(args)
-            self.verified |= name in VERIFYING and not (isinstance(result, dict) and result.get('error'))
+            self.verified |= name in VERIFYING and not (isinstance(result, dict) and (result.get('error') or result.get('found', True) in (False, [])))
             return self._out(result)
         except Denied as exc:
             return self._out({'error': str(exc)})
@@ -485,7 +550,12 @@ class Toolbox:
     @staticmethod
     def _out(result):
         text = json.dumps(result, ensure_ascii=False)
-        return text if len(text) <= RESULT_MAX else text[:RESULT_MAX] + '… [обрезано]'
+        while len(text) > RESULT_MAX:
+            result, room = _shorter(result, len(text) - RESULT_MAX)
+            if not room:
+                return text[:RESULT_MAX] + '… [обрезано]'
+            text = json.dumps(result, ensure_ascii=False)
+        return text
 
     # ── Задачи ────────────────────────────────────────────────────────
 
@@ -513,9 +583,11 @@ class Toolbox:
             return list(dict.fromkeys(finder._stem(w) for phrase in (a.get(key) or [])[:8]
                                       for w in re.findall(r'[а-яёa-z][а-яёa-z-]{2,}', str(phrase).lower())))
         if self.empty_searches >= MAX_EMPTY:
-            raise Denied('Уже %d поиска подряд пусты: таких задач в каталоге нет. Больше не ищи, ответь без подборки.' % MAX_EMPTY)
+            raise Denied('Уже %d поиска подряд пусты. Больше не ищи: скажи, что по этим условиям не нашлось, и предложи снять одно из них.' % MAX_EMPTY)
         topics = [int(n) for n in a.get('topics') or [] if int(n) in finder.V2_TOPIC_NAMES][:4]
         exclude = words('exclude')
+        kept = [w for w in finder.bans([self.text, *self.spoken]) if w not in exclude + words('words') + words('must')]
+        exclude += kept                          # «без налогов» из начала разговора: модель этих слов уже не видит
         want = max(1, min(int(a.get('count') or 3), 10))
         current = self._task(a['similar_to']) if a.get('similar_to') else None
         order = a.get('order') if a.get('order') in ('ladder', 'easy', 'hard') else ''
@@ -540,6 +612,8 @@ class Toolbox:
         self.empty_searches = 0 if found else self.empty_searches + 1
         if current is not None:
             self._found[current.pk] = current
+        if kept:
+            notes = [*notes, 'Раньше в разговоре ученик просил без «%s»: такие задачи убраны.' % '», «'.join(kept)]
         return self._found_out(found, req, notes, want)
 
     def _found_out(self, found, req, notes, want):
@@ -621,7 +695,7 @@ class Toolbox:
         if one:
             return {'id': problem.pk, 'parts': parts if checked else [dict(p, solution='') for p in parts],
                     'note': 'Разбери только этот пункт. Другие пункты ученик не просил: их ответов не называй.'}
-        return {'id': problem.pk, 'answer': (problem.answer or '')[:1500], 'parts': parts,
+        return {'id': problem.pk, 'answer': (problem.answer or '')[:1500], 'parts': parts if checked else [dict(p, solution='') for p in parts],
                 'solution': (problem.solution or '')[:8000] if checked else '',
                 'note': '' if checked and problem.solution else 'Проверенного авторского решения нет: реши сам и сверь ответ.'}
 
@@ -748,6 +822,10 @@ class Toolbox:
         try:
             given, bounds = limits.split(given)
             out = getattr(self, '_count_' + find)(text, given, dict(a, bounds=bounds))
+            if self.sealed:
+                # Число, которое модель подставила сама, ученик не называл: чаще всего это и есть ответ.
+                mine = ' '.join([self.said, self.attempt or '', self.read_text or '', *self.known, *self.seen])
+                self._counted |= {x for x in guard.numbers(' ; '.join([text] + given + lines)) - guard.numbers(mine) if len(x) > 1}
             if self.hint or self.method or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
                 # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
                 self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given + lines))
@@ -776,6 +854,25 @@ class Toolbox:
         if below:
             out['careful'] = 'Меньше нуля: %s. Объём и цена такими не бывают: в сумму спроса или предложения такая группа входит нулём.' % below
         return out
+
+    @staticmethod
+    def _count_gini(text, given, a):
+        """Джини по группам с равным доходом внутри. Доли считаем сами: модель забывала пересчитать их, когда группа исчезала."""
+        rows = [x.split(':') for x in re.split(r'[;\n]', text or ';'.join(given)) if x.strip()]
+        if len(rows) < 2 or any(len(x) != 2 for x in rows):
+            raise calc.CalcError('Для gini дай от двух групп вида «люди : доход группы» через «;».')
+        groups = [[Fraction(algebra.number(algebra.parse(x), {})).limit_denominator(10 ** 6) for x in row] for row in rows]
+        people, income = (sum(g[k] for g in groups) for k in (0, 1))
+        if income <= 0 or any(n <= 0 or m < 0 for n, m in groups):
+            raise calc.CalcError('Для gini число людей в группе больше нуля, доход не меньше нуля.')
+        x = y = under = Fraction(0)
+        points = ['(0; 0)']
+        for n, m in sorted(groups, key=lambda g: g[1] / g[0]):
+            under += n / people * (2 * y + m / income) / 2
+            x, y = x + n / people, y + m / income
+            points.append('(%s; %s)' % (calc.fmt(x), calc.fmt(y)))
+        return {'gini': calc.fmt(1 - 2 * under), 'lorenz': points,
+                'note': 'Группы по возрастанию дохода на человека, доли от суммы по названным группам, внутри группы доходы равны.'}
 
     @staticmethod
     def _below_zero(defs):
@@ -834,7 +931,8 @@ class Toolbox:
             var, count = sorted(names, key=_COUNT.__contains__)
             return limits.mixed(text, count, var, defs, low, high, least)
         if len(names) > 1 and not integer:
-            raise Denied('Несколько букв перебираю только в целых (whole=true). Иначе вырази одну через другую.')
+            raise Denied('Несколько букв перебираю только в целых. По условию они целые: whole=true. Делимые: вырази одну через '
+                         'другую и посчитай каждый режим (внутри, на каждом пределе) отдельным вызовом.')
         var = names[0] if names else 'Q'
         if len(names) == 1 and bounds:
             low, high, hard = limits.edges(var, bounds, defs, low, high, integer)
@@ -938,6 +1036,9 @@ class Toolbox:
             # Спрос и предложение при цене самого ученика ответом не являются: на них и держится подсказка.
             open_now = ' '.join([said] + [x.get('rule', '') for x in got['lines']])
             self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(open_now)
+        if not self.read_text:
+            out['cite'] = ('Строки пронумеровал сервер, ученик этих номеров не видит: называй место его же словами в кавычках-ёлочках, '
+                           'не «строка 3».')
         return dict(out, already='Это calculate find=steps по словам ученика. Зови его ещё раз, только если строки сняты неверно '
                                  'или надо добавить данные задачи.')
 
@@ -1076,6 +1177,8 @@ class Toolbox:
     def _source(self, title, url, status, checked_at, official=None, old=False):
         for s in self.sources:
             if s['url'] == url:
+                if not old and checked_at and checked_at != s['checked_at']:       # открыли заново: дата и название нынешние
+                    s.update(checked_at=checked_at, title=title or s['title'], status=status or s['status'])
                 return s['n']
         n = len(self.sources) + 1
         host = web.host_of(url)
@@ -1151,6 +1254,14 @@ class Toolbox:
         self.noted, self.notes = True, memory.notes(self.user)
         return {'forgotten': count}
 
+    def _solution_seen(self):
+        """Есть ли что оценивать: лист, попытка или слова ученика кроме самого вопроса о балле и пересказа условия."""
+        if self.pages or self.old_pages or self.read_ok or self.attempt:
+            return True
+        own = _UNSOLVED.sub(' ', _SCORE_QUESTION.sub(' ', self.tried))
+        given = analogues._whole(self.problem) if self.problem is not None else ''
+        return bool(_SOLVED.search(own) or guard.numbers(own) - guard.numbers(given))
+
     def _score_by_criteria(self, a):
         from olympiads import ai_check
         how = self.criteria()
@@ -1159,6 +1270,8 @@ class Toolbox:
         if self.pages and (not self.read_ok or self.unsure):
             raise Denied('Ученик ещё не подтвердил, что ты верно прочитал его лист. Сначала confirm_reading.')
         rows, top = a.get('rows'), ai_check._num(how['maximum'])
+        if (rows or a.get('total') is not None) and not self._solution_seen():
+            raise Denied('Решения ученика перед тобой нет: попроси прислать его и балл не ставь.')
         if how['approximate']:
             if a.get('total') is None:
                 return {'maximum': top, 'criteria_text': how['text'][:6000],
@@ -1168,7 +1281,7 @@ class Toolbox:
             if done is None:
                 raise Denied('Балл должен быть кратен 0,5 и не больше %s.' % top)
             total = ai_check._num(done['score'])
-            self.grades = {total, top}
+            self.grades, self.total = {(total, top)}, (total, top)
             return {'total': '%s из %s' % (total, top),
                     'note': 'Назови ученику ровно этот балл и по критериям объясни, за что он снят. Скажи одной фразой, что '
                             'это ориентир по критериям жюри, а не решение жюри.'}
@@ -1181,8 +1294,13 @@ class Toolbox:
         done = ai_check.validate({'criteria': rows, 'summary': ''}, how)
         if done is None:
             raise Denied('Баллы не по критериям: каждый код ровно один раз, балл кратен 0,5 и не больше максимума критерия.')
+        odd = [r['code'] for r in done['criteria'] if r['verdict'] == 'miss' and r['score']]
+        if odd:
+            raise Denied('Вердикт спорит с баллом у %s: miss это 0, засчитано частично это part.' % ', '.join(odd))
         total = ai_check._num(done['score'])
-        self.grades = {total, top} | {ai_check._num(r[k]) for r in done['criteria'] for k in ('score', 'max')}
+        self.total = (total, top)
+        self.split = ', '.join('%s %s из %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max'])) for r in done['criteria'])
+        self.grades = {(total, top)} | {(ai_check._num(r['score']), ai_check._num(r['max'])) for r in done['criteria']}
         return {'total': '%s из %s' % (total, top),
                 'lines': ['%s: %s из %s. %s' % (r['code'], ai_check._num(r['score']), ai_check._num(r['max']), r['why'])
                           for r in done['criteria']],
@@ -1294,11 +1412,12 @@ class Toolbox:
         if about is None and len(library.roots(text)) < 12:
             if not close:
                 return None                # условия в реплике нет
-            text = self.said               # «проверь»: условие было раньше в разговоре
+            # «Проверь»: условие было раньше в разговоре. Берём последнее, а не все сразу: прежняя задача увела бы поиск.
+            text = next((t for t in self.spoken if len(library.roots(t)) >= 12 and re.search(r'\d', t)), self.said)
         elif about is None and not close and not _COUNTS.search(text):
             return None
         out = []
-        for problem, same in analogues.find(text[:6000], about, skip=self.homework):
+        for problem, same in self._analogues(text, about):
             row = dict(analogues.payload(problem), title=finder.title(problem))
             source = context.source_of(problem) or analogues.origin(problem)
             if source:
@@ -1347,13 +1466,41 @@ class Toolbox:
             self.read_text = review.plain(text)
         self.read_ok = True
 
+    @property
+    def sealed(self):
+        """Ответа в этом ходе не называем никому: ни модели, ни приписке сервера."""
+        return self.hint or self.keep_answer
+
+    def own_facts(self, own):
+        """Равенства из записи ученика, посчитанные сервером. Просили без ответа: верные числа закрыты и модели не видны."""
+        if not self.sealed:
+            return calc.facts(own) + self.formulas_ahead(own)
+        self.close_right(own)
+        return calc.facts(own, hide=True) + self.formulas_ahead(own)
+
+    def close_right(self, own):
+        rights = [str(real) for _, _, real in calc.slips(own) + calc.plain_slips(own)]
+        self._counted |= (guard.numbers(' ; '.join(calc.facts(own))) - guard.numbers(' ; '.join(calc.facts(own, hide=True)))
+                          | guard.numbers(' ; '.join(rights)))
+
     def close_numbers(self, answer):
         """Итог нашего решения ученику не называем, пока он не попросил разбор."""
         self._keys[0] = guard.numbers(answer)
 
+    def _analogues(self, text, about=None):
+        key = (text[:6000], getattr(about, 'pk', None))
+        if key not in self._near:
+            self._near[key] = analogues.find(key[0], about, skip=self.homework)
+        return self._near[key]
+
+    def task_numbers(self):
+        """Номера задач, которые модель узнала от сервера: другие в тексте выдуманы."""
+        own = [self.problem.pk] if self.problem is not None else []
+        return {str(n) for n in [*own, *self._found, *(t['id'] for t in self.shown), *(t['problem_id'] for t in self.tasks)]}
+
     def same_task(self):
         """Есть ли условие ученика в банке вместе с решением: тогда решать его заново незачем."""
-        return analogues.enabled() and any(same for _, same in analogues.find(self.condition[:6000], skip=self.homework))
+        return analogues.enabled() and any(same for _, same in self._analogues(self.condition))
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

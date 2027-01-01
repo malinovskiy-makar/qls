@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import net from 'node:net';
 import WebSocket from 'ws';
 import * as Yjs from 'yjs';
 import { createBoardServer } from '../server/server.mjs';
@@ -275,6 +276,7 @@ test('запись урока: загрузка, список, отдача; ч�
     assert.equal(up.status, 200);
     const { id } = await up.json();
     assert.match(id, /^[a-f0-9]{16}$/);
+    assert.equal((await (await post(rec)).json()).id, id, 'та же запись второй раз — без копии');
     const list = await (await fetch(`http://127.0.0.1:${port}/board/api/rec/${ROOM}`)).json();
     assert.deepEqual(list.recs.map((r) => [r.id, r.title, r.audio]), [[id, 'Урок 17.12', true]]);
     const got = new Uint8Array(await (await fetch(`http://127.0.0.1:${port}/board/rec/${ROOM}/${id}.wrec`)).arrayBuffer());
@@ -415,4 +417,86 @@ test('перенесённая без связи доска в 10+ МБ уход
   a.provider.destroy();
   b.provider.destroy();
   await board.close();
+});
+
+// ---------- Урок при плохой сети (ночная проверка 28.12) ----------
+
+test('пачка правок после заминки сети доходит целиком', async (t) => {
+  const { board, url } = await startServer(null);
+  const [a, b] = [client(url), client(url)];
+  t.after(async () => {
+    a.provider.destroy();
+    b.provider.destroy();
+    await board.close();
+  });
+  await waitFor(() => a.provider.synced && b.provider.synced);
+  // Связь замерла и отпустила: всё, что накопилось, приходит за один миг.
+  for (let i = 0; i < 700; i++) {
+    a.provider.sendLive({ k: 'p', id: 'x', pts: [i, 1, 0.5] });
+    if (i % 2) addStroke(a.doc, stroke(a.doc, i), 'me');
+  }
+  await waitFor(() => strokesOf(b.doc).size === 350, 4000);
+  assert.deepEqual(ids(a.doc), ids(b.doc));
+});
+
+test('испорченное сообщение и оборванный вход сервер не роняют', async (t) => {
+  const { board, port, url } = await startServer(null);
+  t.after(() => board.close());
+  const upgrade = (room) => `GET /board/ws/${room} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n`
+    + 'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n';
+  const raw = (head, then) => new Promise((resolve) => {
+    const s = net.connect(port, '127.0.0.1', () => s.write(head));
+    s.on('error', () => {});
+    s.on('close', resolve);
+    if (then) s.once('data', () => s.write(then));
+    else s.resetAndDestroy();
+    setTimeout(() => s.destroy(), 300);
+  });
+  await raw(upgrade(ROOM), Buffer.from([0xf7, 0x80, 1, 2, 3, 4])); // такого вида кадра не бывает
+  await raw(upgrade(ROOM), Buffer.from([0x82, 0xff, 0, 0, 0, 0, 0x7f, 0, 0, 0, 1, 2, 3, 4])); // «сообщение» на 2 ГБ
+  for (let i = 0; i < 20; i++) await raw(upgrade('нет'));
+  const a = client(url);
+  await waitFor(() => a.provider.synced);
+  a.provider.destroy();
+});
+
+test('диск не принял доску: сервер живёт, доска в памяти, запись повторяется', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-full-'));
+  const { board, url } = await startServer(dir);
+  t.after(async () => {
+    await board.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const block = path.join(dir, `${ROOM}.ybin.tmp`);
+  fs.mkdirSync(block); // запись во временный файл не получится
+  const a = client(url);
+  await waitFor(() => a.provider.synced);
+  addStroke(a.doc, stroke(a.doc), 'me');
+  await new Promise((r) => setTimeout(r, 1700));
+  a.provider.destroy(); // последний ушёл, пока диск не пишет
+  await new Promise((r) => setTimeout(r, 200));
+  const b = client(url);
+  await waitFor(() => b.provider.synced);
+  assert.equal(strokesOf(b.doc).size, 1, 'линия осталась на сервере');
+  fs.rmdirSync(block);
+  await waitFor(() => fs.existsSync(path.join(dir, `${ROOM}.ybin`)), 6000);
+  b.provider.destroy();
+});
+
+test('после обрыва люди снова видят друг друга сразу', async (t) => {
+  const { board, url } = await startServer(null);
+  const [a, b] = [client(url), client(url)];
+  t.after(async () => {
+    a.provider.destroy();
+    b.provider.destroy();
+    await board.close();
+  });
+  a.provider.awareness.setLocalState({ user: { name: 'Учитель' } });
+  b.provider.awareness.setLocalState({ user: { name: 'Ученик' } });
+  const sees = (x, y) => x.provider.awareness.getStates().get(y.doc.clientID)?.user;
+  await waitFor(() => sees(a, b) && sees(b, a));
+  b.provider.disconnect();
+  await waitFor(() => !sees(a, b) && !sees(b, a));
+  await waitFor(() => b.provider.synced);
+  await waitFor(() => sees(a, b) && sees(b, a), 500);
 });

@@ -7,7 +7,7 @@ import { loadMath, mathPieces, mathReady, paintMath } from './math.js';
 import { getStroke } from 'perfect-freehand';
 import { PAGE_W, PAGE_H } from './model.js';
 import { dropRepeats, kindOf, shapeSegments, shapeWidth, TEXT_LINE } from './geom.js';
-import { fillRich, paintArea, paintPoint, paintTable, richRuns } from './econ.js';
+import { fillRich, measureRich, paintArea, paintPoint, paintTable, richRuns } from './econ.js';
 
 export function strokeOptions(s, last) {
   const marker = s.tool === 'marker';
@@ -154,16 +154,27 @@ export function inkPath(s, last, extra) {
   return outlinePath(getStroke(pts, opts));
 }
 
+// Толщина ручки при нажиме pr — одна и та же вблизи и издали.
+const penWidth = ({ size, thinning }, pr) => (thinning ? size * (1 - thinning * (1 - 2 * pr)) : size);
+
+// Средняя толщина линии: издали её рисуют одной ломаной, и если толщина будет
+// другой, при отдалении линия вдруг похудеет.
+export function meanPenWidth(s) {
+  const o = strokeOptions(s, true);
+  let sum = 0;
+  for (let i = 2; i < s.pts.length; i += 3) sum += s.pts[i];
+  return Math.max(0.6 * (s.q || 1), penWidth(o, o.simulatePressure ? 0.7 : sum / (s.pts.length / 3)));
+}
+
 // Осевая линия ручки, разложенная на пачки одной толщины: каждая пачка — один
 // Path2D из квадратичных кусков между серединами соседних точек.
 function penPath(P, o, q) {
-  const { size, thinning } = o;
+  const { thinning } = o;
   // Перо касается листа и набирает толщину за несколько пикселей: начало и конец
   // линии чуть тоньше, без «шляпки» на первой точке. Точки и короткие чёрточки не трогаем.
   const ramp = P.length > 40 && thinning ? 12 : 0;
   const widths = P.map((p, i) => {
-    const pr = o.simulatePressure ? 0.7 : p[2];
-    const w = thinning ? size * (1 - thinning * (1 - 2 * pr)) : size;
+    const w = penWidth(o, o.simulatePressure ? 0.7 : p[2]);
     const e = ramp ? Math.min(1, Math.min(i, P.length - 1 - i) / ramp) : 1;
     const edge = 0.8 + 0.2 * e * e * (3 - 2 * e);
     return Math.max(0.6 * q, w * edge);
@@ -299,6 +310,22 @@ export function loadHandFont() {
     handWaiting.clear();
   });
   return handLoad;
+}
+
+// Ширина строки надписи — тем же шрифтом, которым её рисуем.
+let ruler = null;
+const widths = new Map();
+export function textLineWidth(line, it) {
+  const hand = it.font === 'hand';
+  const key = `${hand ? (handReady ? 2 : 1) : 0}|${it.fs}|${line}`;
+  let w = widths.get(key);
+  if (w === undefined) {
+    ruler ||= document.createElement('canvas').getContext('2d');
+    w = measureRich(ruler, richRuns(line), it.fs, hand ? HAND_FAMILY : FONT_FAMILY);
+    if (widths.size > 5000) widths.clear();
+    widths.set(key, w);
+  }
+  return w;
 }
 
 export function paintText(ctx, it, onLoad) {

@@ -8,7 +8,7 @@
     "build": "node build.mjs",
     "start": "node server/server.mjs",
     "test": "node --test --test-timeout=20000 tests/*.test.mjs",
-    "e2e": "node tests/e2e.mjs && node tests/field.e2e.mjs && node tests/touch.e2e.mjs"
+    "e2e": "node tests/e2e.mjs && node tests/field.e2e.mjs && node tests/touch.e2e.mjs && node tests/audit.e2e.mjs"
   },
   "dependencies": {
     "lib0": "^0.2.121",

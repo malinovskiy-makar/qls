@@ -18,7 +18,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 
 from catalog.assistant import agent, guard, knowledge, policy, prompts, tools, web
 from olympiads.models import Olympiad, OlympiadEvent, OlympiadStage, current_academic_year
-from problems.ai import providers, talk
+from problems.ai import core, providers, talk
 from problems.models import AiUsageLog, AssistantReservation, ProblemPart, Topic
 from problems.models_platform import ChatTurn
 from problems.sections import V2_TOPIC_NAMES
@@ -487,6 +487,50 @@ class FreshCardTests(_Agent):
 
 
 class TimingTests(_Agent):
+    def test_long_thinking_ends_with_an_answer(self):
+        """Живой замер 28.12.2026: на трудной задаче рассуждение съедало все 90 секунд, и ученик не получал ничего."""
+        with mock.patch.object(agent.Turn, '_left', lambda self: 20):
+            events = self.ask('реши трудную задачу: Q=100-P', [{'think': 'уже видно, что r = 1,5'}, call('calculate', expression='2+2')], ['Ответ: 0,1.'])
+        self.assertIn('0,1', self.text_of(events))
+        self.assertEqual(len(self.rounds), 2)
+        self.assertIn('уже видно, что r = 1,5', json.dumps(self.rounds[1][0][-1], ensure_ascii=False))
+        self.assertIsNone(self.rounds[1][1] or None)
+        row = ChatTurn.objects.get()
+        self.assertEqual(row.envelope['timing'][0]['cut'], 'late')
+        self.assertNotIn('уже видно', json.dumps(row.envelope, ensure_ascii=False) + self.text_of(events))
+
+    def test_draft_is_written_without_thinking(self):
+        # glm-5.4 рассуждение не выключает: второй круг на ней тоже ушёл в раздумье, и ответа не было (финал ВсОШ, dev, 28.12.2026).
+        real, used = core.converse, []
+
+        def spy(profile, messages, specs, user, provider, model, limit, **kw):
+            used.append((model, kw['effort']))
+            return real(profile, messages, specs, user, provider, model, limit, **kw)
+        with mock.patch.object(agent.Turn, '_left', lambda self: 20), mock.patch.object(core, 'converse', spy), \
+                mock.patch.object(providers.FakeProvider, 'CAN_SKIP_THINKING', ('glm-5.2',), create=True):
+            self.ask('реши трудную задачу: Q=100-P', [{'think': 'r = 1,5'}, call('calculate', expression='2+2')], ['Ответ: 0,1.'])
+        self.assertEqual(used[1], (agent.DRAFT_WRITER, 'none'))
+        self.assertNotEqual(used[0][1], 'none')
+
+    def test_task_with_many_parts_gets_more_time_and_a_short_second_thought(self):
+        # Пять пунктов за 90 секунд не помещались: сначала та же модель коротко додумывает по черновику, потом пишет вторая.
+        real, used, seconds = core.converse, [], []
+
+        def spy(profile, messages, specs, user, provider, model, limit, **kw):
+            used.append((model == agent.DRAFT_WRITER, kw['effort']))
+            return real(profile, messages, specs, user, provider, model, limit, **kw)
+
+        def fake_left(turn):
+            seconds.append(turn.seconds)
+            return 60 if len(used) < 2 else 20
+        think = [{'think': 'e = 40'}, call('calculate', expression='2+2')]
+        with mock.patch.object(agent.Turn, '_left', fake_left), mock.patch.object(core, 'converse', spy), \
+                mock.patch.object(providers.FakeProvider, 'CAN_SKIP_THINKING', ('glm-5.2',), create=True):
+            events = self.ask('Реши: Q=100-P. а) Найди цену. б) Найди объём. в) Найди излишек.', think, think, ['Ответ: 0,1.'])
+        self.assertIn('0,1', self.text_of(events))
+        self.assertEqual(used, [(False, used[0][1]), (False, 'low'), (True, 'none')])
+        self.assertEqual(max(seconds), agent.LONG_SECONDS)
+
     def test_seconds_of_every_round_are_kept_and_not_sent(self):
         events = self.ask('2+2?', [{'think': 'тайная мысль'}, call('calculate', expression='2+2')], ['Четыре.'])
         first, last = ChatTurn.objects.get().envelope['timing']

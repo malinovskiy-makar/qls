@@ -65,13 +65,13 @@ test('PDF: листы по занятым местам, пустых нет, п�
   assert.deepEqual(fieldTiles([], 1000, 1414), []);
 });
 
-test('PDF: каждая запись попала на листы целиком, лист не больше страницы', () => {
+test('PDF: каждая запись попала на листы целиком, кусок больше страницы не более чем в 1,3 раза (его уменьшат)', () => {
   let seed = 11;
   const rnd = (n) => ((seed = (seed * 16807) % 2147483647) % n);
   const boxes = Array.from({ length: 300 }, () => ({ x: rnd(4500), y: rnd(16000), w: 5 + rnd(500), h: 5 + rnd(300) }));
   const tiles = fieldTiles(boxes, 1000, 1414);
   for (const t of tiles) {
-    assert.ok(t.w <= 1000.01 && t.h <= 1414.01 && t.w > 0 && t.h > 0);
+    assert.ok(t.w <= 1300.01 && t.h <= 1838.21 && t.w > 0 && t.h > 0);
     assert.ok(boxes.some((b) => hit(b, t)));
   }
   for (const b of boxes) {
@@ -106,4 +106,12 @@ test('заготовки: обычные элементы внутри свое�
     for (let i = 0; i < curve.length; i += 3) if (curve[i + 1] > curve[low + 1]) low = i;
     assert.ok(Math.abs(yAt(mc, curve[low]) - curve[low + 1]) < 4, 'MC не в минимуме');
   }
+});
+
+test('график чуть шире листа не режется: стрелка и буква Q остаются с ним', () => {
+  // Оси шириной с лист и подпись оси справа, как на доске из аудита (А01).
+  const boxes = [{ x: 0, y: 0, w: 980, h: 700 }, { x: 960, y: 660, w: 40, h: 40 }, { x: 1010, y: 650, w: 60, h: 50 }];
+  assert.equal(fieldTiles(boxes, 1000, 1414).length, 1);
+  // А две полные ширины — по-прежнему два листа.
+  assert.equal(fieldTiles([...boxes, { x: 1500, y: 0, w: 500, h: 500 }], 1000, 1414).length, 2);
 });

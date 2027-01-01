@@ -52,7 +52,8 @@ const embed = (f) => {
   if (/<\/script|<!--/i.test(src)) throw new Error(`${f}: внутри есть </script или <!-- — встроить как есть нельзя`);
   return src;
 };
-const css = fs.readFileSync('client/app.css', 'utf8');
+// Шрифтов сайта рядом с одиночным файлом нет: объявления убираем, берётся системный.
+const css = fs.readFileSync('client/app.css', 'utf8').replace(/@font-face\s*\{[^}]*\/static\/fonts\/[^}]*\}\n?/g, '');
 const html = fs.readFileSync('client/index.html', 'utf8')
   .replace('<title>Доска. Weconomics</title>', '<title>Доска Weconomics: проверка пера</title>\n<meta name="claude:search" content="Прототип рукописной доски-тетради в клетку для занятий по экономике. Пишете стилусом, пером графического планшета или мышью: ручка с нажимом, карандаш, маркер, ластик части линии, лассо, фигуры и оси для графиков, текст, картинки и PDF, выгрузка в PDF. Похоже на GoodNotes или онлайн-доску для репетитора; эта версия работает только на одном устройстве.">')
   .replace('<link rel="stylesheet" href="app.css">', `<style>${css}</style>`)

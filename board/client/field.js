@@ -58,11 +58,16 @@ function bestCut(spans, from, size) {
   return cut;
 }
 
+// Немного не влезло (подпись оси, стрелка) — не режем, а уменьшаем лист: иначе
+// на второй лист уезжали одна стрелка и буква Q.
+const FIT = 1.3;
+
 function slices(spans, size) {
   const out = [];
   let from = Math.min(...spans.map((s) => s[0]));
   for (let guard = 0; guard < 5000; guard++) {
-    const to = bestCut(spans, from, size);
+    const end = Math.max(...spans.map((s) => s[1]));
+    const to = end - from <= size * FIT ? Math.max(end, from + size) : bestCut(spans, from, size);
     out.push([from, to]);
     const rest = spans.filter((s) => s[1] > to);
     if (!rest.length) break;

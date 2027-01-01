@@ -182,6 +182,21 @@ def parse(text):
             'stage': stage, 'olympiad': olympiad, 'similar': bool(SIMILAR.search(text))}
 
 
+def bans(said):
+    """Запреты на темы из прошлых просьб, корнями: `said` идёт от новых реплик к старым. Ученик потом сам назвал это
+    слово без запрета («теперь с налогами»): запрет снят."""
+    out, later = [], ''
+    for text in said:
+        if len(text or '') > 200:
+            continue                     # это условие задачи, а не просьба о подборке
+        for word in NEGATED.findall(text or ''):
+            stem = _stem(word)
+            if topics_in(word) and stem not in later and stem not in out and not re.search(r'\d{2}|=', text):
+                out.append(stem)
+        later += ' ' + NEGATED.sub(' ', text or '').lower()
+    return out
+
+
 def topics_in(text):
     return [n for n, rx in _TOPIC_RX.items() if rx.search(text or '')]
 

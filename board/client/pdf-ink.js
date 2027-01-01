@@ -146,6 +146,7 @@ export function readShapes(list, OPS, base, { tol = 0.02 } = {}) {
       const path = buildPath(OPS, ops, nums, g.m, tol);
       if (path.length) {
         if (fill && g.fill) out.push({ t: 'fill', subs: path, color: g.fill, alpha: g.fa, at });
+        else if (fill && g.pattern) out.push({ t: 'skip' });
         if (stroke && g.stroke) out.push({ t: 'stroke', subs: path, color: g.stroke, alpha: g.sa, w: Math.max(g.w * scaleOf(g.m), 0.05), dash: g.dash, at });
         if (clipNext) g.clip = meet(g.clip, boundsOf(path));
       }
@@ -230,6 +231,7 @@ export function readShapes(list, OPS, base, { tol = 0.02 } = {}) {
         break;
       case OPS.setFillRGBColor:
         g.fill = hex(a);
+        g.pattern = false;
         break;
       case OPS.setStrokeRGBColor:
         g.stroke = hex(a);
@@ -237,6 +239,7 @@ export function readShapes(list, OPS, base, { tol = 0.02 } = {}) {
       case OPS.setFillColorN:
       case OPS.setFillTransparent:
         g.fill = null; // узор: линией его не передать
+        g.pattern = fnArray[i] === OPS.setFillColorN;
         break;
       case OPS.setStrokeColorN:
       case OPS.setStrokeTransparent:
@@ -313,6 +316,15 @@ export function readShapes(list, OPS, base, { tol = 0.02 } = {}) {
       case OPS.paintInlineImageXObject:
       case OPS.paintImageMaskXObject:
         out.push({ t: 'image', op: fnArray[i], arg: a[0], m: g.m, clip: g.clip, alpha: g.fa });
+        break;
+      // Переносить это не умеем, но человек должен узнать, что рисунок пропал.
+      case OPS.shadingFill:
+      case OPS.paintImageMaskXObjectGroup:
+      case OPS.paintInlineImageXObjectGroup:
+      case OPS.paintImageXObjectRepeat:
+      case OPS.paintImageMaskXObjectRepeat:
+      case OPS.paintSolidColorImageMask:
+        out.push({ t: 'skip' });
         break;
       default:
     }

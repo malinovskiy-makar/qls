@@ -4,6 +4,8 @@
 `ASSISTANT_ROUTES` отдаёт простые ходы другой модели: JSON «намерение → поставщик:модель», например
 `{"lore": "deepseek:deepseek-flash", "plan": "deepseek:deepseek-flash"}`. Простой ход: задачи на экране нет, страниц
 нет, формул и счёта в реплике нет. Проверка, решение и всё, что у задачи, остаются на основной модели.
+`ASSISTANT_CHECK_MODEL` («поставщик:модель») забирает ходы с листами ученика: на 60 настоящих работах Sonnet 5.6 разошёлся с
+жюри на 10 % максимума, glm-5.4 на 13,8 % (28.12.2026). Решает условие по-прежнему `ASSISTANT_SOLVE_MODEL`.
 Модель без цены в `AI_PRICES` не берём: расход не посчитать.
 """
 import re
@@ -18,11 +20,14 @@ _MATH = re.compile(r'=|\d\s*[-+*/^]\s*[\dA-Za-zА-Яа-я(]|\b(?:MR|MC|TC|TR|AC)
 def choose(text, explicit='', problem=None, pages=()):
     """(поставщик, модель) для реплики."""
     main = (getattr(settings, 'ASSISTANT_PROVIDER', '') or 'glm', getattr(settings, 'ASSISTANT_AGENT_MODEL', '') or '')
+    if pages:
+        return _named(getattr(settings, 'ASSISTANT_CHECK_MODEL', '')) or main
     routes = getattr(settings, 'ASSISTANT_ROUTES', None) or {}
-    if not routes or problem is not None or pages or _MATH.search(text or ''):
+    if not routes or problem is not None or _MATH.search(text or ''):
         return main
-    target = str(routes.get(policy.intent_of(text, explicit)) or '')
-    name, _, model = target.partition(':')
-    if not name or model not in getattr(settings, 'AI_PRICES', {}):
-        return main
-    return name, model
+    return _named(routes.get(policy.intent_of(text, explicit))) or main
+
+
+def _named(target):
+    name, _, model = str(target or '').partition(':')
+    return (name, model) if name and model in getattr(settings, 'AI_PRICES', {}) else None

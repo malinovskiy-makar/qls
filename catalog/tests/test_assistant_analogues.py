@@ -5,6 +5,7 @@ from unittest import mock
 from django.test import override_settings
 
 from catalog.assistant import analogues
+from problems.ai.providers import ProviderError
 from problems.tests.factories import make_problem
 
 from .test_assistant import CANARY_SOLUTION
@@ -48,6 +49,16 @@ class AnaloguesTests(_Agent):
         self.assertIn('ОБРАЗЕЦ-НАЛОГ', self.found()[0]['solution'])
         self.assertNotIn('same_task', self.found()[0])
         self.assertNotIn('answer', self.found()[0])
+
+    def test_same_numbers_in_other_places_or_a_new_limit_is_another_task(self):
+        """Спрос Q = 120 - 2P и налог 6 против Q = 120 - 6P и налога 2: числа те же, ответ другой."""
+        for text, same in ((TAX, True), ('Проверь. ' + TAX + ' Моё решение: P = 40, Q = 40.', True),
+                           (TAX.replace('2P', '6P').replace('налог 6', 'налог 2'), False),
+                           (TAX + ' Завод выпускает не больше 20 единиц.', False),
+                           (TAX + ' Объём должен быть целым.', False),
+                           (TAX + ' Продавать можно только поштучно.', False)):
+            with self.subTest(text[-60:]):
+                self.assertIn((self.tax, same), analogues.find(text))
 
     def test_variants_of_one_task_give_one_example(self):
         make_problem(TAX.replace('налог 6', 'налог 12'), answer='P = 41', title='Чай и налог 2', solution=LONG * 4 + 'ВТОРОЙ')
@@ -145,6 +156,17 @@ class HistoryTests(_Agent):
             for n in range(6):
                 self.ask('вопрос %d' % n, ['ответ %d.' % n], thread_id=thread)
         self.assertEqual(len(self.rounds[-1][0][1:-1]), 10)
+
+    def test_failed_answer_does_not_go_over_the_limit(self):
+        """Согласие обещает не больше шести прошлых сообщений, сорванный ответ входит в них."""
+        thread = str(uuid.uuid4())
+        for n in range(4):
+            self.ask('вопрос %d' % n, ['ответ %d.' % n], thread_id=thread)
+        self.ask('условие задачи', [ProviderError('нет связи')], thread_id=thread)
+        self.ask('дай ещё намёк', ['Вот он.'], thread_id=thread)
+        past = self.rounds[-1][0][1:-1]
+        self.assertEqual(len(past), 6)
+        self.assertEqual(past[-2]['content'], 'условие задачи')
 
     def test_old_long_replies_do_not_pile_up(self):
         thread = str(uuid.uuid4())

@@ -5,7 +5,8 @@
 // Новые элементы в Y.Map 'strokes' (см. шапку geom.js):
 //   'pt'     точка: x, y, label, lx, ly, color, fs; ox, oy — начало осей,
 //            к которым она опущена (нет — точка без проекций)
-//   'area'   заливка площади: pts = [x, y, …] (многоугольник), color
+//   'area'   заливка площади: pts = [x, y, …] (многоугольник), color;
+//            hatch: 1 или -1 — штриховка «ровного графика» вместо сплошной
 //   'table'  таблица: x, y, w, h, rows, cols, cells[r][c], fs, color
 
 // ---------- Индексы и степени: Q_d, P^*, MC_{1}, x^{2} ----------
@@ -388,6 +389,52 @@ export function paintPoint(ctx, it) {
   ctx.restore();
 }
 
+// Штриховка: 1 — «/», -1 — «\\». Линии отсчитываем от начала листа, а не от
+// области, тогда соседние куски сливаются в одну. Контура нет: его дают линии
+// графика.
+const HATCH = { step: 10, width: 1.6, alpha: 0.6, fill: 0.08 };
+const MAX_HATCH = 4000; // площадь мог прислать кто угодно: рисовать миллион линий не станем
+
+export function hatchLines(pts, dir, step = HATCH.step) {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 1 < pts.length; i += 2) {
+    x0 = Math.min(x0, pts[i]);
+    x1 = Math.max(x1, pts[i]);
+    y0 = Math.min(y0, pts[i + 1]);
+    y1 = Math.max(y1, pts[i + 1]);
+  }
+  // Линия — это x + dir·y = c; между соседними по нормали ровно step.
+  const gap = step * Math.SQRT2;
+  const ends = [x0 + dir * y0, x0 + dir * y1, x1 + dir * y0, x1 + dir * y1];
+  const from = Math.ceil(Math.min(...ends) / gap);
+  const to = Math.floor(Math.max(...ends) / gap);
+  if (!(to - from < MAX_HATCH)) return [];
+  const out = [];
+  for (let n = from; n <= to; n++) out.push([n * gap - dir * y0, y0, n * gap - dir * y1, y1]);
+  return out;
+}
+
+function paintHatch(ctx, it) {
+  ctx.fillStyle = it.color;
+  // Издали линии слились бы в рябь: вместо них ровная заливка той же густоты.
+  const t = ctx.getTransform();
+  const fine = HATCH.step * Math.hypot(t.a, t.b) < 4;
+  const lines = fine ? [] : hatchLines(it.pts, it.hatch < 0 ? -1 : 1);
+  ctx.globalAlpha = lines.length ? HATCH.fill : HATCH.fill + (HATCH.alpha * HATCH.width) / HATCH.step;
+  ctx.fill();
+  if (!lines.length) return;
+  ctx.clip();
+  ctx.beginPath();
+  for (const [ax, ay, bx, by] of lines) {
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+  }
+  ctx.globalAlpha = HATCH.alpha;
+  ctx.strokeStyle = it.color;
+  ctx.lineWidth = HATCH.width;
+  ctx.stroke();
+}
+
 export function paintArea(ctx, it) {
   const p = it.pts;
   if (!p || p.length < 6) return;
@@ -396,6 +443,11 @@ export function paintArea(ctx, it) {
   ctx.moveTo(p[0], p[1]);
   for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
   ctx.closePath();
+  if (it.hatch) {
+    paintHatch(ctx, it);
+    ctx.restore();
+    return;
+  }
   ctx.globalAlpha = 0.28;
   ctx.fillStyle = it.color;
   ctx.fill();

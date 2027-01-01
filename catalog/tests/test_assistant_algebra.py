@@ -106,6 +106,10 @@ class AlgebraTests(SimpleTestCase):
 class SlipTests(SimpleTestCase):
     def test_finds_wrong_sums(self):
         self.assertEqual(calc.slips('$120/4 = 40$'), [('120/4', '40', '30')])
+        # Сумма округлённых слагаемых: последний знак плывёт законно, ошибка больше округления остаётся ошибкой.
+        self.assertEqual(calc.slips('$-100 + 54{,}55 + 49{,}59 = 4{,}13$'), [])
+        self.assertEqual(calc.slips(r'$\frac{500}{121} = -100 + 54{,}55 + 49{,}59$'), [])
+        self.assertTrue(calc.slips('$-100 + 54{,}55 + 49{,}59 = 4{,}16$'))
         self.assertEqual(calc.slips(r'$$Q = 100 - 2 \cdot 30 = 50$$')[0][1:], ('50', '40'))
 
     def test_keeps_silent(self):
@@ -346,6 +350,7 @@ class ToolTests(_Agent):
         self.assertEqual(got['first_error'], 5)
         self.assertEqual(got['lines'][0], '1) Qd = 50 - P: новое')
         self.assertIn('P = 20', got['lines'][4])
+        self.assertIn('его же словами', got['cite'])          # номера ставит сервер, на экране их нет
         self.ask('проверь: фирма 1: Q = 10, P = 5. фирма 2: Q = 20, P = 4', ['Верно.'])
         self.assertNotIn('student_steps', self.state())
         self.ask('проверь: 2 + 2 = 4', ['Верно.'])
@@ -432,6 +437,15 @@ class EntryTests(_Agent):
 
     def count(self, **a):
         return tools.Toolbox(user=self.user, turn=None, text='')._calculate(a)
+
+    def test_gini_counts_the_shares_itself(self):
+        self.assertEqual(self.count(find='gini', expression='40 : 10; 40 : 40; 20 : 50')['gini'], '0,42')
+        got = self.count(find='gini', expression='0,4 : 0,1; 0,4 : 0,4')           # третья группа ушла: доли от оставшихся
+        self.assertEqual((got['gini'], got['lorenz']), ('0,3', ['(0; 0)', '(0,5; 0,2)', '(1; 1)']))
+        self.assertEqual(self.count(find='gini', expression='1 : 3; 1 : 1')['gini'], '0,25', 'порядок групп не важен')
+        for bad in ('40 : 10', '40, 10; 40, 40', '0 : 10; 1 : 1'):
+            with self.assertRaises(tools.Denied):
+                self.count(find='gini', expression=bad)
 
     def test_what_the_model_really_wrote(self):
         self.assertEqual(self.count(find='value', given=['Q2 = 30 - P'], expression='Q2 when P=25')['value'], '5')

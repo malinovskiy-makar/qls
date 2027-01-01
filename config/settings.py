@@ -349,6 +349,9 @@ AI_PRICES = {
     'gpt-6.2-sol': (2.00, 0.10, 10.00),
     'gpt-6.1-terra': (1.00, 0.05, 5.00),
     'gpt-6-luna': (0.10, 0.01, 0.50),
+    # Kimi напрямую у Moonshot; цена со страницы OpenRouter для самого Moonshot, 27.12.2026.
+    'kimi-k3.1-pro': (2.00, 0.20, 10.00),
+    'kimi-k3.1-pro-highspeed': (4.00, 0.20, 20.00),
     # Прямой прайс Z.ai, тот же, что в офлайн-замере 10.09.2026
     # (reports/llm_search_eval/orclient.py). Кортеж из двух чисел: цену
     # кэша Z.ai отдельно не объявляет, и `core._cost` выводит её обычным
@@ -1172,8 +1175,13 @@ ASSISTANT_ANALOGUES = os.environ.get('ASSISTANT_ANALOGUES', '0').strip() == '1'
 # выключена. Модель чтения и решения: «поставщик:модель» с ценой в AI_PRICES; пусто: та же, что ведёт разговор.
 ASSISTANT_CHECK_STEPS = os.environ.get('ASSISTANT_CHECK_STEPS', '0').strip() == '1'
 ASSISTANT_READ_MODEL = os.environ.get('ASSISTANT_READ_MODEL', '').strip()
+#: Кто ведёт ход с листами ученика (catalog/assistant/route.py). Пусто: та же модель, что и всё остальное.
+ASSISTANT_CHECK_MODEL = os.environ.get('ASSISTANT_CHECK_MODEL', '').strip()
+#: Уровень рассуждения хода с листами. Пусто: ASSISTANT_EFFORT. Для Sonnet 5.6 нужен medium: на high дольше и не точнее.
+ASSISTANT_CHECK_EFFORT = os.environ.get('ASSISTANT_CHECK_EFFORT', '').strip()
 #: Переписчику листа рассуждать почти не о чем. Пусто: как у всего хода (ASSISTANT_EFFORT).
 ASSISTANT_READ_EFFORT = os.environ.get('ASSISTANT_READ_EFFORT', '').strip()
+#: `off`: отдельного решения не делать, модель проверки решает сама.
 ASSISTANT_SOLVE_MODEL = os.environ.get('ASSISTANT_SOLVE_MODEL', '').strip()
 # Поиск помощника по смыслу рядом с поиском по словам (catalog/assistant/meaning.py, ADR 0188). Вектор запроса считает сервис
 # `search`. Пороги косинуса по видам: JSON, до замера на настоящих вопросах предварительные.

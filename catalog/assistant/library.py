@@ -12,7 +12,7 @@ import math
 import re
 from datetime import date
 
-from . import evidence, meaning
+from . import evidence, meaning, web
 
 K1, B = 1.4, 0.7
 LIMIT = 4
@@ -109,7 +109,7 @@ def rank(query, kind, limit=LIMIT, floor=0.45, least=1):
                 score += (HEADING if heading and heading <= set(asked) else 0) + DEFINITION * (row.get('kind') == 'definition')
             if not told and sum(r in counts for r in asked) < min(least, len(asked)):
                 continue
-            if kind == 'book' and len(asked) == 1 and counts[asked[0]] < 4:
+            if kind == 'book' and len(asked) == 1 and asked[0] not in roots('%s %s' % (row.get('title') or '', row.get('subsection') or '')):
                 continue                # одно слово вопроса должно стоять в заголовке, а не мелькать в тексте
         if score > 0 and row.get('mode') != 'disabled':
             out.append((score, -n, row))
@@ -159,7 +159,8 @@ def formulas(text, limit=3):
     return [_formula(c) for _, c in rank(text, 'formula', None, floor=0) if _signal(c, text, start=True)][:limit]
 
 
-_BOOKS = {'safronov': 'учебник Сафронова', 'baharev': 'учебник Бахарева'}
+#: weco: наши короткие справки по понятиям, которых в учебниках нет или мало.
+_BOOKS = {'safronov': 'учебник Сафронова', 'baharev': 'учебник Бахарева', 'weco': 'справка'}
 
 
 def _both(query, kind, limit, vector):
@@ -178,8 +179,11 @@ def book(query, limit=1, vector=None):
         pages = c.get('pages') or []
         row = {'kind': 'учебник', 'where': ', '.join(str(x) for x in (
             _BOOKS.get(c.get('book'), 'учебник'), c.get('section') or c.get('chapter'), pages and 'с. %s' % pages[0]) if x),
-               'title': c.get('title', ''), 'text': str(c.get('text') or '')[:BOOK_MAX],
+               'title': c.get('title', ''), 'text': web.excerpt(str(c.get('text') or ''), query, BOOK_MAX),
                'trust': 'учебник: определения и условия бери отсюда, но объясняй своими словами, дословно не больше одной фразы'}
+        if c.get('book') == 'weco':
+            row['kind'] = 'справка'
+            row['trust'] = 'своя короткая справка, проверена: на учебник не ссылайся'
         if c.get('math_broken'):
             row['trust'] += '; формулы в этом куске могли испортиться, выведи их сам'
         if c.get('source_error'):       # кусок полезен целиком, неверно в нём одно место
@@ -286,6 +290,17 @@ def other_year(text):
                 or re.search(r'(?:прошл|позапрошл|следующ|предыдущ)\w* (?:учебн\w* )?(?:год|сезон|раз)|через год|прошлогодн', text, re.I))
 
 
+def _lore_year(card, query):
+    """Сезон карточки не тот, о котором спросили: знать о нём полезно, выдавать за нужный нельзя."""
+    from olympiads.models import current_academic_year
+
+    season = re.fullmatch(r'20(\d\d)/(\d\d)', str(card.get('season') or ''))
+    asked = {p for p in re.findall(r'\b(?:20)?(\d\d)\s*[/–-]\s*(?:20)?(\d\d)\b', query) if int(p[1]) == int(p[0]) + 1}
+    if not season or (season.groups() in asked if asked else season[0] == current_academic_year() or other_year(query)):
+        return ''
+    return '; это сезон %s, на другой год его даты и пороги не переноси' % season[0]
+
+
 def _lore_trust(card):
     if re.match('мнение', card.get('title', ''), re.I):
         return 'мнение тренеров, не правило: так и скажи; страницу открывать не нужно'
@@ -301,7 +316,7 @@ def lore(query, limit=3, least=1):
            if not (asked and (own := evidence._seasons('%s %s' % (c.get('title'), c.get('tags')))) and not asked & own)]
     return [{'kind': 'справочник', 'title': c.get('title', ''), 'claim': c.get('claim', ''), 'url': c.get('url', ''),
              'season': c.get('season') or 'не указан', 'checked': c.get('checked'),
-             'trust': _lore_trust(c), **({'fresh': True} if lore_fresh(c, date.today()) else {})} for c in fit[:limit]]
+             'trust': _lore_trust(c) + _lore_year(c, query), **({'fresh': True} if lore_fresh(c, date.today()) else {})} for c in fit[:limit]]
 
 
 def search(query, about='subject'):
