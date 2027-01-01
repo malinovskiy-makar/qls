@@ -7,6 +7,7 @@
 """
 import re
 
+from django.contrib.staticfiles import finders
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -65,5 +66,20 @@ class TeamsLandingTests(TestCase):
             self.assertNotIn(след, self.текст)
 
     def test_фото_на_месте(self):
-        for файл in ('andrei', 'makar', 'together'):
+        for файл in ('andrei', 'makar', 'together', 'cup'):
             self.assertIn(f'teams/{файл}', self.текст)
+
+    def test_снимки_платформы_есть_для_обеих_тем(self):
+        for экран in ('graph', 'problem', 'bank'):
+            for тема in ('light', 'dark'):
+                имя = f'teams/{экран}-{тема}.webp'
+                self.assertIn(имя, self.текст)
+                self.assertIsNotNone(finders.find(имя), имя)
+
+    def test_расписание_гибкое(self):
+        """Решение 01.01.2027: начать можно с февраля или позже, жёсткого
+        старта 1 апреля и «восемнадцати недель» на странице нет."""
+        self.assertIn('beginning of February', self.текст)
+        for след in ('April to August', 'Eighteen weeks',
+                     'starts on 1 April', 'session in January'):
+            self.assertNotIn(след, self.текст)

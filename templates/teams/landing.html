@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weconomics for national teams: IEO 2027 training season</title>
-<meta name="description" content="An online training season for national IEO teams, April to August 2027, coached by an IEO 2025 gold medalist. Six live sessions a week, four full mock rounds, a report on every student.">
+<meta name="description" content="An online training season for national IEO teams, from February 2027 or later, coached by an IEO 2025 gold medalist. Six live sessions a week, four full mock rounds, a report on every student.">
 {% include '_metrika.html' %}
 {% include "_tokens.html" %}
 {% include "_favicon.html" %}
@@ -181,7 +181,7 @@ ul,ol{padding:0;list-style:none}
 .week-note{margin-top:14px;color:var(--text2);font-size:15.5px;max-width:46em}
 .gets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(28px,5vw,72px);border-top:1px solid var(--border)}
 @media (max-width:760px){.gets{grid-template-columns:1fr}}
-.gets li{padding:18px 0;border-bottom:1px solid var(--border-soft);display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.gets li{padding:18px 0;border-bottom:1px solid var(--border-soft);display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-content:start}
 .gets b{font-weight:600}
 .gets span{color:var(--text2)}
 
@@ -256,6 +256,42 @@ ul,ol{padding:0;list-style:none}
 .shot-tabs button{min-height:40px;padding:8px 16px;border-radius:20px;border:1px solid var(--border);background:transparent;color:var(--text);font:500 15px var(--font-text);cursor:pointer}
 .shot-tabs button[aria-selected="true"]{background:var(--text);color:var(--bg);border-color:var(--text)}
 .shot-cap{margin-top:12px;font-size:14px;color:var(--text3)}
+.parts{margin-top:clamp(32px,4vw,56px);display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.12fr);gap:12px;align-items:stretch}
+.part{border-radius:26px;overflow:hidden;display:flex;flex-direction:column}
+.part-ef{background:var(--surface-2);padding:clamp(22px,2.8vw,40px)}
+.part-bc{background:var(--band-bg);color:var(--band-text)}
+.part-top{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
+.part h3{font-size:clamp(22px,2.3vw,30px)}
+.part-pts{font-size:15px;color:var(--text2)}.part-pts b{font:600 20px var(--font-display);letter-spacing:-.02em;color:var(--text)}
+.part-bc .part-pts{color:var(--band-text2)}.part-bc .part-pts b{color:var(--band-text)}
+.part-say{margin-top:12px;color:var(--text2);max-width:36em}
+.rec{width:100%;border-collapse:collapse;margin-top:26px;font-size:16px;line-height:1.4}
+.rec th{text-align:left;font-weight:500;color:var(--text2);font-size:14px;padding:0 14px 10px 0}
+.rec td{padding:15px 14px 15px 0;border-top:1px solid var(--border);vertical-align:top;color:var(--text2)}
+.rec td:first-child{width:38%;color:var(--text);font-weight:600}
+.rec .win{color:var(--text);font-weight:600}
+.train{margin-top:auto;padding-top:26px}.train b{font-weight:600}.train p{margin-top:6px;color:var(--text2);max-width:38em}
+.part-bc h3{font-size:clamp(20px,1.9vw,25px)}
+.cup{position:relative}.cup img{width:100%;height:auto;aspect-ratio:1/1.02;object-fit:cover;object-position:50% 30%}
+.cup span{position:absolute;padding:6px 12px;border-radius:10px;background:var(--orange);color:var(--orange-ink);font:600 14px/1.1 var(--font-display);letter-spacing:-.01em}
+.bc-body{padding:clamp(20px,2.2vw,30px) clamp(20px,2.4vw,32px) clamp(24px,2.6vw,36px)}
+.bc-win{margin-top:18px;font:600 clamp(19px,1.7vw,23px)/1.22 var(--font-display);letter-spacing:-.02em}
+.bc-body p{color:var(--band-text2);margin-top:12px;font-size:16px}.bc-body .bc-win{color:var(--band-text)}
+.bc-body a{color:var(--band-text)}
+@media (max-width:900px){.parts{grid-template-columns:1fr}}
+@media (max-width:620px){.rec,.rec tbody,.rec tr,.rec td{display:block}.rec thead{display:none}.rec tr{border-top:1px solid var(--border);padding:14px 0}.rec td{border:0;padding:2px 0}.rec td:first-child{width:auto}.rec td:empty{display:none}.rec td[data-who]::before{content:attr(data-who) ": ";color:var(--text2);font-weight:500}}
+.bc-body .bc-first{font:700 clamp(32px,3.2vw,45px)/1 var(--font-display);letter-spacing:-.03em}
+.bc-body .bc-first{color:var(--orange);margin-top:20px}.bc-body .bc-win{margin-top:12px}
+.cal-head{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center;justify-content:space-between}
+.cal-pick{display:flex;flex-wrap:wrap;gap:8px}
+.cal-pick button{min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid var(--border);background:transparent;color:var(--text);font:500 15px var(--font-text);cursor:pointer}
+.cal-pick button[aria-pressed="true"]{background:var(--text);color:var(--bg);border-color:var(--text)}
+.cal-sum{margin-top:14px;color:var(--text2)}.cal-sum b{color:var(--text);font-weight:600}
+.cal-track{position:absolute;left:0;right:0;top:64px;height:14px;border-radius:7px;background:var(--surface-2)}
+.cal-bar,.cal-mock,.cal-flag{transition:left .35s ease}
+@media (prefers-reduced-motion:reduce){.cal-bar,.cal-mock,.cal-flag{transition:none}}
+.shot .on-dark,[data-theme="dark"] .shot .on-light{display:none}
+[data-theme="dark"] .shot .on-dark{display:block}
 .plat-list{display:grid;gap:24px}
 .plat-list p{margin-top:6px;color:var(--text2)}
 .plat-nums{margin-top:30px;padding-top:22px;border-top:1px solid var(--border);color:var(--text2);font-size:15.5px}
@@ -330,12 +366,12 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
   <svg class="hero-w" viewBox="360 372 596 436" aria-hidden="true"><path pathLength="1" d="M548.42,569.53c13.81,1.85,22.49-.69,27.68-3.11,48.08-22.37,11.79-133.64,53.56-147.76,3.07-1.04,5.48-1.19,7.59-1.31,34.81-2.13,49.56,47.47,91.48,99.08,39.05,48.08,83.82,75.94,86.98,73.74,2.9-2.02-26.38-31.52-55.24-84.45-23.12-42.4-24.09-59.71-15.16-73.09,6.67-10,22.71-23.57,37.24-21.05,9.83,1.7,14.84,10.05,16.56,13.39,44.36,62.12,207.36,296.84,135.12,352.19-10.35,7.93-22.75,10.05-23.9,10.23-100.26,16.06-188.47-243.9-244.33-231.47-50.78,11.3-13.19,234.92-59.18,247.16-30.33,8.08-97.24-75.74-241.07-384.26-3.36-24.89-1.04-38.92,6.95-42.1,20.66-8.24,79.23,56.04,175.72,192.81Z"/></svg>
   <div class="wrap">
     <h1><span class="l1">Train<i class="dot" style="font-style:normal">.</i></span><span class="l2">Test<i class="dot" style="font-style:normal">.</i></span><span class="l3">Tokyo<i class="dot" style="font-style:normal">.</i></span></h1>
-    <p class="hero-lead">A training season for national teams at the International Economics Olympiad. April to August 2027, online, coached by an IEO gold medalist.</p>
+    <p class="hero-lead">A training season for national teams at the International Economics Olympiad. Online, from February 2027 or later, coached by an IEO gold medalist.</p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="#contact">Book a 20-minute call</a>
       <a class="link" href="#your-team" id="hero-team-link">See your team's 2026 results</a>
     </div>
-    <p class="hero-team" id="hero-team">IEO 2027 takes place in Tokyo on 6–14 August. The season runs until 5 August.</p>
+    <p class="hero-team" id="hero-team">IEO 2027 takes place in Tokyo on 6–14 August. We can start as early as February.</p>
   </div>
 </section>
 
@@ -401,12 +437,12 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
 
 <section class="sec" id="season" style="padding-top:0">
   <div class="wrap">
-    <h2>Eighteen weeks, six live sessions a week<span class="dot">.</span></h2>
-    <p class="sec-lead">The season runs from 1 April to 5 August 2027 and is planned around your team: its 2026 results, its selection calendar and its time zone. Everything is online and in English.</p>
+    <h2>A season that fits your calendar<span class="dot">.</span></h2>
+    <p class="sec-lead">We are ready to start at the beginning of February and can start later if that suits you better. The dates, the days and the pace are agreed with you: national selection, school exams, holidays and your time zone come first. Everything is online and in English.</p>
 
     <div class="season-grid">
       <div>
-        <h3>A week of the season</h3>
+        <h3>A week at full pace</h3>
         <div class="week" role="list" aria-label="Six live sessions a week">
           <div class="slot lec" role="listitem"><b>Lecture</b><span>Andrei, 90 min</span></div>
           <div class="slot lec" role="listitem"><b>Lecture</b><span>Andrei, 90 min</span></div>
@@ -415,38 +451,50 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
           <div class="slot sem" role="listitem"><b>Seminar</b><span>Makar, 90 min</span></div>
           <div class="slot sem" role="listitem"><b>Seminar</b><span>Makar, 90 min</span></div>
         </div>
-        <p class="week-note">Lectures introduce the method. Seminars are problem solving in a small group, with a new problem set every week. Session times are agreed with you, so that nobody studies at night.</p>
+        <p class="week-note">Lectures introduce the method. Seminars are problem solving in a small group, with a new problem set every week. Six sessions is the full pace. We can begin with fewer and add more as August gets closer.</p>
       </div>
       <ul class="gets">
         <li><b>Four full mock rounds</b><span>Run on our test platform in IEO format, with a timer and the same scoring rules.</span></li>
         <li><b>A report on every student after each mock</b><span>What was solved, what was not, and what to work on before the next one.</span></li>
         <li><b>A monthly call with the team leader</b><span>Progress of each student and the plan for the next four weeks.</span></li>
-        <li><b>Up to ten students</b><span>Your long list trains from April. After your national selection the final team continues.</span></li>
+        <li><b>Up to ten students</b><span>Your long list can train first. After your national selection the final team continues.</span></li>
       </ul>
     </div>
 
-    <div class="cal">
-      <h3>The season on a calendar</h3>
+    <div class="cal" id="cal">
+      <div class="cal-head">
+        <h3 id="cal-h">Choose when your team starts</h3>
+        <div class="cal-pick" role="group" aria-labelledby="cal-h">
+          <button type="button" aria-pressed="true" data-start="2027-02-01">February</button>
+          <button type="button" aria-pressed="false" data-start="2027-03-01">March</button>
+          <button type="button" aria-pressed="false" data-start="2027-04-01">April</button>
+          <button type="button" aria-pressed="false" data-start="2027-05-01">May</button>
+        </div>
+      </div>
+      <p class="cal-sum" id="cal-sum" aria-live="polite"><b class="num">26 weeks</b> before the IEO, up to <b class="num">156 live sessions</b> at full pace.</p>
       <div class="cal-line" aria-hidden="true">
-        <div class="cal-bar"></div>
-        <div class="cal-flag" style="left:0"><b>1 April</b><span>Season starts</span></div>
-        <div class="cal-flag" style="left:47.6%"><b>31 May</b><span>Team names due to IEO</span></div>
+        <div class="cal-track"></div>
+        <div class="cal-bar" id="cal-bar"></div>
+        <div class="cal-flag" id="cal-start" style="left:0"><b>1 February</b><span>Season starts</span></div>
+        <div class="cal-flag" style="left:64%"><b>31 May</b><span>Team names due to IEO</span></div>
         <div class="cal-flag right"><b>6–14 August</b><span>IEO 2027, Tokyo</span></div>
         <div class="cal-mock" style="left:36%"></div>
         <div class="cal-mock" style="left:60%"></div>
         <div class="cal-mock" style="left:78%"></div>
         <div class="cal-mock" style="left:92%"></div>
-        <span class="cal-month" style="left:0">Apr</span>
-        <span class="cal-month" style="left:23.8%">May</span>
-        <span class="cal-month" style="left:48.4%">Jun</span>
-        <span class="cal-month" style="left:72.2%">Jul</span>
-        <span class="cal-month" style="left:96.8%">Aug</span>
+        <span class="cal-month" style="left:0">Feb</span>
+        <span class="cal-month" style="left:15.1%">Mar</span>
+        <span class="cal-month" style="left:31.7%">Apr</span>
+        <span class="cal-month" style="left:47.8%">May</span>
+        <span class="cal-month" style="left:64.5%">Jun</span>
+        <span class="cal-month" style="left:80.6%">Jul</span>
+        <span class="cal-month" style="left:97.3%">Aug</span>
       </div>
       <p class="cal-key"><span><i class="k-mock"></i>Mock round, dates agreed with you</span></p>
       <ol class="cal-list">
-        <li><b>1 April</b><span>Season starts with your long list</span></li>
+        <li><b id="cal-li">1 February</b><span>Season starts, with your long list or your final team</span></li>
         <li><b>31 May</b><span>Team names due to IEO</span></li>
-        <li><b>May to July</b><span>Four full mock rounds</span></li>
+        <li><b>On agreed dates</b><span>Four full mock rounds</span></li>
         <li><b>5 August</b><span>Last session</span></li>
         <li><b>6–14 August</b><span>IEO 2027, Tokyo</span></li>
       </ol>
@@ -470,11 +518,8 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
         <p class="role">Head coach. Gives the lectures.</p>
         <p class="lead-fact">IEO 2025 gold medal and IEO 2024 silver medal, Team Russia. <a class="link" href="https://ieo-official.org/results" rel="noopener">See the official results</a></p>
         <ul class="facts">
-          <li><b>World Economics Cup</b>, European Continental Cup 2024: gold</li>
-          <li><b>Vysshaya Proba</b>, the HSE University olympiad in economics: overall winner in 2023 and 2025, 100 points of 100</li>
           <li><b>U.S. National Economics Challenge 2024</b>: semi-finalist</li>
-          <li><b>HSE case championship 2024</b>: winner of the super final</li>
-          <li><b>AP Makon, Uzbekistan</b>: author and teacher of the AP Microeconomics and AP Macroeconomics courses since 2025</li>
+          <li><b>AP Makon, Uzbekistan</b>: author and teacher of the AP Microeconomics and AP Macroeconomics courses since 2025. Students of AP Makon have earned more than 80 scores of 5 in AP exams</li>
           <li><b>Own exams</b>: AP Micro, Macro, Calculus and Statistics all scored 5, SAT 1510, IELTS 8.0</li>
         </ul>
       </article>
@@ -485,7 +530,6 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
         <p class="lead-fact">Two-time national finalist of the All-Russian Olympiad in Economics, 2023 and 2025.</p>
         <ul class="facts">
           <li><b>Regional stage</b> of the All-Russian Olympiad: prizewinner in 2023, 2024 and 2025</li>
-          <li><b>Vysshaya Proba</b> and the <b>Moscow School Olympiad</b> in economics: prizewinner</li>
           <li><b>Teaching</b>: economics camps Olmat and MatEc of School 57 in Moscow, its evening school, an intensive course before the regional stage</li>
           <li><b>Students</b>: seven regular students for the last two years, in groups and one to one</li>
           <li><b>Result</b>: took one student from zero to winner of the regional stage in a month</li>
@@ -502,13 +546,37 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
       </figcaption>
     </figure>
 
-    <ul class="proof">
-      <li><b class="num">80+</b><span>AP exam scores of 5 earned by students of AP Makon, where Andrei teaches economics</span></li>
-      <li><b class="num">100 / 100</b><span>Andrei's score at Vysshaya Proba in economics, twice</span></li>
-      <li><b class="num">2 medals</b><span>at the International Economics Olympiad, gold and silver</span></li>
-    </ul>
   </div>
 </section>
+
+<section class="sec" id="both-parts" style="padding-top:0">
+<div class="wrap">
+<h2>IEO has two parts. We have won in both<span class="dot">.</span></h2>
+<p class="sec-lead">Two thirds of a team's points come from economics and finance, one third from the business case. We train them separately, because they need different skills.</p>
+<div class="parts">
+ <div class="part part-ef">
+  <div class="part-top"><h3>Economics &amp; finance</h3><span class="part-pts"><b>100</b> of 150 team points</span></div>
+  <p class="part-say">Models, algebra, valuation, risk. This is olympiad work, and we come from olympiads.</p>
+  <table class="rec"><thead><tr><th>Olympiad</th><th>Andrei</th><th>Makar</th></tr></thead><tbody>
+  <tr><td>International Economics Olympiad</td><td class="win" data-who="Andrei">Gold 2025, silver 2024</td><td></td></tr>
+  <tr><td>World Economics Cup</td><td class="win" data-who="Andrei">Gold, European Continental Cup 2024</td><td></td></tr>
+  <tr><td>All-Russian Olympiad</td><td class="win" data-who="Andrei">Prizewinner in economics in grade 9 and twice in social studies</td><td class="win" data-who="Makar">National finalist 2023 and 2025</td></tr>
+  <tr><td>Vysshaya Proba, HSE University</td><td class="win" data-who="Andrei">Overall winner 2023 and 2025, 100 of 100</td><td data-who="Makar">Prizewinner</td></tr>
+  <tr><td>Moscow School Olympiad</td><td></td><td data-who="Makar">Prizewinner</td></tr>
+  </tbody></table>
+  <div class="train"><b>What your team trains</b><p>Constrained optimisation and market models. Time value of money, bonds and stocks. Expected NPV, risk and portfolios.</p></div>
+ </div>
+ <div class="part part-bc">
+  <div class="cup"><img src="{% static 'teams/cup.webp' %}" width="1100" height="1193" loading="lazy" alt="Team QLS with the winners' cup of Changellenge Cup Moscow 2026. Makar Malinovskii holds the cup, Andrei Lengler stands on the right"><span style="left:39%;top:9%">Makar</span><span style="right:5%;top:13%">Andrei</span></div>
+  <div class="bc-body">
+   <div class="part-top" style="flex-wrap:nowrap"><h3>Business case</h3><span class="part-pts" style="white-space:nowrap"><b>50</b> of 150</span></div>
+   <p class="bc-first">Champions</p>
+   <p class="bc-win">Changellenge Cup Moscow 2026, first place in the Alfa-Bank section</p>
+   <p>813 teams entered one of the biggest case championships in Russia. We won our section together as team QLS. <a class="link" href="https://t.me/changellenge/9368" rel="noopener">Official results, in Russian</a></p>
+   <p>Andrei also won the super final of the HSE case championship in 2024.</p>
+  </div>
+ </div>
+</div></div></section>
 
 <section class="sec" id="platform" style="padding-top:0">
   <div class="wrap">
@@ -518,10 +586,14 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
       <div>
         <div class="shot-tabs" role="tablist" aria-label="Platform screens">
           <button type="button" role="tab" aria-selected="true" data-shot="graph">Graphs</button>
-          <button type="button" role="tab" aria-selected="false" data-shot="catalog">Problem bank</button>
+          <button type="button" role="tab" aria-selected="false" data-shot="problem">Solving a problem</button>
+          <button type="button" role="tab" aria-selected="false" data-shot="bank">Problem bank</button>
         </div>
-        <div class="shot"><img id="shot-img" src="{% static 'teams/graph.webp' %}" width="1360" height="706" alt="Interactive monopoly model on Weconomics: demand, marginal revenue and marginal cost curves with consumer surplus, producer surplus and deadweight loss shaded"></div>
-        <p class="shot-cap" id="shot-cap">A live screen of the platform: an interactive monopoly model. The interface shown is the Russian one. Your team works in English.</p>
+        <div class="shot" id="shot">
+          <img class="on-light" src="{% static 'teams/graph-light.webp' %}" width="1840" height="1150" loading="lazy" alt="Interactive monopoly model on Weconomics: demand, marginal revenue and marginal cost curves with consumer surplus, producer surplus and deadweight loss shaded">
+          <img class="on-dark" src="{% static 'teams/graph-dark.webp' %}" width="1840" height="1150" loading="lazy" alt="Interactive monopoly model on Weconomics: demand, marginal revenue and marginal cost curves with consumer surplus, producer surplus and deadweight loss shaded">
+        </div>
+        <p class="shot-cap"><span id="shot-cap">An interactive monopoly model: move a curve and the surplus areas change.</span> English preview. The public site is in Russian, your team works in English.</p>
       </div>
       <div>
         <div class="plat-list">
@@ -540,9 +612,9 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
     <h2>From first call to first session<span class="dot">.</span></h2>
     <ol class="steps">
       <li><b>A 20-minute call</b><span>We go through your team's 2026 results and your selection calendar.</span></li>
-      <li><b>A free session in January</b><span>One live session for your candidates, so you can judge the teaching yourself.</span></li>
+      <li><b>A free session</b><span>One live session for your candidates on a date that suits you, so you can judge the teaching yourself.</span></li>
       <li><b>A written proposal</b><span>Format, number of students and price, within 24 hours of the call.</span></li>
-      <li><b>Agreement by the end of February</b><span>The season starts on 1 April.</span></li>
+      <li><b>Agreement and start</b><span>We fix the start date and the timetable together. The earliest start is the beginning of February.</span></li>
     </ol>
 
 
@@ -563,7 +635,14 @@ footer{padding-block:36px 48px;border-top:1px solid var(--border-soft);color:var
   <div class="wrap">
     <h2>Questions coordinators ask<span class="dot">.</span></h2>
     <div class="faq">
-      <details><summary>Our team is not selected until May. Can we start in April?</summary><p>Yes. Up to ten candidates from your long list join in April. When your national selection is over, the final team continues to the end of the season.</p></details>
+      <details><summary>When can we start?</summary><p>From the beginning of February 2027, or later if that suits you better. You choose the month, and we order the topics so that the most valuable ones come first.</p></details>
+      <details><summary>Our team is not selected until May. Should we wait?</summary><p>There is no need to. Up to ten candidates from your long list can start earlier. When your national selection is over, the final team continues to the end of the season.</p></details>
+      <details><summary>Do we have to take six sessions a week?</summary><p>No. Six is the full pace. We can begin with fewer sessions, pause for school exams and add more as August gets closer. The proposal shows the timetable and the price for the pace you choose.</p></details>
+      <details><summary>What time are the sessions?</summary><p>At hours that are convenient in your time zone. We agree on the timetable before the start and adjust it around exams and public holidays.</p></details>
+      <details><summary>Our students are at different levels. Is that a problem?</summary><p>No. Problem sets contain tasks of different difficulty, and the report after each mock round tells every student what to work on next.</p></details>
+      <details><summary>Who trains the business case?</summary><p>Both of us. Your team practises reading the brief, choosing a solution, backing it with numbers and defending it before a jury. In December 2026 we won our section of Changellenge Cup Moscow together.</p></details>
+      <details><summary>What materials do you use?</summary><p>Our own problems written for the IEO format, past tasks that the IEO has published, and the problem bank on our platform.</p></details>
+      <details><summary>Can our own coach join the sessions?</summary><p>Yes. Your coach and team leader are welcome at every session, and they receive the reports on every student.</p></details>
       <details><summary>What language do you teach in?</summary><p>English. With teams from countries where Russian is spoken we can also hold calls and write reports in Russian.</p></details>
       <details><summary>How much does it cost?</summary><p>It depends on the format and on how many students take part. We do not publish a price list. After the call you get one written proposal with a fixed price for the season.</p></details>
       <details><summary>Are you connected to the IEO?</summary><p>No. Weconomics is an independent training provider. It is not affiliated with the International Economics Olympiad and is not endorsed by it. Andrei took part in IEO 2024 and 2025 as a contestant. We take no part in writing or marking IEO tasks.</p></details>
@@ -761,13 +840,32 @@ draw();readHash();
 if(window.ResizeObserver){var lastW=box.clientWidth;new ResizeObserver(function(){if(Math.abs(box.clientWidth-lastW)>2){lastW=box.clientWidth;draw();}}).observe(box);}
 window.addEventListener('hashchange',readHash);
 
-/* ── экраны платформы ── */
-var SHOTS={graph:{src:$('shot-img').getAttribute('src'),alt:$('shot-img').getAttribute('alt'),cap:'A live screen of the platform: an interactive monopoly model. The interface shown is the Russian one. Your team works in English.'},
-  catalog:{src:"{% static 'teams/catalog.webp' %}",alt:'Problem bank of Weconomics: a search box that understands meaning and cards of olympiad problems with topic and difficulty',cap:'A live screen of the platform: the problem bank with search by meaning. The interface shown is the Russian one. Your team works in English.'}};
-Array.prototype.forEach.call(document.querySelectorAll('.shot-tabs button'),function(b){b.addEventListener('click',function(){
-  Array.prototype.forEach.call(document.querySelectorAll('.shot-tabs button'),function(o){o.setAttribute('aria-selected',o===b?'true':'false');});
-  var s=SHOTS[b.getAttribute('data-shot')];$('shot-img').src=s.src;$('shot-img').alt=s.alt;$('shot-cap').textContent=s.cap;
+/* ── экраны платформы: у каждого светлый и тёмный снимок, нужный показывает CSS по теме ── */
+var SHOTS={
+  graph:{light:"{% static 'teams/graph-light.webp' %}",dark:"{% static 'teams/graph-dark.webp' %}",alt:document.querySelector('#shot img').alt,cap:$('shot-cap').textContent},
+  problem:{light:"{% static 'teams/problem-light.webp' %}",dark:"{% static 'teams/problem-dark.webp' %}",alt:'A multiple-choice question on the price of a bond, solved correctly on the first attempt',cap:'A question on bond pricing: the answer is checked at once, with an explanation.'},
+  bank:{light:"{% static 'teams/bank-light.webp' %}",dark:"{% static 'teams/bank-dark.webp' %}",alt:'Problem bank of Weconomics: a search box that understands meaning and cards of problems with topic and difficulty',cap:'The problem bank: describe the problem you need in your own words.'}};
+var shotTabs=document.querySelectorAll('.shot-tabs button');
+Array.prototype.forEach.call(shotTabs,function(b){b.addEventListener('click',function(){
+  Array.prototype.forEach.call(shotTabs,function(o){o.setAttribute('aria-selected',o===b?'true':'false');});
+  var s=SHOTS[b.getAttribute('data-shot')];
+  ['light','dark'].forEach(function(t){var i=document.querySelector('#shot .on-'+t);i.src=s[t];i.alt=s.alt;});
+  $('shot-cap').textContent=s.cap;
 });});
+
+/* ── календарь сезона: от выбранного месяца до 5 августа, шкала с 1 февраля по 6 августа ── */
+var DAY=864e5, CAL0=Date.UTC(2027,1,1), CAL1=Date.UTC(2027,7,6), LAST=Date.UTC(2027,7,5);
+var calBtns=document.querySelectorAll('.cal-pick button'), calMocks=document.querySelectorAll('.cal-mock');
+function calStart(iso){
+  var p=iso.split('-'), from=Date.UTC(+p[0],p[1]-1,+p[2]), left=(from-CAL0)/(CAL1-CAL0)*100;
+  var weeks=Math.floor((LAST-from)/DAY/7), name='1 '+['February','March','April','May'][p[1]-2];
+  $('cal-bar').style.left=left+'%';$('cal-start').style.left=left+'%';
+  $('cal-start').querySelector('b').textContent=name;$('cal-li').textContent=name;
+  [.36,.6,.78,.92].forEach(function(f,i){calMocks[i].style.left=(left+(100-left)*f)+'%';});
+  $('cal-sum').innerHTML='<b class="num">'+weeks+' weeks</b> before the IEO, up to <b class="num">'+weeks*6+' live sessions</b> at full pace.';
+  Array.prototype.forEach.call(calBtns,function(b){b.setAttribute('aria-pressed',b.getAttribute('data-start')===iso?'true':'false');});
+}
+Array.prototype.forEach.call(calBtns,function(b){b.addEventListener('click',function(){calStart(b.getAttribute('data-start'));});});
 
 /* ── тема ── */
 $('theme-btn').addEventListener('click',function(){var dark=document.documentElement.getAttribute('data-theme')==='dark';
