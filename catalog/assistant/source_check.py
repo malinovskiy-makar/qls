@@ -38,7 +38,7 @@ NUMBER = re.compile(r'(?<![\d.,])\d[\d\s]{0,8}\d(?![\d.,])|(?<![\d.,])\d{2,}(?![
 YEAR = re.compile(r'\b20\d\d\b')
 
 STATUS_TEXT = {
-    'confirmed': 'Страница подтверждает все даты и числа утверждения.',
+    'confirmed': 'Все даты и числа утверждения на странице есть. Сверь по цитатам, что они о том же событии.',
     'partial': 'Страница подтверждает не всё: часть дат или чисел на ней не нашлась.',
     'conflict': 'На странице другая дата того же месяца. Не угадываем: решает человек по ссылке.',
     'season_mismatch': 'Страница о другом сезоне. Не угадываем: нужен документ нужного года.',
@@ -133,6 +133,19 @@ def dates(text):
     return {x for x in out if x[1]}
 
 
+def _years(text, day):
+    """Годы, которые в тексте стоят прямо при этой дате."""
+    found = [(int(d), _month(m), y) for d, m, y in DATE_WORDS.findall(text or '')]
+    found += [(int(d), int(m), y) for d, m, y in DATE_DOTS.findall(text or '')]
+    return {y[-2:] for d, m, y in found if (d, m) == day and y}
+
+
+def _same_year(day, claim, text):
+    """«12 марта 2026» и «12 марта 2025» это разные даты. Год не написан хотя бы с одной стороны: не спорим."""
+    ours, theirs = _years(claim, day), _years(text, day)
+    return not ours or not theirs or bool(ours & theirs)
+
+
 def numbers(text):
     """Числа утверждения без дат и годов: «170000 ₽» → {'170000'}."""
     clean = DATE_DOTS.sub(' ', DATE_WORDS.sub(' ', text or ''))
@@ -152,7 +165,7 @@ def compare(claim, season, text):
     want_dates, want_numbers = dates(claim), numbers(claim)
     have_dates = dates(text)
     flat = re.sub(r'(?<=\d)\s(?=\d)', '', text)
-    found_dates = want_dates & have_dates
+    found_dates = {d for d in want_dates & have_dates if _same_year(d, claim, text)}
     found_numbers = {n for n in want_numbers if re.search(r'(?<!\d)%s(?!\d)' % re.escape(n), flat)}
     missing = sorted('%d.%02d' % d for d in want_dates - found_dates) + \
         sorted(want_numbers - found_numbers)

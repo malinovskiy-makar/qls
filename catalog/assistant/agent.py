@@ -81,6 +81,8 @@ SAID_MIN = 200
 HOLD_CHARS = 120
 #: Прошлые реплики: их число задаёт ASSISTANT_HISTORY, а сверх трёх последних пар они ограничены ещё и длиной.
 HISTORY_CHARS = 16000
+#: Прошлый ответ, на который места уже не хватает: оставляем начало и конец, столько знаков вместе.
+OLD_REPLY = 2000
 #: Кнопки карточки: режим для журнала и лимитов известен до модели.
 _BUTTON = {'hint': 'Дай один намёк к этой задаче.', 'more': 'Дай следующий намёк.',
            'explain': 'Объясни теорию, которая нужна для этой задачи, без решения самой задачи.',
@@ -120,6 +122,8 @@ _OWN_SOLUTION = ('Независимое решение того же услов
                  'Разошлись: найди первую строку расхождения и пересчитай её через calculate, только потом называй ошибку. Чего из ОБЯЗАТЕЛЬНО '
                  'у ученика нет, назови отдельно: за это снимают баллы. Об этом решении не говори, его итог без просьбы о разборе не называй: верное число вместо ошибочного ученик '
                  'получит сам, назови только место и что пересчитать.')
+#: «Проверь моё решение.» перед условием: сама просьба, за ней идёт условие, а не работа.
+_ASK_CHECK = re.compile(r'^\W*(?:\w+\s+){0,2}(?:проверь|посмотри|найди\s+ошибк)[^.!?:\n]{0,60}[.!?:\n]', re.I)
 _NO_CONDITION = 'Условия задачи не видно ни в разговоре, ни на листах: проверь то, что можно без него, и попроси прислать условие.'
 HINT_END = 'Сделай этот шаг и напиши, что вышло.'
 SLIP_SECONDS = 25
@@ -412,7 +416,9 @@ class Turn:
                 self.no_condition = not condition
             if jobs.get('solve'):
                 yield self._sent('status', {'text': 'Решаю задачу сам, чтобы было с чем сверить'})
-                yield from self._wait([jobs['solve']], review.SOLVE_SECONDS)
+                # Условие нашлось только на листе: решение началось позже, ему нужен свой запас.
+                late = time.monotonic() - self.started + review.SOLVE_LEAST
+                yield from self._wait([jobs['solve']], max(review.SOLVE_SECONDS, min(late, CHECK_SECONDS - review.LEFT_TO_CHECK)))
                 asked_solution = review.solution(jobs['solve'].take())
                 if asked_solution:
                     review.keep(review.solve_key(condition, solver[1]), asked_solution, review.KEEP_SOLVED)
@@ -491,6 +497,7 @@ class Turn:
         for text in [self.text] + [t for role, t in reversed(past) if role == 'user']:
             if board.condition(text):
                 return board.condition(text)
+            text = analogues._WORK.split(_ASK_CHECK.sub('', text), maxsplit=1)[0]        # ход ученика решателю не показываем
             if len(library.roots(text)) >= 12 and re.search(r'\d', text):
                 return text
         return ''
@@ -573,10 +580,12 @@ class Turn:
             old_pages=self._old_pages(), reading=self.reading, own=self._own(),
             said='. '.join(self._rows().values_list('user_text', flat=True)[:200]), asked=self._asked(),
             tried='. '.join(self._rows().filter(problem_id=row.problem_id).values_list('user_text', flat=True)[:20]),
-            web_asked=self.web_asked, closed=self._closed())
+            web_asked=self.web_asked, closed=self._closed(),
+            spoken=self._rows().values_list('user_text', flat=True)[:60])
         self.gate = guard.Gate(known='\n'.join([self.text, row.quote, self.attempt, self.reading] + [t for _, t in past]),
                                sources=lambda: len(box.sources), links=box.links, figures=box.figures)
         self.gate.brief, self.gate.sealed = box.one_step(), box.sealed
+        self.gate.tasks = box.task_numbers
         self.gate.said = '\n'.join([self.text, self.attempt or '', self.reading or ''] + [t for who, t in past if who == 'user'])
         rounds, retried, mark = 0, False, 0
         if len({x.lower() for x in _PARTS.findall(self._with_parts())}) >= 3:
@@ -814,6 +823,8 @@ class Turn:
 
     def _release(self):
         held, self.held, self.hold = self.held, (), 0
+        if held:
+            self.env.setdefault('seen', round(time.monotonic() - self.started, 1))    # когда ученик увидел первые слова
         yield from held
 
     def _delta(self, part, fresh):
@@ -961,11 +972,14 @@ class Turn:
         for n, old in enumerate(rows[:pairs]):
             if old.problem_id == self.row.problem_id and old.revision and old.revision != self.row.revision:
                 continue  # условие с тех пор изменилось
-            size += len(old.reply) + len(old.user_text)
+            reply = old.reply
+            if n and size + len(reply) > HISTORY_CHARS and len(reply) > OLD_REPLY:
+                reply = '%s\n[…середина ответа опущена…]\n%s' % (reply[:OLD_REPLY // 2], reply[-OLD_REPLY // 2:])
+            size += len(reply) + len(old.user_text)
             if n >= 3 and size > HISTORY_CHARS:
                 break
             cut = {CUT_NOTE, LONG_NOTE, BROKEN_NOTE, STOP_NOTE} & set((old.envelope or {}).get('notes') or ())
-            out += [('assistant', old.reply + (' […ответ оборвался, дальше ученик ничего не видел]' if cut else '')), ('user', old.user_text)]
+            out += [('assistant', reply + (' […ответ оборвался, дальше ученик ничего не видел]' if cut else '')), ('user', old.user_text)]
         out.reverse()
         if lost:
             out += [('user', last.user_text), ('assistant', 'Ответ не получился, ученик его не видел.')]
