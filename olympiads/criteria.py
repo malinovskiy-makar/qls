@@ -22,3 +22,18 @@ def split_solution(solution):
 
 def has_criteria(problem):
     return bool(split_solution(problem.solution)[1])
+
+
+def part_solutions(problem):
+    """Решения, записанные в пунктах: [{'label', 'text'}] по порядку пунктов.
+
+    Пустые пропускаются, и те, что уже есть в общем решении дословно, — тоже:
+    иначе ученик читал бы один разбор дважды.
+    """
+    def flat(text):
+        return ' '.join((text or '').split())
+
+    whole = flat(problem.solution)
+    return [{'label': part.label, 'text': part.solution.strip()}
+            for part in problem.parts.all()
+            if flat(part.solution) and flat(part.solution) not in whole]

@@ -99,8 +99,9 @@ class OlympiadCardsTests(TestCase):
         OlympiadBenefit.objects.create(
             olympiad=self.vseros, program=msu, admission_year=2026,
             benefit_type=OlympiadBenefit.BenefitType.SCORE_100)
-        gives = home_data.olympiad_cards(today=TODAY)[0]['gives']
-        self.assertEqual(gives, [
+        card = home_data.olympiad_cards(today=TODAY)[0]
+        self.assertEqual(card['gives_year'], 2026)  # год правил приёма виден на экране
+        self.assertEqual(card['gives'], [
             {'who': 'ФЭН ВШЭ', 'what': 'без вступительных, победителям'},
             {'who': 'МГУ', 'what': '100 баллов за экзамен'},
         ])
@@ -189,12 +190,34 @@ class HomePageTests(TestCase):
             html = self.client.get('/').content.decode()
         self.assertIn('id="hero-search" action="/catalog/" method="get" role="search">', html)
         self.assertIn('Умный поиск задач</label>', html)
-        self.assertIn('Ищет только задачи', html)
+        self.assertNotIn('Ищет только задачи', html)
         self.assertEqual(html.count('id="q"'), 1)
         self.assertNotIn('id="askf"', html)
         self.assertNotIn('data-endpoint', html)
         self.assertNotIn('/assistant/', html)
         self.assertNotIn('омощник', html)
+
+    def test_news_block_shows_dated_items_with_sources(self):
+        """Блок «Новости Weconomics»: у каждой новости дата и ссылка https на источник."""
+        html = self.client.get('/').content.decode()
+        self.assertIn('<h2 id="news-t">Новости Weconomics</h2>', html)
+        for item in home_data.NEWS:
+            self.assertTrue(item['url'].startswith('https://'), item['title'])
+        for item in home_data.news():
+            self.assertIn(item['url'], html)
+            self.assertIn(item['when'], html)
+
+    def test_stale_news_leaves_by_itself(self):
+        """После `until` новость не показывается: регистрация закрылась, тур прошёл."""
+        titles = [n['title'] for n in home_data.news(date(2027, 1, 19))]
+        self.assertNotIn('Финал РАНХиГС по экономике 3 февраля', titles)
+        self.assertIn('Отбор МОШ проверен', titles)
+
+    def test_instagram_footnote_mark_sticks_to_the_name(self):
+        """Звёздочка в одном элементе с названием: у родителя flex с промежутком."""
+        html = self.client.get('/').content.decode()
+        if 'Instagram' in html:
+            self.assertIn('Instagram<sup>*</sup></span>', html)
 
     def test_assistant_window_with_endpoint_talks_to_it(self):
         """Адрес задан: окно отправляет вопрос помощнику (нужен CSRF), пометок «в разработке» нет."""

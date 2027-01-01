@@ -158,6 +158,7 @@
 .h6 .ol-big{margin-top:6px;font:600 clamp(88px,11vw,168px)/1 var(--fd);letter-spacing:-.045em}
 .h6 .ol-big small{font:600 .22em var(--fd);letter-spacing:0;color:var(--text-2);margin-left:.3em}
 .h6 .ol-big.txt{font-size:clamp(40px,4.6vw,72px);line-height:1.05}
+.h6 .gives-y{margin-top:4px;font-size:14px;color:var(--text-2)}
 .h6 .gives h3,.h6 .trn h3{font:600 14px var(--fd);letter-spacing:.04em;color:var(--text-2)}
 .h6 .gives ul{list-style:none;margin:14px 0 0;padding:0}
 .h6 .gives li{display:flex;gap:14px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);font-size:17px}
@@ -361,7 +362,6 @@
 .h6 .ask-chips button:hover{border-color:var(--brand);color:var(--text)}
 /* «Умный поиск задач» на месте окна помощника (26.12.2026): та же карточка, звёздочка и сноска. */
 .h6 .ask-k svg{width:1.35em;height:1.35em;fill:var(--accent);flex:none}
-.h6 .ask-hint{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;line-height:1.45;color:var(--text-2)}
 .h6 .ask-note{margin-top:14px;padding-left:24px;font-size:14px;color:var(--text-2)}
 .h6 .cue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:grid;place-items:center;width:44px;height:44px;color:var(--text-2);opacity:0;animation:h6-fade .8s ease-out 1.6s forwards}
 .h6 .cue svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;animation:h6-down 1.8s ease-in-out infinite}
@@ -412,7 +412,7 @@
 .h6 #mkt .note{margin-top:16px;font-size:16px;color:var(--text-2);min-height:0}
 .h6 .ol{padding-top:64px}
 .h6 .ol-all{margin-top:48px}
-.h6 .soc sup{font-size:.7em;margin-left:2px}
+.h6 .soc sup{font-size:.7em;margin-left:0}
 .h6 .soc-note{margin-top:16px;font-size:13px;color:var(--text-2)}
 .h6 .soc-note sup{margin-right:3px}
 .h6 .ask-new{margin-left:auto;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:none;font:500 14px var(--ft);color:var(--text-2);cursor:pointer}

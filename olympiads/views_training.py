@@ -28,7 +28,7 @@ from problems.assignment_rows import item_max_score
 
 from . import design, navigator
 from . import training_engine as engine
-from .criteria import split_solution
+from .criteria import part_solutions, split_solution
 from .models import Olympiad, OlympiadVariant
 from .views import _has_placeholder, soon_page
 
@@ -257,11 +257,12 @@ def training_take(request, slug, pk):
         answered += int(has_answer)
         # В режиме «Без времени» сданное задание закрыто для правки.
         locked = (not attempt.with_timer) and problem.pk in results
-        solution, criteria = ('', '')
+        solution, criteria, in_parts = '', '', []
         # 04.12: разбор под вопросом не показываем — тур решать можно.
         review_pending = locked and navigator.hides_review(pos)
         if locked and not review_pending:
             solution, criteria = split_solution(problem.solution)
+            in_parts = part_solutions(problem)
         result = results.get(problem.pk) if locked else None
         check = checks.get(problem.pk) if locked else None
         rows.append({
@@ -299,6 +300,7 @@ def training_take(request, slug, pk):
                                   (float(pos.max_score) if pos and pos.max_score is not None
                                    else None), waiting_word='сдано'),
             'reference': solution,
+            'part_solutions': in_parts,
             'criteria': criteria,
             'review_pending': review_pending,
             'has_criteria': bool(pos and pos.has_criteria),
@@ -824,6 +826,7 @@ def training_result(request, slug, pk):
         row['review_pending'] = navigator.hides_review(pos)
         row['reference'], row['criteria'] = (
             ('', '') if row['review_pending'] else split_solution(row['problem'].solution))
+        row['part_solutions'] = [] if row['review_pending'] else part_solutions(row['problem'])
         row['median'] = (stats['task_median'].get(row['problem'].pk)
                          if stats else None)
         row['bar'] = (round(100 * row['score'] / row['max_score'])

@@ -241,6 +241,7 @@
    document.getElementById('olwhat').textContent=o.what;var big=document.getElementById('olbig');
    if(o.date){var d=Math.max(0,Math.round((day(o.date)-today)/864e5));big.className='ol-big';big.textContent=d;var sm=document.createElement('small');sm.textContent=days(d);big.appendChild(sm)}
    else{big.className='ol-big txt';big.textContent='дата ещё не объявлена'}
+   document.getElementById('olgives-y').textContent=o.gives_year?'по правилам приёма '+o.gives_year+' года':'';
    var ul=document.getElementById('olgives');ul.textContent='';
    o.gives.forEach(function(g){var li=document.createElement('li'),b=document.createElement('b'),sp=document.createElement('span');b.textContent=g.who;sp.textContent=g.what;li.appendChild(b);li.appendChild(sp);ul.appendChild(li)});
    document.getElementById('olgives-box').hidden=!o.gives.length;
