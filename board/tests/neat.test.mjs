@@ -1028,6 +1028,95 @@ test('штрихи двух областей с одним наклоном не
   const low = [0, 1, 2, 3, 4, 5].map((i) => pen(`l${i}`, [[116 + 24 * i, 440 - 20 * i], [106 + 24 * i, 486 - 20 * i]], { seed: i + 1, wob: 0.3 }));
   const top = [0, 1, 2, 3, 4].map((i) => pen(`t${i}`, [[196 + 24 * i, 252 + 12 * i], [186 + 24 * i, 298 + 8 * i]], { seed: i + 9, wob: 0.3 }));
   const r = neatGraph([...plain(), ...low, ...top]);
-  assert.deepEqual(kept(r, [...low, ...top]), []);
+  // Хвостик за границей можно отрезать, сам штрих остаётся.
+  assert.equal(r.add.filter((it) => it.pts && it.th !== 0).length, kept(r, [...low, ...top]).length);
   assert.equal(of(r, 'line', true).length, 0);
+});
+
+// ---------- Проверка на доске 1 января ----------
+
+const ptsOf = (it) => Array.from({ length: it.pts.length / 3 }, (_, i) => [it.pts[3 * i], it.pts[3 * i + 1]]);
+const put = (items, r) => [...items.filter((it) => !r.remove.includes(it.id)), ...r.add.map((it, i) => ({ ...it, id: `new${i}`, page: 'p1', t: 900 + i }))];
+
+test('убывающая кривая на конце не загибается вверх, а повторное нажатие ничего не меняет', () => {
+  const items = [...axesHand(), pen('d', arc((t) => [106 + t, 480 - 9000 / (t + 24)], 2, 330, 60), { wob: 1.5, seed: 4 }), pen('s', [[104, 498], [420, 220]], { seed: 5 })];
+  const r = neatGraph(items);
+  const curve = ptsOf(r.add.find((it) => it.pts));
+  let low = -Infinity;
+  for (const [, y] of curve) {
+    assert.ok(y > low - 0.3, `кривая пошла вверх: ${low} → ${y}`);
+    low = Math.max(low, y);
+  }
+  const again = neatGraph(put(items, r));
+  assert.equal(again.ok, false);
+  assert.equal(again.reason, 'done');
+});
+
+test('линия, начатая чуть внутри угла, выходит из начала координат', () => {
+  const r = neatGraph([...axesHand(), pen('s', [[122, 480], [430, 190]], { seed: 5 }), pen('d', [[112, 190], [430, 470]], { seed: 6 })]);
+  const ax = of(r, 'axes')[0];
+  assert.ok(of(r, 'line').some((l) => has(l, ax.x0, ax.y0)));
+});
+
+test('три редкие чёрточки от точки до оси — пунктир', () => {
+  const lines = [pen('d', [[106, 180], [420, 494]], { seed: 6 }), pen('s', [[104, 496], [420, 180]], { seed: 5 })];
+  const marks = [pen('h1', [[112, 339], [124, 336]], { wob: 0.2 }), pen('h2', [[176, 337], [186, 339]], { wob: 0.2 }), pen('h3', [[238, 338], [243, 339]], { wob: 0.1 })];
+  const r = neatGraph([...axesHand(), ...lines, ...dashes('v', [262, 342], [262, 492]), ...marks]);
+  assert.equal(of(r, 'line', true).length, 2);
+  assert.ok(marks.every((m) => r.remove.includes(m.id)));
+});
+
+// Ломаный спрос: две точки и излом стоят почти вплотную, у каждой своя пара.
+function tight() {
+  const o = [100, 500];
+  const at = (x, y) => [o[0] + x, o[1] - y];
+  const d1 = (x) => 320 - 2.4 * x;
+  const kink = 76;
+  const d2 = (x) => d1(kink) - 0.55 * (x - kink);
+  const spots = [[63, d1(63)], [kink, d1(kink)], [90, d2(90)]];
+  const proj = spots.flatMap(([x, y], i) => [
+    ...dashes(`v${i}-`, at(x, y - 8), at(x, 4), { seed: 20 + i }),
+    pen(`h${i}a`, [at(4, y), at(18, y + 1)], { wob: 0.2 }), pen(`h${i}b`, [at(x - 24, y - 1), at(x - 14, y)], { wob: 0.2 }),
+  ]);
+  const items = [...axesHand(o, 400, 380, 0),
+    pen('d1', [at(3, d1(0)), at(kink, d1(kink))], { seed: 3 }), pen('d2', [at(kink + 2, d2(kink)), at(360, d2(360))], { seed: 4 }),
+    pen('mr', [at(2, 311), at(kink - 3, 90)], { seed: 5, bow: 0.02 }), pen('mc', [at(2, 2), at(300, 270)], { seed: 6 }), ...proj];
+  return { items, proj, o, kink, spots };
+}
+
+test('тесные проекции не смешиваются: у каждой точки своя пара', () => {
+  const { items, proj, o, spots } = tight();
+  const r = neatGraph(items);
+  const dash = of(r, 'line', true);
+  const up = dash.filter((l) => Math.abs(l.x0 - l.x1) < 1).sort((a, b) => a.x0 - b.x0);
+  const flat = dash.filter((l) => Math.abs(l.y0 - l.y1) < 1).sort((a, b) => a.y0 - b.y0);
+  assert.equal(up.length, 3);
+  assert.equal(flat.length, 3);
+  spots.forEach(([x, y], i) => {
+    near(up[i].x0, o[0] + x, 7, `отвесный ${i}`);
+    near(flat[i].y0, o[1] - y, 9, `лежачий ${i}`);
+    near(Math.min(up[i].y0, up[i].y1), flat[i].y0, 0.3, 'пара сходится в точке');
+  });
+  assert.deepEqual(proj.filter((it) => !r.remove.includes(it.id)).map((it) => it.id), []);
+});
+
+test('спрос и MR, начатые из одного места, выходят из одной точки, а MR кончается под изломом', () => {
+  const r = neatGraph(tight().items);
+  const ax = of(r, 'axes')[0];
+  const starts = of(r, 'line').flatMap((l) => [[l.x0, l.y0], [l.x1, l.y1]]).filter(([x, y]) => Math.abs(x - ax.x0) < 0.3 && y < 300).map(([, y]) => y);
+  assert.equal(starts.length, 2);
+  near(starts[0], starts[1], 0.3, 'начало');
+  const kinkX = of(r, 'line', true).filter((l) => Math.abs(l.x0 - l.x1) < 1).map((l) => l.x0).sort((a, b) => a - b)[1];
+  const mr = of(r, 'line').find((l) => Math.min(l.y0, l.y1) < 300 && Math.max(l.y0, l.y1) > 380 && Math.max(l.x0, l.x1) < 250);
+  near(Math.max(mr.x0, mr.x1), kinkX, 0.4, 'конец MR');
+});
+
+test('хвостик штриховки за ровной границей отрезан, сам штрих от руки', () => {
+  const hatch = Array.from({ length: 7 }, (_, i) => pen(`z${i}`, [[140 + 30 * i, 440], [176 + 30 * i, 508]], { seed: 30 + i, wob: 0.4, color: '#2563eb' }));
+  const items = [...axesHand([100, 500], 400, 380, 0), pen('d', [[106, 180], [420, 494]], { seed: 6 }), ...hatch];
+  const r = neatGraph(items);
+  const ax = of(r, 'axes')[0];
+  const left = put(items, r).filter((it) => it.color === '#2563eb');
+  assert.equal(left.length, hatch.length);
+  for (const it of left) assert.ok(Math.max(...ptsOf(it).map(([, y]) => y)) < ax.y0 + 2.5, 'хвостик остался');
 });
