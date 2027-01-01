@@ -31,6 +31,7 @@ const browser = await playwright.chromium.launch();
 const errors = [];
 const labelCalls = [];
 let labelAnswer = [{ labels: {} }];
+let labelWait = 300;
 const open = async (room, viewport = { width: 1280, height: 860 }) => {
   const ctx = await browser.newContext({ viewport });
   await ctx.route('**/catalog/**', (route) => {
@@ -40,7 +41,7 @@ const open = async (room, viewport = { width: 1280, height: 860 }) => {
     if (u.pathname === '/catalog/api/board-labels/') {
       labelCalls.push(JSON.parse(route.request().postData()));
       const answer = labelAnswer;
-      return new Promise((r) => setTimeout(r, 300)).then(() => json(...answer));
+      return new Promise((r) => setTimeout(r, labelWait)).then(() => json(...answer));
     }
     if (u.pathname === '/catalog/api/problem/7/') return json({ id: 7, title: 'Налог на монополиста', statement: 'Спрос $Q_d = 100 - P$, $TC = Q^2$. Найдите $P^*$.', statement_html: '', parts: [], difficulty: 4, is_test: false });
     return json({ error: 'nf' }, 404);
@@ -336,6 +337,141 @@ try {
   await lab.keyboard.press('Control+z');
   await lab.waitForTimeout(600);
   check('подписи: отменил, пока читали, и ничего лишнего не появилось', (await items(lab)).length === 6 && (await items(lab)).every((i) => i.tool === 'pen'));
+  labelWait = 1500;
+  await lab.evaluate(() => window.__board.setTool('pen'));
+  await pen(Array.from({ length: 12 }, (_, i) => [430 + i * 32, 600 - 9500 / (30 + i * 32)])); // кривая: при втором нажатии она чуть сдвигалась
+  await count(lab, 7);
+  await neaten();
+  await lab.click('.selmenu button[aria-label="Ровный график"]'); // нажали ещё раз, пока подписи читаются
+  await lab.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((i) => i.kind === 'text'), null, { timeout: 5000 }).catch(() => {});
+  check('подписи: второе нажатие, пока читаем, ответ не теряет', (await texts()) === 'P,S_1', await texts());
+  await lab.keyboard.press('Control+z');
+  check('подписи: и после второго нажатия хватает одного «Отменить»', (await items(lab)).length === 7 && (await items(lab)).every((i) => i.tool === 'pen'));
+  await neaten();
+  await lab.keyboard.press('Control+z');
+  const asked = labelCalls.length;
+  await neaten(); // отменил и нажал снова: это уже новый рисунок
+  await lab.waitForTimeout(300);
+  check('подписи: после «Отменить» кнопка снова работает', labelCalls.length === asked + 1 && (await items(lab)).some((i) => i.shape === 'axes'));
+  labelWait = 300;
+
+  // ---------- Штриховка ----------
+  const hat = await open('fieldhatch');
+  const hat2 = await open('fieldhatch');
+  const putAreas = (list) => hat.evaluate((boxes) => {
+    const m = window.__board.doc.getMap('strokes');
+    window.__board.doc.transact(() => {
+      for (const k of [...m.keys()]) m.delete(k);
+      boxes.forEach(([x0, y0, x1, y1, hatch], i) => m.set(`h${i}`, { id: `h${i}`, kind: 'area', page: window.__board.shownPage(), pts: [x0, y0, x1, y0, x1, y1, x0, y1], color: '#dc2626', hatch, t: i + 1 }));
+    });
+  }, list);
+  // Краснота квадрата листа: сколько точек закрашено и весь рисунок по строкам.
+  const reds = (x0, y0, x1, y1, z = 1) => hat.evaluate(async ([ax, ay, bx, by, k]) => {
+    window.__board.zoomTo(k, 500, 400);
+    await new Promise((r) => setTimeout(r, 400));
+    const c = document.querySelector('#stage canvas');
+    const cm = window.__board.cam();
+    const s = (c.width / c.clientWidth) * k;
+    const d = c.getContext('2d').getImageData(Math.round((ax - cm.x) * s), Math.round((ay - cm.y) * s), Math.round((bx - ax) * s), Math.round((by - ay) * s)).data;
+    const out = [];
+    for (let i = 0; i < d.length; i += 4) out.push(d[i] - d[i + 2]);
+    return out;
+  }, [x0, y0, x1, y1, z]);
+  await putAreas([[300, 300, 700, 500, 1]]);
+  const whole = await reds(300, 300, 700, 500);
+  const inked = whole.filter((v) => v > 60).length / whole.length;
+  check('штриховка: линии с просветами, а не сплошная заливка', inked > 0.08 && inked < 0.35 && [...whole].sort((p, q) => p - q)[whole.length >> 1] > 5, `закрашено ${Math.round(inked * 100)} %`);
+  await putAreas([[300, 300, 460, 500, 1], [460, 300, 700, 500, 1]]);
+  const two = await reds(300, 300, 700, 500);
+  check('штриховка: два соседних куска сливаются в один', two.filter((v, i) => Math.abs(v - whole[i]) > 12).length < 200, `отличий ${two.filter((v, i) => Math.abs(v - whole[i]) > 12).length}`);
+  await putAreas([[300, 300, 700, 500, -1]]);
+  const slant = await reds(300, 300, 700, 500);
+  check('штриховка: второй наклон другой', slant.filter((v, i) => Math.abs(v - whole[i]) > 60).length > whole.length * 0.1);
+  const distant = (await reds(300, 300, 700, 500, 0.3)).slice(200, -200);
+  check('штриховка: издали ровный тон без ряби', Math.max(...distant) - Math.min(...distant) < 30, `${Math.min(...distant)}…${Math.max(...distant)}`);
+  await hat.evaluate(() => { window.__board.zoomTo(1, 500, 400); window.__board.setTool('lasso'); });
+  await hat.keyboard.press('Control+a');
+  await hat.keyboard.press('Control+d');
+  await count(hat, 2);
+  await hat.click('.selmenu button[aria-label="Перекрасить в #2563eb"]');
+  await hat.keyboard.press('ArrowRight');
+  await hat2.waitForFunction(() => window.__board.strokeCount() === 2);
+  await hat2.waitForTimeout(200);
+  const kept = await items(hat2);
+  check('штриховка остаётся у копии, после сдвига, перекраски и у соседа', kept.every((i) => i.hatch === -1) && kept.some((i) => i.color === '#2563eb'), JSON.stringify(kept.map((i) => [i.hatch, i.color, i.pts?.[0]])));
+  await hat.keyboard.press('Delete');
+  await count(hat, 1);
+  await hat.keyboard.press('Control+z');
+  await count(hat, 2);
+  check('штриховка возвращается отменой', (await items(hat)).every((i) => i.hatch === -1));
+  await putAreas([[300, 300, 700, 500, 1], [300, 520, 500, 700, -1]]);
+  await hat.waitForTimeout(300);
+  await hat.screenshot({ path: path.join(shotsDir, 'field-hatch.png') });
+  await hat.context().close();
+  await hat2.context().close();
+
+  // ---------- Штриховка от руки → ровная область ----------
+  const sh = await open('fieldneathatch');
+  await sh.evaluate(() => window.__board.setTool('pen'));
+  const scribble = async (x0, y0, x1, y1) => {
+    await sh.mouse.move(x0, y0);
+    await sh.mouse.down();
+    for (let i = 1; i <= 16; i++) await sh.mouse.move(x0 + ((x1 - x0) * i) / 16 + Math.sin(i), y0 + ((y1 - y0) * i) / 16 + Math.cos(i * 1.3));
+    await sh.mouse.up();
+  };
+  await scribble(400, 180, 403, 640);
+  await scribble(380, 620, 860, 617);
+  await scribble(401, 260, 800, 618);
+  for (let i = 0; i < 9; i++) { // параллельные штрихи «/» под прямой, до границ не доведены
+    const x = 418 + i * 38;
+    const rise = Math.min(110, (800 - x) * 0.45) - (i % 2) * 8;
+    await scribble(x, 606, x + rise * 0.8, 606 - rise);
+  }
+  await count(sh, 12);
+  await sh.screenshot({ path: path.join(shotsDir, 'neat-hatch-hand.png') });
+  await sh.evaluate(() => window.__board.setTool('lasso'));
+  await drag(sh, 340, 140, 900, 680);
+  const even = () => sh.click('.selmenu button[aria-label="Ровный график"]');
+  await even();
+  const ready1 = await items(sh);
+  const filled = ready1.filter((i) => i.kind === 'area');
+  const slope = ready1.find((i) => i.shape === 'line');
+  const span = (v) => Math.max(...v) - Math.min(...v);
+  const xs = filled.flatMap((i) => i.pts.filter((_, k) => k % 2 === 0)); // у области точки парами x, y
+  const ys = filled.flatMap((i) => i.pts.filter((_, k) => k % 2 === 1));
+  check('ровный график: штрихи от руки стали одной ровной областью', filled.length === 1 && Math.abs(filled[0].hatch) === 1 && !ready1.some((i) => i.tool === 'pen'), ready1.map((i) => i.kind + (i.shape ? `:${i.shape}` : '')).join());
+  check('ровный график: область доходит до осей и прямой', !!slope && Math.abs(span(xs) - Math.abs(slope.x1 - slope.x0)) < 2 && Math.abs(span(ys) - Math.abs(slope.y1 - slope.y0)) < 2, `область ${Math.round(span(xs))}×${Math.round(span(ys))}`);
+  await sh.screenshot({ path: path.join(shotsDir, 'neat-hatch.png') });
+  check('ровный график: на ровном рисунке кнопки больше нет, второй раз не нажать', !(await sh.isVisible('.selmenu .neatbtn')) && (await sh.isVisible('.selmenu')));
+  await sh.keyboard.press('Control+z');
+  check('ровный график: одно «Отменить» вернуло штрихи', (await items(sh)).length === 12 && (await items(sh)).every((i) => i.tool === 'pen'));
+  await sh.context().close();
+
+  // ---------- Толщина издали ----------
+  const thin = await open('fieldthin');
+  const weight = (z) => thin.evaluate(async (k) => {
+    window.__board.zoomTo(k, 500, 400);
+    await new Promise((r) => setTimeout(r, 500));
+    const c = document.querySelector('#stage canvas');
+    const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    let red = 0;
+    for (let i = 0; i < data.length; i += 4) red += Math.max(0, data[i] - data[i + 2] - 20);
+    return red / k / k;
+  }, z);
+  const jumps = [];
+  for (const line of [{ th: 0, sim: 0 }, { th: 0.6, sim: 0 }, { th: 0.45, sim: 1 }]) {
+    await thin.evaluate((l) => {
+      const m = window.__board.doc.getMap('strokes');
+      for (const k of [...m.keys()]) m.delete(k);
+      const pts = [];
+      for (let i = 0; i < 100; i++) pts.push(100 + i * 8, 400 + Math.round(90 * Math.sin(i / 16)), 0.3);
+      m.set('w', { id: 'w', page: window.__board.shownPage(), tool: 'pen', color: '#dc2626', size: 2.5, q: 1, t: 1, pts, ...l });
+    }, line);
+    const [near, away] = [await weight(0.73), await weight(0.71)]; // граница упрощения: 1,8 / 2,5 = 0,72
+    jumps.push(Math.round((away / near) * 100) / 100);
+  }
+  check('при отдалении толщина линий не скачет', jumps.every((k) => Math.abs(k - 1) < 0.1), jumps.join(', '));
+  await thin.context().close();
 
   // ---------- PDF ----------
   const d = await open('fieldroom4');

@@ -15,6 +15,7 @@ import {
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, dropRepeats, freshSamples, transformItem, unionBox, textBox, measureTextWith, TEXT_LINE } from './geom.js';
 import {
   inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, loadHandFont, HAND_FAMILY, problemLayout, smoothInk, textLineWidth,
+  meanPenWidth,
 } from './render.js';
 import {
   SYMBOLS, axesAt, nextLabels, paintArea, paintPoint, snapLines, snapPoint,
@@ -684,6 +685,7 @@ function paintBaseItem(it) {
       if (!path || path.item !== it) {
         path = new Path2D();
         path.item = it;
+        path.w = meanPenWidth(it);
         const p = it.pts;
         path.moveTo(p[0], p[1]);
         // Короткую линию не прореживаем: у перенесённых букв точек мало.
@@ -693,7 +695,7 @@ function paintBaseItem(it) {
         thinCache.set(it.id, path);
       }
       bctx.strokeStyle = it.color;
-      bctx.lineWidth = Math.max(it.size * 0.8, 0.7 / (cam.z * dpr));
+      bctx.lineWidth = Math.max(path.w, 0.7 / (cam.z * dpr));
       bctx.stroke(path);
     } else paintItem(bctx, it, pathFor, onAssetLoad);
   } catch (err) {
@@ -2048,13 +2050,27 @@ function looksLikeGraph(items) {
   return hand > 0 && hand + items.reduce((n, it) => n + ((kindOf(it) === 'shape' && straight[it.shape]) || 0), 0) >= 3;
 }
 
+const NOT_NEAT = {
+  'no-axes': 'Не вижу осей. Обведите график вместе с обеими осями',
+  done: 'График уже ровный',
+};
+// Графики, подписи которых сейчас читаются. Второе нажатие изменило бы линии, и
+// готовый ответ пришлось бы выбросить: подписи остались бы от руки.
+// Дольше 30 с не держим: связь могла пропасть, а кнопка нужна.
+const reading = new Map(); // ровная линия → когда спросили
+const isRead = (it) => performance.now() - (reading.get(it.id) ?? -Infinity) < 30000;
+
 function neatSelection() {
   const items = selectedItems();
   const page = selection?.page;
   if (!writable(page)) return;
+  if (items.some(isRead)) {
+    toast('Этот график уже ровняется: читаю подписи…', 25000);
+    return;
+  }
   const res = neatGraph(items);
   if (!res.ok) {
-    toast(res.reason === 'no-axes' ? 'Не вижу осей. Обведите график вместе с обеими осями' : 'Не получилось выровнять', 4000);
+    toast(NOT_NEAT[res.reason] || 'Не получилось выровнять', 4000);
     return;
   }
   const t = nextT(layer());
@@ -2079,6 +2095,7 @@ async function neatLabels(items, res, lines, page) {
   const step = undo.undoStack.at(-1);
   let texts;
   toast('Читаю подписи…', 25000);
+  for (const it of lines) reading.set(it.id, performance.now());
   try {
     texts = await readLabels(items, labels, (c, it) => paintItem(c, it, pathFor, () => {}), async (body) => {
       const { status, data } = await catalogJson('board-labels/', body);
@@ -2088,6 +2105,8 @@ async function neatLabels(items, res, lines, page) {
   } catch (err) {
     if (here === board) toast(`Подписи остались от руки: ${why(err)}`, 5000);
     return;
+  } finally {
+    for (const it of lines) reading.delete(it.id);
   }
   if (here !== board) return;
   toast('', 1);

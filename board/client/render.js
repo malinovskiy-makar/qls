@@ -154,16 +154,27 @@ export function inkPath(s, last, extra) {
   return outlinePath(getStroke(pts, opts));
 }
 
+// Толщина ручки при нажиме pr — одна и та же вблизи и издали.
+const penWidth = ({ size, thinning }, pr) => (thinning ? size * (1 - thinning * (1 - 2 * pr)) : size);
+
+// Средняя толщина линии: издали её рисуют одной ломаной, и если толщина будет
+// другой, при отдалении линия вдруг похудеет.
+export function meanPenWidth(s) {
+  const o = strokeOptions(s, true);
+  let sum = 0;
+  for (let i = 2; i < s.pts.length; i += 3) sum += s.pts[i];
+  return Math.max(0.6 * (s.q || 1), penWidth(o, o.simulatePressure ? 0.7 : sum / (s.pts.length / 3)));
+}
+
 // Осевая линия ручки, разложенная на пачки одной толщины: каждая пачка — один
 // Path2D из квадратичных кусков между серединами соседних точек.
 function penPath(P, o, q) {
-  const { size, thinning } = o;
+  const { thinning } = o;
   // Перо касается листа и набирает толщину за несколько пикселей: начало и конец
   // линии чуть тоньше, без «шляпки» на первой точке. Точки и короткие чёрточки не трогаем.
   const ramp = P.length > 40 && thinning ? 12 : 0;
   const widths = P.map((p, i) => {
-    const pr = o.simulatePressure ? 0.7 : p[2];
-    const w = thinning ? size * (1 - thinning * (1 - 2 * pr)) : size;
+    const w = penWidth(o, o.simulatePressure ? 0.7 : p[2]);
     const e = ramp ? Math.min(1, Math.min(i, P.length - 1 - i) / ramp) : 1;
     const edge = 0.8 + 0.2 * e * e * (3 - 2 * e);
     return Math.max(0.6 * q, w * edge);
