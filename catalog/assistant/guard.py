@@ -65,6 +65,8 @@ _QUOTED = re.compile(r'`[^`]*`|\([^()]*\)|«[^»]*»|"[^"]*"|(?<!\*)\*[^*\n]+\*(
 _ALOUD = re.compile(r'^\W*(?:(?:стоп|погоди|подожди|хотя\s+нет|хм+|ой)\b\s*[,.:;!…—-]|нет,\s+(?:аккуратн|проверь|провер[юи]|пересчит|посчита|счита|ошиб|снова|ещё\s+раз))|'
                     r'^(?!.*\b(?:сколько|как\w*|что|чему|где|почему|зачем|кто|верно|правда)\b).*\b(?:то\s+есть|итого|выходит)\s[^.?!\n]{0,30}\d[^.?!\n]{0,12}\?\s*$|'
                     r'^\s*\|.*=\s*\$?\s*-?\d[\d\s.,{}]*\$?\s*\?\s*(?:\||$)', re.I)      # «| Прибыль | 900? |»: число с вопросом в ячейке таблицы
+#: «Реши задачу № 98765»: номер задачи сайта посреди текста.
+_TASK_NO = re.compile(r'\bзадач\w{0,3}\s+(?:под\s+)?(?:№\s*|номер\w*\s+)?(?!20\d\d\b)(\d{4,6})\b(?=\s*(?:[.,;:!?)»*]|$|(?:на|из|про|и|или)\b|[—–]))', re.I)
 _FIELD = r'(?:серверн\w+\s+(?:проверк|пров)\w*|student_steps|server_checked|task_solution|closed_numbers|work_read|own_condition|think_harder|score_by_criteria|deep_work)'
 _FIELDS = re.compile(_FIELD, re.I)
 _INSIDE = re.compile(r'\s*\([^()\n]*' + _FIELD + r'[^()\n]*\)', re.I)
@@ -153,6 +155,7 @@ class Gate:
         self.bad, self.dropped, self.cited = '', '', set()
         self.sums, self.detail = True, ''        # арифметику проверяем до второй повторной попытки, формулы до первой
         self.aloud = 2                           # рассуждение вслух останавливаем дважды
+        self.tasks = None                        # номера задач, которые сервер показал модели; None: не проверяем
         self.rights = set()                      # верные числа на месте неверного счёта
         self.slips, self.unproved = 0, []        # сколько раз останавливали счёт; что осталось неверным после этого
         # Равенства, которые написал ученик: повторить их, даже неверные, помощник вправе.
@@ -293,6 +296,8 @@ class Gate:
             return 'score'                       # «Итого 10 из 10», когда сверено 7 из 10; балл за часть назван итогом
         if self.language and self._foreign(piece):
             return 'language'
+        if self.tasks is not None and {m[1] for m in _TASK_NO.finditer(piece)} - self.tasks() - self.known:
+            return 'task'
         if self.aloud and self.shown and _ALOUD.search(piece.strip()):
             return 'aloud'
         agreed = '=' in piece and self._confirmed(piece)
@@ -367,6 +372,8 @@ class Gate:
         """Модель путает номера: чисел фразы на странице `n` нет, а на другой открытой есть все. Ставим её."""
         if not said or n not in self.figures or said <= self.figures[n]:
             return n
+        if len(said) == 1 and len(next(iter(said))) < 3:
+            return n                             # «74»: на другой странице это могут быть минуты, а не балл
         return next((k for k, there in self.figures.items() if said <= there), n)
 
     def _links(self, text):

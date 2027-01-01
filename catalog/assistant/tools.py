@@ -135,7 +135,7 @@ SPECS = {s['function']['name']: s for s in (
         'variable': _s('По какой букве ищем max, min или площадь: Q. Перебор целых наборов: a, b, c и whole=true, сам не перебирай. Число заводов и выпуск: n, Q'),
         'unknowns': _l('Для solve с буквами: что выразить, например Q и P'),
         'from': _s('Нижний край, по умолчанию 0'), 'to': _s('Верхний край: число'),
-        'whole': {'type': 'boolean', 'description': 'Только целые значения'}}),
+        'whole': {'type': 'boolean', 'description': 'Только целые значения. Ставь, если целыми их делает условие, а не ради того, чтобы счёт прошёл'}}),
     _fn('site_links', 'Показать кнопки перехода в разделы сайта. В том же сообщении перед вызовом напиши ответ: он на этом заканчивается.', {
         'keys': {'type': 'array', 'description': 'Разделы: ' + '; '.join(
             '%s — %s' % (key, note) for key, _, _, _, note in site.SECTIONS),
@@ -413,11 +413,12 @@ class Toolbox:
 
     def __init__(self, *, user, turn, text, explicit='', problem=None, homework=lambda p: False,
                  attempt='', shown=(), past_sources=(), mode='talk', pages=(), old_pages=(), reading='', own=False, said='',
-                 asked=False, web_asked=False, closed=False, tried=''):
+                 asked=False, web_asked=False, closed=False, tried='', spoken=()):
         self.user, self.turn, self.text = user, turn, text
         self.problem, self.homework, self.attempt = problem, homework, attempt
         # Все слова ученика в разговоре: только для сверки, не ушло ли его имя в поисковый запрос.
         self.said = '%s. %s' % (text, said)
+        self.spoken = list(spoken)               # прошлые реплики ученика по одной, новые первыми
         self.tried = '%s. %s' % (text, tried)          # слова ученика у этой же задачи: по ним видно, решал ли он её
         self._near = {}                          # близкие задачи этого хода: второй раз банк не перебираем
         self.solve_asked = full_asked(text, explicit)
@@ -585,6 +586,8 @@ class Toolbox:
             raise Denied('Уже %d поиска подряд пусты. Больше не ищи: скажи, что по этим условиям не нашлось, и предложи снять одно из них.' % MAX_EMPTY)
         topics = [int(n) for n in a.get('topics') or [] if int(n) in finder.V2_TOPIC_NAMES][:4]
         exclude = words('exclude')
+        kept = [w for w in finder.bans([self.text, *self.spoken]) if w not in exclude + words('words') + words('must')]
+        exclude += kept                          # «без налогов» из начала разговора: модель этих слов уже не видит
         want = max(1, min(int(a.get('count') or 3), 10))
         current = self._task(a['similar_to']) if a.get('similar_to') else None
         order = a.get('order') if a.get('order') in ('ladder', 'easy', 'hard') else ''
@@ -609,6 +612,8 @@ class Toolbox:
         self.empty_searches = 0 if found else self.empty_searches + 1
         if current is not None:
             self._found[current.pk] = current
+        if kept:
+            notes = [*notes, 'Раньше в разговоре ученик просил без «%s»: такие задачи убраны.' % '», «'.join(kept)]
         return self._found_out(found, req, notes, want)
 
     def _found_out(self, found, req, notes, want):
@@ -926,7 +931,8 @@ class Toolbox:
             var, count = sorted(names, key=_COUNT.__contains__)
             return limits.mixed(text, count, var, defs, low, high, least)
         if len(names) > 1 and not integer:
-            raise Denied('Несколько букв перебираю только в целых (whole=true). Иначе вырази одну через другую.')
+            raise Denied('Несколько букв перебираю только в целых. По условию они целые: whole=true. Делимые: вырази одну через '
+                         'другую и посчитай каждый режим (внутри, на каждом пределе) отдельным вызовом.')
         var = names[0] if names else 'Q'
         if len(names) == 1 and bounds:
             low, high, hard = limits.edges(var, bounds, defs, low, high, integer)
@@ -1406,7 +1412,8 @@ class Toolbox:
         if about is None and len(library.roots(text)) < 12:
             if not close:
                 return None                # условия в реплике нет
-            text = self.said               # «проверь»: условие было раньше в разговоре
+            # «Проверь»: условие было раньше в разговоре. Берём последнее, а не все сразу: прежняя задача увела бы поиск.
+            text = next((t for t in self.spoken if len(library.roots(t)) >= 12 and re.search(r'\d', t)), self.said)
         elif about is None and not close and not _COUNTS.search(text):
             return None
         out = []
@@ -1485,6 +1492,11 @@ class Toolbox:
         if key not in self._near:
             self._near[key] = analogues.find(key[0], about, skip=self.homework)
         return self._near[key]
+
+    def task_numbers(self):
+        """Номера задач, которые модель узнала от сервера: другие в тексте выдуманы."""
+        own = [self.problem.pk] if self.problem is not None else []
+        return {str(n) for n in [*own, *self._found, *(t['id'] for t in self.shown), *(t['problem_id'] for t in self.tasks)]}
 
     def same_task(self):
         """Есть ли условие ученика в банке вместе с решением: тогда решать его заново незачем."""
