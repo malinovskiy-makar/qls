@@ -1299,3 +1299,47 @@ test('толстый клин с густой штриховкой: клин р�
   assert.deepEqual(kept(r, marks), marks.map((m) => m.id));
   assert.deepEqual(kept(r, [stem]), []);
 });
+
+test('паутина из звеньев под прямым углом остаётся линиями, а не штриховкой', () => {
+  const R = { color: '#dc2626', wob: 0.4 };
+  const way = [[200, 230], [450, 230], [450, 352], [290, 352], [290, 268], [400, 268], [400, 322]];
+  const links = way.slice(1).map((p, i) => pen(`w${i}`, [way[i], p], { ...R, seed: 60 + i }));
+  const r = neatGraph([...frame(), pen('d', [[102, 155], [560, 435]], { wob: 0.4 }), pen('s', [[102, 450], [560, 160]], { wob: 0.4 }), ...links]);
+  assert.equal(filled(r).length, 0);
+  assert.deepEqual(kept(r, links.slice(0, 4)), ['w0', 'w1', 'w2', 'w3']);
+});
+
+test('обводка идёт по чужой прямой, а потом уходит от неё: два звена с изломом', () => {
+  const r = neatGraph([...frame(), pen('mpc', [[102, 440], [560, 280]], { wob: 0.4 }), pen('d', [[102, 150], [560, 480]], { wob: 0.4 }),
+    pen('msc', [[104, 441], [250, 389], [520, 215]], { wob: 1, color: '#dc2626', size: 4 })]);
+  const red = of(r, 'line').filter((l) => l.color === '#dc2626');
+  const base = of(r, 'line').find((l) => l.color === '#111111' && slope(l) < 0);
+  assert.equal(red.length, 2);
+  assert.ok(red.some((l) => Math.abs(slope(l) - slope(base)) < 0.01), JSON.stringify(red));
+});
+
+test('проекция от уровня цены стоит под пересечением, а не рядом', () => {
+  const r = neatGraph([...frame(), pen('p', [[102, 320], [560, 320]], { wob: 0.4 }), pen('s', [[102, 460], [560, 180]], { wob: 0.4 }), ...dashes('v', [300, 324], [300, 498])]);
+  const [p, s] = [of(r, 'line').find((l) => Math.abs(slope(l)) < 1e-6), of(r, 'line').find((l) => Math.abs(slope(l)) > 0.1)];
+  const [v] = of(r, 'line', true);
+  near(v.x0, meet(p, s)[0], 1, 'под пересечением');
+});
+
+test('касательная проходит через отмеченную точку на кривой', () => {
+  const ppf = (t) => [102 + 360 * Math.sin(t), 498 - 300 * Math.cos(t)];
+  const [x, y] = ppf(0.8);
+  const k = (300 * Math.sin(0.8)) / (360 * Math.cos(0.8));
+  const r = neatGraph([...frame(), pen('c', arc(ppf, 0, Math.PI / 2), { wob: 0.4 }), dot('a', x, y), pen('t', [[x - 130, y - 130 * k - 14], [x + 130, y + 130 * k - 14]], { wob: 0.4, color: '#dc2626' })]);
+  const [t] = of(r, 'line');
+  const [p] = r.add.filter((a) => a.kind === 'pt');
+  near(t.y0 + slope(t) * (p.x - t.x0), p.y, 2, 'точка на касательной');
+});
+
+test('буква в подписи у конца линии точкой не становится', () => {
+  const m = pen('m', [[466, 210], [466, 196], [471, 208], [477, 195], [478, 209], [472, 200], [467, 207], [476, 203], [468, 198], [477, 209]], { wob: 0, color: '#2563eb' });
+  const i = pen('i', [[484, 196], [484, 209]], { wob: 0.1, color: '#2563eb' });
+  const c = pen('n', [[490, 209], [491, 197], [499, 198], [500, 210]], { wob: 0.1, color: '#2563eb' });
+  const r = neatGraph([...frame(), pen('mc', [[102, 498], [464, 204]], { wob: 0.4, color: '#2563eb' }), pen('d', [[102, 150], [540, 498]], { wob: 0.4 }), m, i, c]);
+  assert.deepEqual(kept(r, [m, i, c]), []);
+  assert.equal(r.add.filter((a) => a.kind === 'pt').length, 0);
+});

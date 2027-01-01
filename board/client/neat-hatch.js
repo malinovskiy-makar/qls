@@ -19,12 +19,17 @@ function onto(a, b, p) {
 }
 
 function closest(L, p) {
-  let best = { d: Infinity };
+  // Сначала только ищем звено: место на нём считаем один раз, в конце.
+  let [k, best] = [-1, Infinity];
   for (let i = 0; i + 1 < L.length; i++) {
-    const o = onto(L[i], L[i + 1], p);
-    if (o.d < best.d) best = o;
+    const [ax, ay, bx, by] = [L[i][0], L[i][1], L[i + 1][0], L[i + 1][1]];
+    const [ux, uy] = [bx - ax, by - ay];
+    const t = Math.max(0, Math.min(1, ((p[0] - ax) * ux + (p[1] - ay) * uy) / (ux * ux + uy * uy || 1)));
+    const [dx, dy] = [p[0] - ax - ux * t, p[1] - ay - uy * t];
+    const d = dx * dx + dy * dy;
+    if (d < best) [k, best] = [i, d];
   }
-  return best;
+  return k < 0 ? { d: Infinity } : onto(L[k], L[k + 1], p);
 }
 
 function crossing(a, b, c, d) {
