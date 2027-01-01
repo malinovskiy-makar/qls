@@ -410,6 +410,43 @@ try {
   await hat.context().close();
   await hat2.context().close();
 
+  // ---------- Штриховка от руки → ровная область ----------
+  const sh = await open('fieldneathatch');
+  await sh.evaluate(() => window.__board.setTool('pen'));
+  const scribble = async (x0, y0, x1, y1) => {
+    await sh.mouse.move(x0, y0);
+    await sh.mouse.down();
+    for (let i = 1; i <= 16; i++) await sh.mouse.move(x0 + ((x1 - x0) * i) / 16 + Math.sin(i), y0 + ((y1 - y0) * i) / 16 + Math.cos(i * 1.3));
+    await sh.mouse.up();
+  };
+  await scribble(400, 180, 403, 640);
+  await scribble(380, 620, 860, 617);
+  await scribble(401, 260, 800, 618);
+  for (let i = 0; i < 9; i++) { // параллельные штрихи «/» под прямой, до границ не доведены
+    const x = 418 + i * 38;
+    const rise = Math.min(110, (800 - x) * 0.45) - (i % 2) * 8;
+    await scribble(x, 606, x + rise * 0.8, 606 - rise);
+  }
+  await count(sh, 12);
+  await sh.screenshot({ path: path.join(shotsDir, 'neat-hatch-hand.png') });
+  await sh.evaluate(() => window.__board.setTool('lasso'));
+  await drag(sh, 340, 140, 900, 680);
+  const even = () => sh.click('.selmenu button[aria-label="Ровный график"]');
+  await even();
+  const ready1 = await items(sh);
+  const filled = ready1.filter((i) => i.kind === 'area');
+  const slope = ready1.find((i) => i.shape === 'line');
+  const span = (v) => Math.max(...v) - Math.min(...v);
+  const xs = filled.flatMap((i) => i.pts.filter((_, k) => k % 2 === 0)); // у области точки парами x, y
+  const ys = filled.flatMap((i) => i.pts.filter((_, k) => k % 2 === 1));
+  check('ровный график: штрихи от руки стали одной ровной областью', filled.length === 1 && Math.abs(filled[0].hatch) === 1 && !ready1.some((i) => i.tool === 'pen'), ready1.map((i) => i.kind + (i.shape ? `:${i.shape}` : '')).join());
+  check('ровный график: область доходит до осей и прямой', !!slope && Math.abs(span(xs) - Math.abs(slope.x1 - slope.x0)) < 2 && Math.abs(span(ys) - Math.abs(slope.y1 - slope.y0)) < 2, `область ${Math.round(span(xs))}×${Math.round(span(ys))}`);
+  await sh.screenshot({ path: path.join(shotsDir, 'neat-hatch.png') });
+  check('ровный график: на ровном рисунке кнопки больше нет, второй раз не нажать', !(await sh.isVisible('.selmenu .neatbtn')) && (await sh.isVisible('.selmenu')));
+  await sh.keyboard.press('Control+z');
+  check('ровный график: одно «Отменить» вернуло штрихи', (await items(sh)).length === 12 && (await items(sh)).every((i) => i.tool === 'pen'));
+  await sh.context().close();
+
   // ---------- Толщина издали ----------
   const thin = await open('fieldthin');
   const weight = (z) => thin.evaluate(async (k) => {
