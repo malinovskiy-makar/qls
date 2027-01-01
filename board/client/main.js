@@ -15,6 +15,7 @@ import {
 import { kindOf, itemHit, itemBBox, inLasso, cutInk, dropRepeats, freshSamples, transformItem, unionBox, textBox, measureTextWith, TEXT_LINE } from './geom.js';
 import {
   inkPath, paintInk, paintItem, paintField, paintPage, paintShape, imageFor, loadHandFont, HAND_FAMILY, problemLayout, smoothInk, textLineWidth,
+  meanPenWidth,
 } from './render.js';
 import {
   SYMBOLS, axesAt, nextLabels, paintArea, paintPoint, snapLines, snapPoint,
@@ -684,6 +685,7 @@ function paintBaseItem(it) {
       if (!path || path.item !== it) {
         path = new Path2D();
         path.item = it;
+        path.w = meanPenWidth(it);
         const p = it.pts;
         path.moveTo(p[0], p[1]);
         // Короткую линию не прореживаем: у перенесённых букв точек мало.
@@ -693,7 +695,7 @@ function paintBaseItem(it) {
         thinCache.set(it.id, path);
       }
       bctx.strokeStyle = it.color;
-      bctx.lineWidth = Math.max(it.size * 0.8, 0.7 / (cam.z * dpr));
+      bctx.lineWidth = Math.max(path.w, 0.7 / (cam.z * dpr));
       bctx.stroke(path);
     } else paintItem(bctx, it, pathFor, onAssetLoad);
   } catch (err) {

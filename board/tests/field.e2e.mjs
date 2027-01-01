@@ -355,6 +355,32 @@ try {
   check('подписи: после «Отменить» кнопка снова работает', labelCalls.length === asked + 1 && (await items(lab)).some((i) => i.shape === 'axes'));
   labelWait = 300;
 
+  // ---------- Толщина издали ----------
+  const thin = await open('fieldthin');
+  const weight = (z) => thin.evaluate(async (k) => {
+    window.__board.zoomTo(k, 500, 400);
+    await new Promise((r) => setTimeout(r, 500));
+    const c = document.querySelector('#stage canvas');
+    const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    let red = 0;
+    for (let i = 0; i < data.length; i += 4) red += Math.max(0, data[i] - data[i + 2] - 20);
+    return red / k / k;
+  }, z);
+  const jumps = [];
+  for (const line of [{ th: 0, sim: 0 }, { th: 0.6, sim: 0 }, { th: 0.45, sim: 1 }]) {
+    await thin.evaluate((l) => {
+      const m = window.__board.doc.getMap('strokes');
+      for (const k of [...m.keys()]) m.delete(k);
+      const pts = [];
+      for (let i = 0; i < 100; i++) pts.push(100 + i * 8, 400 + Math.round(90 * Math.sin(i / 16)), 0.3);
+      m.set('w', { id: 'w', page: window.__board.shownPage(), tool: 'pen', color: '#dc2626', size: 2.5, q: 1, t: 1, pts, ...l });
+    }, line);
+    const [near, away] = [await weight(0.73), await weight(0.71)]; // граница упрощения: 1,8 / 2,5 = 0,72
+    jumps.push(Math.round((away / near) * 100) / 100);
+  }
+  check('при отдалении толщина линий не скачет', jumps.every((k) => Math.abs(k - 1) < 0.1), jumps.join(', '));
+  await thin.context().close();
+
   // ---------- PDF ----------
   const d = await open('fieldroom4');
   await d.evaluate(() => window.__board.setTool('pen'));
