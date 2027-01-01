@@ -355,6 +355,61 @@ try {
   check('подписи: после «Отменить» кнопка снова работает', labelCalls.length === asked + 1 && (await items(lab)).some((i) => i.shape === 'axes'));
   labelWait = 300;
 
+  // ---------- Штриховка ----------
+  const hat = await open('fieldhatch');
+  const hat2 = await open('fieldhatch');
+  const putAreas = (list) => hat.evaluate((boxes) => {
+    const m = window.__board.doc.getMap('strokes');
+    window.__board.doc.transact(() => {
+      for (const k of [...m.keys()]) m.delete(k);
+      boxes.forEach(([x0, y0, x1, y1, hatch], i) => m.set(`h${i}`, { id: `h${i}`, kind: 'area', page: window.__board.shownPage(), pts: [x0, y0, x1, y0, x1, y1, x0, y1], color: '#dc2626', hatch, t: i + 1 }));
+    });
+  }, list);
+  // Краснота квадрата листа: сколько точек закрашено и весь рисунок по строкам.
+  const reds = (x0, y0, x1, y1, z = 1) => hat.evaluate(async ([ax, ay, bx, by, k]) => {
+    window.__board.zoomTo(k, 500, 400);
+    await new Promise((r) => setTimeout(r, 400));
+    const c = document.querySelector('#stage canvas');
+    const cm = window.__board.cam();
+    const s = (c.width / c.clientWidth) * k;
+    const d = c.getContext('2d').getImageData(Math.round((ax - cm.x) * s), Math.round((ay - cm.y) * s), Math.round((bx - ax) * s), Math.round((by - ay) * s)).data;
+    const out = [];
+    for (let i = 0; i < d.length; i += 4) out.push(d[i] - d[i + 2]);
+    return out;
+  }, [x0, y0, x1, y1, z]);
+  await putAreas([[300, 300, 700, 500, 1]]);
+  const whole = await reds(300, 300, 700, 500);
+  const inked = whole.filter((v) => v > 60).length / whole.length;
+  check('штриховка: линии с просветами, а не сплошная заливка', inked > 0.08 && inked < 0.35 && [...whole].sort((p, q) => p - q)[whole.length >> 1] > 5, `закрашено ${Math.round(inked * 100)} %`);
+  await putAreas([[300, 300, 460, 500, 1], [460, 300, 700, 500, 1]]);
+  const two = await reds(300, 300, 700, 500);
+  check('штриховка: два соседних куска сливаются в один', two.filter((v, i) => Math.abs(v - whole[i]) > 12).length < 200, `отличий ${two.filter((v, i) => Math.abs(v - whole[i]) > 12).length}`);
+  await putAreas([[300, 300, 700, 500, -1]]);
+  const slant = await reds(300, 300, 700, 500);
+  check('штриховка: второй наклон другой', slant.filter((v, i) => Math.abs(v - whole[i]) > 60).length > whole.length * 0.1);
+  const distant = (await reds(300, 300, 700, 500, 0.3)).slice(200, -200);
+  check('штриховка: издали ровный тон без ряби', Math.max(...distant) - Math.min(...distant) < 30, `${Math.min(...distant)}…${Math.max(...distant)}`);
+  await hat.evaluate(() => { window.__board.zoomTo(1, 500, 400); window.__board.setTool('lasso'); });
+  await hat.keyboard.press('Control+a');
+  await hat.keyboard.press('Control+d');
+  await count(hat, 2);
+  await hat.click('.selmenu button[aria-label="Перекрасить в #2563eb"]');
+  await hat.keyboard.press('ArrowRight');
+  await hat2.waitForFunction(() => window.__board.strokeCount() === 2);
+  await hat2.waitForTimeout(200);
+  const kept = await items(hat2);
+  check('штриховка остаётся у копии, после сдвига, перекраски и у соседа', kept.every((i) => i.hatch === -1) && kept.some((i) => i.color === '#2563eb'), JSON.stringify(kept.map((i) => [i.hatch, i.color, i.pts?.[0]])));
+  await hat.keyboard.press('Delete');
+  await count(hat, 1);
+  await hat.keyboard.press('Control+z');
+  await count(hat, 2);
+  check('штриховка возвращается отменой', (await items(hat)).every((i) => i.hatch === -1));
+  await putAreas([[300, 300, 700, 500, 1], [300, 520, 500, 700, -1]]);
+  await hat.waitForTimeout(300);
+  await hat.screenshot({ path: path.join(shotsDir, 'field-hatch.png') });
+  await hat.context().close();
+  await hat2.context().close();
+
   // ---------- Толщина издали ----------
   const thin = await open('fieldthin');
   const weight = (z) => thin.evaluate(async (k) => {
