@@ -44,7 +44,8 @@ from problems.models_platform import TutorNote, WorkDifficulty
 from problems.sections import CANONICAL_SECTION
 from problems.tests.factories import make_problem, make_topic, make_user
 
-PASSWORD = secrets.token_urlsafe(12)
+# token_urlsafe в одном случае из 64 начинается с «-», и argparse принимает пароль за ключ команды.
+PASSWORD = secrets.token_hex(12)
 DAYS = 14
 LOGINS = all_logins('demo')
 
