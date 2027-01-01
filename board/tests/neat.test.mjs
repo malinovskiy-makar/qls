@@ -1228,3 +1228,38 @@ test('закраска с перемычками и редкие длинные 
   assert.equal(filled(q).length, 1);
   assert.deepEqual(kept(q, long), long.map((x) => x.id));
 });
+
+test('кривая касается прямой в отмеченной точке, а не пересекает её', () => {
+  const f = (t) => [140 + 340 * t, 318 - 4 + 520 * (t - 0.45) ** 2];
+  const r = neatGraph([...frame(), pen('p', [[102, 318], [540, 318]], { wob: 0.4, color: '#dc2626' }), pen('ac', arc(f, 0, 1), { wob: 0.4 }), dot('e', 293, 317)]);
+  const [p] = of(r, 'line').filter((l) => l.color === '#dc2626');
+  const Y = inks(r)[0].pts.filter((_, i) => i % 3 === 1);
+  near(Math.min(...Y), p.y0, 1, 'вершина на прямой');
+});
+
+test('излом обводки стоит ровно на пересечении двух линий', () => {
+  const r = neatGraph([...frame(), pen('m', [[102, 498], [480, 150]], { wob: 0.4 }), pen('c', [[102, 300], [560, 300]], { wob: 0.4 }),
+    pen('g', [[104, 492], [306, 306], [556, 304]], { wob: 0.8, color: '#16a34a', size: 4 })]);
+  const L = of(r, 'line');
+  const g = L.filter((l) => l.color === '#16a34a');
+  const [m, c] = ['m', 'c'].map((_, i) => L.filter((l) => l.color === '#111111')[i]);
+  const q = meet(m, c);
+  assert.equal(g.length, 2);
+  for (const l of g) assert.ok(has(l, ...q, 1), JSON.stringify([g, q]));
+});
+
+test('чёрточки подписи за точкой в пунктир не попадают', () => {
+  const label = [pen('e1', [[366, 318], [352, 320], [351, 342], [367, 342]], { wob: 0.2 }), pen('e2', [[351, 331], [365, 330]], { wob: 0.2 }),
+    pen('q1', [[374, 328], [386, 328]], { wob: 0.2 }), pen('q2', [[374, 335], [386, 335]], { wob: 0.2 }), pen('n1', [[391, 331], [401, 331]], { wob: 0.2 }), pen('n2', [[406, 322], [406, 342]], { wob: 0.2 })];
+  const r = neatGraph([...frame(), pen('d', [[102, 150], [540, 498]], { wob: 0.4 }), dot('e', 328, 330), ...dashes('h', [104, 332], [320, 331]), ...dashes('v', [329, 340], [329, 498]), ...label]);
+  assert.deepEqual(kept(r, label), []);
+  for (const l of of(r, 'line', true)) assert.ok(Math.max(l.x0, l.x1) < 335, JSON.stringify(l));
+});
+
+test('цветная штриховка вдоль линии из начала осей закрашивает весь клин', () => {
+  const at = (k) => [[104, 496 - 42 * k], [104 + 300 - 75 * k, 496 - 42 * k - (300 - 75 * k) * 0.9]];
+  const marks = [0.12, 1, 2, 3].map((k, i) => pen(`r${i}`, at(k), { seed: 30 + i, wob: 0.5, color: '#dc2626' }));
+  const r = neatGraph([...frame(), pen('tr', [[102, 498], [500, 140]], { wob: 0.4 }), pen('tc', [[102, 330], [540, 190]], { wob: 0.4 }), ...marks]);
+  assert.equal(filled(r).length, 1);
+  assert.deepEqual(kept(r, marks), marks.map((x) => x.id));
+});
