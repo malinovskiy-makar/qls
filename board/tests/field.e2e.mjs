@@ -31,6 +31,7 @@ const browser = await playwright.chromium.launch();
 const errors = [];
 const labelCalls = [];
 let labelAnswer = [{ labels: {} }];
+let labelWait = 300;
 const open = async (room, viewport = { width: 1280, height: 860 }) => {
   const ctx = await browser.newContext({ viewport });
   await ctx.route('**/catalog/**', (route) => {
@@ -40,7 +41,7 @@ const open = async (room, viewport = { width: 1280, height: 860 }) => {
     if (u.pathname === '/catalog/api/board-labels/') {
       labelCalls.push(JSON.parse(route.request().postData()));
       const answer = labelAnswer;
-      return new Promise((r) => setTimeout(r, 300)).then(() => json(...answer));
+      return new Promise((r) => setTimeout(r, labelWait)).then(() => json(...answer));
     }
     if (u.pathname === '/catalog/api/problem/7/') return json({ id: 7, title: 'Налог на монополиста', statement: 'Спрос $Q_d = 100 - P$, $TC = Q^2$. Найдите $P^*$.', statement_html: '', parts: [], difficulty: 4, is_test: false });
     return json({ error: 'nf' }, 404);
@@ -336,6 +337,23 @@ try {
   await lab.keyboard.press('Control+z');
   await lab.waitForTimeout(600);
   check('подписи: отменил, пока читали, и ничего лишнего не появилось', (await items(lab)).length === 6 && (await items(lab)).every((i) => i.tool === 'pen'));
+  labelWait = 1500;
+  await lab.evaluate(() => window.__board.setTool('pen'));
+  await pen(Array.from({ length: 12 }, (_, i) => [430 + i * 32, 600 - 9500 / (30 + i * 32)])); // кривая: при втором нажатии она чуть сдвигалась
+  await count(lab, 7);
+  await neaten();
+  await lab.click('.selmenu button[aria-label="Ровный график"]'); // нажали ещё раз, пока подписи читаются
+  await lab.waitForFunction(() => Array.from(window.__board.doc.getMap('strokes').values()).some((i) => i.kind === 'text'), null, { timeout: 5000 }).catch(() => {});
+  check('подписи: второе нажатие, пока читаем, ответ не теряет', (await texts()) === 'P,S_1', await texts());
+  await lab.keyboard.press('Control+z');
+  check('подписи: и после второго нажатия хватает одного «Отменить»', (await items(lab)).length === 7 && (await items(lab)).every((i) => i.tool === 'pen'));
+  await neaten();
+  await lab.keyboard.press('Control+z');
+  const asked = labelCalls.length;
+  await neaten(); // отменил и нажал снова: это уже новый рисунок
+  await lab.waitForTimeout(300);
+  check('подписи: после «Отменить» кнопка снова работает', labelCalls.length === asked + 1 && (await items(lab)).some((i) => i.shape === 'axes'));
+  labelWait = 300;
 
   // ---------- PDF ----------
   const d = await open('fieldroom4');
