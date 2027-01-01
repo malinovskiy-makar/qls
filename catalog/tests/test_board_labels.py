@@ -1,6 +1,6 @@
 """Подписи «ровного графика» доски (catalog/board_labels.py).
 
-Сторожит границы: только вошедший, два согласных чтения из трёх, в модель не
+Сторожит границы: только вошедший, два согласных чтения из четырёх, в модель не
 уходит профиль, на одно нажатие человеку засчитывается одно обращение.
 """
 import base64
@@ -46,6 +46,19 @@ class VoteTests(SimpleTestCase):
         self.assertIsNone(vote(['Не читается', 'Не читается', None]))
         self.assertIsNone(vote(['null', 'null', 'null']))
         self.assertIsNone(vote([5, {'a': 1}, ['P']]))
+
+    def test_four_readings(self):
+        vote = board_labels.vote
+        self.assertEqual(vote(['P', 'P', 'D', 'R']), 'P')
+        self.assertEqual(vote(['180', '180', '180', '120']), '180')
+        self.assertIsNone(vote(['P', 'P', 'D', 'D']), 'два на два')
+        self.assertIsNone(vote(['180', '180', '120', None]), 'спор о числе')
+        self.assertIsNone(vote(['Q', 'Q', None, 'Q_SR']), 'четвёртый увидел больше')
+
+    def test_broken_json_keeps_the_rest(self):
+        parse = board_labels._parse
+        self.assertEqual(parse('{"1": "null, "2": "P", "3": "Q_1",\n "4": null}'), {'2': 'P', '3': 'Q_1', '4': None})
+        self.assertEqual(parse('ничего'), {})
 
 
 class PlaceTests(SimpleTestCase):
@@ -93,7 +106,7 @@ class BoardLabelsTests(TestCase):
         with override_settings(AI_FAKE_REPLY=fake):
             data = self.post().json()
         self.assertEqual(data, {'labels': {'1': 'P', '3': 'Q^*'}})
-        self.assertEqual(len(seen), 3)
+        self.assertEqual(len(seen), 4)
         for marker in FORBIDDEN:
             self.assertNotIn(marker, ' '.join(seen))
         self.assertEqual(AiUsageLog.objects.filter(kind='board_labels').count(), 2)
