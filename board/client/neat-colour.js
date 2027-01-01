@@ -167,6 +167,18 @@ function follow(P, lines, S, closed) {
   return clean(out, S);
 }
 
+// Закрасили область, водя маркером туда-сюда: у такого следа много разворотов.
+// Он не держится линий, его только сдвигают вместе с рисунком.
+function scribble(P, S) {
+  const V = vertices(P, 0.02 * S).map((i) => P[i]);
+  let turns = 0;
+  for (let i = 1; i + 1 < V.length; i++) {
+    const [ax, ay, bx, by] = [V[i][0] - V[i - 1][0], V[i][1] - V[i - 1][1], V[i + 1][0] - V[i][0], V[i + 1][1] - V[i][1]];
+    if (ax * bx + ay * by < -0.5 * Math.hypot(ax, ay) * Math.hypot(bx, by)) turns++;
+  }
+  return turns > 4;
+}
+
 // Убираем повторы и точки, лежащие на прямой между соседями.
 function clean(P, S) {
   const out = [];
@@ -191,7 +203,7 @@ export function moveColour(items, lines, S) {
     const P = [];
     for (let i = 0; i + 1 < it.pts.length; i += n) P.push([it.pts[i], it.pts[i + 1]]);
     if (!P.flat().every(Number.isFinite)) continue;
-    const path = follow(marker ? P : P.concat([P[0]]), lines, S, !marker);
+    const path = marker && scribble(P, S) ? null : follow(marker ? P : P.concat([P[0]]), lines, S, !marker);
     const Q = path && path.length > (marker ? 1 : 2) ? path : P.map(shifter(lines));
     const { id, page, t, ...rest } = it;
     add.push({ ...rest, pts: Q.flatMap(([x, y]) => (marker ? [r1(x), r1(y), 0.5] : [r1(x), r1(y)])) });

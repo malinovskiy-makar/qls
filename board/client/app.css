@@ -58,7 +58,7 @@ button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke
 #bar button.on, #options button.on { background: var(--wb-accent-tint); border-color: var(--wb-accent-ring); color: var(--wb-accent-ink); }
 #bar .findbtn, #bar .askbtn { color: var(--wb-accent-ink); font-weight: 600; }
 #bar .findbtn { background: var(--wb-accent-tint); border-color: var(--wb-accent-ring); }
-#bar .findbtn:hover, #bar .askbtn:hover { background: var(--wb-accent-ring); }
+#bar .findbtn:hover, #bar .askbtn:hover { background: var(--wb-accent-tint); border-color: var(--wb-accent-ink); }
 .popover { max-height: calc(100dvh - 72px); overflow-y: auto; }
 
 /* Версия для уроков: настройки инструмента, меню, выделение, текст. */
@@ -406,6 +406,10 @@ label.swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; 
   #options .wide-only { display: none; }
   #options .chip-btn { padding: 0 6px; }
 }
+/* Под палец. На планшете стоя полоска обязана остаться одной строкой, поэтому
+   там кнопки уже, зато выше. */
+@media (pointer: coarse) { #options button { height: 40px; min-width: 40px; } }
+@media (pointer: coarse) and (min-width: 701px) and (max-width: 1000px) { #options button { height: 44px; min-width: 34px; } }
 #flags { position: absolute; z-index: 5; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 6px; align-items: center; }
 #flags button { height: 40px; padding: 0 12px; border-radius: 999px; background: var(--wb-surface); border: 1px solid var(--wb-border);
   box-shadow: var(--wb-shadow-pop); font-family: var(--wb-font-ui); font-size: 13px; }
