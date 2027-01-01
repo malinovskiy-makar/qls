@@ -12,9 +12,10 @@
 //     reason,      // почему нет: 'empty' | 'no-axes' | 'unsure' | 'done' — уже ровный (при ok — null)
 //   }
 //
-// Правило: выравниваем, но не исправляем. Подписи, стрелки сдвига, штриховка и
-// всё неузнанное остаются как нарисованы, маркер и заливка едут за линиями. Что с чем пересекалось или
-// чего касалось, то и дальше пересекается и касается, и почти на том же месте.
+// Правило: выравниваем, но не исправляем. Подписи и всё неузнанное остаются как
+// нарисованы, маркер и заливка едут за линиями. Штриховку заменяет своя, на всю
+// область (neat-hatch.js). Что с чем пересекалось или чего касалось, то и дальше
+// пересекается и касается, и почти на том же месте.
 //
 // Ход: 1) оси; 2) пунктиры, прямые, ломаные, кривые; 3) узлы — места, где
 // линии встречаются; 4) одна общая подгонка: каждая прямая проходит как можно
@@ -24,6 +25,7 @@
 
 import { dropRepeats } from './geom.js';
 import { moveColour, shifter } from './neat-colour.js';
+import { fillHatch } from './neat-hatch.js';
 
 const DEG = Math.PI / 180;
 
@@ -609,6 +611,25 @@ function waves(P, S) {
   return t[Math.floor(0.9 * t.length)] - t[Math.floor(0.1 * t.length)] > 0.4 * L.len;
 }
 
+// Широкий росчерк туда-сюда: длинные махи почти в одну сторону, каждый следующий
+// идёт обратно и чуть сдвинут. Возвращает сами махи или null.
+function swings(P, S) {
+  const Q = corners(P, 0.012 * S).map((i) => (Array.isArray(i) ? i : P[i]));
+  const go = Q.slice(1).map((q, i) => ({ a: Q[i], b: q, len: dist(q, Q[i]) })).filter((g) => g.len > 0.03 * S);
+  const long = go.filter((g) => g.len > 0.35 * Math.max(...go.map((h) => h.len)));
+  if (long.length < 5) return null;
+  const back = long.slice(1).filter((g, i) => {
+    const h = long[i];
+    return ((g.b[0] - g.a[0]) * (h.b[0] - h.a[0]) + (g.b[1] - g.a[1]) * (h.b[1] - h.a[1])) / (g.len * h.len) < -0.7;
+  }).length;
+  if (back < 0.8 * (long.length - 1) || long.reduce((m, g) => m + g.len, 0) < 0.7 * pathLength(P)) return null;
+  const k = long.reduce((m, g) => (g.len > m.len ? g : m));
+  const off = long.map((g) => offLine(fitLine([k.a, k.b]), mid(g.a, g.b)));
+  const steps = off.slice(1).map((v, i) => v - off[i]);
+  const one = Math.max(steps.filter((v) => v > 0).length, steps.filter((v) => v < 0).length);
+  return one >= 0.75 * steps.length && Math.abs(off[off.length - 1] - off[0]) > 0.04 * S ? long.map((g) => [g.a, g.b]) : null;
+}
+
 // Штрих до разворота: перо дошло до края области и вернулось назад.
 function oneWay(P) {
   const far = P.reduce((m, p, i) => (dist(p, P[0]) > dist(P[m], P[0]) ? i : m), 0);
@@ -622,7 +643,7 @@ function findHatch(strokes, ax) {
   const { S } = ax;
   const cand = [];
   for (const s of strokes) {
-    if (!s.used && s.box.ext > 0.12 * S && ax.inside(s.box.cx, s.box.cy, 0) && waves(s.P, S)) {
+    if (!s.used && s.box.ext > 0.12 * S && ax.inside(s.box.cx, s.box.cy, 0) && (waves(s.P, S) || (s.box.ext > 0.14 * S && swings(s.P, S)))) {
       s.hatch = true;
       continue;
     }
@@ -643,6 +664,9 @@ function findHatch(strokes, ax) {
   // Длинный штрих или штрих от оси до оси — штриховка, только если он не похож
   // на линии графика: другого цвета или толщины.
   const apart = (g) => [ax.V, ax.H].every((A) => A.strokes?.length && (A.color !== g.s.color || g.s.size < 0.75 * A.size || g.s.size > 1.4 * A.size));
+  // Буква «E» или «F»: короткий стержень держит концы перекладин.
+  const bars = (g, from = cand) => (g.L.len > 0.2 * S ? [] : from.filter((h) => h !== g && !h.s.hatch && h.s.color === g.s.color && h.L.len < 0.12 * S
+    && angleBetween(h.L.ang, g.L.ang) > 45 * DEG && g.s.P.some((z) => Math.min(dist(z, h.L.a), dist(z, h.L.b)) < 0.015 * S)));
   for (const few of [false, true]) for (const g of free) {
     const pal = free.filter((h) => h.s.color === g.s.color && h.s.size < 1.6 * g.s.size && g.s.size < 1.6 * h.s.size && angleBetween(h.L.ang, g.L.ang) < 13 * DEG)
       .map((h) => ({ h, d: offLine(g.L, h.L.c), t: along(g.L, h.L.c), half: h.L.len / 2 })).sort((p, q) => p.d - q.d);
@@ -667,7 +691,8 @@ function findHatch(strokes, ax) {
     // Линию набросали короткими штрихами внахлёст: ряд идёт вдоль самих штрихов.
     const row = [run[run.length - 1].t - run[0].t, run[run.length - 1].d - run[0].d];
     if (Math.abs(row[1]) < 0.35 * Math.abs(row[0])) continue;
-    for (const p of run) p.h.s.hatch = true;
+    if (run.length < 5 && run.every((p) => p.half < 0.06 * S) && cand.some((h) => bars(h, run.map((p) => p.h)).length > 1)) continue;
+    for (const p of run) if (bars(p.h).length < 2) p.h.s.hatch = true;
   }
   // Вторая сторона штриховки в клетку: рядом стоят два штриха и больше, и
   // каждый пересекает уже найденные.
@@ -679,7 +704,7 @@ function findHatch(strokes, ax) {
   for (let more = true; more;) {
     more = false;
     for (const g of cand) {
-      if (g.s.hatch || follows(g) || (!free.includes(g) && !apart(g))) continue;
+      if (g.s.hatch || follows(g) || bars(g).length > 1 || (!free.includes(g) && !apart(g))) continue;
       if (!cand.some((h) => h.s.hatch && h.s.color === g.s.color && g.L.len < 1.3 * h.L.len && angleBetween(h.L.ang, g.L.ang) < 18 * DEG
         && Math.abs(offLine(h.L, g.L.c)) < 0.12 * S && Math.abs(along(h.L, g.L.c)) < 0.5 * h.L.len + 0.02 * S)) continue;
       g.s.hatch = true;
@@ -2060,7 +2085,7 @@ function fitParabola(P, pins, t0, t1, S, hold, sure) {
 
 // ---------- Один график ----------
 
-function neatOne(ax, strokes, fixed) {
+function neatOne(ax, strokes, fixed, paint) {
   const { S } = ax;
   const geos = [];
   const own = (g) => {
@@ -2452,8 +2477,26 @@ function neatOne(ax, strokes, fixed) {
   }
   for (const s of strokes) s.used = consumed.has(s);
 
-  // Штриховка остаётся от руки, но граница стала ровной: хвостик, который
-  // вылез за неё, отрезаем.
+  // Штриховка значит «закрась эту область»: вместо штрихов кладём её целиком.
+  const walls = moved.map((m) => m.to);
+  for (const g of live) if (g.fixed && !g.axis) walls.push([g.a, g.b]); else if (g.kind === 'curve' && g.strokes[0].even) walls.push(g.P);
+  const hatch = [];
+  const rest = [];
+  for (const s of paint) s.hatch = true;
+  for (const s of [...strokes, ...paint]) {
+    if (consumed.has(s)) continue;
+    const put = (P) => (s.hatch ? hatch : rest).push({ P: resample(P, 24).map(shift), color: s.color, size: s.size, len: pathLength(P), of: s });
+    // Росчерк туда-сюда делим на махи.
+    const turns = s.hatch && (swings(s.P, S) || (waves(s.P, S) && corners(s.P, 0.009 * S).map((i) => (Array.isArray(i) ? i : s.P[i])).map((q, i, Q) => [Q[i - 1], q]).slice(1)));
+    if (turns) turns.forEach(put);
+    else put(s.P);
+  }
+  const filled = fillHatch(walls, hatch, rest, S);
+  add.unshift(...filled.areas);
+  for (const s of filled.used) consumed.add(s);
+
+  // Границ не нашлось — штрихи остаются от руки, но хвостик, который вылез за
+  // ровную линию, отрезаем.
   const edges = add.flatMap((it) => {
     if (it.shape === 'axes') return [[[it.x0, it.y0], [it.x1, it.y0]], [[it.x0, it.y0], [it.x0, it.y1]]];
     if (it.shape === 'line') return [[[it.x0, it.y0], [it.x1, it.y1]]];
@@ -2462,7 +2505,7 @@ function neatOne(ax, strokes, fixed) {
   });
   const clips = [];
   for (const s of strokes) {
-    if (!s.hatch || consumed.has(s) || waves(s.P, S)) continue;
+    if (!s.hatch || consumed.has(s) || waves(s.P, S) || swings(s.P, S)) continue;
     const n = s.P.length - 1;
     const step = s.len / n;
     // Сколько шагов от конца штриха до самой дальней границы в его хвосте.
@@ -2634,7 +2677,7 @@ export function neatGraph(items) {
       if (it.shape === 'line') fixed.push(it);
     } else if (kind === 'shape' && it.shape === 'axes') given.push(it);
   });
-  if (!strokes.length) return no('empty');
+  if (!strokes.length) return given.length ? no('done', 1) : no('empty');
 
   const remove = [];
   const add = [];
@@ -2690,7 +2733,9 @@ export function neatGraph(items) {
       })) mine.push(s);
     }
     const back = ax.fixed || fixed.length ? null : upright(ax, mine);
-    const res = neatOne(ax, mine, fixed);
+    // Маркером тоже закрашивают: росчерк туда-сюда внутри осей.
+    const paint = back ? [] : colour.filter((it) => it.tool === 'marker' && coloured(it, ax)).map((it) => readStroke(it, items.indexOf(it))).filter((s) => s && swings(s.P, ax.S));
+    const res = neatOne(ax, mine, fixed, paint);
     if (res && back) for (const m of res.moved) m.from = m.from.map(back);
     left = left.filter((s) => !mine.includes(s));
     if (!res || !res.changed) return;
@@ -2708,7 +2753,7 @@ export function neatGraph(items) {
       remove.push(c.id);
       add.push(pieceInk(c, items));
     }
-    const tinted = colour.filter((it) => coloured(it, ax));
+    const tinted = colour.filter((it) => coloured(it, ax) && !remove.includes(it.id));
     colour = colour.filter((it) => !tinted.includes(it));
     const tint = moveColour(tinted, res.moved, res.S);
     remove.push(...tint.remove);

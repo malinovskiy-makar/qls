@@ -973,6 +973,8 @@ test('пометка из штрихов внахлёст внутри обла�
 });
 
 // Спрос и предложение; области под спросом и над предложением — для штриховки.
+const filled = (r) => r.add.filter((a) => a.kind === 'area' && a.hatch);
+const sizeOf = (a) => { const P = []; for (let i = 0; i < a.pts.length; i += 2) P.push([a.pts[i], a.pts[i + 1]]); return Math.abs(P.reduce((m, p, i) => m + p[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * p[1], 0)) / 2; };
 const plain = () => [...frame(), pen('d', [[102, 130], [470, 498]], { wob: 0.4 }), pen('s', [[102, 470], [450, 122]], { wob: 0.4 })];
 const kept = (r, list) => list.map((h) => h.id).filter((id) => r.remove.includes(id));
 
@@ -981,17 +983,20 @@ test('редкая штриховка не становится линиями: 
   const blue = [0, 1, 2].map((i) => pen(`b${i}`, [[106, 200 + 54 * i], [126 + 30 * i, 180 + 24 * i]], { seed: i + 1, wob: 0.4, color: '#2563eb' }));
   for (const h of [black, blue]) {
     const r = neatGraph([...plain(), ...h]);
-    assert.deepEqual(kept(r, h), []);
+    assert.deepEqual(kept(r, h), h.map((x) => x.id));
     assert.equal(of(r, 'line').length, 2);
+    assert.ok(filled(r).length > 0);
   }
 });
 
-test('штриховка в клетку остаётся целиком', () => {
+test('штриховка в клетку заменяется целиком', () => {
   const h = [0, 1, 2, 3].flatMap((i) => [
     pen(`u${i}`, [[106, 180 + 34 * i], [214 - 18 * i, 288 + 16 * i]], { seed: i + 1, wob: 0.4, color: '#2563eb' }),
     pen(`f${i}`, [[106, 220 + 40 * i], [126 + 20 * i, 200 + 20 * i]], { seed: i + 9, wob: 0.4, color: '#2563eb' }),
   ]);
-  assert.deepEqual(kept(neatGraph([...plain(), ...h]), h), []);
+  const r = neatGraph([...plain(), ...h]);
+  assert.deepEqual(kept(r, h), h.map((x) => x.id));
+  assert.equal(filled(r).length, 1);
 });
 
 test('ступеньки вдоль линии спроса — штриховка, а не обводка', () => {
@@ -1008,12 +1013,12 @@ test('линия, набросанная туда-сюда одним росче
   assert.equal(of(r, 'line').length, 1);
 });
 
-test('закраска маркером туда-сюда не превращается в ломаную', () => {
+test('закраска маркером туда-сюда закрашивает всю область', () => {
   const zig = Array.from({ length: 16 }, (_, i) => (i % 2 ? [250, 288 + 6 * i] : [112, 146 + 6 * i]));
   const m = { ...pen('m', zig, { wob: 0.4 }), tool: 'marker' };
   const r = neatGraph([...plain(), m]);
-  const got = r.add.find((a) => a.tool === 'marker');
-  assert.equal(got.pts.length, m.pts.length);
+  assert.ok(r.remove.includes('m') && !r.add.some((a) => a.tool === 'marker'));
+  assert.ok(filled(r).length);
 });
 
 test('засечки на оси не делают крутую линию штриховкой', () => {
@@ -1111,12 +1116,40 @@ test('спрос и MR, начатые из одного места, выход�
   near(Math.max(mr.x0, mr.x1), kinkX, 0.4, 'конец MR');
 });
 
-test('хвостик штриховки за ровной границей отрезан, сам штрих от руки', () => {
-  const hatch = Array.from({ length: 7 }, (_, i) => pen(`z${i}`, [[140 + 30 * i, 440], [176 + 30 * i, 508]], { seed: 30 + i, wob: 0.4, color: '#2563eb' }));
-  const items = [...axesHand([100, 500], 400, 380, 0), pen('d', [[106, 180], [420, 494]], { seed: 6 }), ...hatch];
+test('небрежная штриховка заменяется ровной на всю область между линиями и осью', () => {
+  // Треугольник над ценой: штрихи не доходят до углов и вылезают за спрос.
+  const hatch = Array.from({ length: 6 }, (_, i) => pen(`z${i}`, [[112 + 20 * i, 306], [140 + 22 * i, 205 + 15 * i]], { seed: 30 + i, wob: 0.5, color: '#2563eb' }));
+  const items = [...plain(), ...hatch];
   const r = neatGraph(items);
+  assert.deepEqual(kept(r, hatch), hatch.map((x) => x.id));
+  const [a, ...more] = filled(r);
+  assert.ok(a && !more.length);
+  assert.equal(a.color, '#2563eb');
+  // Вся область: треугольник от оси до пересечения.
   const ax = of(r, 'axes')[0];
-  const left = put(items, r).filter((it) => it.color === '#2563eb');
-  assert.equal(left.length, hatch.length);
-  for (const it of left) assert.ok(Math.max(...ptsOf(it).map(([, y]) => y)) < ax.y0 + 2.5, 'хвостик остался');
+  const [d, s] = of(r, 'line');
+  const e = meet(d, s);
+  const at = (l) => l.y0 + ((ax.x0 - l.x0) * (l.y1 - l.y0)) / (l.x1 - l.x0);
+  near(sizeOf(a), (Math.abs(at(d) - at(s)) * (e[0] - ax.x0)) / 2, 60, 'площадь');
+  // Второе нажатие её не трогает.
+  assert.equal(neatGraph(put(items, r)).reason, 'done');
+});
+
+test('открытую область штриховка закрывает сама, а скобка «(1, 1)» рядом — не штриховка', () => {
+  const open = Array.from({ length: 6 }, (_, i) => pen(`z${i}`, [[106 + 14 * i, 150 + 14 * i], [140 + 14 * i, 260]], { seed: 30 + i, wob: 0.5, color: '#2563eb' }));
+  const r = neatGraph([...frame(), pen('d', [[102, 130], [470, 498]], { wob: 0.4 }), ...open]);
+  assert.deepEqual(kept(r, open), open.map((x) => x.id));
+  const [a] = filled(r);
+  for (let i = 1; i < a.pts.length; i += 2) assert.ok(a.pts[i] < 275, `низ ${a.pts[i]}`);
+  const word = [pen('w1', [[330, 200], [324, 214], [330, 228]], { wob: 0.1 }), ...[340, 352, 364].map((x) => pen(`w${x}`, [[x, 202], [x + 1, 226]], { wob: 0.1 }))];
+  const q = neatGraph([...plain(), ...word]);
+  assert.deepEqual(kept(q, word), []);
+});
+
+test('буква внутри заштрихованной области остаётся', () => {
+  const hatch = Array.from({ length: 6 }, (_, i) => pen(`z${i}`, [[112 + 20 * i, 380 - 14 * i], [132 + 22 * i, 205 + 20 * i]], { seed: 30 + i, wob: 0.5, color: '#2563eb' }));
+  const E = [pen('e1', [[170, 285], [170, 315]], { wob: 0.1, color: '#2563eb' }), ...[285, 300, 315].map((y) => pen(`e${y}`, [[170, y], [188, y]], { wob: 0.1, color: '#2563eb' }))];
+  const r = neatGraph([...plain(), ...hatch, ...E]);
+  assert.ok(filled(r).length);
+  assert.deepEqual(kept(r, E), []);
 });
