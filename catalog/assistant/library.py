@@ -12,7 +12,7 @@ import math
 import re
 from datetime import date
 
-from . import evidence, meaning
+from . import evidence, meaning, web
 
 K1, B = 1.4, 0.7
 LIMIT = 4
@@ -179,7 +179,7 @@ def book(query, limit=1, vector=None):
         pages = c.get('pages') or []
         row = {'kind': 'учебник', 'where': ', '.join(str(x) for x in (
             _BOOKS.get(c.get('book'), 'учебник'), c.get('section') or c.get('chapter'), pages and 'с. %s' % pages[0]) if x),
-               'title': c.get('title', ''), 'text': str(c.get('text') or '')[:BOOK_MAX],
+               'title': c.get('title', ''), 'text': web.excerpt(str(c.get('text') or ''), query, BOOK_MAX),
                'trust': 'учебник: определения и условия бери отсюда, но объясняй своими словами, дословно не больше одной фразы'}
         if c.get('book') == 'weco':
             row['kind'] = 'справка'

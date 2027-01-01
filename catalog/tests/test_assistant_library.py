@@ -103,7 +103,7 @@ class BookTests(SimpleTestCase):
     def test_piece_comes_with_its_place_and_is_cut(self):
         got, = library.book('объясни ценовую дискриминацию')
         self.assertEqual(got['where'], 'учебник Сафронова, Монополия, с. 131')
-        self.assertEqual(len(got['text']), library.BOOK_MAX)
+        self.assertLessEqual(len(got['text']), library.BOOK_MAX + 20)
         self.assertIn('своими словами', got['trust'])
 
     def test_own_note_is_not_called_a_textbook(self):

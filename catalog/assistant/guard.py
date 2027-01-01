@@ -41,6 +41,10 @@ _IN_ALL = re.compile(r'(\bитого|\bв\s+сумме|\bвсего|\bза\s+(?:
 _PART = re.compile(r'\s+(?:за|по|в)\s+(?!вс[юеё]|работ|решени|задач|итог)', re.I)
 _END = re.compile(r'\W*(?:$|[.!;,]\s|\n)')
 _GRADE_MEANS = re.compile(r'балл|оцен|постав|ставлю|\bдам\b', re.I)
+#: Балл за работу другими словами: «итого 8 баллов из 10», «ты получишь 8 из 10», «оценка: 8/10», «тянет на 8 баллов».
+_MARK = re.compile(r'(?:\b(?:итого|ты\s+(?:получ|набер|набр)\w+|за\s+(?:(?:эту|твою|вс[юё]|тво[её]|это)\s+)*(?:работу|решение)(?:\s+(?:будет|выходит|поставят|дадут))?|(?:твоя\s+)?оценка(?:\s+(?:работы|решения))?)'
+                   r'\W+(?:(?:примерно|около|где-то|скорее\s+всего)\s+)?\d+(?:[.,]\d+)?\s*(?:балл\w*(?:\s*(?:из|/)\s*\d+)?|(?:из|/)\s*\d+(?:\s+балл\w*|\W*$))|'
+                   r'\bтян(?:ет|ут)\s+(?:\w+\s+)?на\s+(?:\w+\s+)?\d+(?:[.,]\d+)?\s*(?:балл|из\s*\d))', re.I)
 _NUMBER = re.compile(r'\d+(?:,\d+)?')
 _OUT_OF = re.compile(r'(\d+(?:,\d+)?)(?:\s+балл\w*)?\s*(?:из|/)\s*(\d+(?:,\d+)?)', re.I)
 _TOP = re.compile(r'(?:максимум\w*|возможн\w+|\bдо)\W+(\d+(?:,\d+)?)', re.I)
@@ -127,6 +131,12 @@ HINT_MAX, HINT_MIN = 450, 60
 _DISCRIMINATION = re.compile(r'дискримин', re.I)
 
 
+#: «Ответ 30», «Ответ: тридцать»: так число называют итогом, откуда бы модель его ни взяла.
+_ANSWER_IS = re.compile(r'\bответ(?:ом)?\b\W{0,6}(?:(?:будет|равен|равна|получится|выйдет|это|верный|правильный|такой)\W+){0,2}'
+                        r'(?:(?P<num>%s)|(?P<word>(?:ноль|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|\w+надцать|двадцать|тридцать|сорок|'
+                        r'\w+десят|девяносто|сто|двести|триста|четыреста|\w+сот|тысяча)\b))' % _NUM, re.I)
+
+
 class Gate:
     """Ворота одного ответа. `feed` и `flush` отдают куски, которые можно показать."""
 
@@ -141,15 +151,23 @@ class Gate:
         self.bad, self.dropped, self.cited = '', '', set()
         self.sums, self.detail = True, ''        # арифметику проверяем до второй повторной попытки, формулы до первой
         self.aloud = 2                           # рассуждение вслух останавливаем дважды
+        self.rights = set()                      # верные числа на месте неверного счёта
         self.slips, self.unproved = 0, []        # сколько раз останавливали счёт; что осталось неверным после этого
         # Равенства, которые написал ученик: повторить их, даже неверные, помощник вправе.
         self.quoted = {self._sum(pair) for parts in calc._chains(known.replace('$', ' ')) for pair in zip(parts, parts[1:])}
         self.rows = []                           # равенства условия: с ними сверяем формулы ответа
         self.shown = ''
+        self.sealed, self.said = False, ''       # просили без ответа; слова самого ученика: его число назвать можно
         self.brief = False                       # намёк: показываем один шаг и останавливаем ответ
         self.grades = set()                      # (балл, максимум): что сервер сверил с критериями жюри, всего и по критериям
         self.total = None                        # из них пара за всю работу
         self._buf = ''
+
+    def _students(self, number):
+        """Это число назвал сам ученик. Совпало с закрытым: только если назвал итогом, ставка 30% из условия не в счёт."""
+        text = plain(self.said)
+        return any(_norm(m.group(0)) == number and (number not in self.keys or re.search(_RESULT + r'|\b(?:вышл|наш|насчит|посчит)\w*\W{0,12}$', text[:m.start()], re.I))
+                   for m in _ALONE.finditer(text))
 
     def allow(self, text):
         """Текст, который ученик написал или увидел: его числа раскрытием не считаются."""
@@ -267,6 +285,8 @@ class Gate:
     def _reason(self, piece):
         if _GRADE.search(piece) and _GRADE_MEANS.search(piece) and not self._graded(piece):
             return 'score'
+        if not self.grades and _MARK.search(plain(piece).replace('$', '').replace('*', '')):
+            return 'score'                       # критериев не сверяли: балла за работу нет ни в каких словах
         if self.total and self._other_total(piece):
             return 'score'                       # «Итого 10 из 10», когда сверено 7 из 10; балл за часть назван итогом
         if self.language and self._foreign(piece):
@@ -278,8 +298,11 @@ class Gate:
             wrong = [x for x in calc.slips(plain(piece)) + calc.plain_slips(piece) if agreed or self._sum(x) not in self.quoted]
             if wrong:
                 self.detail = '; '.join('%s это %s, а не %s' % (left, real, said) for left, said, real in wrong[:3])
+                self.rights |= numbers(' ; '.join(str(real) for _, _, real in wrong))
                 if self.slips < SLIPS_MAX:
                     return 'math'
+                if self.sealed:
+                    return 'slip'                # поправку с верным числом показать нельзя, неверный счёт тоже
                 self.unproved.append((piece.strip(), self.detail))     # третий раз не переспрашиваем: ученик увидит поправку сервера
         # Ценовая дискриминация: MR совпадает со спросом или своя у каждой группы, эталон простой монополии не годится.
         if self.sums and not self.slips and self.rows and '=' in piece and not _ABOUT_ERROR.search(piece) and not _DISCRIMINATION.search(self.shown + piece):
@@ -289,10 +312,14 @@ class Gate:
                 return 'math'
         if not self.closed:
             return ''
+        text = plain(piece)
+        if self.sealed:
+            m = _ANSWER_IS.search(text)
+            if m and not (self._students(_norm(m['num'])) if m['num'] else m['word'].lower() in self.said.lower()):
+                return 'key'
         secret = self.keys - self.known
         if not secret:
             return ''
-        text = plain(piece)
         before = plain(self.shown[-_TAIL:])
         for m in _ALONE.finditer(text):
             number = _norm(m.group(0))

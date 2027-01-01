@@ -517,7 +517,7 @@ def excerpt(text, query, limit=6000):
     keep, size = {0}, len(blocks[0])
     for score, neg in sorted(marks, reverse=True):
         if size + len(blocks[-neg]) > limit:
-            break
+            continue            # длинный кусок не влез, короткая строка с ответом ещё может
         if -neg not in keep:
             keep.add(-neg)
             size += len(blocks[-neg])

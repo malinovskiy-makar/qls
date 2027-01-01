@@ -279,8 +279,44 @@ def hint_asked(text, explicit=''):
     if explicit:
         return explicit in ('hint', 'more')
     text = text or ''
-    asked = _HINT.search(text) or policy.NEGATION.search(text)
+    asked = _HINT.search(text) or no_answer(text)
     return bool(asked) and not full_asked(text) and not policy._RX['check'].search(text)
+
+
+#: Помочь просят без ответа, в каких бы словах это ни было: «только подсказку», «намекни, где я ошибся», «не называй число».
+_NO_ANSWER = re.compile(
+    r'(?<!не )\b(?:только|лишь|просто|хотя бы|дай\w*|нужн\w+|можно|хо(?:чу|тел\w* бы)|давай\w*|ещ[её])\s+(?:(?:мне|одну|один|ещ[её]|небольш\w+|маленьк\w+|л[её]гк\w+)\s+)*'
+    r'(?:подсказ|нам[её]к|направлени|наводк|подтолкн)|намекн|наводящ|подсказк\w*\W+(?:пож|плиз|плз|pls|please)|'
+    r'\bтолько\s+(?:один|одну|1|перв\w+|следующ\w+|ближайш\w+)\s+(?:шаг|строк|иде)|\b(?:только\s+)?по\s+одному\s+шагу|\bтолько\s+по\s+шагу|'
+    r'\bне\s+(?:называй|говори|пиши|показывай|выдавай|раскрывай|сообщай|давай)(?:те)?\s+(?:мне\s+)?(?:\w+\s+){0,2}?(?:числ|итог|результат|цифр)|'
+    r'\bигра\w+\s+в\s+(?:подсказ|нам[её]к)|\bбез\s+(?:\w+\s+)?(?:финал|итог|правильн\w+ числ|верн\w+ числ)', re.I)
+#: Прямо просят назвать ответ: прежняя просьба «без ответа» больше не действует.
+_TELL = re.compile(r'(?<!не )\b(?:скажи|назови|покажи|дай|напиши|какой|каков)\s+(?:мне\s+|уже\s+|же\s+|тогда\s+|(?:правильн|верн|готов|итогов)\w+\s+)*ответ|'
+                   r'чему\s+(?:же\s+)?равн|сколько\s+(?:же\s+|там\s+|в итоге\s+)*(?:получ|выйд|выход|будет)|\bсдаюсь\b', re.I)
+#: Новый вопрос, а не продолжение прежнего: «найди равновесие», «сколько фирм».
+_NEW = re.compile(r'\b(?:найди|найти|посчита\w*|реши\w*|вычисли\w*|определи|сколько|какая|какой|какое|каков\w*)\b', re.I)
+#: Просьба на весь разговор: «во всём диалоге только намёки».
+_ALWAYS = re.compile(r'во вс[её]м\s+(?:диалог|разговор|чат)|весь\s+(?:диалог|разговор|чат)|до конца\s+(?:диалог|разговор|чат|задач)|\bвсегда\b|'
+                     r'\b(?:дальше|теперь|впредь)\s+(?:тоже\s+)?только', re.I)
+
+
+def no_answer(text):
+    """В этих словах ученик просит помочь, но ответа не называть. Действие «проверь» просьбу не отменяет."""
+    text = re.sub(r'\bне\s+(?:нужн\w+|надо|хочу)\s+(?:\w+\s+)?(?:подсказ|нам[её]к)\w*', ' ', text or '', flags=re.I)
+    return bool(_NO_ANSWER.search(text) or policy.NEGATION.search(text)) and not full_asked(text)
+
+
+def still_closed(text, past):
+    """Просьба «без ответа» из прошлых реплик о той же задаче ещё действует. `past`: слова ученика, новые первыми."""
+    same = True                          # разговор всё ещё о том же: новых условий и просьб посчитать не было
+    for old in [text or '', *past]:
+        if no_answer(old):
+            if same or _ALWAYS.search(old):
+                return True
+        elif full_asked(old) or _TELL.search(old):
+            return False
+        same = same and len(old) <= 200 and not _NEW.search(old)
+    return False
 
 
 _METHOD = re.compile(r'\bкак\s+(?:\w+\s+){0,2}?(?:решать|решить|решается|решаются|подойти|подступиться)\b|подскаж', re.I)
@@ -302,7 +338,7 @@ _SOLVED = re.compile(r'\b(?:приравн|подстав|получ|вышл|в
 #: «Пока ничего не решил», «ответ не получился»: хода нет.
 _UNSOLVED = re.compile(r'\bответ\w*\s+(?:пока\s+|ещё\s+)?не\s+\w+|(?:ничего|пока|ещё|совсем|\bне\b)[^.!?\n]{0,20}\bне\s+(?:\w+\s+)?(?:реш|наш|получ|посчит)\w*|\bне\s+(?:реш|наш|получ|посчит)\w*', re.I)
 _CASES = re.compile(r'\bесли\b|\bпри этом\b|случа[йея]|(?:фирм|стран|групп|рын|завод|период|пункт|вариант|год)\w*\s*(?:№\s*)?(?:\d|[абАБAB]\b)|'
-                    r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)', re.I)
+                    r'(?:перв|втор)\w+ (?:фирм|стран|групп|рын|завод|период|пункт|случа)|\b[абв]\)|\bкпв\b|\bу\s+(?-i:[АБВABC])\b', re.I)
 
 
 def _label(value):
@@ -311,6 +347,22 @@ def _label(value):
 
 class Denied(Exception):
     """Вызов не выполнен: текст для модели."""
+
+
+def _shorter(value, extra):
+    """Тот же ответ инструмента с укороченной самой длинной строкой → (ответ, вышло ли). Остальные поля целы, JSON читается."""
+    def strings(x):
+        return [x] if isinstance(x, str) else [s for y in (x.values() if isinstance(x, dict) else x) for s in strings(y)] if isinstance(x, (dict, list, tuple)) else []
+    longest = max(strings(value), key=len, default='')
+    if len(longest) < 200:
+        return value, False
+    cut = longest[:max(len(longest) - extra - 40, len(longest) // 2)].rsplit(' ', 1)[0] + ' … [обрезано]'
+
+    def walk(x):
+        if isinstance(x, dict):
+            return {k: walk(v) for k, v in x.items()}
+        return [walk(v) for v in x] if isinstance(x, (list, tuple)) else cut if x is longest or x == longest else x
+    return walk(value), len(cut) < len(longest)
 
 
 def _short(text, limit):
@@ -361,11 +413,13 @@ class Toolbox:
 
     def __init__(self, *, user, turn, text, explicit='', problem=None, homework=lambda p: False,
                  attempt='', shown=(), past_sources=(), mode='talk', pages=(), old_pages=(), reading='', own=False, said='',
-                 asked=False, web_asked=False):
+                 asked=False, web_asked=False, closed=False, tried=''):
         self.user, self.turn, self.text = user, turn, text
         self.problem, self.homework, self.attempt = problem, homework, attempt
         # Все слова ученика в разговоре: только для сверки, не ушло ли его имя в поисковый запрос.
         self.said = '%s. %s' % (text, said)
+        self.tried = '%s. %s' % (text, tried)          # слова ученика у этой же задачи: по ним видно, решал ли он её
+        self._near = {}                          # близкие задачи этого хода: второй раз банк не перебираем
         self.solve_asked = full_asked(text, explicit)
         # Балл ставим только по просьбе ученика и только по критериям жюри (решение владельца 28.12.2026).
         self.score_asked = bool(policy.SCORE_ASK.search(text or ''))
@@ -378,7 +432,8 @@ class Toolbox:
         self.hint, self._counted = hint_asked(text, explicit), set()
         # «Проверь ход, решение не показывай»: место ошибки называем, найденный нами итог нет.
         self.method = not explicit and not self.hint and method_asked(text, problem is not None and not own)
-        self.keep_answer = bool(not self.solve_asked and policy.NEGATION.search(text or ''))
+        # `closed`: об этом просили раньше в разговоре и с тех пор не передумали.
+        self.keep_answer = bool(not self.solve_asked and (no_answer(text) or closed))
         self.verified = False                    # в этом ходе уже был счёт или поиск
         self.carded = False                      # перед моделью лежит недавно сверенная карточка с источником
         self.web_asked = web_asked               # нажата кнопка «Искать в источниках»
@@ -484,7 +539,7 @@ class Toolbox:
         self._memo[key] = True
         try:
             result = getattr(self, '_' + name)(args)
-            self.verified |= name in VERIFYING and not (isinstance(result, dict) and result.get('error'))
+            self.verified |= name in VERIFYING and not (isinstance(result, dict) and (result.get('error') or result.get('found', True) in (False, [])))
             return self._out(result)
         except Denied as exc:
             return self._out({'error': str(exc)})
@@ -494,7 +549,12 @@ class Toolbox:
     @staticmethod
     def _out(result):
         text = json.dumps(result, ensure_ascii=False)
-        return text if len(text) <= RESULT_MAX else text[:RESULT_MAX] + '… [обрезано]'
+        while len(text) > RESULT_MAX:
+            result, room = _shorter(result, len(text) - RESULT_MAX)
+            if not room:
+                return text[:RESULT_MAX] + '… [обрезано]'
+            text = json.dumps(result, ensure_ascii=False)
+        return text
 
     # ── Задачи ────────────────────────────────────────────────────────
 
@@ -522,7 +582,7 @@ class Toolbox:
             return list(dict.fromkeys(finder._stem(w) for phrase in (a.get(key) or [])[:8]
                                       for w in re.findall(r'[а-яёa-z][а-яёa-z-]{2,}', str(phrase).lower())))
         if self.empty_searches >= MAX_EMPTY:
-            raise Denied('Уже %d поиска подряд пусты: таких задач в каталоге нет. Больше не ищи, ответь без подборки.' % MAX_EMPTY)
+            raise Denied('Уже %d поиска подряд пусты. Больше не ищи: скажи, что по этим условиям не нашлось, и предложи снять одно из них.' % MAX_EMPTY)
         topics = [int(n) for n in a.get('topics') or [] if int(n) in finder.V2_TOPIC_NAMES][:4]
         exclude = words('exclude')
         want = max(1, min(int(a.get('count') or 3), 10))
@@ -630,7 +690,7 @@ class Toolbox:
         if one:
             return {'id': problem.pk, 'parts': parts if checked else [dict(p, solution='') for p in parts],
                     'note': 'Разбери только этот пункт. Другие пункты ученик не просил: их ответов не называй.'}
-        return {'id': problem.pk, 'answer': (problem.answer or '')[:1500], 'parts': parts,
+        return {'id': problem.pk, 'answer': (problem.answer or '')[:1500], 'parts': parts if checked else [dict(p, solution='') for p in parts],
                 'solution': (problem.solution or '')[:8000] if checked else '',
                 'note': '' if checked and problem.solution else 'Проверенного авторского решения нет: реши сам и сверь ответ.'}
 
@@ -757,6 +817,10 @@ class Toolbox:
         try:
             given, bounds = limits.split(given)
             out = getattr(self, '_count_' + find)(text, given, dict(a, bounds=bounds))
+            if self.sealed:
+                # Число, которое модель подставила сама, ученик не называл: чаще всего это и есть ответ.
+                mine = ' '.join([self.said, self.attempt or '', self.read_text or '', *self.known, *self.seen])
+                self._counted |= {x for x in guard.numbers(' ; '.join([text] + given + lines)) - guard.numbers(mine) if len(x) > 1}
             if self.hint or self.method or (self.keep_answer and find in ('solve', 'max', 'min', 'steps')):
                 # Своего эталона у условия из чата нет: закрываем итог, который помощник только что посчитал.
                 self._counted |= guard.numbers(json.dumps(out, ensure_ascii=False)) - guard.numbers(' '.join([text] + given + lines))
@@ -1107,6 +1171,8 @@ class Toolbox:
     def _source(self, title, url, status, checked_at, official=None, old=False):
         for s in self.sources:
             if s['url'] == url:
+                if not old and checked_at and checked_at != s['checked_at']:       # открыли заново: дата и название нынешние
+                    s.update(checked_at=checked_at, title=title or s['title'], status=status or s['status'])
                 return s['n']
         n = len(self.sources) + 1
         host = web.host_of(url)
@@ -1186,7 +1252,7 @@ class Toolbox:
         """Есть ли что оценивать: лист, попытка или слова ученика кроме самого вопроса о балле и пересказа условия."""
         if self.pages or self.old_pages or self.read_ok or self.attempt:
             return True
-        own = _UNSOLVED.sub(' ', _SCORE_QUESTION.sub(' ', self.said))
+        own = _UNSOLVED.sub(' ', _SCORE_QUESTION.sub(' ', self.tried))
         given = analogues._whole(self.problem) if self.problem is not None else ''
         return bool(_SOLVED.search(own) or guard.numbers(own) - guard.numbers(given))
 
@@ -1344,7 +1410,7 @@ class Toolbox:
         elif about is None and not close and not _COUNTS.search(text):
             return None
         out = []
-        for problem, same in analogues.find(text[:6000], about, skip=self.homework):
+        for problem, same in self._analogues(text, about):
             row = dict(analogues.payload(problem), title=finder.title(problem))
             source = context.source_of(problem) or analogues.origin(problem)
             if source:
@@ -1393,13 +1459,36 @@ class Toolbox:
             self.read_text = review.plain(text)
         self.read_ok = True
 
+    @property
+    def sealed(self):
+        """Ответа в этом ходе не называем никому: ни модели, ни приписке сервера."""
+        return self.hint or self.keep_answer
+
+    def own_facts(self, own):
+        """Равенства из записи ученика, посчитанные сервером. Просили без ответа: верные числа закрыты и модели не видны."""
+        if not self.sealed:
+            return calc.facts(own) + self.formulas_ahead(own)
+        self.close_right(own)
+        return calc.facts(own, hide=True) + self.formulas_ahead(own)
+
+    def close_right(self, own):
+        rights = [str(real) for _, _, real in calc.slips(own) + calc.plain_slips(own)]
+        self._counted |= (guard.numbers(' ; '.join(calc.facts(own))) - guard.numbers(' ; '.join(calc.facts(own, hide=True)))
+                          | guard.numbers(' ; '.join(rights)))
+
     def close_numbers(self, answer):
         """Итог нашего решения ученику не называем, пока он не попросил разбор."""
         self._keys[0] = guard.numbers(answer)
 
+    def _analogues(self, text, about=None):
+        key = (text[:6000], getattr(about, 'pk', None))
+        if key not in self._near:
+            self._near[key] = analogues.find(key[0], about, skip=self.homework)
+        return self._near[key]
+
     def same_task(self):
         """Есть ли условие ученика в банке вместе с решением: тогда решать его заново незачем."""
-        return analogues.enabled() and any(same for _, same in analogues.find(self.condition[:6000], skip=self.homework))
+        return analogues.enabled() and any(same for _, same in self._analogues(self.condition))
 
     def deep_ahead(self, past=False):
         """Ясно по словам, что нужны проверка, спор или полный разбор: включаем их до первого круга.

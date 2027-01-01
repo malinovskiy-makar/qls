@@ -626,14 +626,18 @@
         state.run = null; idle(); b.m.remove();
         if (x.d.quota_state) setQuota(x.d.quota_state);
         if (x.ok && (x.d.reply || x.d.stopped)) {
-          if (x.d.error_kind && x.d.error_kind !== 'limit') { failed(x.d.reply, t); return; }
+          if (x.d.error_kind && x.d.error_kind !== 'limit') { t.key = uid(); failed(x.d.reply, t); return; }
           x.d.turn_uuid = x.d.turn_uuid || t.key; t.replaces = '';
           if (x.d.thread_id) state.thread = x.d.thread_id;
           state.sent = state.sent.concat(t.files.filter(function (f) { return !state.sent.some(function (y) { return y.id === f.id; }); }));
           botMsg(x.d);
           history.replaceState(null, '', '?thread=' + state.thread);
           drawShelf(); loadList();
-        } else failed(x.d.message || x.d.error || (x.status === 403 ? 'Нужно согласие на работу с ИИ или вход в аккаунт. Обнови страницу.' : 'Помощник сейчас не ответил.'), t);
+        } else {
+          // Этот ход закончился отказом: прежний ключ вернул бы тот же отказ. При обрыве связи ключ прежний.
+          if (x.d.delivery_status === 'failed') t.key = uid();
+          failed(x.d.message || x.d.error || (x.status === 403 ? 'Нужно согласие на работу с ИИ или вход в аккаунт. Обнови страницу.' : 'Помощник сейчас не ответил.'), t);
+        }
         focusInput();
       }).catch(function () {
         end();
