@@ -1357,3 +1357,13 @@ test('линия прошла сквозь закрашенное: угол за
   assert.ok(size > 40000, `закрашено ${Math.round(size)}`);
   assert.deepEqual(kept(r, [...row, last]), ['h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h9']);
 });
+
+test('первый штрих ряда у самой оси длиной с линию графика — тоже штриховка', () => {
+  const o = { wob: 0, color: '#111111', size: 2 };
+  const row = Array.from({ length: 9 }, (_, i) => 430 + 34 * i).map((x, i) => pen(`h${i}`, [[x - 18, 608], [x + 8, 290 + 0.9 * (x - 401) + (i % 2 ? 8 : 0)]], o));
+  const r = neatGraph([pen('y', [[400, 180], [403, 640]], o), pen('x', [[380, 620], [860, 617]], o), pen('d', [[401, 260], [800, 618]], o), ...row]);
+  assert.equal(of(r, 'line').length, 1);
+  assert.equal(filled(r).length, 1);
+  assert.ok(Math.min(...filled(r)[0].pts.filter((_, i) => i % 2 === 0)) < 403, 'закрашено от самой оси');
+  assert.deepEqual(kept(r, row), row.map((h) => h.id));
+});

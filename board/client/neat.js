@@ -767,6 +767,16 @@ function findHatch(strokes, ax) {
     && cross(g.L.a, g.L.b, h.L.a, h.L.b)?.every((k) => k > 0 && k < 1)).length > 1;
   const grid = free.filter((g) => !g.s.hatch && !follows(g) && crosses(g));
   for (const g of grid) if (grid.some((h) => h !== g && angleBetween(h.L.ang, g.L.ang) < 16 * DEG && Math.abs(offLine(g.L, h.L.c)) < 0.2 * S)) g.s.hatch = true;
+  // Первый штрих ряда стоит вплотную к оси и длиной с линию графика. Но между
+  // рядом и осью линии взяться неоткуда: промежуток там не шире, чем в ряду.
+  for (const g of cand) {
+    if (g.s.hatch || free.includes(g) || (meets(g.L, ax.V.L) && meets(g.L, ax.H.L))) continue;
+    const row = cand.filter((h) => h.s.hatch && h.s.color === g.s.color && g.s.size < 1.6 * h.s.size && h.s.size < 1.6 * g.s.size && angleBetween(h.L.ang, g.L.ang) < 10 * DEG)
+      .map((h) => ({ h, d: Math.abs(offLine(g.L, h.L.c)) })).sort((p, q) => p.d - q.d);
+    if (row.length < 3 || g.L.len > 1.3 * row[0].h.L.len) continue;
+    const gap = 1.5 * Math.max(row[1].d - row[0].d, row[2].d - row[1].d);
+    if (row[0].d < gap && [ax.V.L, ax.H.L].some((A) => angleBetween(A.ang, g.L.ang) < 12 * DEG && Math.abs(offLine(A, g.L.c)) < gap && Math.abs(offLine(A, g.L.c)) < Math.abs(offLine(A, row[0].h.L.c)))) g.s.hatch = true;
+  }
   // Крайние штрихи в углу области короче и кривее, но стоят в том же ряду.
   for (let more = true; more;) {
     more = false;
