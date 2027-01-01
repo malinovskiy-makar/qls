@@ -5,10 +5,11 @@
 одной в клетке. Обратно — {номер: строка}; что не прочитано уверенно, того в
 ответе нет, и на доске оно остаётся почерком человека.
 
-Почему три чтения: одна модель ошибается примерно в каждой десятой подписи, а
-одинаково ошибиться двум разным чтениям трудно. Берём то, что совпало у двух из
-трёх (замер 28.12.2026 на 56 графиках: 231 подпись из 400 рамок, медиана 3,6 с,
-около $0,001 за график).
+Почему четыре чтения: одна модель ошибается примерно в каждой шестой подписи, а
+одинаково ошибиться двум разным чтениям трудно. Берём то, что совпало хотя бы у
+двух. Замер 01.01.2027 на 196 размеченных подписях с 56 графиков, среднее двух
+прогонов: верно 167, неверно 5; прежние три чтения — 158 и 7. Готовые
+распознаватели рукописи (TrOCR, PaddleOCR, GLM-OCR) на этих подписях хуже.
 
 ⚠️ ЧТО УХОДИТ В МОДЕЛЬ: только картинка выделенного рисунка и номера рамок. Ни
 имени, ни остальной доски. Согласие — во вьюхе `api_board_labels`
@@ -91,13 +92,17 @@ def _tidy(text):
     return re.sub(r'\s*,\s*(?=[A-Z])', ', ', s)
 
 
+_PAIR = re.compile(r'"(\d{1,3})"\s*:\s*(null|"[^"\\\n]*")(?=\s*[,}])')
+
+
 def _parse(text):
     """JSON из ответа, хотя бы и обёрнутый текстом. Мусор — пустой ответ, а не
     исключение: иначе расход этого чтения не попал бы в суточный потолок."""
     try:
         data = json.loads(text[text.find('{'):text.rfind('}') + 1])
     except ValueError:
-        return {}
+        # GLM-4.6V иногда теряет кавычку у одного номера: остальные целы.
+        return {n: None if v == 'null' else v[1:-1] for n, v in _PAIR.findall(text)}
     return data if isinstance(data, dict) else {}
 
 
@@ -128,19 +133,20 @@ def by_place(text, place):
 
 
 def vote(answers):
-    """Что показали хотя бы два чтения из трёх. `None` — читать не взялись."""
+    """Что показали хотя бы два чтения и больше, чем что-нибудь другое.
+    `None` — читать не взялись."""
     keys = [_key(a) for a in answers]
-    best = next((k for k in keys if k and keys.count(k) > 1), None)
-    if best is None:
+    ranked = sorted({k for k in keys if k}, key=keys.count, reverse=True)
+    best = ranked[0] if ranked else None
+    if best is None or keys.count(best) < 2 or (len(ranked) > 1 and keys.count(ranked[1]) == keys.count(best)):
         return None
     raw = answers[keys.index(best)].strip()
     # Индекс из двух цифр — это буква оси, слипшаяся с числом под ней.
     if len(raw) > MAX_CHARS or re.search(r'_\{?\d{2}', raw):
         return None
     if keys.count(best) < 3:
-        # Два голоса из трёх: лишняя осторожность, неверное число хуже почерка.
-        other = next((k for k in keys if k and k != best), None)
-        if other and (best in other or (re.search(r'\d', best) and re.search(r'\d', other))):
+        # Всего два голоса: лишняя осторожность, неверное число хуже почерка.
+        if any(best in k or (re.search(r'\d', best) and re.search(r'\d', k)) for k in ranked[1:]):
             return None
         if not _LABEL.match(raw.replace(' ', '')) and raw.casefold() not in WORDS:
             return None
@@ -195,7 +201,7 @@ def read(user, scene, tiles, count, places=None):
     if core.budget_exceeded(PROFILE):
         raise core.AiUnavailable('На сегодня исчерпан суточный бюджет чтения подписей.', kind='budget')
 
-    jobs = [(FLASH, SCENE, scene), (VISION, SCENE, scene), (FLASH, TILES, tiles)]
+    jobs = [(FLASH, SCENE, scene), (VISION, SCENE, scene), (FLASH, TILES, tiles), (VISION, TILES, tiles)]
     started = time.monotonic()
     answers, spent = [], {}
     pool = ThreadPoolExecutor(len(jobs), thread_name_prefix='board-labels')
