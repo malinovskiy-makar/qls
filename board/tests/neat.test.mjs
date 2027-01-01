@@ -1153,3 +1153,78 @@ test('буква внутри заштрихованной области ост
   assert.ok(filled(r).length);
   assert.deepEqual(kept(r, E), []);
 });
+
+// ---------- Рука прервалась, промахнулась, обвела ----------
+
+const dot = (id, x, y, color = '#111111') => pen(id, [[x - 4, y - 4], [x + 5, y - 2], [x - 4, y + 3], [x + 5, y + 4], [x - 3, y - 4], [x + 4, y + 1], [x - 4, y + 1]], { wob: 0, color });
+const inks = (r) => r.add.filter((a) => a.tool === 'pen');
+
+test('кривую прервали и продолжили — она одна и без разрыва', () => {
+  const ppf = (t) => [102 + 380 * Math.sin(t), 498 - 330 * Math.cos(t)];
+  const parts = [pen('a', arc(ppf, 0, 0.7), { wob: 0.5 }), pen('b', arc(ppf, 0.76, Math.PI / 2), { wob: 0.5, seed: 9 })];
+  const r = neatGraph([...frame(), ...parts]);
+  assert.deepEqual(kept(r, parts), ['a', 'b']);
+  assert.equal(inks(r).length, 1);
+});
+
+test('две кривые из соседних точек одной не становятся', () => {
+  const r = neatGraph([...frame(), pen('a', arc((t) => [106 + 300 * t, 220 + 420 * (t - 0.45) ** 2 + 60], 0, 1), { wob: 0.4 }),
+    pen('b', arc((t) => [106 + 340 * t, 200 + 260 * (t - 0.5) ** 2 + 95], 0, 1), { wob: 0.4, seed: 5 })]);
+  assert.equal(inks(r).length, 2);
+});
+
+test('кривую и прямую обвели тем же пером второй раз — линия одна', () => {
+  const ppf = (k) => (t) => [102 + 380 * Math.sin(t), 498 - 330 * Math.cos(t) + k * Math.sin(2 * t)];
+  const r = neatGraph([...frame(), pen('a', arc(ppf(0), 0, Math.PI / 2), { wob: 0.4 }), pen('b', arc(ppf(9), 0, Math.PI / 2), { wob: 0.4, seed: 3 })]);
+  assert.equal(inks(r).length, 1);
+  assert.ok(r.remove.includes('a') && r.remove.includes('b'));
+});
+
+test('точка собирает линии, которые рука провела мимо неё', () => {
+  const at = [330, 320];
+  const r = neatGraph([...frame(), dot('e', ...at), pen('d', [[102, 150], [560, 480]], { wob: 0.4 }), pen('s', [[102, 460], [560, 165]], { wob: 0.4 }),
+    pen('p', [[102, 332], [560, 333]], { wob: 0.4, color: '#dc2626' }), ...dashes('v', [343, 330], [343, 498])]);
+  const [p] = r.add.filter((a) => a.kind === 'pt');
+  assert.ok(p);
+  const off = (l) => Math.abs((l.x1 - l.x0) * (p.y - l.y0) - (l.y1 - l.y0) * (p.x - l.x0)) / Math.hypot(l.x1 - l.x0, l.y1 - l.y0);
+  assert.equal(of(r, 'line').length, 3);
+  for (const l of of(r, 'line')) assert.ok(off(l) < 0.5, JSON.stringify([l, p]));
+  assert.ok(has(of(r, 'line', true)[0], p.x, p.y, 0.5));
+});
+
+test('пустой кружок на конце линии к соседней линии не притягивается', () => {
+  const ring = pen('o', arc((t) => [300 + 7 * Math.cos(t), 300 + 7 * Math.sin(t)], 0, 6.3, 20), { wob: 0 });
+  const r = neatGraph([...frame(), pen('m', [[102, 180], [295, 296]], { wob: 0.4 }), ring, pen('c', [[102, 316], [520, 316]], { wob: 0.4, color: '#dc2626' })]);
+  const [o] = of(r, 'ellipse');
+  assert.ok(o && Math.abs((o.y0 + o.y1) / 2 - 300) < 8, JSON.stringify(r.add.map((a) => a.shape || a.kind)));
+});
+
+test('обводка другим цветом ложится ровно на линию и поверх неё', () => {
+  const r = neatGraph([...frame(), pen('k', [[102, 150], [540, 498]], { wob: 0.4 }), pen('b', [[112, 153], [420, 407]], { wob: 1, bow: 0.012, color: '#2563eb', size: 4 })]);
+  const L = of(r, 'line');
+  const [k, b] = ['#111111', '#2563eb'].map((c) => L.find((l) => l.color === c));
+  near(slope(b), slope(k), 1e-2, 'наклон');
+  near(k.y0 + slope(k) * (b.x0 - k.x0), b.y0, 0.5, 'место');
+  assert.ok(L.indexOf(b) > L.indexOf(k));
+});
+
+test('маленькая стрелка сдвига с подписью рядом становится ровной', () => {
+  const arrow = [pen('sh', [[300, 330], [300, 290]], { wob: 0.2 }), pen('tick', [[294, 298], [300, 290], [306, 299]], { wob: 0.1 })];
+  const r = neatGraph([...frame(), pen('a', [[102, 480], [540, 200]], { wob: 0.4 }), pen('b', [[102, 400], [540, 120]], { wob: 0.4, color: '#dc2626' }), ...arrow, ...letterP('t', 316, 300, 14)]);
+  assert.equal(of(r, 'arrow').length, 1);
+  assert.deepEqual(kept(r, arrow), ['sh', 'tick']);
+});
+
+test('закраска с перемычками и редкие длинные штрихи — тоже штриховка', () => {
+  const zig = [];
+  for (let i = 0; i < 6; i++) zig.push(...(i % 2 ? [[112 + 22 * i, 490], [112 + 22 * i, 175 + 20 * i]] : [[112 + 22 * i, 175 + 20 * i], [112 + 22 * i, 490]]));
+  const d = pen('d', [[102, 150], [470, 498]], { wob: 0.4 });
+  const one = pen('z', zig, { wob: 0.5, color: '#16a34a' });
+  const r = neatGraph([...frame(), d, one]);
+  assert.equal(filled(r).length, 1);
+  assert.ok(r.remove.includes('z'));
+  const long = Array.from({ length: 5 }, (_, i) => pen(`l${i}`, [[108 + 45 * i, 175 + 42 * i], [108 + 45 * i, 492]], { seed: 20 + i, wob: 0.5, color: '#f59e0b' }));
+  const q = neatGraph([...frame(), d, ...long]);
+  assert.equal(filled(q).length, 1);
+  assert.deepEqual(kept(q, long), long.map((x) => x.id));
+});

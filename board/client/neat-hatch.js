@@ -173,6 +173,7 @@ function cover(f, ink, reach) {
 function choose(F, mine, reach, S) {
   // Хвостик за границей области — рука проскочила, соседнюю он не красит.
   const ink = F.map(() => []);
+  const tails = F.map(() => 0);
   for (const s of mine) {
     if (s.along) continue;
     const at = s.P.map((p) => F.findIndex((f) => within(f, p)));
@@ -183,10 +184,13 @@ function choose(F, mine, reach, S) {
     });
     const step = s.len / (s.P.length - 1);
     runs.forEach((r, i) => {
-      if (r.f >= 0 && ((i && i < runs.length - 1) || r.P.length * step > Math.min(0.055 * S, 0.5 * s.len))) ink[r.f].push(r.P);
+      if (r.f >= 0 && ((i && i < runs.length - 1) || r.P.length * step > Math.min(0.055 * S, 0.5 * s.len))) {
+        ink[r.f].push(r.P);
+        if (r.P.length < 0.5 * s.P.length) tails[r.f]++;
+      }
     });
   }
-  const full = F.filter((f, k) => ink[k].length && cover(f, ink[k], reach) >= COVER);
+  const full = F.filter((f, k) => ink[k].length && cover(f, ink[k], reach) >= (ink[k].length === tails[k] && ink[k].length < 3 ? 0.75 : COVER));
   return full;
 }
 
@@ -212,7 +216,14 @@ export function fillHatch(walls, strokes, rest, S) {
       if (own.filter((s) => walls.some((L) => [s.P[0], s.P[s.P.length - 1]].every((p) => closest(L, p).d < 0.035 * S))).length > 0.7 * own.length) mine = mine.filter((s) => s.of !== of);
     }
     // Обводка границы область не красит.
-    for (const s of mine) s.along = walls.some((L) => s.P.every((p) => closest(L, p).d < 0.03 * S));
+    // Штрих в ряду таких же, даже если область узкая и он идёт вдоль её края, — штриховка.
+    const beside = (s) => {
+      const L = lineOf(s.P);
+      const row = mine.filter((t) => t !== s && t.len > 0.4 * s.len && t.len < 2.5 * s.len && Math.abs(lineOf(t.P).u[0] * L.u[0] + lineOf(t.P).u[1] * L.u[1]) > 0.94)
+        .map((t) => closest(t.P, s.P[s.P.length >> 1]).d);
+      return row.filter((d) => d < 0.07 * S).length > 1 && row.every((d) => d > 0.008 * S);
+    };
+    for (const s of mine) s.along = walls.some((L) => s.P.every((p) => closest(L, p).d < 0.03 * S)) && !beside(s);
     if (mine.every((s) => s.along)) continue;
     const mids = mine.map((s) => s.P[s.P.length >> 1]);
     const gaps = mine.map((s, i) => Math.min(...mine.map((t, j) => (i === j ? Infinity : closest(t.P, mids[i]).d)))).filter((d) => d < 0.2 * S);
@@ -246,6 +257,10 @@ export function fillHatch(walls, strokes, rest, S) {
         if (rest.some((r) => r !== s && r.color === color && r.len < 0.3 * S && home(r.P) > 0.9 && Math.min(...s.P.map((p) => closest(r.P, p).d)) < 0.012 * S && Math.abs(lineOf(r.P).u[0] * lineOf(s.P).u[0] + lineOf(r.P).u[1] * lineOf(s.P).u[1]) < 0.88)) continue;
         const near = mine.filter((t) => out.used.has(t.of) && closest(t.P, s.P[s.P.length >> 1]).d < 2.5 * reach);
         const L = lineOf(s.P);
+        // Короткий огрызок в самом углу области: наклон у него случайный. Слово
+        // внутри области стоит не у края и не в одиночку.
+        if (near.length && s.len < 0.07 * S && L.off < 0.012 * S && done.some((f) => s.P.every((p) => closest([...f, f[0]], p).d < 0.05 * S))
+          && !rest.some((r) => r !== s && !out.used.has(r.of) && r.len < 0.3 * S && Math.min(...r.P.map((p) => closest(s.P, p).d)) < 0.04 * S)) out.used.add(s.of);
         if (near.some((t) => s.len < 2.5 * t.len && s.len > 0.25 * t.len && Math.abs(lineOf(t.P).u[0] * L.u[0] + lineOf(t.P).u[1] * L.u[1]) > 0.88)) out.used.add(s.of);
       }
       mine = mine.filter((s) => home(s.P) < 0.6);
